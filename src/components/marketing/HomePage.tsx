@@ -103,7 +103,6 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
               return (
                 <li key={item.title} className="sales-card sales-card--scene" data-reveal style={nth(i)}>
                   <Scene name={scene} className="sales-card__scene" />
-                  <p className="sales-card__problem">{item.problem}</p>
                   <h3>{item.title}</h3>
                   <p>{item.body}</p>
                 </li>
@@ -118,7 +117,6 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
           <header className="site-section__head" data-reveal>
             <p className="site-eyebrow">{home.strengthsEyebrow}</p>
             <h2 id="strengths-title">{home.strengthsTitle}</h2>
-            <p>{home.strengthsBody}</p>
           </header>
           <ul className="strength-grid">
             {home.strengths.map((item, i) => {
@@ -130,14 +128,6 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
                   </span>
                   <h3>{item.title}</h3>
                   <p>{item.body}</p>
-                  <ul>
-                    {item.points.map((point) => (
-                      <li key={point}>
-                        <Check aria-hidden="true" />
-                        {point}
-                      </li>
-                    ))}
-                  </ul>
                 </li>
               );
             })}

@@ -2549,15 +2549,6 @@ html:has(.site) {
   display: none;
 }
 
-.sales-card__problem {
-  margin-bottom: 4px !important;
-  padding-left: 12px;
-  border-left: 3px solid color-mix(in srgb, var(--site-tomato) 55%, transparent);
-  color: #5a2a17 !important;
-  font-size: 0.95rem;
-  font-style: italic;
-}
-
 .start-steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2996,29 +2987,6 @@ html:has(.site) {
 
 .strength-card > p {
   color: var(--site-muted);
-}
-
-.strength-card ul {
-  display: grid;
-  gap: 8px;
-  margin-top: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--site-line);
-}
-
-.strength-card li {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  font-size: 0.95rem;
-}
-
-.strength-card li svg {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin-top: 3px;
-  color: var(--site-green);
 }
 
 .roadmap-grid {
