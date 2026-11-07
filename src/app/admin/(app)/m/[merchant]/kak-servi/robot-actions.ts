@@ -7,7 +7,7 @@ import { getOrderInterpreter } from "@/server/ai/order-agent";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { parseCap, requestMoreQuota, saveStoreQuotas } from "@/server/robot/quota";
-import { runTrial, trialsLeft, type TrialResult } from "@/server/robot/trial";
+import { ReaderError, runTrial, trialsLeft, type TrialResult } from "@/server/robot/trial";
 import { RobotSettingsError, saveCharacter, saveOfferRules, saveWebSwitches } from "@/server/robot/settings";
 import { trackStaffAction, trackStaffActionRejected } from "@/server/telemetry/staff";
 import { requireWaOrderWrite } from "./access";
@@ -78,16 +78,18 @@ export async function runTrialAction(slug: string, _prev: TrialState, formData: 
   const reader = getOrderInterpreter(process.env);
   if (!reader) return { error: "Pembaca model belum dinyalakan di server ini, jadi belum ada yang bisa dicoba." };
   const db = getDb();
+  let result;
   try {
-    const result = await runTrial(db, context.access.merchantId, storeId, formData.get("text"), reader);
-    trackStaffAction("studio", "robot_trial_run", context);
-    return { result, left: await trialsLeft(db, context.access.merchantId) };
+    result = await runTrial(db, context.access.merchantId, storeId, formData.get("text"), reader);
   } catch (error) {
     if (error instanceof RobotSettingsError) {
       trackStaffActionRejected("robot_trial_run", context, error.kind);
       return { error: error.message };
     }
-    // The model can fail for a moment (the try was given back); nothing of the guest-facing chat is touched.
-    return { error: "Model tidak menjawab. Coba lagi sebentar lagi." };
+    // Only a failed model call is "try again" (the try was given back); a database or migration error is the server's to show.
+    if (error instanceof ReaderError) return { error: "Model tidak menjawab. Coba lagi sebentar lagi." };
+    throw error;
   }
+  trackStaffAction("studio", "robot_trial_run", context);
+  return { result, left: await trialsLeft(db, context.access.merchantId) };
 }

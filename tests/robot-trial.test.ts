@@ -5,7 +5,7 @@ import type { Interpreter } from "@/server/robot/reading";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
-const { TRIALS_PER_DAY, chargeTrial, describeReading, runTrial, trialsLeft } = await import("@/server/robot/trial");
+const { ReaderError, TRIALS_PER_DAY, chargeTrial, describeReading, runTrial, trialsLeft } = await import("@/server/robot/trial");
 
 /* The Kak Servi test tab (ROB-04, ADR-107). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
 describe.skipIf(!testDatabaseUrl)("Kak Servi test tab against PostgreSQL", () => {
@@ -59,7 +59,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi test tab against PostgreSQL", () =>
     const broken: Interpreter = async () => {
       throw new Error("timeout");
     };
-    await expect(runTrial(db, a.merchantId, a.storeIds[0]!, "kopi", broken, NOON)).rejects.toThrow("timeout");
+    await expect(runTrial(db, a.merchantId, a.storeIds[0]!, "kopi", broken, NOON)).rejects.toBeInstanceOf(ReaderError);
     expect(await trialsLeft(db, a.merchantId, NOON)).toBe(before);
   });
 });

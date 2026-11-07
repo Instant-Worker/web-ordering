@@ -13,6 +13,9 @@ import { RobotSettingsError } from "./settings";
  * by `merchant_id`; the page and the action check `wa_order.manage` first.
  */
 
+/** The model call failed; the try was given back. */
+export class ReaderError extends Error {}
+
 export const TRIALS_PER_DAY = 50;
 export const MAX_TRIAL_TEXT = 500;
 
@@ -81,11 +84,17 @@ export async function runTrial(db: Kysely<DB>, merchantId: string, storeId: stri
   const store = await db.selectFrom("stores").select("id").where("merchant_id", "=", merchantId).where("id", "=", storeId).where("deleted_at", "is", null).executeTakeFirst();
   if (!store) throw new RobotSettingsError("Cabang tidak ditemukan.");
   if (!(await chargeTrial(db, merchantId, now))) throw new RobotSettingsError(`Batas uji coba hari ini (${TRIALS_PER_DAY} pesan) sudah tercapai. Besok bisa lagi.`);
+  let catalog: Catalog;
   try {
-    const catalog = await loadCatalog(db, merchantId, storeId);
-    return describeReading(await reader(text, { catalog, storeId }), catalog);
+    catalog = await loadCatalog(db, merchantId, storeId);
   } catch (error) {
     await refundTrial(db, merchantId, now);
     throw error;
+  }
+  try {
+    return describeReading(await reader(text, { catalog, storeId }), catalog);
+  } catch (error) {
+    await refundTrial(db, merchantId, now);
+    throw new ReaderError(error instanceof Error ? error.message.slice(0, 200) : "failed");
   }
 }
