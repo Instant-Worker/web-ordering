@@ -43,7 +43,7 @@ Nada bawaan santai sopan («Kak»); formal pilihan merchant; Inggris bila tamu m
 **Termasuk**
 
 - Menu Studio «Kak Servi» (pengaturan order WhatsApp dipindah ke sini), saklar web per cabang (bawaan mati), karakter, aturan tawaran, kuota dan hasil.
-- Tombol mengambang dan lembar chat di QR order: tambah, kurangi, jumlah, kartu menu, kartu keranjang dengan «Lanjut ke checkout», kartu tawaran, kuota habis dengan «Panggil staf».
+- Tombol mengambang dan lembar chat di QR order: tambah, kurangi, jumlah, kartu menu, kartu keranjang dengan «Lanjut ke checkout», kartu tawaran, kuota habis, dan tombol «Panggil staf» di kepala lembar chat (hanya bila tamu punya nomor meja dan saklar Studio per cabang menyala).
 - Percakapan netral kanal (kunci: kanal dan subjek). Nomor HP yang sudah dinormalkan (+62) menjadi ID tamu per merchant setelah diisi, disimpan di cookie.
 - Mesin tawaran dengan kandidat dari server dan teks tetap.
 - Tab Uji coba, pengukuran dengan pembagian acak, laporan Hasil.
@@ -68,6 +68,7 @@ Nada bawaan santai sopan («Kak»); formal pilihan merchant; Inggris bila tamu m
 | 7 Nov 2026 | Kuota tampil per store dengan konfigurasi di Studio: pemilik membagi total kuota merchant ke tiap store dan dapat mengubahnya; penambahan total lewat admin Servana (tombol «Minta tambah kuota»), swalayan bila owner mengizinkan | Owner, rancangan diasumsikan |
 | 7 Nov 2026 | Pengujian di Nostro dengan pembagian 50/50 selama masa pembuktian | Owner |
 | 7 Nov 2026 | Rekomendasi PM dipakai sebagai asumsi untuk pertanyaan yang belum dijawab: tawaran dari riwayat hanya untuk nomor terverifikasi; tombol web bawaan mati; item dengan pilihan wajib membuka lembar kustomisasi yang ada; teks tetap dulu | Owner (via koordinator), diasumsikan |
+| 7 Nov 2026 | Semua rekomendasi riset R1 sampai R8 disetujui (`kak-servi-riset-benchmark.md` bagian 7); R1 dibatasi: «Panggil staf» hanya bila ada nomor meja, karena tanpa meja staf tidak tahu ke mana harus berjalan, dan dapat dihidupkan atau dimatikan dari Studio (saklar per cabang di menu Kak Servi). Pengerjaan lewat kartu yang tertera di sana, PR kecil ke `main`; R3 ditandatangani sebelum data pertama masuk | Owner |
 
 Rincian dan alasan: ADR-107.
 
@@ -83,7 +84,7 @@ Rincian dan alasan: ADR-107.
 | ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
-| ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai | - |
+| ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai, disetujui | - |
 
 ## 7. Desain di Figcraft
 
@@ -115,7 +116,7 @@ Rincian dan alasan: ADR-107.
 | Desain (Figcraft) | Selesai | Bagian 7 |
 | Dokumen | Ada | Kartu ini, `docs/plans/2026-11-07-972-kak-servi.md` |
 
-**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. 01d (permintaan owner 7 Nov 2026, rekomendasi R1): saklar «Panggil staf» per cabang di tab Web, bawaan menyala, migrasi 0148 (`call_staff_enabled`), `isCallStaffEnabled` untuk sisi tamu (ROB-03); tombol tetap hanya tampil di meja bernomor. **Pemilik.** Engineering.
+**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. 01d (permintaan owner 7 Nov 2026, rekomendasi R1): saklar «Panggil staf» per cabang di tab Web, bawaan mati, migrasi 0148 (`call_staff_enabled`), `isCallStaffEnabled` untuk sisi tamu (ROB-03); tombol tetap hanya tampil di meja bernomor. **Pemilik.** Engineering.
 
 ### ROB-02. Percakapan netral kanal dan route web
 
@@ -195,7 +196,7 @@ Rincian dan alasan: ADR-107.
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #1002, PR dokumen |
 | Dokumen | Ada | `kak-servi-riset-benchmark.md` |
-| Desain (Figcraft) | Usulan selesai | 6 frame «ROB USULAN» (390 px, terang dan gelap) di baris paling bawah «Refactor UI Order»; ditandai USULAN sampai owner setuju. R1 («Panggil staf» tetap di kepala chat), R4 («Tawaran ini tidak pas»), R5 (baris alasan di kartu tawaran) |
+| Desain (Figcraft) | Usulan selesai | 6 frame «ROB USULAN» (390 px, terang dan gelap) di baris paling bawah «Refactor UI Order»; disetujui owner 7 Nov 2026 (ditandai USULAN di frame sampai Desain menggantinya). R1 («Panggil staf» di kepala chat hanya bila ada nomor meja dan saklar Studio menyala; perlu varian frame tanpa tombol untuk tamu tanpa meja), R4 («Tawaran ini tidak pas»), R5 (baris alasan di kartu tawaran) |
 
 **Temuan utama.** Tidak ada bukti independen bahwa asisten chat menaikkan nilai pesanan; angka 15 sampai 38 persen berasal dari vendor. Satu-satunya observasi yang metodenya terbaca: kios 13 sampai 16 persen lebih tinggi daripada kasir, kemungkinan karena tamu tidak merasa dinilai, bukan karena tawarannya. Target 20 sampai 30 persen di atas angka itu. Wawancara manusia tetap diperlukan; paket terkecil di bagian 6 dokumen riset.
 
@@ -227,4 +228,4 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | Tanggal | Perubahan |
 | --- | --- |
 | 7 Nov 2026 | PRD dibuat (ROB-00 sampai ROB-07), issue #972, ADR-107. |
-| 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 menunggu keputusan owner. |
+| 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |

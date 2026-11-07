@@ -28,9 +28,9 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     expect(await getExcludedCategoryIds(db, a.merchantId)).toEqual([]);
     for (const s of await listStoreWeb(db, a.merchantId)) expect(s.webEnabled).toBe(false);
     expect(await isWebEnabled(db, a.merchantId, a.storeIds[0]!)).toBe(false);
-    // «Panggil staf» is the other way round: on until a merchant turns it off.
-    expect(await isCallStaffEnabled(db, a.merchantId, a.storeIds[0]!)).toBe(true);
-    for (const s of await listStoreWeb(db, a.merchantId)) expect(s.callStaffEnabled).toBe(true);
+    // «Panggil staf» is off until a merchant turns it on, per the owner decision on R1.
+    expect(await isCallStaffEnabled(db, a.merchantId, a.storeIds[0]!)).toBe(false);
+    for (const s of await listStoreWeb(db, a.merchantId)) expect(s.callStaffEnabled).toBe(false);
   });
 
   it("keeps a trimmed name of 1 to 30 characters and refuses the rest", async () => {
