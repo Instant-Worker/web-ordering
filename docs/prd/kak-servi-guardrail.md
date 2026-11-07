@@ -347,8 +347,8 @@ Setiap bagian punya rencana di `docs/plans/` sebelum kode (ADR-107). PR kecil ke
 | ID | Isi | Bergantung pada |
 | --- | --- | --- |
 | ROB-09a | Dokumen ini, ADR-108 (PR ini) | Persetujuan owner |
-| ROB-09b | G1: `guard.ts`, `guard-words.ts`, teks baru tiga nada, dipasang di route web dan WhatsApp; uji unit; menutup C2 dan C3 | 09a |
-| ROB-09c | G2: rantai `if/else` niat di `conversation.ts` menjadi `Record<GuestIntent, …>` atau `switch` dengan `never` (langkah pertama); niat baru di `reading.ts`, `order-prompt.ts`, `validateReading`; `INTENT_REPLY` dan cabang `say(...)`; eval set mutlak | 09b |
+| ROB-09b | G1 dan G2 bersama (filter butuh niat dan teks yang sama): `guard.ts`, `guard-words.ts`, enam niat baru, `Record` niat di WhatsApp, teks baru tiga nada, dipasang di route web dan WhatsApp; menutup C1, C2, C3. Issue #1017, selesai di PR 09b | 09a |
+| ROB-09c | (digabung ke 09b) G2: rantai `if/else` niat di `conversation.ts` menjadi `Record<GuestIntent, …>` atau `switch` dengan `never` (langkah pertama); niat baru di `reading.ts`, `order-prompt.ts`, `validateReading`; `INTENT_REPLY` dan cabang `say(...)`; eval set mutlak | 09b |
 | ROB-09d | G3 dan G6: cermin balik disaring (C4), penghapusan isi di antrean (C5), log kategori | 09b |
 | ROB-09e | G4 dan G5: kind laju baru, model mati 15 menit, staf prioritas untuk darurat dan ancaman (C6) | 09c |
 | ROB-09f | Baris «Percobaan ditolak» di Hasil dan lapisan penangkap di tab Uji coba | 09d, ROB-06 |
