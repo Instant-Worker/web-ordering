@@ -269,7 +269,7 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
   tetap: {
     santai: (v) => `Aku tetap di tugasku: bantu pesan dari menu ${v.branch}. Tulis menu dan jumlahnya, aku catat.`,
     formal: (v) => `Kami tetap membantu pemesanan dari menu ${v.branch}. Silakan tulis menu dan jumlahnya.`,
-    english: (v) => `I stay with my job: helping you order from the ${v.branch} menu. Write the dish and the quantity and I will note it.`,
+    english: (v) => `I stay with my job: helping you order from the ${v.branch} menu. Tell me what you want and how many, and I will note it.`,
   },
   kasar: {
     santai: () => "Aku siap bantu kalau Kakak mau pesan. Kalau ada keluhan, balas *STAF* ya.",
