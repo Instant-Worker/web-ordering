@@ -86,7 +86,7 @@ export function CartOffer({ onCustomize, onShown }: { onCustomize: (menuItem: Me
   const visible = Boolean(offer && item && item.available && !inCart);
   useEffect(() => onShown(visible), [visible, onShown]);
 
-  if (added) {
+  if (added && cart.lines.some((line) => line.menuItemId === added.id)) {
     return (
       <p className="cart-offer cart-offer--done" role="status">
         {copy.offerAdded(added.name)}

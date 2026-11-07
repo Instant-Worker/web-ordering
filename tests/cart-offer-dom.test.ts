@@ -102,4 +102,13 @@ describe("the cart offer", () => {
     expect(posts).toContainEqual({ impressionId: offer.impressionId, outcome: "accepted" });
     expect(host.querySelector(".cart-offer--done")?.textContent).toBe("Roti Bakar ditambahkan ke pesananmu");
   });
+
+  it("drops the confirmation when the guest takes the dish out of the cart again", async () => {
+    await render();
+    await act(async () => seen.current!.addCartLine(line(offered)));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
+    const added = seen.current!.cart.lines.find((l) => l.menuItemId === offered.id)!;
+    await act(async () => seen.current!.updateLineQuantity(added.id, 0));
+    expect(host.querySelector(".cart-offer--done")).toBeNull();
+  });
 });

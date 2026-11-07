@@ -46,7 +46,7 @@ describe("POST suggestions route (ORD2-18b)", () => {
   it("prices the cart from the menu, not from the browser, and keeps its quantity", async () => {
     const response = await call({ placement: "cart", lines: [{ dishId: A, qty: 2, lineTotal: 1, price: 1 }, { dishId: "not-a-uuid", qty: 1 }] });
     expect((await response.json()).offer.dishId).toBe("d2");
-    expect(state.request).toMatchObject({ merchantId: "m1", storeId: "s1", source: "web", placement: "cart", limit: 1, cart: [{ dishId: A, qty: 2, lineTotal: 40000, optionIds: [] }] });
+    expect(state.request).toMatchObject({ merchantId: "m1", storeId: "s1", source: "web", placement: "cart", limit: 1, skipUpsize: true, cart: [{ dishId: A, qty: 2, lineTotal: 40000, optionIds: [] }] });
   });
 
   it("offers nothing for a cart with no dish the store sells, and falls back to takeaway when the link has no channel", async () => {

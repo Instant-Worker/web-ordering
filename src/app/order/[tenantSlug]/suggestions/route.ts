@@ -51,7 +51,8 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       const dishId = typeof line.dishId === "string" && UUID.test(line.dishId) ? line.dishId : null;
       const qty = Number.isInteger(line.qty) ? Math.min(Math.max(line.qty as number, 1), 99) : 1;
       const optionIds = Array.isArray(line.optionIds) ? line.optionIds.filter((id): id is string => typeof id === "string" && UUID.test(id)).slice(0, 40) : [];
-      return dishId && price.has(dishId) ? [{ dishId, qty, lineTotal: price.get(dishId)! * qty, optionIds }] : [];
+      return dishId && price.has(dishId) ? [{ dishId, qty, // Menu price times quantity: the price of chosen options is not counted, so a minimum-cart rule may fire a little late.
+        lineTotal: price.get(dishId)! * qty, optionIds }] : [];
     });
     if (!cart.length) return NextResponse.json({ offer: null });
     const [offer] = await getRecommendations(crm, {
@@ -62,6 +63,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       catalog,
       cart,
       limit: 1,
+      skipUpsize: true,
     });
     return NextResponse.json({ offer: offer ?? null });
   } catch (error) {
