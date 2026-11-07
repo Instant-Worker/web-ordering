@@ -1,0 +1,205 @@
+# PRD Kak Servi: asisten AI order di QR order dan WhatsApp
+
+*Diperbarui 7 November 2026. Pemilik dokumen: PM ordering. Dokumen ini dibaca dan diperbarui oleh manusia dan agent; ikuti bagian "Cara memperbarui". Keputusan teknis: ADR-107 di `docs/DECISIONS.md`. Issue: #972.*
+
+## 1. Ringkasan
+
+Kak Servi adalah pelayan digital yang ramah. Chat AI order WhatsApp yang sudah ada (ADR-090) juga tampil di halaman QR order sebagai tombol mengambang kanan bawah yang membuka chat mirip WhatsApp. Di web, chat hanya untuk menambah, mengurangi, dan menentukan jumlah item; konfirmasi pesanan dan pembayaran terjadi di halaman checkout yang sudah ada. Nilai utamanya adalah tawaran tambahan yang pas (upselling dan cross-selling) sesuai kebiasaan tamu, tanpa membuat tamu merasa didesak. Nama kerja «Servana Robot» diganti Kak Servi atas persetujuan owner pada 7 Nov 2026; kata «robot» tidak tampil di layar tamu.
+
+Merchant mengatur semuanya di satu menu Studio «Kak Servi»: saklar WhatsApp dan web, karakter, aturan tawaran, kuota dan hasil, serta tab Uji coba untuk mengetes dengan tamu uji.
+
+## 2. Tujuan dan hasil yang diukur
+
+**Target uji: nilai per pesanan naik 20 sampai 30 persen** (arahan owner 7 Nov 2026). Ini target uji, bukan janji ke merchant. Riset menemukan bahwa angka 15 sampai 30 persen di internet adalah klaim vendor; satu-satunya studi lapangan acak yang ditemukan (kios versus kasir) menunjukkan pesan tanpa orang yang bertanya menjual lebih sedikit. Karena itu angka hanya dikatakan bila terukur.
+
+| Metrik | Cara ukur |
+| --- | --- |
+| Nilai per pesanan (utama) | Pembagian acak per sesi web atau per nomor WhatsApp: pembanding, inti, penuh; dihitung sesuai pembagian awal |
+| Konversi keranjang ke pesanan | Pengaman: turun lebih dari 2 poin menghentikan uji |
+| Laba kotor per pesanan | Resep dan HPP Fase 1 |
+| Tawaran diterima per jenis tawaran | Log tawaran (apa, mengapa, ditampilkan, diterima, nilai tambah) |
+| Keluhan, serah-terima ke staf, BERHENTI | Tabel percakapan dan CRM |
+
+Perkiraan awal (asumsi, nilai pesanan dasar Rp50.000): delapan cara upsell ditumpuk memberi sekitar 12 persen (hati-hati), 20 persen (dasar), 29 persen (optimis). Semua angka asumsi diganti angka kelompok pembanding Nostro pada 1 sampai 2 minggu pertama setelah live.
+
+## 3. Persona
+
+Persona berasal dari hipotesis PM ordering (bukan wawancara sungguhan; panduan wawancara 5 tamu dan 3 pemilik/staf ada di `/mnt/project-files/servana-robot/persona-wawancara.md` dan perlu dijalankan sebelum nada dan batas tawaran dikunci).
+
+| Persona | Kebutuhan |
+| --- | --- |
+| Pemilik kafe | Tambahan penjualan tanpa merusak citra; kontrol: matikan tawaran, pilih menu yang boleh ditawarkan, lihat hasilnya |
+| Kasir | Serah-terima ke staf cepat dan jelas bila robot salah |
+| Tamu hemat | Tawaran murah, paket hemat |
+| Tamu buru-buru | Pesan ulang yang biasa, tanpa basa-basi |
+| Rombongan | Bantuan porsi untuk banyak orang; alergi dialihkan ke staf |
+| Turis | Bahasa Inggris, rekomendasi menu khas |
+| Senior non-teknis | Kalimat sederhana, tombol besar |
+
+Nada bawaan santai sopan («Kak»); formal pilihan merchant; Inggris bila tamu menulis Inggris. Sapaan selalu memperkenalkan diri sebagai asisten AI.
+
+## 4. Ruang lingkup
+
+**Termasuk**
+
+- Menu Studio «Kak Servi» (pengaturan order WhatsApp dipindah ke sini), saklar web per cabang (bawaan mati), karakter, aturan tawaran, kuota dan hasil.
+- Tombol mengambang dan lembar chat di QR order: tambah, kurangi, jumlah, kartu menu, kartu keranjang dengan «Lanjut ke checkout», kartu tawaran, kuota habis dengan «Panggil staf».
+- Percakapan netral kanal (kunci: kanal dan subjek). Nomor HP yang sudah dinormalkan (+62) menjadi ID tamu per merchant setelah diisi, disimpan di cookie.
+- Mesin tawaran dengan kandidat dari server dan teks tetap.
+- Tab Uji coba, pengukuran dengan pembagian acak, laporan Hasil.
+
+**Tidak termasuk**
+
+- Pembayaran atau konfirmasi pesanan di dalam chat web (dibatalkan; checkout yang sudah ada).
+- Pembayaran online di WhatsApp: tetap bayar di kasir sampai gateway disetujui.
+- Kalimat tawaran bebas dari model (hanya ROB-07, setelah evaluasi dan persetujuan owner).
+- Tawaran dari riwayat tamu yang belum terverifikasi OTP.
+
+## 5. Keputusan yang berlaku
+
+| Tanggal | Keputusan | Dari |
+| --- | --- | --- |
+| 7 Nov 2026 | Nama Kak Servi; ilustrasi asisten perempuan rambut panjang (opsi A) sebagai bawaan; merchant dapat mengganti nama dan avatar, label «asisten AI» tetap | Owner |
+| 7 Nov 2026 | Satu menu Studio «Kak Servi» memuat pengaturan order WhatsApp; ada tab Uji coba | Owner |
+| 7 Nov 2026 | Chat web hanya untuk item dan jumlah; konfirmasi dan pembayaran di halaman checkout yang sudah ada | Owner |
+| 7 Nov 2026 | Nomor HP yang diisi tamu disimpan di cookie dan menjadi ID tamu bagi CRM dan pihak ketiga | Owner |
+| 7 Nov 2026 | Target 30 persen diukur pada nilai per pesanan; belum live, jadi angka memakai asumsi | Owner |
+| 7 Nov 2026 | Pengujian di Nostro dengan pembagian 50/50 selama masa pembuktian | Owner |
+| 7 Nov 2026 | Rekomendasi PM dipakai sebagai asumsi untuk pertanyaan yang belum dijawab: kuota 5.000 bersama WhatsApp dan web; tawaran dari riwayat hanya untuk nomor terverifikasi; tombol web bawaan mati; item dengan pilihan wajib membuka lembar kustomisasi yang ada; teks tetap dulu | Owner (via koordinator), diasumsikan |
+
+Rincian dan alasan: ADR-107.
+
+## 6. Matriks progres per fitur
+
+| ID | Fitur | Status | Kode | Unit test | E2E | QA manual | Desain | Prod |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ROB-00 | Dokumen: PRD, ROADMAP, ADR-107 | Berjalan | Selesai | - | - | - | Selesai | - |
+| ROB-01 | Menu Studio «Kak Servi» dan pengaturan | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-02 | Percakapan netral kanal dan route web | Belum | Belum | Belum | Belum | Belum | - | Belum |
+| ROB-03 | Tombol mengambang dan lembar chat di QR order | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-04 | Tab Uji coba di Studio | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
+
+## 7. Desain di Figcraft
+
+20 frame berawalan «ROB» di baris paling bawah file «Refactor UI Order»: ikon dan ilustrasi (rambut panjang bawaan; berhijab; cepol dengan headset; terang dan gelap), tombol mengambang (dengan dan tanpa label «Tanya Kak Servi»), lembar chat 390 px (sapaan, percakapan dengan kartu menu +/-, ringkasan keranjang, kartu tawaran, kuota habis), tiga cara menutup chat (tombol ×, geser ke bawah, tombol Kembali; transisi 280 ms, reduced motion memudar 120 ms), dan menu Studio «Kak Servi» (tab WhatsApp, Web, Karakter, Aturan tawaran, Kuota dan hasil, Uji coba; HP untuk Karakter dan Uji coba). Tautan hanya-lihat: `{{FIG:Kak Servi}}` (penanda; nilainya diisi dari `/mnt/project-files/servana-design/figcraft-tautan.md` setelah desainer menambahkan bagian «Kak Servi»). SVG ilustrasi: `/mnt/project-files/servana-design/kak-servi/`. Semua angka, nama menu, dan teks tawaran di desain adalah contoh.
+
+## 8. Rincian per fitur
+
+### ROB-00. Dokumen
+
+**Tujuan.** PRD ini, baris di `docs/prd/README.md`, butir di `docs/ROADMAP.md`, dan ADR-107, supaya setiap bagian kode merujuk satu sumber. Issue #972.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #972, PR dokumen |
+| Progres kode | Selesai | Dokumen saja |
+| Desain (Figcraft) | Selesai | Bagian 7 |
+| Dokumen | Ada | Kartu ini, ADR-107 |
+
+**Pemilik.** PM ordering.
+
+### ROB-01. Menu Studio «Kak Servi»
+
+**Tujuan.** Satu menu untuk semua pengaturan: tab WhatsApp (pengaturan order WhatsApp yang sudah ada dipindah, alamat lama diarahkan), Web (saklar per cabang, bawaan mati), Karakter (nama tampilan, avatar, nada), Aturan tawaran (tingkat: mati, halus, aktif; kategori yang tidak boleh ditawarkan; aturan pasangan menu; paket hemat; izin promo mengikuti izin CRM), Kuota dan hasil. Tidak mengubah perilaku WhatsApp. Migrasi baru untuk pengaturan (dari 0145; cek `origin/main` dan PR terbuka saat mulai). Izin `wa_order.manage` dipakai dulu.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | - |
+| Desain (Figcraft) | Selesai | Bagian 7 |
+| Dokumen | Ada | Kartu ini |
+
+**Langkah berikutnya.** Rencana di `docs/plans/` lalu PR kecil ke `main`. **Pemilik.** Engineering.
+
+### ROB-02. Percakapan netral kanal dan route web
+
+**Tujuan.** Kunci percakapan dan draf menjadi (kanal, subjek). Route handler server untuk web; model dan kunci tidak ke browser. Nomor HP yang diisi tamu disimpan di cookie; tanpa OTP, nomor hanya menautkan pesanan ke CRM dan mengisi otomatis. Batas per sesi (30 pesan model, asumsi) dan per IP. Risiko jalur uang dan data: rencana wajib.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | - |
+| Dokumen | Ada | Kartu ini, ADR-107 |
+
+**Pemilik.** Engineering.
+
+### ROB-03. Tombol mengambang dan lembar chat di QR order
+
+**Tujuan.** Sesuai bagian 7. Tombol 56 px di atas bilah keranjang dengan safe area. Chat hanya tambah, kurangi, jumlah; item dengan pilihan wajib membuka lembar kustomisasi yang ada; «Lanjut ke checkout» membuka halaman checkout. Aksesibilitas: nama untuk semua kontrol, fokus terjaga di lembar, `aria-live` untuk balasan, reduced motion, kontras. Kuota habis: lembar tetap bisa dipakai tanpa model.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | - |
+| Desain (Figcraft) | Selesai | Bagian 7 |
+
+**Pemilik.** Engineering.
+
+### ROB-04. Tab Uji coba
+
+**Tujuan.** Chat simulasi per cabang dan kanal dengan menu dan model sungguhan; panel hasil bacaan model, kandidat tawaran dan alasannya, token dan biaya per pesan; tanpa pesanan secara bawaan; «Buat pesanan uji» memakai mekanisme pesanan uji (ADR-058, ADR-079); kirim ke nomor uji untuk WhatsApp. Pemakaian dihitung terpisah, batas 50 pesan per hari per merchant (asumsi).
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | - |
+| Desain (Figcraft) | Selesai | Bagian 7 |
+
+**Pemilik.** Engineering.
+
+### ROB-05. Mesin tawaran v1
+
+**Tujuan.** Server menyusun kandidat; model memilih di antaranya; teks dari templat tetap per nada. Delapan cara: pelengkap setelah menu utama; «sering dipesan bareng» dari data toko; paket hemat buatan merchant; naik ukuran atau tingkat; pendorong ambang (hadiah diatur merchant); tanya jumlah orang; menu favorit dan «coba menu baru» untuk nomor terverifikasi; konteks waktu dan jenis pesanan. Aturan keras di ADR-107. Tiap cara punya saklar sendiri dan log sendiri.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | - |
+| Desain (Figcraft) | Selesai | Bagian 7 |
+
+**Pemilik.** Engineering.
+
+### ROB-06. Pengukuran dan laporan Hasil
+
+**Tujuan.** Pembagian acak ditetapkan sekali per sesi web atau per nomor WhatsApp, sebelum tamu bisa membuka chat; tiga kelompok: pembanding, inti (cara 1, 2, 8), penuh. Laporan Hasil di Studio: kenaikan nilai per pesanan dengan rentang 95 persen, tingkat diterima per cara, metrik pengaman. Cara yang tidak terbukti dimatikan. Nostro 50/50 selama masa pembuktian, lalu 10 persen pembanding tetap. Sebelum itu, analisis hanya-baca pesanan lunas Nostro bila owner memberi datanya. Ukuran sampel (daya 80 persen, kesalahan 5 persen, simpangan baku 0,8 kali rata-rata): kenaikan 20 persen sekitar 250 pesanan per kelompok, kenaikan 10 persen sekitar 1.000.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | - |
+| Desain (Figcraft) | Selesai | Bagian 7 |
+
+**Pemilik.** Engineering; PM ordering untuk membaca hasil.
+
+### ROB-07. Kalimat tawaran ditulis model
+
+**Tujuan.** Satu kalimat (maksimal 140 karakter) hanya dari kandidat server, divalidasi, jatuh ke templat bila gagal. Hanya setelah evaluasi dan persetujuan owner; mengubah ADR-090 lebih jauh.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Menunggu hasil ROB-06 dan persetujuan owner |
+
+**Pemilik.** Engineering; owner memutuskan.
+
+## 9. Risiko dan pertanyaan terbuka
+
+- **Biaya.** Perkiraan sekitar Rp18 per panggilan model tanpa prompt caching (asumsi: 9.700 token masuk dan 230 keluar, harga resmi Haiku 5.5, kurs Rp16.500). Sesi 3, 6, 10 item sekitar Rp54, Rp90, Rp125. Kenari menagih lewat langganan, jadi biaya nyata mungkin berbeda.
+- **Rasa dipaksa jualan.** Batas dua tawaran, berhenti setelah «tidak», tombol «Tidak, terima kasih» sama besar; diukur lewat keluhan dan konversi.
+- **Nama.** Cek merek DJKI manual oleh owner dan bentrok dengan «ServAI» (AWS Marketplace); cadangan «Pramu». Nama induk Servana masih dibahas.
+- **Privasi (UU PDP).** Nomor tanpa OTP tidak membuka riwayat; kalimat persetujuan dan «Bukan saya»; pihak ketiga menerima ID turunan.
+- **Gateway.** Pembayaran online paused; web memakai checkout yang sudah ada.
+- **Persona belum tervalidasi.** Wawancara nyata belum dijalankan.
+- **Pertanyaan terbuka.** Kuota bersama atau terpisah (diasumsikan bersama); merchant boleh mengganti avatar (diasumsikan boleh); cek merek.
+
+## Cara memperbarui
+
+1. Saat memulai sebuah bagian: ubah «Status keseluruhan» menjadi Berjalan dan isi nomor issue dan PR.
+2. Saat PR dibuka, merge, QA selesai, atau deploy: perbarui sel yang sesuai dan baris yang sama di `docs/ROADMAP.md`.
+3. Saat desain berubah: perbarui bagian 7.
+4. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
+5. Tambahkan satu baris di «Riwayat perubahan».
+
+Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
+
+## Riwayat perubahan
+
+| Tanggal | Perubahan |
+| --- | --- |
+| 7 Nov 2026 | PRD dibuat (ROB-00 sampai ROB-07), issue #972, ADR-107. |
