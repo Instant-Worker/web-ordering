@@ -110,4 +110,49 @@ describe("the menu's recommendation row", () => {
     await wait();
     expect(heading()).toBe("Rekomendasi");
   });
+
+  it("reports a dish of the row as accepted when it goes into the cart, and keeps the id in the tab for the order", async () => {
+    await act(async () => seen.current!.addCartLine(line(coffee)));
+    await wait();
+    posts.length = 0;
+    await act(async () => seen.current!.addCartLine(line(bread)));
+    await wait();
+    expect(posts).toContainEqual({ impressionId: "i1", outcome: "accepted" });
+    expect(posts.filter((post) => post.outcome === "accepted")).toHaveLength(1);
+    expect(JSON.parse(window.sessionStorage.getItem("servana.nostro-cafe.offer.accepted")!)).toEqual(["i1"]);
+  });
+
+  it("counts a dish as shown once per visit: a changed quantity asks again with the dishes already counted", async () => {
+    await act(async () => seen.current!.addCartLine(line(coffee)));
+    await wait();
+    expect(posts[0].counted).toEqual([]);
+    expect(JSON.parse(window.sessionStorage.getItem("servana.nostro-cafe.offer.picked")!)).toEqual(["dish-roti:i1", "dish-habis:i2"]);
+    // The server counts nothing new and answers without an id; the row keeps the first impression's id.
+    reply = { offers: [{ impressionId: null, recoSource: "pairing", dishId: bread.id }] };
+    const id = seen.current!.cart.lines[0].id;
+    await act(async () => seen.current!.updateLineQuantity(id, 2));
+    await wait();
+    expect(posts[1]).toMatchObject({ placement: "dish", lines: [{ dishId: "dish-coffee", qty: 2 }], counted: ["dish-roti", "dish-habis"] });
+    expect(names()).toEqual(["Roti Bakar"]);
+    posts.length = 0;
+    await act(async () => seen.current!.addCartLine(line(bread)));
+    await wait();
+    expect(posts).toContainEqual({ impressionId: "i1", outcome: "accepted" });
+  });
+
+  it("does not report a dish that is not in the row, nor the same impression twice", async () => {
+    await act(async () => seen.current!.addCartLine(line(coffee)));
+    await wait();
+    posts.length = 0;
+    await act(async () => seen.current!.addCartLine(line(featuredDish)));
+    await wait();
+    expect(posts.filter((post) => post.outcome === "accepted")).toEqual([]);
+    await act(async () => seen.current!.addCartLine(line(bread)));
+    await wait();
+    const id = seen.current!.cart.lines.find((l) => l.menuItemId === bread.id)!.id;
+    await act(async () => seen.current!.updateLineQuantity(id, 0));
+    await act(async () => seen.current!.addCartLine(line(bread)));
+    await wait();
+    expect(posts.filter((post) => post.outcome === "accepted")).toHaveLength(1);
+  });
 });

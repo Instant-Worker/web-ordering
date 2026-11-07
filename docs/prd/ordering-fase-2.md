@@ -825,7 +825,8 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | 18a | Halaman «Rekomendasi (tampil di menu tamu)» di Studio: tombol «Isi dari yang paling laris» (penjualan 30 hari), petunjuk ke Saran tambahan | Selesai (#1027) |
 | 18b | Tawaran cross-sell/upsell di keranjang (mesin `getRecommendations` dipasang ke halaman tamu, tayangan dan hasil dicatat); atribusi «dibeli» ke pesanan juga untuk tamu tanpa nomor | Selesai (#1030, #1032); indeks `source_order_id` di #1040; belum: kirim `channel` keranjang, tawaran di checkout |
 | 18c | Kartu «Hasil rekomendasi dan tawaran» di Saran tambahan: tampil, ditambah, dibeli, tambahan omzet, per sumber, 7/30/90 hari | Selesai (#1038); blok pembanding holdout menunggu sumber data (ADR-107) |
-| 18a-2 | Baris di menu tamu mengikuti keranjang: «Cocok dengan pesananmu» dengan pilihan server (maks. 6) dan lencana alasan; kosong atau gagal kembali ke unggulan. Studio: pratinjau 6 menu terlaris dengan «Pakai daftar ini» sebelum mengganti daftar. Keranjang mengirim `channel` ke rute saran | Di PR |
+| 18a-2 | Baris di menu tamu mengikuti keranjang: «Cocok dengan pesananmu» dengan pilihan server (maks. 6) dan lencana alasan; kosong atau gagal kembali ke unggulan. Studio: pratinjau 6 menu terlaris dengan «Pakai daftar ini» sebelum mengganti daftar. Keranjang mengirim `channel` ke rute saran | Selesai (#1047) |
+| 18a-3 | Baris «Cocok dengan pesananmu» melapor hasil: `accepted` saat menu dari baris masuk keranjang, id tayangan di memori tab (dikreditkan ke pesanan); tayangan dicatat sekali per kunjungan per menu; saran ditanyakan lagi saat kuantitas berubah (aturan `min_cart_total`) tanpa tayangan baru. Issue #1050 | Di PR |
 
 **Temuan.** Mesin tawaran dan halaman Saran tambahan sudah ada, tetapi halaman tamu belum memanggilnya, sehingga angka performa kosong. Baris «Rekomendasi» di menu tamu memakai daftar unggulan manual (`featured_dishes`, maksimal 12 per cabang).
 
@@ -846,6 +847,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 7 Nov 2026 | ORD2-18: irisan 18a-3 (baris «Cocok dengan pesananmu» melaporkan hasil, issue #1050) di PR. |
 | 7 Nov 2026 | Kartu baru ORD2-18: menu rekomendasi dan upselling, issue #1026; irisan 18a di PR. |
 | 6 Nov 2026 | ORD2-17: irisan 17a (PR #959) dan 17b (PR #960) merged; struk pindah ke 17c (Counter); 17d manual, belum. |
 | 6 Nov 2026 | Kartu baru ORD2-17: logo Servana «Lengkung»; irisan 17a (Studio, favicon, manifest, situs) di PR, issue #958. |
