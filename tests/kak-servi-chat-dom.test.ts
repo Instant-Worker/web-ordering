@@ -216,7 +216,7 @@ describe("Kak Servi chat", () => {
     await click(host.querySelector(".item-sheet__footer .primary-button"));
   };
 
-  it("shows «Panggil staf» only at a table with table service on, and sends the waiter call", async () => {
+  it("shows «Panggil staf» only at a table whose call-waiter switch is on, and sends the waiter call", async () => {
     await render(true);
     await click(fab());
     expect(host.querySelector(".kak-servi__staff")).toBeNull();
@@ -229,6 +229,13 @@ describe("Kak Servi chat", () => {
       calls.push(String(init?.body));
       return new Response(JSON.stringify({ request: { requestedAt: "2026-11-07T00:00:00Z" } }), { status: 200 });
     }));
+    // The branch's call-waiter switch is off: a table alone does not show the button.
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: false, requestBill: true, openBill: false } } });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
     await render(true, { entry: tableEntry });
     await click(fab());
     await click(host.querySelector(".kak-servi__staff"));

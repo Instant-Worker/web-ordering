@@ -54,8 +54,8 @@ export function KakServiButton({ onOpenInMenu }: { onOpenInMenu?: (item: MenuIte
 function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
   const { tenant, menu, cart, copy, entry } = useOrder();
   const text = copy.kakServi;
-  // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026).
-  const canCallStaff = Boolean(entry.table && entry.tableService);
+  // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026), and only where the branch's call-waiter switch is on.
+  const canCallStaff = Boolean(entry.table && entry.tableService?.callWaiter);
   const router = useMotionRouter();
   const { closing, close } = useExit(onClose, motionDuration.base);
   const [messages, setMessages] = useState<Message[]>([{ id: 0, from: "kak", text: text.greeting }]);
@@ -125,7 +125,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
       ...(offer ? [{ id: current.length + 1, from: "kak" as const, text: text.offerIntro, offer }] : []),
     ]);
     if (offer) {
-      setOffers({ ...offers, shown: offers.shown + 1 });
+      setOffers((current) => ({ ...current, shown: current.shown + 1 }));
       track("order.kak_servi_offer", { way: offer.way, dish_id: offer.dish.id, action: "shown" });
     }
   }

@@ -6,7 +6,7 @@ export const OFFERS_PER_CONVERSATION = 2;
 
 export type ChatOfferWay = "complement" | "together";
 
-/** What the chat remembers about offers: how many it showed, ways the guest marked "tidak pas", and a plain "tidak". */
+/** Until the ROB-05 engine adds more ways, `complement` is the only way offered, so "tidak pas" in effect stops all offers. What the chat remembers about offers: how many it showed, ways the guest marked "tidak pas", and a plain "tidak". */
 export interface OfferState {
   shown: number;
   stopped: boolean;
