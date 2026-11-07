@@ -74,13 +74,13 @@ describe("deploy build arguments", () => {
 
   it("builds the production defaults, including the browser's telemetry keys, into docker build", () => {
     // The real default lists from scripts/build-args.sh, through the same resolver the deploy runs.
-    const required = ["STORAGE_S3_ENDPOINT=e", "STORAGE_S3_BUCKET=b", "STORAGE_PUBLIC_BASE_URL=u", "NEXT_PUBLIC_SENTRY_DSN=d", "NEXT_PUBLIC_SENTRY_ENVIRONMENT=production", "STORAGE_S3_REGION=r"];
+    const required = ["STORAGE_S3_ENDPOINT=e", "STORAGE_S3_BUCKET=b", "STORAGE_PUBLIC_BASE_URL=u", "NEXT_PUBLIC_SENTRY_DSN=d", "NEXT_PUBLIC_SENTRY_ENVIRONMENT=production", "STORAGE_S3_REGION=r", "SITE_URL=https://servana.test"];
     const defaults = (env: string[]) =>
       resolveWith('resolve_build_args "$DEFAULT_BUILD_ARG_KEYS" "$DEFAULT_OPTIONAL_BUILD_ARG_KEYS"', env);
 
     const withPostHog = defaults([...required, "NEXT_PUBLIC_POSTHOG_KEY=phc_x", "NEXT_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com", "SENTRY_AUTH_TOKEN=t"]);
     expect(withPostHog.status).toBe(0);
-    for (const arg of ["NEXT_PUBLIC_SENTRY_DSN=d", "NEXT_PUBLIC_POSTHOG_KEY=phc_x", "NEXT_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com", "SENTRY_AUTH_TOKEN=t"]) {
+    for (const arg of ["NEXT_PUBLIC_SENTRY_DSN=d", "NEXT_PUBLIC_POSTHOG_KEY=phc_x", "NEXT_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com", "SENTRY_AUTH_TOKEN=t", "SITE_URL=https://servana.test"]) {
       expect(withPostHog.lines).toContain(arg);
     }
 

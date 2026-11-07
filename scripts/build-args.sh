@@ -4,12 +4,14 @@
 
 # The keys the production deploy passes to `docker build` unless BUILD_ARG_KEYS / OPTIONAL_BUILD_ARG_KEYS
 # override them. Required: next.config.ts allowlists the photo host from STORAGE_*, and the Sentry DSN
-# and environment are inlined into browser code. Optional (passed only when the container has a value):
+# and environment are inlined into browser code. SITE_URL is required too: the canonical link, og:image
+# and sitemap.xml are decided when the page is built, so a container-only value bakes localhost:3000 into
+# every shared link and leaves the sitemap empty. Optional (passed only when the container has a value):
 # SENTRY_AUTH_TOKEN only uploads source maps and reaches the builder stage only, never the runner
 # image (Dockerfile); NEXT_PUBLIC_POSTHOG_KEY/HOST are inlined into browser code at build time
 # (src/lib/telemetry/config.ts), so a value set only on the container never reaches guests' phones,
 # and without a key the browser never starts PostHog (docs/TELEMETRY.md).
-DEFAULT_BUILD_ARG_KEYS=STORAGE_S3_ENDPOINT,STORAGE_S3_BUCKET,STORAGE_PUBLIC_BASE_URL,NEXT_PUBLIC_SENTRY_DSN,NEXT_PUBLIC_SENTRY_ENVIRONMENT,STORAGE_S3_REGION
+DEFAULT_BUILD_ARG_KEYS=STORAGE_S3_ENDPOINT,STORAGE_S3_BUCKET,STORAGE_PUBLIC_BASE_URL,NEXT_PUBLIC_SENTRY_DSN,NEXT_PUBLIC_SENTRY_ENVIRONMENT,STORAGE_S3_REGION,SITE_URL
 DEFAULT_OPTIONAL_BUILD_ARG_KEYS=SENTRY_AUTH_TOKEN,NEXT_PUBLIC_POSTHOG_KEY,NEXT_PUBLIC_POSTHOG_HOST
 
 running_container() { docker ps -q --filter "name=${CONTAINER_FILTER}-" | head -1; }
