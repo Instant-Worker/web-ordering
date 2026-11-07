@@ -1,0 +1,205 @@
+// @vitest-environment happy-dom
+import { act, createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MenuItem, ModifierGroup, OrderEntry } from "@/types/ordering";
+
+vi.mock("next/image", () => ({
+  default: (props: Record<string, unknown>) =>
+    createElement("img", Object.fromEntries(Object.entries(props).filter(([key]) => !["fill", "priority", "unoptimized"].includes(key)))),
+}));
+const push = vi.fn();
+vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push, back: () => undefined }) }));
+
+const { MenuExperience } = await import("@/components/ordering/MenuExperience");
+const { OrderProvider } = await import("@/components/ordering/OrderProvider");
+const { nostroFixtureMenu } = await import("@/lib/catalog/fixture");
+const { sampleMatches } = await import("@/lib/ordering/kak-servi-sample");
+const { getTenantBySlug } = await import("@/lib/tenancy/config");
+
+/* ROB-03: Kak Servi's button and chat sheet add to the one cart and hand checkout to the existing page. */
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const level: ModifierGroup = {
+  id: "level", name: "Level", helperText: "", minSelections: 1, maxSelections: 1,
+  modifierOptions: [{ id: "l1", name: "Level 1", priceDeltaRupiah: 0 }],
+};
+const base = nostroFixtureMenu.menuItems.find((item) => item.available)!;
+const plain: MenuItem = { ...base, id: "plain", name: "Es Teh Manis", priceRupiah: 8000, modifierGroups: [], hasDishPhoto: false, promo: undefined };
+const picky: MenuItem = { ...base, id: "picky", name: "Mie Pedas", priceRupiah: 20000, modifierGroups: [level], hasDishPhoto: false, promo: undefined };
+const gone: MenuItem = { ...plain, id: "gone", name: "Es Teh Habis", available: false };
+const size: ModifierGroup = {
+  id: "size", name: "Ukuran", helperText: "", minSelections: 1, maxSelections: 1,
+  modifierOptions: [{ id: "reg", name: "Reguler", priceDeltaRupiah: 0, isDefault: true }, { id: "big", name: "Besar", priceDeltaRupiah: 5000 }],
+};
+const sized: MenuItem = { ...base, id: "sized", name: "Kopi Susu", priceRupiah: 18000, modifierGroups: [size], hasDishPhoto: false, promo: undefined };
+// Four levels deep: past what the chat shows, so its card sends the guest to the menu.
+const deepGroups = (): ModifierGroup[] => {
+  let groups: ModifierGroup[] = [{ id: "g4", name: "Es", helperText: "", minSelections: 1, maxSelections: 1, modifierOptions: [{ id: "o4", name: "Less ice", priceDeltaRupiah: 0 }] }];
+  for (const level of [3, 2, 1]) groups = [{ id: `g${level}`, name: `G${level}`, helperText: "", minSelections: 1, maxSelections: 1, modifierOptions: [{ id: `o${level}`, name: `O${level}`, priceDeltaRupiah: 0, modifierGroups: groups }] }];
+  return groups;
+};
+const deep: MenuItem = { ...base, id: "deep", name: "Paket Komplit", priceRupiah: 40000, modifierGroups: deepGroups(), hasDishPhoto: false, promo: undefined };
+const menu = { ...nostroFixtureMenu, menuItems: [plain, picky, gone, sized, deep], featuredMenuItemIds: ["plain"] };
+const entry: OrderEntry = { storeId: "store-1", storeCode: "TBT", table: null };
+const tenant = getTenantBySlug("nostro-cafe")!;
+
+describe("Kak Servi avatar", () => {
+  it.each(["terang", "gelap"])("%s carries no metadata, script or external reference", (name) => {
+    expect(readFileSync(`public/brand/kak-servi-${name}.svg`, "utf8")).not.toMatch(/c2pa|<metadata|<script|<image|href=|onload|<!--/i);
+  });
+});
+
+describe("sample matches", () => {
+  it("finds available dishes by a shared word and never a sold-out one", () => {
+    expect(sampleMatches(menu, "mau es teh dong").map((item) => item.id)).toEqual(["plain"]);
+    expect(sampleMatches(menu, "ab")).toEqual([]);
+  });
+});
+
+describe("Kak Servi chat", () => {
+  let root: Root;
+  let host: HTMLElement;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    push.mockClear();
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function render(kakServi: boolean) {
+    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
+    await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean }) => ReactNode, { kakServi }))));
+  }
+  const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+  const fab = () => host.querySelector<HTMLButtonElement>(".kak-servi-fab");
+  const type = async (value: string) => {
+    const field = host.querySelector<HTMLInputElement>(".kak-servi__form input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => void host.querySelector(".kak-servi__form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  };
+
+  it("draws no button while the switch is off", async () => {
+    await render(false);
+    expect(fab()).toBeNull();
+  });
+
+  it("opens from the button, names its controls, and gives focus back when it closes", async () => {
+    await render(true);
+    fab()!.focus();
+    await click(fab());
+    const dialog = host.querySelector("[role=dialog].kak-servi")!;
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(dialog.textContent).toContain("Asisten AI");
+    expect(host.querySelector("[role=log]")?.getAttribute("aria-live")).toBe("polite");
+    expect(host.querySelector(".kak-servi__form input")?.getAttribute("aria-label")).toBe("Ketik nama menu");
+    expect(document.body.style.overflow).toBe("hidden");
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    expect(document.body.style.overflow).toBe("");
+    expect(host.querySelector(".kak-servi")).toBeNull();
+    expect(document.activeElement).toBe(fab());
+  });
+
+  it("adds and removes a plain dish through the shared cart, and says so when nothing matches", async () => {
+    await render(true);
+    await click(fab());
+    await type("es teh");
+    const card = host.querySelector(".kak-servi__dish")!;
+    expect(card.textContent).toContain("Es Teh Manis");
+    await click(card.querySelector("button"));
+    expect(host.querySelector(".kak-servi__cart")?.textContent).toContain("1 item");
+    // A second tap right after "Tambah" is dropped on purpose (#376), so let a second pass first.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
+    await click([...card.querySelectorAll("button")].at(-1)!);
+    expect(host.querySelector(".kak-servi__cart")?.textContent).toContain("2 item");
+    await type("zzzzz");
+    expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("belum saya temukan");
+  });
+
+  it("opens the item sheet for a dish with required choices and adds nothing yet", async () => {
+    await render(true);
+    await click(fab());
+    await type("mie");
+    await click(host.querySelector(".kak-servi__dish button"));
+    expect(host.querySelector(".item-sheet[role=dialog]")).not.toBeNull();
+    expect(host.querySelector(".kak-servi")?.getAttribute("aria-hidden")).toBe("true");
+    expect(host.querySelector(".kak-servi__cart")?.textContent).toContain("Keranjang masih kosong");
+  });
+
+  it("keeps checkout disabled on an empty cart and sends to the existing checkout page otherwise", async () => {
+    await render(true);
+    await click(fab());
+    const checkout = () => host.querySelector<HTMLButtonElement>(".kak-servi__cart .primary-button")!;
+    expect(checkout().disabled).toBe(true);
+    await click(host.querySelector(".kak-servi__chips button"));
+    await click(host.querySelector(".kak-servi__dish button"));
+    await click(checkout());
+    expect(push).toHaveBeenCalledWith(`/order/${tenant.slug}/checkout`);
+  });
+  it("tells a dish with required choices from a plain one: 'mulai dari' only when the price can rise, and the right hint", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    expect(host.querySelector(".kak-servi__dish")?.textContent).toContain("mulai dari Rp18.000");
+    expect(host.querySelector(".kak-servi__dish")?.textContent).toContain("Perlu pilihan dulu");
+    await type("mie");
+    expect(host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish")?.textContent).not.toContain("mulai dari");
+    await type("es teh");
+    expect(host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish")?.textContent).not.toContain("Perlu pilihan dulu");
+  });
+
+  it("writes the choices back into the chat after Tambah, and 'Ubah' reopens the same line", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    await click(host.querySelector(".kak-servi__dish button"));
+    const sheet = host.querySelector(".item-sheet[role=dialog]")!;
+    // "Langsung terpilih" is pre-picked and named as the store's pick, not the guest's.
+    expect(sheet.textContent).toContain("Pilihan cabang");
+    await click(sheet.querySelector("input[type=radio]:not(:checked)"));
+    await click(sheet.querySelector(".item-sheet__footer .primary-button"));
+    const summary = [...host.querySelectorAll(".kak-servi__message--kak p")].at(-1)!.textContent!;
+    expect(summary).toContain("Kopi Susu · Besar · Rp23.000");
+    expect(host.querySelector(".kak-servi__cart")?.textContent).toContain("1 item");
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent === "Ubah")!);
+    expect(host.querySelector(".item-sheet[role=dialog]")?.textContent).toContain("Simpan");
+  });
+
+  it("offers another portion with different choices, which opens a fresh sheet", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    await click(host.querySelector(".kak-servi__dish button"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    expect(host.querySelector(".item-sheet[role=dialog]")).not.toBeNull();
+    expect(host.querySelector(".item-sheet[role=dialog]")?.textContent).not.toContain("Simpan");
+  });
+
+  it("sends a dish deeper than three levels to the menu instead of stacking steps on the chat", async () => {
+    await render(true);
+    await click(fab());
+    await type("paket");
+    expect(host.querySelector(".kak-servi__dish .dish-add")).toBeNull();
+    await click(host.querySelector(".kak-servi__menu-link"));
+    // The chat is gone and the dish's sheet is open on the menu itself.
+    expect(host.querySelector(".kak-servi")).toBeNull();
+    expect(host.querySelector(".item-sheet[role=dialog]")?.textContent).toContain("Paket Komplit");
+  });
+});

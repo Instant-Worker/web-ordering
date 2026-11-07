@@ -78,7 +78,7 @@ Rincian dan alasan: ADR-107.
 | ROB-00 | Dokumen: PRD, ROADMAP, ADR-107 | Berjalan | Selesai | - | - | - | Selesai | - |
 | ROB-01 | Menu Studio «Kak Servi» dan pengaturan | Berjalan | Sebagian | Belum | Belum | Belum | Selesai | Belum |
 | ROB-02 | Percakapan netral kanal dan route web | Belum | Belum | Belum | Belum | Belum | - | Belum |
-| ROB-03 | Tombol mengambang dan lembar chat di QR order | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-03 | Tombol mengambang dan lembar chat di QR order | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ROB-04 | Tab Uji coba di Studio | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
@@ -133,8 +133,12 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | - |
+| Status keseluruhan | Berjalan | Issue #978 |
+| Progres kode | Sebagian | Tombol dan lembar chat dengan jawaban contoh (tanpa model); saklar `KAK_SERVI_WEB_PREVIEW=1` sementara, diganti saklar per cabang di ROB-01b; route model di ROB-02 |
+| Unit test | Sebagian | `tests/kak-servi-chat-dom.test.ts` |
 | Desain (Figcraft) | Selesai | Bagian 7 |
+
+**ROB-03b (disetujui owner 7 Nov 2026, issue #986).** Pilihan wajib dan kustomisasi berjenjang di dalam chat: pola hibrid (lembar yang sama, kartu «mulai dari», ringkasan pilihan di chat dengan «Ubah», porsi berbeda, item lebih dalam dari tiga tingkat dipilih di menu). Kode dan tes ada; rincian, penelusuran per persona (bukan uji pengguna), dan yang belum dikerjakan: `kak-servi-kustomisasi-web.md`. Belum diuji pada tamu sungguhan.
 
 **Pemilik.** Engineering.
 

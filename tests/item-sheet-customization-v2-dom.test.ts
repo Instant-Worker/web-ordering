@@ -206,6 +206,19 @@ describe("customization sheet", () => {
     expect(document.activeElement?.getAttribute("data-step-key")).toBe("Ayam/Paha/Matah");
   });
 
+  it("closes one layer per Escape: a step goes back to the sheet, the sheet closes on the next", async () => {
+    await render(groups);
+    for (const name of ["A", "B", "C", "Ayam", "Paha", "Matah"]) await tap(input(name));
+    await tap(host.querySelector('button[aria-label="Atur pilihan untuk Matah"]')!);
+    expect(host.querySelector(".v2-step")).not.toBeNull();
+    const escape = () => act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    await escape();
+    expect(host.querySelector(".v2-step")).toBeNull();
+    expect(host.querySelector(".item-sheet--closing")).toBeNull();
+    await escape();
+    expect(host.querySelector(".item-sheet--closing")).not.toBeNull();
+  });
+
   it("takes a rejected add to the step that holds the missing group", async () => {
     await render(groups);
     for (const name of ["A", "B", "C", "Ayam", "Paha", "Matah"]) await tap(input(name));
