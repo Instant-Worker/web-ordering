@@ -100,6 +100,8 @@ export async function resetAiQuota(db: Kysely<DB>, adminId: string, merchantId: 
       .insertInto("wa_ai_quota_events")
       .values({ merchant_id: merchantId, kind: "admin_reset", period_start: month, reset_seq: after.reset_seq, used: usedBefore, quota, actor_id: adminId })
       .execute();
+    // The merchant's request for more is answered by this reset or raise.
+    await trx.updateTable("robot_quota_requests").set({ resolved_at: now }).where("merchant_id", "=", merchantId).where("resolved_at", "is", null).execute();
     const reset = { usedBefore, quotaBefore: before.quota, quotaAfter: quota };
     // The platform audit row is written in this transaction too: a reset is never recorded in one place only.
     await platformAudit(trx, adminId, { action: "wa_ai_quota_reset", merchantId, detail: { ...reset } }, now);

@@ -4,6 +4,8 @@ import type { DB } from "@/server/db/types";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
+const { listStoreQuotas, openQuotaRequest, parseCap, requestMoreQuota, saveStoreQuotas } = await import("@/server/robot/quota");
+const { resetAiQuota } = await import("@/server/order/wa/quota-status");
 const { DEFAULT_NAME, getExcludedCategoryIds, getRobotSettings, isWebEnabled, listStoreWeb, saveCharacter, saveOfferRules, saveWebSwitches } = await import("@/server/robot/settings");
 
 /* Kak Servi settings (ROB-01b, ADR-107). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
@@ -71,5 +73,39 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     expect(await db.selectFrom("robot_store_settings").select("store_id").where("merchant_id", "=", b.merchantId).execute()).toEqual([]);
     await saveWebSwitches(db, a.merchantId, new Set());
     expect((await listStoreWeb(db, a.merchantId)).every((s) => !s.webEnabled)).toBe(true);
+  });
+
+  it("divides the merchant total into caps that never pass it, for the merchant's own branches only", async () => {
+    const [s1, s2] = a.storeIds;
+    expect((await listStoreQuotas(db, a.merchantId)).map((s) => [s.used, s.cap])).toEqual([[0, null], [0, null]]);
+    await saveStoreQuotas(db, a.merchantId, new Map([[s1!, 3000], [s2!, 2000]]));
+    expect((await listStoreQuotas(db, a.merchantId)).map((s) => s.cap).sort()).toEqual([2000, 3000]);
+    await expect(saveStoreQuotas(db, a.merchantId, new Map([[s1!, 3001]]))).rejects.toThrow("melebihi kuota merchant");
+    await expect(saveStoreQuotas(db, a.merchantId, new Map([[b.storeIds[0]!, 10]]))).rejects.toThrow("Cabang tidak ditemukan.");
+    expect(await db.selectFrom("robot_quota_store").select("store_id").where("merchant_id", "=", b.merchantId).execute()).toEqual([]);
+    await saveStoreQuotas(db, a.merchantId, new Map([[s1!, null], [s2!, null]]));
+    expect((await listStoreQuotas(db, a.merchantId)).every((s) => s.cap === null)).toBe(true);
+  });
+
+  it("reads a cap from the form: empty clears, digits only", () => {
+    expect(parseCap("")).toBeNull();
+    expect(parseCap(" 1.500 ")).toBe(1500);
+    expect(parseCap("0")).toBe(0);
+    for (const bad of ["-1", "1e3", "abc", "1000001", 5]) expect(() => parseCap(bad)).toThrow();
+  });
+
+  it("keeps one open request for more quota and closes it when a Servana admin resets", async () => {
+    expect(await openQuotaRequest(db, a.merchantId)).toBeNull();
+    await requestMoreQuota(db, a.merchantId);
+    const first = await openQuotaRequest(db, a.merchantId);
+    expect(first).not.toBeNull();
+    await requestMoreQuota(db, a.merchantId);
+    expect(await db.selectFrom("robot_quota_requests").select("id").where("merchant_id", "=", a.merchantId).execute()).toHaveLength(1);
+    expect(await openQuotaRequest(db, b.merchantId)).toBeNull();
+    const admin = (await db.insertInto("users").values({ email: "admin.robot@servana.test", full_name: "Admin" }).returning("id").executeTakeFirstOrThrow()).id;
+    await resetAiQuota(db, admin, a.merchantId, 8000);
+    expect(await openQuotaRequest(db, a.merchantId)).toBeNull();
+    await requestMoreQuota(db, a.merchantId);
+    expect(await openQuotaRequest(db, a.merchantId)).not.toBeNull();
   });
 });

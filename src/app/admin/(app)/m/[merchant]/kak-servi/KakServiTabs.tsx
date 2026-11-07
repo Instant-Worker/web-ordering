@@ -8,6 +8,7 @@ const TABS = [
   { slug: "/web", label: "Web" },
   { slug: "/karakter", label: "Karakter" },
   { slug: "/tawaran", label: "Aturan tawaran" },
+  { slug: "/kuota", label: "Kuota" },
 ] as const;
 
 /** The tabs of the Kak Servi menu; each is its own address, so WhatsApp keeps `/kak-servi`. */

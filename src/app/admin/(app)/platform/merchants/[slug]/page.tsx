@@ -6,6 +6,7 @@ import { InviteLinkForm } from "@/components/admin/InviteLink";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { getQuotaStatus } from "@/server/order/wa/quota-status";
+import { openQuotaRequest } from "@/server/robot/quota";
 import { listPlatformActivity } from "@/server/platform/audit";
 import { MERCHANT_STATUSES, getPlatformMerchant } from "@/server/platform/merchants";
 import { takeawayOrderUrl } from "@/server/stores/qr";
@@ -34,7 +35,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
   const merchant = await getPlatformMerchant(db, slug);
   if (!merchant) notFound();
   const activity = await listPlatformActivity(db, { merchantId: merchant.id, limit: 8 });
-  const quota = await getQuotaStatus(db, merchant.id);
+  const [quota, quotaRequest] = await Promise.all([getQuotaStatus(db, merchant.id), openQuotaRequest(db, merchant.id)]);
   const studio = `/admin/m/${merchant.slug}`;
   const stopping = merchant.status === "active";
 
@@ -265,6 +266,11 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
               Terpakai {quota.used.toLocaleString("id-ID")} dari {quota.quota.toLocaleString("id-ID")} bulan ini ({quota.percent}%). Reset mengosongkan pemakaian bulan ini dan
               membuka lagi pemberitahuan 80%. Tercatat di Aktivitas.
             </p>
+            {quotaRequest && (
+              <p role="status">
+                <strong>Merchant meminta tambah kuota</strong> ({quotaRequest.toLocaleDateString("id-ID", { day: "numeric", month: "long", timeZone: "Asia/Jakarta" })}). Isi kuota baru di bawah, permintaan ditutup saat reset.
+              </p>
+            )}
           </div>
         </header>
         <ActionForm

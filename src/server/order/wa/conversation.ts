@@ -333,7 +333,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     if (reader.metered) {
       if (!voice.aiEnabled) throw new ReaderOff();
       if (!charged) {
-        const result = await chargeAiReply(db, merchantId, job.id, now);
+        const result = await chargeAiReply(db, merchantId, storeId, job.id, now);
         if (result === "exhausted") throw new ReaderOff();
         charged = true;
         if (result === "charged") await warnIfDue();
@@ -346,7 +346,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     } catch (error) {
       // Only the model can "fail for a moment"; any other reader's error is the queue's to retry.
       if (!reader.metered) throw error;
-      await refundAiReply(db, merchantId, job.id, now);
+      await refundAiReply(db, merchantId, storeId, job.id, now);
       throw new ReaderFailed(error instanceof Error ? error.message.slice(0, 200) : "failed");
     }
   };

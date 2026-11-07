@@ -110,11 +110,11 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #979 (01a) |
-| Progres kode | Sebagian | 01a merged lewat #980: entri nav «Kak Servi», `/admin/m/<slug>/kak-servi` (tab WhatsApp), `/order-wa` dialihkan permanen. 01b (issue #987): migrasi 0145 `robot_settings`, `robot_store_settings`, `robot_offer_excluded_categories`; tab Web (saklar per cabang, bawaan mati), Karakter (nama), Aturan tawaran (tingkat mati/halus/aktif, kategori yang tidak ditawarkan); `src/server/robot/settings.ts`. Pilihan avatar menunggu varian final (hanya opsi A yang ada); nada tetap di tab WhatsApp. |
+| Progres kode | Sebagian | 01a merged lewat #980: entri nav «Kak Servi», `/admin/m/<slug>/kak-servi` (tab WhatsApp), `/order-wa` dialihkan permanen. 01b (issue #987): migrasi 0145 `robot_settings`, `robot_store_settings`, `robot_offer_excluded_categories`; tab Web (saklar per cabang, bawaan mati), Karakter (nama), Aturan tawaran (tingkat mati/halus/aktif, kategori yang tidak ditawarkan); `src/server/robot/settings.ts`. Pilihan avatar menunggu varian final (hanya opsi A yang ada); nada tetap di tab WhatsApp. 01b merged lewat #988. 01c (issue #990): migrasi 0146 `robot_quota_store`, `robot_quota_requests`; `chargeAiReply` dan `refundAiReply` menghitung per cabang (batas sendiri opsional, cabang penuh tidak menghentikan cabang lain); tab Kuota (per cabang, bagi total, «Minta tambah kuota»), permintaan tampil di halaman admin merchant dan ditutup saat reset. Kuota web menyusul bersama route web (ROB-02). |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 | Dokumen | Ada | Kartu ini, `docs/plans/2026-11-07-972-kak-servi.md` |
 
-**Langkah berikutnya.** 01c kuota per store (0146), tab Uji coba (ROB-04); PR kecil ke `main`. **Pemilik.** Engineering.
+**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. **Pemilik.** Engineering.
 
 ### ROB-02. Percakapan netral kanal dan route web
 
