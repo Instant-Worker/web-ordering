@@ -141,7 +141,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
       );
       return [
         ...(editedRow === null ? [...older, row] : older),
-        ...(offer ? [{ id: current.length + 1, from: "kak" as const, text: text.offerIntro, offer }] : []),
+        ...(offer ? [{ id: current.length + (editedRow === null ? 1 : 0), from: "kak" as const, text: text.offerIntro, offer }] : []),
       ];
     });
     if (offer) {

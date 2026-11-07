@@ -283,6 +283,18 @@ describe("Kak Servi chat", () => {
     expect([...host.querySelectorAll(".kak-servi__actions button")].filter((button) => button.textContent === "Ubah")).toHaveLength(1);
   });
 
+  it("keeps message ids unique when Ubah is saved while an offer is on screen", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await addSized();
+    expect(host.querySelector(".kak-servi__offer")).not.toBeNull();
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent === "Ubah")!);
+    await click(host.querySelector(".item-sheet input[type=radio]:not(:checked)"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    await type("kopi");
+    expect(errors.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false);
+    errors.mockRestore();
+  });
+
   it("turns the «Perlu pilihan dulu» card into «di keranjang» once the dish is in the cart", async () => {
     await render(true);
     await click(fab());
