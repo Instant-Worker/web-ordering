@@ -303,7 +303,7 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       table: { id: expect.any(String), code: "7", area: "Teras" },
       canSwitchStore: false,
       // Both switches start off for every store (migration 0028).
-      tableService: { callWaiter: false, requestBill: false, openBill: false },
+      tableService: { callWaiter: false, callStaff: false, requestBill: false, openBill: false },
       // "Jumlah maksimal per item" rides with the entry so the page can cap its steppers (#216).
       maxQtyPerItem: 20,
     });

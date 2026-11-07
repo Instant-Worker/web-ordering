@@ -56,9 +56,12 @@ describe("QR links", () => {
   it("offers table service on a dine-in row with no stored mode", async () => {
     const { tableServiceOptions } = await import("@/server/order/menu");
     const row = { payment_timing: "open_bill", dine_in_mode: null, call_waiter_enabled: true, request_bill_enabled: true };
-    expect(tableServiceOptions(row)).toEqual({ callWaiter: true, requestBill: true, openBill: true });
-    expect(tableServiceOptions({ ...row, dine_in_mode: "counter" })).toEqual({ callWaiter: false, requestBill: false, openBill: false });
-    expect(tableServiceOptions(undefined)).toEqual({ callWaiter: false, requestBill: false, openBill: false });
+    expect(tableServiceOptions(row, true)).toEqual({ callWaiter: true, callStaff: true, requestBill: true, openBill: true });
+    expect(tableServiceOptions({ ...row, dine_in_mode: "counter" }, true)).toEqual({ callWaiter: false, callStaff: false, requestBill: false, openBill: false });
+    expect(tableServiceOptions(undefined, true)).toEqual({ callWaiter: false, callStaff: false, requestBill: false, openBill: false });
+    // «Panggil staf» needs both the call service and the Studio switch (ROB-01d).
+    expect(tableServiceOptions(row, false)).toMatchObject({ callWaiter: true, callStaff: false });
+    expect(tableServiceOptions({ ...row, call_waiter_enabled: false }, true)).toMatchObject({ callWaiter: false, callStaff: false });
   });
 
   it("numbers new tables after the highest number", () => {
