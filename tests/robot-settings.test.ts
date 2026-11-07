@@ -6,7 +6,7 @@ import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-f
 vi.mock("server-only", () => ({}));
 const { listStoreQuotas, openQuotaRequest, parseCap, requestMoreQuota, saveStoreQuotas } = await import("@/server/robot/quota");
 const { resetAiQuota } = await import("@/server/order/wa/quota-status");
-const { DEFAULT_NAME, getExcludedCategoryIds, getRobotSettings, isCallStaffEnabled, isWebEnabled, listStoreWeb, saveCharacter, saveOfferRules, saveWebSwitches } = await import("@/server/robot/settings");
+const { DEFAULT_NAME, getExcludedCategoryIds, getRobotSettings, isWebEnabled, listStoreWeb, saveCharacter, saveOfferRules, saveWebSwitches } = await import("@/server/robot/settings");
 
 /* Kak Servi settings (ROB-01b, ADR-107). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
 describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () => {
@@ -29,7 +29,6 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     for (const s of await listStoreWeb(db, a.merchantId)) expect(s.webEnabled).toBe(false);
     expect(await isWebEnabled(db, a.merchantId, a.storeIds[0]!)).toBe(false);
     // «Panggil staf» is on until a merchant turns it off (owner decision).
-    expect(await isCallStaffEnabled(db, a.merchantId, a.storeIds[0]!)).toBe(true);
     for (const s of await listStoreWeb(db, a.merchantId)) expect(s.callStaffEnabled).toBe(true);
   });
 
@@ -72,8 +71,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     expect(await isWebEnabled(db, a.merchantId, s1!)).toBe(true);
     expect(await isWebEnabled(db, a.merchantId, s2!)).toBe(false);
     expect((await listStoreWeb(db, a.merchantId)).filter((s) => s.webEnabled).map((s) => s.storeId)).toEqual([s1]);
-    expect(await isCallStaffEnabled(db, a.merchantId, s1!)).toBe(true);
-    expect(await isCallStaffEnabled(db, a.merchantId, s2!)).toBe(false);
+    expect((await listStoreWeb(db, a.merchantId)).filter((s) => s.callStaffEnabled).map((s) => s.storeId)).toEqual([s1]);
     expect(await isWebEnabled(db, b.merchantId, b.storeIds[0]!)).toBe(false);
     expect(await db.selectFrom("robot_store_settings").select("store_id").where("merchant_id", "=", b.merchantId).execute()).toEqual([]);
     await saveWebSwitches(db, a.merchantId, new Set(), new Set());

@@ -78,7 +78,7 @@ Rincian dan alasan: ADR-107.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | ROB-00 | Dokumen: PRD, ROADMAP, ADR-107 | Berjalan | Selesai | - | - | - | Selesai | - |
 | ROB-01 | Menu Studio «Kak Servi» dan pengaturan | Berjalan | Sebagian | Belum | Belum | Belum | Selesai | Belum |
-| ROB-02 | Percakapan netral kanal dan route web | Belum | Belum | Belum | Belum | Belum | - | Belum |
+| ROB-02 | Percakapan netral kanal dan route web | Berjalan | Sebagian | Sebagian | Belum | Belum | - | Belum |
 | ROB-03 | Tombol mengambang dan lembar chat di QR order | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ROB-04 | Tab Uji coba di Studio | Berjalan | Sebagian | Belum | Belum | Belum | Selesai | Belum |
 | ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
@@ -116,7 +116,7 @@ Rincian dan alasan: ADR-107.
 | Desain (Figcraft) | Selesai | Bagian 7 |
 | Dokumen | Ada | Kartu ini, `docs/plans/2026-11-07-972-kak-servi.md` |
 
-**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. 01d (permintaan owner 7 Nov 2026, rekomendasi R1): saklar «Panggil staf» per cabang di tab Web, bawaan menyala, migrasi 0148 (`call_staff_enabled`), `isCallStaffEnabled` untuk sisi tamu (ROB-03); tombol tetap hanya tampil di meja bernomor. **Pemilik.** Engineering.
+**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. 01d (permintaan owner 7 Nov 2026, rekomendasi R1): saklar «Panggil staf» per cabang di tab Web, bawaan menyala, migrasi 0148 (`call_staff_enabled`), kolom dibaca lewat `listStoreWeb` (fungsi `isCallStaffEnabled` dihapus di ROB-02b karena tidak dipakai); tombol tetap hanya tampil di meja bernomor. **Pemilik.** Engineering.
 
 ### ROB-02. Percakapan netral kanal dan route web
 
@@ -124,10 +124,12 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Inti bersama dan aturan tawaran: PR untuk #981; route web belum |
-| Dokumen | Ada | Kartu ini, ADR-107 |
+| Status keseluruhan | Berjalan | Inti bersama dan aturan tawaran: #981. Route web: issue #1013 (02b) |
+| Progres kode | Sebagian | 02b: `POST /order/<slug>/kak-servi` (`src/app/order/[tenantSlug]/kak-servi/route.ts`) memanggil pembaca `order-agent` yang sama dengan WhatsApp lewat `src/server/robot/web-chat.ts`; mengembalikan aksi keranjang bertipe (`add`, `set`, `choose`) dengan nama dan harga dari katalog DB, pesanan sebagian disertai `unmatched`. Hanya cabang dengan `web_enabled` dan `wa_order_settings.ai_enabled`, dan hanya bila model terpasang (tamu tetap tanpa model di produksi sampai evaluasi 40 kalimat). Batas 30 pesan model per sesi (cookie acak) per hari dan 120 per alamat per jam (`kak_servi_session`, `kak_servi_ip`; asumsi). Kuota web terpisah: kolam merchant `robot_web_quota` (5.000, migrasi 0149) dan hitungan serta batas per cabang di `robot_quota_store` channel `web`; panggilan gagal mengembalikan kuota. Nomor HP tidak ikut route (penautan ke CRM tetap di checkout, tanpa OTP). |
+| Unit test | Sebagian | `tests/kak-servi-web-chat.test.ts` (DB), `tests/kak-servi-web-route.test.ts`, `tests/kak-servi-chat-dom.test.ts` |
+| Dokumen | Ada | Kartu ini, ADR-107, `docs/plans/2026-11-07-1013-kak-servi-route-web.md` |
 
-**Langkah berikutnya.** Route web dan sesi robot (migrasi 0147) setelah evaluasi 40 kalimat dijalankan ulang di kode baru. Evaluasi terakhir (6 Nov, 32 ok, 8 unclear, 0 gagal; `docs/qa/2026-11-06-ord12-eval-hasil2/`) memakai kode sebelum perubahan ini; perubahan ini hanya memindahkan kontrak tipe, jadi hasilnya tidak diharapkan berubah, tetapi itu belum dijalankan ulang. **Pemilik.** Engineering.
+**Belum (02b).** Tampilan dan reset kolam web di Studio dan admin Servana, tab Kuota untuk batas cabang web (kolom sudah ada, hanya channel `wa` yang tampil), maksud «hapus» lewat percakapan (pembaca bersama belum punya; hapus dan ubah jumlah lewat kontrol keranjang), tawaran di jalur model (ROB-05), token per pesan web (ROB-06), cookie nomor HP. **Langkah berikutnya.** Evaluasi 40 kalimat dijalankan ulang di kode baru oleh QA dan Hermes sebelum admin memasang model di produksi. Evaluasi terakhir (6 Nov, 32 ok, 8 unclear, 0 gagal; `docs/qa/2026-11-06-ord12-eval-hasil2/`) memakai kode sebelum perubahan ini; perubahan ini hanya memindahkan kontrak tipe, jadi hasilnya tidak diharapkan berubah, tetapi itu belum dijalankan ulang. **Pemilik.** Engineering.
 
 ### ROB-03. Tombol mengambang dan lembar chat di QR order
 
@@ -136,7 +138,7 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #978 |
-| Progres kode | Sebagian | R1, R4, R5 di chat web (#1008): «Panggil staf» hanya di meja dengan layanan meja, kartu tawaran dengan «Tidak, terima kasih» dan «Tawaran ini tidak pas», baris alasan hanya bila datanya ada. Tombol dan lembar chat dengan jawaban contoh (tanpa model); tombol hanya muncul di cabang yang saklar webnya menyala di Studio (`robot_store_settings.web_enabled`, bawaan mati; env sementara dihapus); route model di ROB-02 |
+| Progres kode | Sebagian | R1, R4, R5 di chat web (#1008): «Panggil staf» hanya di meja dengan layanan meja, kartu tawaran dengan «Tidak, terima kasih» dan «Tawaran ini tidak pas», baris alasan hanya bila datanya ada. Tombol dan lembar chat dengan jawaban contoh (tanpa model); tombol hanya muncul di cabang yang saklar webnya menyala di Studio (`robot_store_settings.web_enabled`, bawaan mati; env sementara dihapus); route model di ROB-02b (#1013): balasan model, aksi keranjang dari server, catatan «Asisten AI sedang tidak menjawab» saat model mati atau batas tercapai; pencarian menu tetap jalan |
 | Unit test | Sebagian | `tests/kak-servi-chat-dom.test.ts` |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 
@@ -228,4 +230,5 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | Tanggal | Perubahan |
 | --- | --- |
 | 7 Nov 2026 | PRD dibuat (ROB-00 sampai ROB-07), issue #972, ADR-107. |
+| 7 Nov 2026 | ROB-02b: route web Kak Servi memakai model sungguhan, kolam kuota web (migrasi 0149), batas sesi dan alamat; issue #1013. |
 | 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |

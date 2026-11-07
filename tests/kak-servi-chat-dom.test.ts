@@ -267,6 +267,114 @@ describe("Kak Servi chat", () => {
   });
 });
 
+describe("Kak Servi chat with the model route (ROB-02b)", () => {
+  let root: Root;
+  let host: HTMLElement;
+  const answer = (body: unknown, status = 200) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
+  const reply = (extra: Record<string, unknown>) => ({ kind: "reply", reply: "order", actions: [], unmatched: [], unavailable: [], overLimit: [], ...extra });
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function open() {
+    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
+    await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean }) => ReactNode, { kakServi: true }))));
+    await act(async () => void host.querySelector<HTMLButtonElement>(".kak-servi-fab")!.click());
+  }
+  const type = async (value: string) => {
+    const field = host.querySelector<HTMLInputElement>(".kak-servi__form input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => void host.querySelector(".kak-servi__form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  };
+  const lastKak = () => host.querySelector(".kak-servi__message--kak:last-child")?.textContent ?? "";
+  const cart = () => host.querySelector(".kak-servi__cart")?.textContent ?? "";
+
+  it("puts the exact quantity in the cart with the price the server read, and posts only the text and the channel", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 3, unitPriceRupiah: 8000 }] }));
+    await open();
+    await type("tambah 3 es teh");
+    expect(cart()).toContain("3 item");
+    expect(lastKak()).toContain("3× Es Teh Manis · Rp24.000");
+    const [url, init] = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.find(([target]) => String(target).endsWith("/kak-servi")) as [string, RequestInit];
+    expect(url).toBe(`/order/${tenant.slug}/kak-servi`);
+    expect(Object.keys(JSON.parse(String(init.body))).sort()).toEqual(["channel", "text"]);
+    expect(host.querySelector(".kak-servi__sample")).toBeNull();
+  });
+
+  it("sets the quantity of the dish's plain line instead of adding on top", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 2, unitPriceRupiah: 8000 }] }));
+    await open();
+    await type("2 es teh");
+    answer(reply({ actions: [{ type: "set", dishId: "plain", name: "Es Teh Manis", qty: 5, unitPriceRupiah: 8000 }] }));
+    await type("jadi 5 es teh");
+    expect(cart()).toContain("5 item");
+    expect(lastKak()).toContain("jadi 5");
+  });
+
+  it("opens a card for a dish with choices and adds nothing; the partial order then asks about the rest", async () => {
+    answer(reply({ actions: [{ type: "choose", dishId: "picky", name: "Mie Pedas" }, { type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 8000 }], unmatched: ["donat"] }));
+    await open();
+    await type("mie pedas, es teh, donat");
+    expect(cart()).toContain("1 item");
+    expect(host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish")?.textContent).toContain("Mie Pedas");
+    expect(lastKak()).toContain("Mie Pedas perlu pilihan dulu");
+    expect(lastKak()).toContain("Yang ini belum ketemu di menu: donat. Maksudnya yang mana?");
+  });
+
+  it("adds nothing when the server's price is not the page's, and says the menu changed", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 9000 }] }));
+    await open();
+    await type("es teh");
+    expect(cart()).toContain("Keranjang masih kosong");
+    expect(lastKak()).toContain("Muat ulang halaman");
+  });
+
+  it("names a dish the server found unavailable and a quantity over the limit, and leaves the cart alone", async () => {
+    answer(reply({ reply: "ask", unavailable: ["Es Teh Habis"], overLimit: [{ name: "Es Teh Manis", max: 50 }] }));
+    await open();
+    await type("es teh habis, 80 es teh");
+    expect(cart()).toContain("Keranjang masih kosong");
+    expect(lastKak()).toContain("Es Teh Habis sedang tidak tersedia.");
+    expect(lastKak()).toContain("Maksimal 50 untuk Es Teh Manis");
+  });
+
+  it("answers allergy questions with the fixed text, never a dish", async () => {
+    answer(reply({ reply: "allergy" }));
+    await open();
+    await type("ada kacang?");
+    expect(lastKak()).toContain("tanya langsung ke staf");
+  });
+
+  it("goes on by searching the menu, with a note, when the model is off, over its limit or failing", async () => {
+    answer({ kind: "off", reason: "quota" });
+    await open();
+    await type("es teh");
+    expect(host.querySelector(".kak-servi__sample")?.textContent).toContain("tidak menjawab");
+    expect(host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish")?.textContent).toContain("Es Teh Manis");
+    answer({ error: { code: "rate_limited", scope: "session" } }, 429);
+    await type("es teh");
+    expect(lastKak()).toContain("sudah banyak mengobrol");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    await type("mie");
+    expect(host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish")?.textContent).toContain("Mie Pedas");
+  });
+});
+
 describe("offer rules", () => {
   it("allows two offers per conversation, none after a refusal or a «tidak pas» on that way, and a reason only for «together»", async () => {
     const { nextOffer, NO_OFFERS_YET, offerReason, OFFERS_PER_CONVERSATION } = await import("@/lib/ordering/kak-servi-offer");

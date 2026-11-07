@@ -48,7 +48,9 @@ export type RateKind =
   | "member_qr_phone"
   | "email_optin_phone"
   | "style_test_user"
-  | "short_link_miss_ip";
+  | "short_link_miss_ip"
+  | "kak_servi_session"
+  | "kak_servi_ip";
 
 export interface RateRule {
   limit: number;
@@ -167,6 +169,11 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Unknown short codes from one address (#690). A guest opens a code from their own message, so a
   // miss is a typo at most; only misses count, and past the limit every code answers as unknown.
   if (kind === "short_link_miss_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };
+  // Kak Servi on the web (ROB-02b, ADR-107): model messages, both ASSUMPTIONS. 30 per anonymous session (cookie) per
+  // day, and 120 per address per hour (a cafe shares one Wi-Fi address). A tap on a button or a cart control is no
+  // model message and is never counted. Past either, the chat goes on without the model.
+  if (kind === "kak_servi_session") return { limit: 30, windowMs: 24 * HOUR };
+  if (kind === "kak_servi_ip") return { limit: 120, windowMs: HOUR };
   // Guest loyalty (ADR-035). Looking up a number or buying a reward: loose, since a cafe shares one address.
   if (kind === "loyalty_ip") return { limit: 60, windowMs: 15 * 60 * 1000 };
   // A WhatsApp code costs the merchant money and lands on someone's phone, so one number gets 3 in 15

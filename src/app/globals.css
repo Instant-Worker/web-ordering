@@ -4612,6 +4612,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .kak-servi__header div { flex: 1; min-width: 0; display: grid; }
 .kak-servi__header h2 { margin: 0; font-size: 1rem; }
 .kak-servi__header small, .kak-servi__sample { color: var(--tenant-muted-ink, #6b5d55); font-size: .78rem; }
+.kak-servi__typing { margin: 0; padding: 0 4px; color: var(--tenant-muted-ink, #6b5d55); font-size: .85rem; }
 .kak-servi__sample { margin: 0; padding: 6px 16px; background: rgb(20 17 15 / 4%); }
 .kak-servi__log { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; display: grid; align-content: start; gap: 10px; }
 .kak-servi__message { max-width: 88%; display: grid; gap: 8px; }

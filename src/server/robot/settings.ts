@@ -106,17 +106,6 @@ export async function isWebEnabled(db: Kysely<DB>, merchantId: string, storeId: 
   return row?.web_enabled ?? false;
 }
 
-/** Whether the chat of this branch shows «Panggil staf». The guest chat still shows it only at a table with a number. */
-export async function isCallStaffEnabled(db: Kysely<DB>, merchantId: string, storeId: string): Promise<boolean> {
-  const row = await db
-    .selectFrom("robot_store_settings")
-    .select("call_staff_enabled")
-    .where("merchant_id", "=", merchantId)
-    .where("store_id", "=", storeId)
-    .executeTakeFirst();
-  return row?.call_staff_enabled ?? true;
-}
-
 /** Sets the web chat and «Panggil staf» switches of every active branch in one go: on for the ids given, off for the rest. Ids that are not the merchant's own branches are ignored. */
 export async function saveWebSwitches(db: Kysely<DB>, merchantId: string, enabledStoreIds: ReadonlySet<string>, callStaffStoreIds: ReadonlySet<string>, now = new Date()): Promise<void> {
   const stores = await listStoreWeb(db, merchantId);

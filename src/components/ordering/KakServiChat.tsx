@@ -3,10 +3,11 @@
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
-import { formatIdr, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { findPlainLine, formatIdr, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sendTableRequest } from "@/lib/ordering/table-service";
 import { nextOffer, NO_OFFERS_YET, offerReason, type ChatOfferWay, type OfferState } from "@/lib/ordering/kak-servi-offer";
 import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
+import { askKakServi, type KakServiAnswer, type KakServiReply } from "@/lib/ordering/kak-servi-chat";
 import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
 import { deepestLevel } from "@/lib/ordering/customization-v2";
 import { motionDuration } from "@/lib/motion";
@@ -52,7 +53,7 @@ export function KakServiButton({ onOpenInMenu }: { onOpenInMenu?: (item: MenuIte
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
 function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
-  const { tenant, menu, cart, copy, entry } = useOrder();
+  const { tenant, menu, cart, copy, entry, addCartLine, updateLineQuantity } = useOrder();
   const text = copy.kakServi;
   // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026), and only where the branch's call-waiter switch is on.
   const canCallStaff = Boolean(entry.table && entry.tableService?.callWaiter);
@@ -62,6 +63,9 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   const [draft, setDraft] = useState("");
   const [offers, setOffers] = useState<OfferState>(NO_OFFERS_YET);
   const [calling, setCalling] = useState(false);
+  // True while a message waits for the server, and after the model was unavailable (the chat then searches the menu by name).
+  const [busy, setBusy] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   const [editLine, setEditLine] = useState<CartLine | undefined>(undefined);
   // Set when the open sheet put something in the cart, so closing it afterwards is not counted as giving up.
@@ -69,8 +73,11 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   const sheetRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(close);
+  // The cart as it is when the answer arrives, not as it was when the guest sent the message.
+  const cartRef = useRef({ lines: cart.lines, addCartLine, updateLineQuantity });
   useEffect(() => {
     closeRef.current = close;
+    cartRef.current = { lines: cart.lines, addCartLine, updateLineQuantity };
   });
   const quantity = getCartQuantity(cart.lines);
   const favorites = useMemo(
@@ -163,13 +170,72 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
     ]);
   }
 
-  function send(event: FormEvent) {
+  // The model's answer applied to the one cart. The server named each dish and price from the database menu; a dish the
+  // page's menu no longer shows at that price is not added (the page is older than the menu), and a dish with choices
+  // becomes a card that opens the customization sheet, so nothing is picked for the guest.
+  function apply(answer: Extract<KakServiAnswer, { kind: "reply" }>): { done: string[]; pick: MenuItem[]; stale: boolean } {
+    const done: string[] = [];
+    const pick: MenuItem[] = [];
+    let stale = false;
+    for (const action of answer.actions) {
+      const item = menu.menuItems.find((candidate) => candidate.id === action.dishId);
+      if (!item?.available) { stale = true; continue; }
+      if (action.type === "choose" || item.modifierGroups.length > 0) { pick.push(item); continue; }
+      if (action.unitPriceRupiah !== item.priceRupiah) { stale = true; continue; }
+      const now = cartRef.current;
+      const plain = action.type === "set" ? findPlainLine(now.lines, item.id) : undefined;
+      if (plain) now.updateLineQuantity(plain.id, action.qty);
+      else now.addCartLine({ tenantId: tenant.id, menuSnapshotId: menu.id, menuItemId: item.id, menuItemName: item.name, basePriceRupiah: item.priceRupiah, quantity: action.qty, selectedModifierOptions: [], note: "" });
+      done.push(action.type === "set" ? text.setSummary(item.name, action.qty) : text.addedSummary(`${action.qty}× ${item.name} · ${formatIdr(action.unitPriceRupiah * action.qty)}`));
+    }
+    return { done, pick, stale };
+  }
+
+  function answerText(answer: Extract<KakServiAnswer, { kind: "reply" }>, applied: ReturnType<typeof apply>): string {
+    const fixed: Partial<Record<KakServiReply, string>> = {
+      staff: canCallStaff ? text.replyStaffTable : text.replyStaff,
+      allergy: text.replyAllergy,
+      price: text.replyPrice,
+      off_topic: text.replyOffTopic,
+      greeting: text.greeting,
+      other_language: text.replyOtherLanguage,
+      unclear: text.replyUnclear,
+    };
+    const parts = [
+      ...applied.done,
+      applied.pick.length ? text.replyChoose(applied.pick.map((item) => item.name).join(", ")) : "",
+      answer.unavailable.length ? text.replyUnavailable(answer.unavailable.join(", ")) : "",
+      ...answer.overLimit.map((over) => text.replyOverLimit(over.name, over.max)),
+      applied.stale ? text.replyStale : "",
+      answer.unmatched.length ? text.replyUnmatched(answer.unmatched.join(", ")) : "",
+    ].filter(Boolean);
+    if (parts.length) return parts.join(" ");
+    return fixed[answer.reply] ?? text.replyUnclear;
+  }
+
+  async function send(event: FormEvent) {
     event.preventDefault();
     const typed = draft.trim();
-    if (!typed) return;
+    if (!typed || busy) return;
     setDraft("");
+    setBusy(true);
+    const result = await askKakServi(tenant.slug, typed, cart.serviceMode === "DINE_IN" ? "dine_in" : "takeaway");
+    setBusy(false);
+    if (result.kind === "reply") {
+      setOffline(false);
+      const applied = apply(result);
+      setMessages((current) => [
+        ...current,
+        { id: current.length, from: "guest", text: typed },
+        { id: current.length + 1, from: "kak", text: answerText(result, applied), dishes: applied.pick },
+      ]);
+      return;
+    }
+    // No model right now (switch off, quota or limit reached, or a failure): the chat goes on by searching the menu.
+    setOffline(true);
     const dishes = sampleMatches(menu, typed);
-    reply(typed, dishes, dishes.length ? text.found : text.none);
+    const note = result.kind === "limited" ? (result.scope === "session" ? text.limitedSession : text.limitedIp) : null;
+    reply(typed, dishes, [note, dishes.length ? text.found : text.none].filter(Boolean).join(" "));
   }
 
   return (
@@ -194,7 +260,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
             <X size={20} aria-hidden="true" />
           </button>
         </header>
-        <p className="kak-servi__sample">{text.sample}</p>
+        {offline ? <p className="kak-servi__sample">{text.offline}</p> : null}
 
         <div ref={logRef} className="kak-servi__log" role="log" aria-live="polite" aria-label={text.messages}>
           {messages.map((message) => (
@@ -223,6 +289,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
               ) : null}
             </div>
           ))}
+          {busy ? <p className="kak-servi__typing" role="status">{text.thinking}</p> : null}
         </div>
 
         <div className="kak-servi__chips">
@@ -241,9 +308,9 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
           </button>
         </section>
 
-        <form className="kak-servi__form" onSubmit={send}>
-          <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={text.placeholder} aria-label={text.placeholder} maxLength={120} autoComplete="off" enterKeyHint="send" />
-          <button className="icon-button" type="submit" aria-label={text.send} disabled={!draft.trim()}>
+        <form className="kak-servi__form" onSubmit={(event) => void send(event)}>
+          <input value={draft} aria-busy={busy} onChange={(event) => setDraft(event.target.value)} placeholder={text.placeholder} aria-label={text.placeholder} maxLength={120} autoComplete="off" enterKeyHint="send" />
+          <button className="icon-button" type="submit" aria-label={text.send} disabled={!draft.trim() || busy}>
             <Send size={19} aria-hidden="true" />
           </button>
         </form>
