@@ -84,6 +84,30 @@ describe("processDishPhoto", () => {
     expect(r!.min).toBeGreaterThan(150);
   });
 
+  it("does not stretch a noisy low-contrast photo (#939)", async () => {
+    // QA photo: std ~4/12/7 around 206/183/154. A few outlier pixels widen min..max past 40 although the photo is flat.
+    const w = 1200;
+    const h = 900;
+    const raw = Buffer.alloc(w * h * 3);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32 - 0.5) * 2;
+    const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    for (let i = 0; i < w * h; i++) {
+      const outlier = i % 5000 === 0 ? -80 : 0;
+      raw[i * 3] = clamp(206 + rnd() * 6 + outlier);
+      raw[i * 3 + 1] = clamp(183 + rnd() * 18 + outlier);
+      raw[i * 3 + 2] = clamp(154 + rnd() * 10 + outlier);
+    }
+    const input = await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+    const before = (await sharp(input).stats()).channels;
+    const result = await processDishPhoto(input, { tidy: true });
+    const after = (await sharp(Buffer.from(result.body)).stats()).channels;
+    for (let c = 0; c < 3; c++) {
+      expect(after[c]!.stdev).toBeLessThan(before[c]!.stdev * 2 + 3);
+      expect(after[c]!.mean).toBeGreaterThan(before[c]!.mean - 15);
+    }
+  });
+
   it("straightens a photo by its camera orientation before cropping", async () => {
     // Orientation 6: stored landscape, shown portrait. Kept as shot, it must come out portrait.
     const result = await processDishPhoto(await jpeg(1600, 900, 6), { tidy: false });
