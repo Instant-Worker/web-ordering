@@ -227,7 +227,7 @@ export function MenuExperience({
         </div>
       ) : null}
 
-      {kakServi && !orderingBlock ? <KakServiButton /> : null}
+      {kakServi && !orderingBlock ? <KakServiButton onOpenInMenu={setActiveItem} /> : null}
 
       {activeItem ? (
         <ItemSheet key={activeItem.id} menu={menu} item={activeItem} playAnimation onClose={() => setActiveItem(null)} />

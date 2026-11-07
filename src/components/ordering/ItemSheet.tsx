@@ -14,7 +14,7 @@ import { choicesPriceRupiah, defaultSelections, groupElementId, groupKey, setOpt
 import { firstShortfall, optionsAlong, SHEET_LEVELS, stepOfGroup } from "@/lib/ordering/customization-v2";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
-import type { CartLine, MenuItem, MenuSnapshot, ModifierGroup } from "@/types/ordering";
+import type { CartLine, MenuItem, MenuSnapshot, ModifierGroup, SelectedModifierOption } from "@/types/ordering";
 import { GroupsV2, StepPanel, type CustomizationContext } from "./CustomizationV2";
 import { DishPrice } from "./DishPrice";
 import { PreviewArtwork } from "./PreviewArtwork";
@@ -34,6 +34,8 @@ export function ItemSheet({
   inline = false,
   editLine,
   onChoicesSaved,
+  onAdded,
+  markStoreDefaults = false,
 }: {
   menu: MenuSnapshot;
   item: MenuItem;
@@ -45,6 +47,10 @@ export function ItemSheet({
   editLine?: CartLine;
   /** With `editLine`: the id of the line that now holds the choices, which is another line when the two merged. */
   onChoicesSaved?: (lineId: string) => void;
+  /** Kak Servi's chat (ROB-03b): told what went into the cart, to write it back in the conversation. */
+  onAdded?: (added: { selected: SelectedModifierOption[]; unitPriceRupiah: number; quantity: number }) => void;
+  /** Kak Servi's chat: marks the options Studio pre-picks, so the guest knows they are the store's, not their own. */
+  markStoreDefaults?: boolean;
 }) {
   const { tenant, cart, copy, addCartLine, updateLineChoices, showToast, orderingBlock, entry } = useOrder();
   // What the store's maximum per dish (#216) leaves for this dish, counting every line already in the cart.
@@ -79,6 +85,7 @@ export function ItemSheet({
 
   const { closing, close } = useExit(onClose, motionDuration.base);
   const closeRef = useRef(close);
+  const stepBackRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     closeRef.current = close;
   });
@@ -92,7 +99,8 @@ export function ItemSheet({
     document.body.style.overflow = "hidden";
 
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") closeRef.current();
+      // Escape closes the top layer only: a step goes back to the sheet, the sheet closes to what opened it.
+      if (event.key === "Escape") (stepBackRef.current ?? closeRef.current)();
       // aria-modal: Tab stays inside the sheet while it is open (#377).
       else trapTab(event, sheetRef.current);
     }
@@ -193,6 +201,7 @@ export function ItemSheet({
     if (editLine) {
       onChoicesSaved?.(choicesTwin(cart.lines, editLine.id, selectedModifierOptions)?.id ?? editLine.id);
       updateLineChoices(editLine.id, selectedModifierOptions);
+      onAdded?.({ selected: selectedModifierOptions, unitPriceRupiah: unitPrice - promoSaving, quantity: editLine.quantity });
       close();
       return;
     }
@@ -208,6 +217,7 @@ export function ItemSheet({
     });
     showToast(copy.addedToCart(item.name));
     flyToCart(button, item.hasDishPhoto ? item.imageSrc : null);
+    onAdded?.({ selected: selectedModifierOptions, unitPriceRupiah: unitPrice - promoSaving, quantity });
     close();
   }
 
@@ -222,11 +232,15 @@ export function ItemSheet({
     notices,
     errorTick,
     copy,
+    markStoreDefaults,
     onToggle: selectOption,
     onQty: setOptionCount,
     onStep: (next) => goToStep(next),
   };
   const price = formatIdr((unitPrice - promoSaving) * quantity);
+  useEffect(() => {
+    stepBackRef.current = step.length ? stepBack : null;
+  });
 
   const sheet = (
       <section
