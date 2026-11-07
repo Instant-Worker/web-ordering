@@ -12,7 +12,7 @@ export function LegalPage({ locale, doc }: { locale: SiteLocale; doc: LegalDoc }
           {page.title}
         </h1>
         <p className="legal__updated">
-          {page.updatedLabel} <time dateTime="2026-11-06">{page.updated}</time>
+          {page.updatedLabel} <time dateTime="2026-11-07">{page.updated}</time>
         </p>
         <p className="legal__intro">{page.intro}</p>
         {page.sections.map((section) => (
@@ -31,6 +31,9 @@ export function LegalPage({ locale, doc }: { locale: SiteLocale; doc: LegalDoc }
         <aside className="legal__contact">
           <h2>{page.contactTitle}</h2>
           <p>{page.contactBody}</p>
+          <p>
+            <a href="mailto:hello@jamalullail.id">hello@jamalullail.id</a>
+          </p>
           <WhatsAppButton locale={locale} placement="legal" message={page.contactMessage} label={page.contactCta} hint={siteHint(locale)} />
         </aside>
       </article>
