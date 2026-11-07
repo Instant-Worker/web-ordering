@@ -9,6 +9,7 @@ PRD per layanan dan fase. Dibaca dan diperbarui oleh owner, PM, dan semua agent 
 | [situs-publik.md](situs-publik.md) | Landing page, komparasi jenis alat, harga segera hadir, halaman legal | Berjalan sejak 6 Nov 2026 |
 | [ordering-fase-2.md](ordering-fase-2.md) | Rekonsiliasi QRIS, order WhatsApp dengan agen AI, edit massal, tema, PB1 | Berjalan sejak 3 Nov 2026 |
 | [servana-robot.md](servana-robot.md) | Kak Servi: asisten AI order di QR order dan WhatsApp, menu Studio, tab Uji coba, upselling terukur | Direncanakan sejak 7 Nov 2026 |
+| [kak-servi-kustomisasi-web.md](kak-servi-kustomisasi-web.md) | Kak Servi web: pilihan wajib dan kustomisasi berjenjang, uji persona (penelusuran, bukan uji pengguna), rekomendasi pola | Usulan, menunggu owner (7 Nov 2026) |
 | [crm-fase-2.md](crm-fase-2.md) | CRM lewat WhatsApp, `chooseSender`, ulasan Google, kanal ganda, undangan staf lewat email | Berjalan |
 | [ordering-fase-1.md](ordering-fase-1.md) | Resep, laba rugi, anomali, ringkasan WA, bayar di kasir, PIN manajer, onboarding, cabang; daftar sebelum peluncuran | Hampir selesai |
 | [crm-fase-1.md](crm-fase-1.md) | CRM 5 tab, struk WA, kasir cari pelanggan, stempel, OpenWA, email | Selesai, tinggal uji email dan prod |

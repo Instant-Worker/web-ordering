@@ -136,6 +136,8 @@ Rincian dan alasan: ADR-107.
 | Status keseluruhan | Belum | - |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 
+**ROB-03b (usulan).** Pilihan wajib dan kustomisasi berjenjang di dalam chat: pola hibrid (lembar yang sama, kartu jujur, ringkasan pilihan di chat, bilah «Kurang n pilihan», porsi berbeda). Rekomendasi dan uji persona: `kak-servi-kustomisasi-web.md`; menunggu persetujuan owner, belum ada kode.
+
 **Pemilik.** Engineering.
 
 ### ROB-04. Tab Uji coba
