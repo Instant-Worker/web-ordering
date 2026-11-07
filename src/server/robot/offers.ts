@@ -1,4 +1,4 @@
-import { dishPrice, isSoldOut, type Catalog } from "@/server/counter/catalog";
+import { dishPrice, isDishAvailable, type Catalog } from "@/server/counter/catalog";
 import { waRupiah } from "@/server/order/wa/money";
 
 /*
@@ -53,9 +53,7 @@ export interface Offer {
 /** Whether the dish can be sold to this guest right now: on the menu, sold here, available on the channel, in stock, on schedule. */
 function sellable(ctx: OfferContext, dishId: string) {
   const dish = ctx.catalog.dishes.get(dishId);
-  if (!dish || dish.kind !== "item" || !dish.isActive || dish.notSoldHere || dish.openPrice || isSoldOut(dish)) return null;
-  if (dish.channelPrices.get(ctx.channel)?.isAvailable === false || !ctx.onSchedule(dishId)) return null;
-  return dish;
+  return dish && dish.kind === "item" && !dish.openPrice && isDishAvailable(dish, ctx.channel) && ctx.onSchedule(dishId) ? dish : null;
 }
 
 /** The offer to make in this turn, or null. At most one. */

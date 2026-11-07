@@ -12,7 +12,7 @@ vi.mock("@/server/auth/session", () => ({
   requireMerchant: async () => ({ access: { merchantId: "m1", membershipId: "ms1", isPlatformAdmin: false, permissions: new Set(state.permissions) } }),
 }));
 vi.mock("@/server/stores/reach", () => ({ storeReach: async () => state.reach }));
-const { requireWaOrderAccess, requireWaOrderWrite } = await import("@/app/admin/(app)/m/[merchant]/order-wa/access");
+const { requireWaOrderAccess, requireWaOrderWrite } = await import("@/app/admin/(app)/m/[merchant]/kak-servi/access");
 
 /*
  * Order by WhatsApp, part d1 (ADR-090): who opens Pengaturan > WhatsApp and who may change it.

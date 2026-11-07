@@ -216,7 +216,7 @@ describe.skipIf(!testDatabaseUrl)("merchant WhatsApp number", () => {
 describe("guards", () => {
   const read = async (path: string) => (await import("node:fs")).readFileSync(path, "utf8");
   it("Studio files never read the session behind the number (R-WA-17)", async () => {
-    for (const file of ["src/app/admin/(app)/m/[merchant]/order-wa/NumberCard.tsx", "src/app/admin/(app)/m/[merchant]/order-wa/page.tsx", "src/app/admin/(app)/m/[merchant]/order-wa/actions.ts"]) {
+    for (const file of ["src/app/admin/(app)/m/[merchant]/kak-servi/NumberCard.tsx", "src/app/admin/(app)/m/[merchant]/kak-servi/page.tsx", "src/app/admin/(app)/m/[merchant]/kak-servi/actions.ts"]) {
       expect(await read(file), file).not.toMatch(/session_id|sessionId|channel_id|OPENWA_API_KEY/);
     }
   });

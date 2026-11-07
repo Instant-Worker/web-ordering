@@ -5,7 +5,7 @@ import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-f
 
 vi.mock("server-only", () => ({}));
 const { getQuotaStatus, parseQuota, quotaState, resetAiQuota, QuotaResetError } = await import("@/server/order/wa/quota-status");
-const { dayMonth } = await import("@/app/admin/(app)/m/[merchant]/order-wa/QuotaCard");
+const { dayMonth } = await import("@/app/admin/(app)/m/[merchant]/kak-servi/QuotaCard");
 
 /*
  * Order by WhatsApp, part d2 (ADR-090, #764): the quota as Studio shows it and the reset a Servana admin makes.

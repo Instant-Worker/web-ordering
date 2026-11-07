@@ -15,7 +15,7 @@ describe("Studio navigation groups (#188)", () => {
       ["Menu", ["Menu", "Stok", "Banner", "Promo", "Saran tambahan"]],
       ["Cabang", ["Cabang", "Meja & QR", "Form pesanan"]],
       ["Uang", ["Laporan", "Rekonsiliasi", "Laba rugi", "Biaya operasional", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
-      ["Lainnya", ["Brand", "Struk", "Order WhatsApp", "Staf & izin", "Pengaturan"]],
+      ["Lainnya", ["Brand", "Struk", "Kak Servi", "Staf & izin", "Pengaturan"]],
     ]);
     const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
     expect(hrefs).not.toContain(`${BASE}/setup`);
@@ -24,10 +24,10 @@ describe("Studio navigation groups (#188)", () => {
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 
-  it("opens Order WhatsApp for wa_order.manage only (ADR-090, part d1)", () => {
+  it("opens Kak Servi for wa_order.manage only (ADR-090, part d1)", () => {
     const labels = (...codes: string[]) => studioNavGroups(BASE, only(...codes)).flatMap((g) => g.items.map((i) => i.label));
-    expect(labels("store.read", "staff.manage")).not.toContain("Order WhatsApp");
-    expect(labels("wa_order.manage")).toEqual(["Order WhatsApp"]);
+    expect(labels("store.read", "staff.manage")).not.toContain("Kak Servi");
+    expect(labels("wa_order.manage")).toEqual(["Kak Servi"]);
   });
 
   it("opens Rekonsiliasi for recon.read only, not for report.read (ADR-089)", () => {
