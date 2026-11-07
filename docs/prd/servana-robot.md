@@ -76,7 +76,7 @@ Rincian dan alasan: ADR-107.
 | ID | Fitur | Status | Kode | Unit test | E2E | QA manual | Desain | Prod |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | ROB-00 | Dokumen: PRD, ROADMAP, ADR-107 | Berjalan | Selesai | - | - | - | Selesai | - |
-| ROB-01 | Menu Studio «Kak Servi» dan pengaturan | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-01 | Menu Studio «Kak Servi» dan pengaturan | Berjalan | Sebagian | Belum | Belum | Belum | Selesai | Belum |
 | ROB-02 | Percakapan netral kanal dan route web | Belum | Belum | Belum | Belum | Belum | - | Belum |
 | ROB-03 | Tombol mengambang dan lembar chat di QR order | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-04 | Tab Uji coba di Studio | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
@@ -109,11 +109,12 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | - |
+| Status keseluruhan | Berjalan | Issue #979 (01a) |
+| Progres kode | Sebagian | 01a: entri nav «Kak Servi», halaman `/admin/m/<slug>/kak-servi` (tab WhatsApp), `/order-wa` dialihkan permanen. Tanpa migrasi. |
 | Desain (Figcraft) | Selesai | Bagian 7 |
-| Dokumen | Ada | Kartu ini |
+| Dokumen | Ada | Kartu ini, `docs/plans/2026-11-07-972-kak-servi.md` |
 
-**Langkah berikutnya.** Rencana di `docs/plans/` lalu PR kecil ke `main`. **Pemilik.** Engineering.
+**Langkah berikutnya.** 01b pengaturan robot (migrasi 0145), 01c kuota per store (0146), tab Uji coba (ROB-04); PR kecil ke `main`. **Pemilik.** Engineering.
 
 ### ROB-02. Percakapan netral kanal dan route web
 

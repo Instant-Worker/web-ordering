@@ -26,7 +26,7 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
 
   it("lists the four items of R-WA-18 in order, each with a place in Studio to fix it", async () => {
     const items = await getReadiness(db, a.merchantId, "wa-ready-a");
-    expect(items.find((i) => i.key === "number")!.href).toBe("/admin/m/wa-ready-a/order-wa#wa-settings");
+    expect(items.find((i) => i.key === "number")!.href).toBe("/admin/m/wa-ready-a/kak-servi#wa-settings");
     expect(items.map((i) => i.key)).toEqual(["number", "payment", "stores", "menu"]);
     for (const item of items) expect(item.href).toMatch(/^\/admin\/m\/wa-ready-a\//);
   });
