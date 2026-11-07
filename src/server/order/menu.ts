@@ -24,6 +24,7 @@ import { offeredMethodCodes } from "@/lib/stores/method-order";
 import { dineInModeOf, guestTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
 import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { loadBuzzerRules } from "@/server/order/buzzer";
+import { isCallStaffEnabled } from "@/server/robot/settings";
 import type {
   AmountRange,
   GuestPayment,
@@ -158,10 +159,13 @@ export function readTheme(extra: unknown): TenantTheme {
 /** What a table-QR guest may ask for, from the store's dine-in channel row. */
 export function tableServiceOptions(
   row: { payment_timing: string | null; dine_in_mode: string | null; call_waiter_enabled: boolean; request_bill_enabled: boolean } | undefined,
+  callStaffSwitch: boolean,
 ): TableServiceOptions {
   const tableQr = row !== undefined && dineInModeOf(row.dine_in_mode) === "table_qr";
   return {
     callWaiter: tableQr && (row?.call_waiter_enabled ?? false),
+    // Kak Servi's «Panggil staf» sends the same call, so it needs the service and the branch's Studio switch (ROB-01d).
+    callStaff: tableQr && (row?.call_waiter_enabled ?? false) && callStaffSwitch,
     requestBill: tableQr && (row?.request_bill_enabled ?? false),
     openBill: tableQr && row?.payment_timing === "open_bill",
   };
@@ -719,7 +723,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     loadLivePromotions(db, merchant.id),
   ]);
   const needsStoreChoice = request.kind === "none" && entry.canSwitchStore;
-  const [menuList, payment, storeState, brand, store, channelRows, layout, contact, buzzer] = await Promise.all([
+  const [menuList, payment, storeState, brand, store, channelRows, layout, contact, buzzer, callStaffSwitch] = await Promise.all([
     Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now, promotions))),
     // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
     // placement filters); without it the guest pays at the counter and no online channel is offered.
@@ -737,6 +741,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     loadGuestLayout(db, merchant.id, needsStoreChoice ? null : entry.storeId),
     guestCheckoutRules(db, entry.storeId),
     loadBuzzerRules(db, merchant.id, entry.storeId),
+    isCallStaffEnabled(db, merchant.id, entry.storeId),
   ]);
   const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
   menuChannels.forEach((channel, index) => {
@@ -850,7 +855,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       table: entry.table,
       canSwitchStore: entry.canSwitchStore,
       // Only a table QR knows which table is asking.
-      tableService: entry.table ? tableServiceOptions(channelRows.find((row) => row.channel === "dine_in")) : undefined,
+      tableService: entry.table ? tableServiceOptions(channelRows.find((row) => row.channel === "dine_in"), callStaffSwitch) : undefined,
       ...(entry.mode ? { modeName: entry.mode.name, modeId: entry.mode.id } : {}),
       ...(contact.maxQtyPerItem !== null ? { maxQtyPerItem: contact.maxQtyPerItem } : {}),
       ...(contact.itemNotes ? {} : { itemNotes: false }),

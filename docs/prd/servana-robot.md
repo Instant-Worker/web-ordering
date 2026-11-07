@@ -117,7 +117,7 @@ Rincian dan alasan: ADR-107.
 | Desain (Figcraft) | Selesai | Bagian 7 |
 | Dokumen | Ada | Kartu ini, `docs/plans/2026-11-07-972-kak-servi.md` |
 
-**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. 01d (permintaan owner 7 Nov 2026, rekomendasi R1): saklar «Panggil staf» per cabang di tab Web, bawaan menyala, migrasi 0148 (`call_staff_enabled`), kolom dibaca lewat `listStoreWeb` (fungsi `isCallStaffEnabled` dihapus di ROB-02b karena tidak dipakai); tombol tetap hanya tampil di meja bernomor. **Pemilik.** Engineering.
+**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. 01d (permintaan owner 7 Nov 2026, rekomendasi R1): saklar «Panggil staf» per cabang di tab Web, bawaan menyala, migrasi 0148 (`call_staff_enabled`), kolom dibaca lewat `listStoreWeb` (fungsi `isCallStaffEnabled` dihapus di ROB-02b karena tidak dipakai); tombol tetap hanya tampil di meja bernomor. 01d diperbaiki (keputusan owner R1, issue #1013, QA di produksi): saklar tadi tidak dibaca kode tamu, jadi tombol hanya bergantung pada «Panggil pelayan» cabang. Kini tombol tampil bila ada meja, «Panggil pelayan» menyala (kanal Makan di tempat mode QR meja), dan saklar «Panggil staf» cabang menyala (`isCallStaffEnabled`, dibawa lewat `entry.tableService.callStaff` dan pembacaan langsung meja); tab Web menjelaskan bila tombol belum tampil karena layanan meja mati atau mode bukan QR meja. **Pemilik.** Engineering.
 
 ### ROB-02. Percakapan netral kanal dan route web
 
@@ -139,7 +139,7 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #978 |
-| Progres kode | Sebagian | R1, R4, R5 di chat web (#1008): «Panggil staf» hanya di meja dengan layanan meja, kartu tawaran dengan «Tidak, terima kasih» dan «Tawaran ini tidak pas», baris alasan hanya bila datanya ada. Tombol dan lembar chat dengan jawaban contoh (tanpa model); tombol hanya muncul di cabang yang saklar webnya menyala di Studio (`robot_store_settings.web_enabled`, bawaan mati; env sementara dihapus); route model di ROB-02b (#1013): balasan model, aksi keranjang dari server, catatan «Asisten AI sedang tidak menjawab» saat model mati atau batas tercapai; pencarian menu tetap jalan |
+| Progres kode | Sebagian | R1, R4, R5 di chat web (#1008): «Panggil staf» hanya di meja dengan layanan meja dan saklar «Panggil staf» cabang menyala, kartu tawaran dengan «Tidak, terima kasih» dan «Tawaran ini tidak pas», baris alasan hanya bila datanya ada. Tombol dan lembar chat dengan jawaban contoh (tanpa model); tombol hanya muncul di cabang yang saklar webnya menyala di Studio (`robot_store_settings.web_enabled`, bawaan mati; env sementara dihapus); route model di ROB-02b (#1013): balasan model, aksi keranjang dari server, catatan «Asisten AI sedang tidak menjawab» saat model mati atau batas tercapai; pencarian menu tetap jalan |
 | Unit test | Sebagian | `tests/kak-servi-chat-dom.test.ts` |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 

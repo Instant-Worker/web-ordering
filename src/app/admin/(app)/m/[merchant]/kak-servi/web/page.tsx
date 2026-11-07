@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { PermissionNotice } from "@/components/admin/PermissionNotice";
 import { getDb } from "@/server/db/client";
@@ -20,7 +21,7 @@ export default async function KakServiWebPage({ params }: { params: Promise<{ me
       <section className="crm-card crm-section crm-rise" aria-labelledby="robot-web">
         <h2 id="robot-web">Chat di halaman pesan</h2>
         <p className="admin-muted">Cabang yang dinyalakan menampilkan tombol Kak Servi di halaman pesan tamu. Mati sampai Anda menyalakannya.</p>
-        <p className="admin-muted">«Panggil staf» ada di kepala chat supaya tamu yang bingung selalu punya jalan ke staf. Tombol hanya tampil bila tamu memesan dari meja bernomor. Menyala sampai Anda mematikannya.</p>
+        <p className="admin-muted">«Panggil staf» ada di kepala chat supaya tamu yang bingung selalu punya jalan ke staf. Tombol hanya tampil bila tamu memesan dari meja bernomor dan «Panggil pelayan» menyala di Cabang. Menyala sampai Anda mematikannya.</p>
         {stores.length === 0 ? (
           <p className="admin-muted">Belum ada cabang aktif.</p>
         ) : (
@@ -36,6 +37,12 @@ export default async function KakServiWebPage({ params }: { params: Promise<{ me
                   <input type="checkbox" name="staff" value={store.storeId} defaultChecked={store.callStaffEnabled} disabled={!wholeMerchant} />
                   <span>Tombol «Panggil staf»</span>
                 </label>
+                {store.callStaffEnabled && store.tableCall !== "ready" && (
+                  <p className="admin-muted" role="note">
+                    Tombol belum tampil di meja: {store.tableCall === "mode" ? "pilih «QR di meja» untuk Makan di tempat dan nyalakan «Panggil pelayan»" : "nyalakan «Panggil pelayan»"} di{" "}
+                    <Link href={`/admin/m/${slug}/stores/${store.storeId}#channel`}>Cabang {store.storeName} &gt; Cara pesan</Link>.
+                  </p>
+                )}
               </fieldset>
             ))}
             {wholeMerchant && (

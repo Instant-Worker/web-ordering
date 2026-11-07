@@ -174,9 +174,46 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
   it("tells the guest page what the table may ask for, only at a table QR", async () => {
     await setDineIn({ request_bill_enabled: false });
     const atTable = await loadOrderPage(db, SLUG, TABLE_1);
-    expect(atTable?.entry.tableService).toEqual({ callWaiter: true, requestBill: false, openBill: true });
+    expect(atTable?.entry.tableService).toEqual({ callWaiter: true, callStaff: true, requestBill: false, openBill: true });
     const takeaway = await loadOrderPage(db, SLUG, { kind: "store", storeCode: "TBT", channel: "takeaway" });
     expect(takeaway?.entry.tableService).toBeUndefined();
+  });
+
+  it("shows «Panggil staf» only at a table, with «Panggil pelayan» on and the Studio switch on (ROB-01d)", async () => {
+    const setSwitch = (on: boolean | null) =>
+      on === null
+        ? db.deleteFrom("robot_store_settings").where("store_id", "=", STORE).execute()
+        : db
+            .insertInto("robot_store_settings")
+            .values({ merchant_id: MERCHANT, store_id: STORE, call_staff_enabled: on })
+            .onConflict((oc) => oc.columns(["merchant_id", "store_id"]).doUpdateSet({ call_staff_enabled: on }))
+            .execute();
+    const read = async (qr: typeof TABLE_1) => ({
+      page: (await loadOrderPage(db, SLUG, qr))?.entry.tableService?.callStaff,
+      live: (await getTableService(db, SLUG, qr, minutes(Math.random() * 1000))).callStaff,
+    });
+    // (service on, switch on or no row) -> shown, from the page and from the live read the chat makes.
+    for (const on of [true, null]) {
+      await setSwitch(on);
+      expect(await read(TABLE_1)).toEqual({ page: true, live: true });
+    }
+    // The Studio switch off: no button although the table can call a waiter.
+    await setSwitch(false);
+    expect(await read(TABLE_1)).toEqual({ page: false, live: false });
+    expect((await getTableService(db, SLUG, TABLE_1, minutes(2000))).callWaiter).toBe(true);
+    // Switch on but «Panggil pelayan» off: the call could not be sent, so no button.
+    await setSwitch(true);
+    await setDineIn({ call_waiter_enabled: false });
+    expect(await read(TABLE_1)).toEqual({ page: false, live: false });
+    // Switch on but not a table QR mode: no table service at all.
+    await setDineIn({ call_waiter_enabled: true, request_bill_enabled: false, payment_timing: "pay_at_counter", dine_in_mode: "counter" });
+    expect((await errorOf(getTableService(db, SLUG, TABLE_1, minutes(3000)))).code).toBe("disabled");
+    // A switch row of another store (or merchant) changes nothing here.
+    await setSwitch(null);
+    await setDineIn({ dine_in_mode: "table_qr" });
+    await db.insertInto("robot_store_settings").values({ merchant_id: MERCHANT, store_id: STORE, call_staff_enabled: true }).execute();
+    expect((await read(TABLE_1)).live).toBe(true);
+    await setSwitch(null);
   });
 
   it("refuses a request without a table QR, with an unknown, switched-off or other merchant's QR", async () => {

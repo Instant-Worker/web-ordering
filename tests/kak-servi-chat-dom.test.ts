@@ -243,17 +243,17 @@ describe("Kak Servi chat", () => {
     await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
     await act(async () => root.unmount());
     root = createRoot(host);
-    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "7", area: null }, tableService: { callWaiter: true, requestBill: false, openBill: false } };
+    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "7", area: null }, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } };
     const calls: string[] = [];
     let liveCallWaiter = false;
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
       // The chat reads the table first (the live switch), then posts the call.
-      if (init?.method !== "POST") return new Response(JSON.stringify({ service: { callWaiter: liveCallWaiter, requestBill: false, openBill: false, table: { code: "7", area: null }, pending: [] } }), { status: 200 });
+      if (init?.method !== "POST") return new Response(JSON.stringify({ service: { callWaiter: liveCallWaiter, callStaff: liveCallWaiter, requestBill: false, openBill: false, table: { code: "7", area: null }, pending: [] } }), { status: 200 });
       calls.push(String(init.body));
       return new Response(JSON.stringify({ request: { requestedAt: "2026-11-07T00:00:00Z" } }), { status: 200 });
     }));
     // The branch's call-waiter switch is off: a table alone does not show the button.
-    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: false, requestBill: true, openBill: false } } });
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: false, callStaff: false, requestBill: true, openBill: false } } });
     await click(fab());
     expect(host.querySelector(".kak-servi__staff")).toBeNull();
     await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
@@ -268,9 +268,9 @@ describe("Kak Servi chat", () => {
   });
 
   it("reads the table's switch live, as the menu panel does, so a switch changed after the page loaded still counts", async () => {
-    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "1", area: null }, tableService: { callWaiter: false, requestBill: false, openBill: false } };
-    const live = (callWaiter: boolean) =>
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ service: { callWaiter, requestBill: false, openBill: false, table: { code: "1", area: null }, pending: [] } }), { status: 200 })));
+    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "1", area: null }, tableService: { callWaiter: false, callStaff: false, requestBill: false, openBill: false } };
+    const live = (callStaff: boolean, callWaiter = callStaff) =>
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ service: { callWaiter, callStaff, requestBill: false, openBill: false, table: { code: "1", area: null }, pending: [] } }), { status: 200 })));
     // The page was built with the switch off; staff turned it on since.
     live(true);
     await render(true, { entry: tableEntry });
@@ -281,7 +281,36 @@ describe("Kak Servi chat", () => {
     root = createRoot(host);
     // The page was built with the switch on; staff turned it off since.
     live(false);
-    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: true, requestBill: false, openBill: false } } });
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } } });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    // The call service is on but the Studio «Panggil staf» switch is off: no button, even though the table can call a waiter.
+    live(false, true);
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } } });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+  });
+
+  it("falls back to the page's own value while the live read is down, and shows no button without a table", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
+    const withStaff = (callStaff: boolean): OrderEntry => ({ ...entry, table: { id: "t1", code: "1", area: null }, tableService: { callWaiter: true, callStaff, requestBill: false, openBill: false } });
+    await render(true, { entry: withStaff(true) });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).not.toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render(true, { entry: withStaff(false) });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    // No table (a takeaway link): never, whatever the service says.
+    await render(true, { entry: { ...entry, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } } });
     await click(fab());
     expect(host.querySelector(".kak-servi__staff")).toBeNull();
   });
