@@ -26,7 +26,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   if (!(await consumeRate(db, "guest_offer_ip", clientIp((name) => request.headers.get(name)) ?? "unknown"))) {
     return problem(429, "rate_limited", "Terlalu banyak permintaan. Coba lagi sebentar lagi.");
   }
-  let body: { placement?: unknown; lines?: unknown; impressionId?: unknown; outcome?: unknown };
+  let body: { placement?: unknown; lines?: unknown; impressionId?: unknown; outcome?: unknown; channel?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -40,10 +40,13 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       await recordOfferOutcome(crm, merchant.id, body.impressionId, body.outcome);
       return NextResponse.json({ ok: true });
     }
-    const placement = body.placement === "checkout" ? "checkout" : "cart";
+    // "dish" is the menu page's row of picks (several); the cart and checkout get one offer each.
+    const placement = body.placement === "checkout" ? "checkout" : body.placement === "dish" ? "dish" : "cart";
     const lines = Array.isArray(body.lines) ? body.lines.slice(0, 40) : [];
     const entry = await findEntry(db, merchant.id, decodeEntryRequest((await cookies()).get(ENTRY_COOKIE)?.value));
-    const catalog = await loadCatalog(db, merchant.id, entry.storeId, entry.channels[0] ?? "takeaway");
+    // The cart's channel when the store serves it, else the store's first.
+    const channel = typeof body.channel === "string" && entry.channels.includes(body.channel as (typeof entry.channels)[number]) ? (body.channel as (typeof entry.channels)[number]) : (entry.channels[0] ?? "takeaway");
+    const catalog = await loadCatalog(db, merchant.id, entry.storeId, channel);
     const price = new Map(catalog.map((d) => [d.id, d.price]));
     // The browser names the dishes, how many and which choices; the price of each is the menu's.
     const cart = lines.flatMap((raw) => {
@@ -55,17 +58,18 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
         lineTotal: price.get(dishId)! * qty, optionIds }] : [];
     });
     if (!cart.length) return NextResponse.json({ offer: null });
-    const [offer] = await getRecommendations(crm, {
+    const offers = await getRecommendations(crm, {
       merchantId: merchant.id,
       storeId: entry.storeId,
       source: entry.table ? "qr_table" : "web",
       placement,
       catalog,
       cart,
-      limit: 1,
+      limit: placement === "dish" ? 6 : 1,
       skipUpsize: true,
     });
-    return NextResponse.json({ offer: offer ?? null });
+    if (placement === "dish") return NextResponse.json({ offers });
+    return NextResponse.json({ offer: offers[0] ?? null });
   } catch (error) {
     if (error instanceof GuestOrderError) return problem(error.status, error.code, error.message);
     console.error("guest offer failed", error);

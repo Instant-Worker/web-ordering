@@ -825,7 +825,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | 18a | Halaman «Rekomendasi (tampil di menu tamu)» di Studio: tombol «Isi dari yang paling laris» (penjualan 30 hari), petunjuk ke Saran tambahan | Selesai (#1027) |
 | 18b | Tawaran cross-sell/upsell di keranjang (mesin `getRecommendations` dipasang ke halaman tamu, tayangan dan hasil dicatat); atribusi «dibeli» ke pesanan juga untuk tamu tanpa nomor | Selesai (#1030, #1032); indeks `source_order_id` di #1040; belum: kirim `channel` keranjang, tawaran di checkout |
 | 18c | Kartu «Hasil rekomendasi dan tawaran» di Saran tambahan: tampil, ditambah, dibeli, tambahan omzet, per sumber, 7/30/90 hari | Selesai (#1038); blok pembanding holdout menunggu sumber data (ADR-107) |
-| 18a-2 | Baris «Rekomendasi» di menu tamu dengan pilihan server dan dialog «Pakai daftar ini» | Belum |
+| 18a-2 | Baris di menu tamu mengikuti keranjang: «Cocok dengan pesananmu» dengan pilihan server (maks. 6) dan lencana alasan; kosong atau gagal kembali ke unggulan. Studio: pratinjau 6 menu terlaris dengan «Pakai daftar ini» sebelum mengganti daftar. Keranjang mengirim `channel` ke rute saran | Di PR |
 
 **Temuan.** Mesin tawaran dan halaman Saran tambahan sudah ada, tetapi halaman tamu belum memanggilnya, sehingga angka performa kosong. Baris «Rekomendasi» di menu tamu memakai daftar unggulan manual (`featured_dishes`, maksimal 12 per cabang).
 

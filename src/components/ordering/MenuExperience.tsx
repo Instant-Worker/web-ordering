@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Search, ShoppingBag, X } from "lucide-react";
+import { channelOf } from "@/lib/ordering/guest-order";
 import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
 import { motionDuration, prefersReducedMotion } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
@@ -57,6 +58,16 @@ export function MenuExperience({
     () => (menu ? menu.featuredMenuItemIds.map((id) => menu.menuItems.find((menuItem) => menuItem.id === id)).filter((menuItem): menuItem is MenuItem => Boolean(menuItem?.available)) : []),
     [menu],
   );
+
+  // With dishes in the cart the row is the server's picks for this order; without, or when it has none, the store's featured dishes.
+  const picks = useCartPicks();
+  const row = useMemo(() => {
+    const picked = picks.flatMap((pick) => {
+      const menuItem = menu?.menuItems.find((candidate) => candidate.id === pick.dishId);
+      return menuItem?.available ? [{ menuItem, reason: copy.offerReasons[pick.recoSource] }] : [];
+    });
+    return picked.length ? { heading: copy.recommendedForOrder, items: picked } : { heading: copy.recommended, items: featured.map((menuItem) => ({ menuItem, reason: null as string | null })) };
+  }, [picks, menu, featured, copy]);
 
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const searchResults = useMemo(() => {
@@ -172,16 +183,17 @@ export function MenuExperience({
               {activeTag ? copy.tags.results(sections.reduce((count, section) => count + section.items.length, 0), tagName(activeTag, locale)) : ""}
             </p>
           ) : null}
-          {featured.length && !activeTag ? (
+          {row.items.length && !activeTag ? (
             <section className="featured-section" aria-labelledby="featured-heading">
               <div className="featured-section__heading">
-                <h2 id="featured-heading">{copy.recommended}</h2>
+                <h2 id="featured-heading">{row.heading}</h2>
               </div>
               <div className="featured-rail">
-                {featured.map((menuItem, index) => (
+                {row.items.map(({ menuItem, reason }, index) => (
                   <article className="featured-card" key={menuItem.id} style={{ "--i": index } as CSSProperties}>
                     <button className="featured-card__open" type="button" onClick={() => openFeatured(menuItem)} aria-label={copy.openDish(menuItem.name)}>
                       <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation illustrativeLabel={copy.illustrative} sampleLabel={copy.sampleImage} priority={index < 2} />
+                      {reason ? <span className="featured-card__badge">{reason}</span> : null}
                       <span className="featured-card__copy">
                         <strong>{menuItem.name}</strong>
                         <DishPrice menuItem={menuItem} />
@@ -352,4 +364,36 @@ function PairingNudge({ menu, onOpen }: { menu: MenuSnapshot; onOpen: (menuItem:
       </button>
     </aside>
   );
+}
+
+type Pick = { dishId: string; recoSource: "rule" | "habit" | "pairing" | "popular" };
+
+/** The server's picks for the dishes in the cart (up to 6); none while the cart is empty or the request fails. */
+function useCartPicks(): Pick[] {
+  const { tenant, cart } = useOrder();
+  const [picks, setPicks] = useState<Pick[]>([]);
+  const lines = useMemo(
+    () => cart.lines.map((line) => ({ dishId: line.menuItemId, qty: line.quantity, optionIds: line.selectedModifierOptions.map((o) => o.modifierOptionId) })),
+    [cart.lines],
+  );
+  const dishKey = useMemo(() => [...new Set(lines.map((line) => line.dishId))].sort().join(","), [lines]);
+  const channel = cart.serviceMode ? channelOf[cart.serviceMode] : undefined;
+  useEffect(() => {
+    if (!dishKey) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      fetch(`/order/${tenant.slug}/suggestions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ placement: "dish", lines, channel }) })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data: { offers?: Pick[] } | null) => live && setPicks(data?.offers ?? []))
+        .catch(() => live && setPicks([]));
+    }, 400);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+    // Asked once per set of dishes in the cart; quantity changes do not change the picks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dishKey, channel, tenant.slug]);
+  // Picks of an emptied cart are not shown.
+  return dishKey ? picks : [];
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
+import { channelOf } from "@/lib/ordering/guest-order";
 import { offerKey, readOffers as read, writeOffers as write } from "@/lib/ordering/offer-memory";
 import type { MenuItem } from "@/types/ordering";
 import { DishAddControl } from "./OrderControls";
@@ -41,7 +42,7 @@ export function CartOffer({ onCustomize, onShown }: { onCustomize: (menuItem: Me
     const shown = read(SHOWN);
     if (shown.length >= PER_VISIT) return;
     let live = true;
-    post({ placement: "cart", lines })
+    post({ placement: "cart", lines, channel: cart.serviceMode ? channelOf[cart.serviceMode] : undefined })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { offer: Offer | null } | null) => {
         if (!live || !data?.offer || read(DECLINED).includes(data.offer.dishId)) return;
