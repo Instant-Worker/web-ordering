@@ -273,7 +273,10 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const customerId = await member(phone, 10);
       const token = await signIn(phone);
       await eraseCustomer(crm, MERCHANT, customerId, null, NOON);
-      expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, token, NOON))).toMatchObject({ code: "not_found", message: ERASED_NUMBER_MESSAGE });
+      // Erasing ends the guest's session (#748); signing in again with the number reads the reason.
+      expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, token, NOON))).toMatchObject({ code: "not_signed_in" });
+      const again = await signIn(phone);
+      expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, again, NOON))).toMatchObject({ code: "not_found", message: ERASED_NUMBER_MESSAGE });
     });
 
     it("refuses no session, a number typed without a code, a number with no member, and the programme off", async () => {
