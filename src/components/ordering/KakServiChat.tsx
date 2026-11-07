@@ -89,6 +89,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   const editingRowRef = useRef<number | null>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef(close);
   // The cart as it is when the answer arrives, not as it was when the guest sent the message.
   const cartRef = useRef({ lines: cart.lines, addCartLine, updateLineQuantity });
@@ -116,7 +117,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
 
   useEffect(() => {
     const opener = currentFocus();
-    sheetRef.current?.querySelector<HTMLElement>("input")?.focus();
+    inputRef.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (event: KeyboardEvent) => {
@@ -132,6 +133,14 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
       restoreFocus(opener);
     };
   }, []);
+
+  // Sending disables "Kirim" and adding a dish removes the card button that opened the sheet: focus falls to BODY.
+  // Give it back to the input only then, or when it is still on the form, so a guest who moved on is not pulled back and no keyboard opens unasked.
+  useEffect(() => {
+    if (busy || activeItem) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.closest(".kak-servi__form")) inputRef.current?.focus();
+  }, [busy, activeItem]);
 
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
@@ -382,7 +391,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
         </section>
 
         <form className="kak-servi__form" onSubmit={(event) => void send(event)}>
-          <input value={draft} aria-busy={busy} onChange={(event) => setDraft(event.target.value)} placeholder={text.placeholder} aria-label={text.placeholder} maxLength={120} autoComplete="off" enterKeyHint="send" />
+          <input ref={inputRef} value={draft} aria-busy={busy} onChange={(event) => setDraft(event.target.value)} placeholder={text.placeholder} aria-label={text.placeholder} maxLength={120} autoComplete="off" enterKeyHint="send" />
           <button className="icon-button" type="submit" aria-label={text.send} disabled={!draft.trim() || busy}>
             {busy ? <ServingSpinner /> : <Send size={19} aria-hidden="true" />}
           </button>
