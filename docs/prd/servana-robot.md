@@ -64,8 +64,9 @@ Nada bawaan santai sopan («Kak»); formal pilihan merchant; Inggris bila tamu m
 | 7 Nov 2026 | Chat web hanya untuk item dan jumlah; konfirmasi dan pembayaran di halaman checkout yang sudah ada | Owner |
 | 7 Nov 2026 | Nomor HP yang diisi tamu disimpan di cookie dan menjadi ID tamu bagi CRM dan pihak ketiga | Owner |
 | 7 Nov 2026 | Target 30 persen diukur pada nilai per pesanan; belum live, jadi angka memakai asumsi | Owner |
+| 7 Nov 2026 | Kuota web terpisah dari kuota WhatsApp (web tidak lewat WhatsApp); kuota WhatsApp tetap 5.000 per bulan, ukuran kuota web 5.000 sebagai asumsi dan dapat diubah admin Servana | Owner |
 | 7 Nov 2026 | Pengujian di Nostro dengan pembagian 50/50 selama masa pembuktian | Owner |
-| 7 Nov 2026 | Rekomendasi PM dipakai sebagai asumsi untuk pertanyaan yang belum dijawab: kuota 5.000 bersama WhatsApp dan web; tawaran dari riwayat hanya untuk nomor terverifikasi; tombol web bawaan mati; item dengan pilihan wajib membuka lembar kustomisasi yang ada; teks tetap dulu | Owner (via koordinator), diasumsikan |
+| 7 Nov 2026 | Rekomendasi PM dipakai sebagai asumsi untuk pertanyaan yang belum dijawab: tawaran dari riwayat hanya untuk nomor terverifikasi; tombol web bawaan mati; item dengan pilihan wajib membuka lembar kustomisasi yang ada; teks tetap dulu | Owner (via koordinator), diasumsikan |
 
 Rincian dan alasan: ADR-107.
 
@@ -186,7 +187,7 @@ Rincian dan alasan: ADR-107.
 - **Privasi (UU PDP).** Nomor tanpa OTP tidak membuka riwayat; kalimat persetujuan dan «Bukan saya»; pihak ketiga menerima ID turunan.
 - **Gateway.** Pembayaran online paused; web memakai checkout yang sudah ada.
 - **Persona belum tervalidasi.** Wawancara nyata belum dijalankan.
-- **Pertanyaan terbuka.** Kuota bersama atau terpisah (diasumsikan bersama); merchant boleh mengganti avatar (diasumsikan boleh); cek merek.
+- **Pertanyaan terbuka.** Ukuran kuota web (diasumsikan 5.000 per bulan, terpisah dari kuota WhatsApp); merchant boleh mengganti avatar (diasumsikan boleh); cek merek.
 
 ## Cara memperbarui
 
