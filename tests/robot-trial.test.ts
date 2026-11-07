@@ -5,7 +5,7 @@ import type { Interpreter } from "@/server/robot/reading";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
-const { TRIALS_PER_DAY, chargeTrial, describeReading, runTrial, trialsLeft } = await import("@/server/robot/trial");
+const { ReaderError, TRIALS_PER_DAY, chargeTrial, describeReading, runTrial, trialsLeft } = await import("@/server/robot/trial");
 
 /* The Kak Servi test tab (ROB-04, ADR-107). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
 describe.skipIf(!testDatabaseUrl)("Kak Servi test tab against PostgreSQL", () => {
@@ -59,7 +59,24 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi test tab against PostgreSQL", () =>
     const broken: Interpreter = async () => {
       throw new Error("timeout");
     };
-    await expect(runTrial(db, a.merchantId, a.storeIds[0]!, "kopi", broken, NOON)).rejects.toThrow("timeout");
+    await expect(runTrial(db, a.merchantId, a.storeIds[0]!, "kopi", broken, NOON)).rejects.toBeInstanceOf(ReaderError);
+    expect(await trialsLeft(db, a.merchantId, NOON)).toBe(before);
+  });
+
+  it("gives the try back and passes a menu database error on as it is, not as a model failure", async () => {
+    const before = await trialsLeft(db, a.merchantId, NOON);
+    let selects = 0;
+    // The first select is the branch check; the second is the menu load.
+    const flaky = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "selectFrom" && ++selects === 2) throw new Error("db down");
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const error = await runTrial(flaky, a.merchantId, a.storeIds[0]!, "kopi", reading(a), NOON).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ReaderError);
     expect(await trialsLeft(db, a.merchantId, NOON)).toBe(before);
   });
 });
