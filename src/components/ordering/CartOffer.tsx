@@ -61,7 +61,7 @@ export function CartOffer({ onCustomize, onShown }: { onCustomize: (menuItem: Me
   useEffect(() => {
     if (!offer || !item || !inCart || answered.current === offer.impressionId) return;
     answered.current = offer.impressionId;
-    write(offerKey(tenant.slug, "accepted"), [...read(offerKey(tenant.slug, "accepted")), offer.impressionId]);
+    write(offerKey(tenant.slug, "accepted"), [...read(offerKey(tenant.slug, "accepted")), offer.impressionId].slice(-5));
     void post({ impressionId: offer.impressionId, outcome: "accepted" }).catch(() => undefined);
     setAdded(item);
     setOffer(null);
