@@ -2,6 +2,7 @@ import "server-only";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { dineInModeOf } from "@/lib/stores/channel-rules";
+import { SPLIT_PRESETS, type ArmWeights, type SplitKey } from "./arms";
 
 /**
  * What a merchant sets for Kak Servi in Studio (ROB-01b, ADR-107): the name guests see, how far it may offer an
@@ -33,12 +34,19 @@ export interface RobotSettings {
   offerLevel: OfferLevel;
   /** Ways the merchant switched off; the level decides the rest. */
   waysOff: string[];
+  /** The weights of the random split into control, core and full (ROB-06a); everyone in full means no split. */
+  arms: ArmWeights;
 }
 
 /** A merchant with no row has the default name and offers nothing. */
 export async function getRobotSettings(db: Kysely<DB>, merchantId: string): Promise<RobotSettings> {
-  const row = await db.selectFrom("robot_settings").select(["display_name", "offer_level", "offer_ways_off"]).where("merchant_id", "=", merchantId).executeTakeFirst();
-  return { displayName: row?.display_name ?? DEFAULT_NAME, offerLevel: OFFER_LEVELS.find((l) => l === row?.offer_level) ?? "off", waysOff: row?.offer_ways_off ?? [] };
+  const row = await db.selectFrom("robot_settings").select(["display_name", "offer_level", "offer_ways_off", "arm_control_pct", "arm_core_pct", "arm_full_pct"]).where("merchant_id", "=", merchantId).executeTakeFirst();
+  return {
+    displayName: row?.display_name ?? DEFAULT_NAME,
+    offerLevel: OFFER_LEVELS.find((l) => l === row?.offer_level) ?? "off",
+    waysOff: row?.offer_ways_off ?? [],
+    arms: row ? { control: row.arm_control_pct, core: row.arm_core_pct, full: row.arm_full_pct } : SPLIT_PRESETS.none,
+  };
 }
 
 export async function saveCharacter(db: Kysely<DB>, merchantId: string, rawName: unknown, now = new Date()): Promise<void> {
@@ -57,17 +65,22 @@ export async function getExcludedCategoryIds(db: Kysely<DB>, merchantId: string)
   return rows.map((r) => r.category_id);
 }
 
-/** Sets the level, the ways that stay on (all built ways when not given) and the excluded categories, in one transaction; a category of another merchant is refused. */
+/** Sets the level, the ways that stay on (all built ways when not given), the split and the excluded categories, in one transaction; a category of another merchant is refused. The split is one of the presets; when not given it stays as it is. */
 export async function saveOfferRules(
   db: Kysely<DB>,
   merchantId: string,
   rawLevel: unknown,
   rawCategoryIds: readonly string[],
   waysOn: readonly string[] = BUILT_WAYS,
+  rawSplit?: unknown,
   now = new Date(),
 ): Promise<void> {
   const level = OFFER_LEVELS.find((l) => l === rawLevel);
   if (!level) throw new RobotSettingsError("Pilih tingkat tawaran.", "offerLevel", "input");
+  const split = rawSplit === undefined ? null : (Object.keys(SPLIT_PRESETS) as SplitKey[]).find((key) => key === rawSplit);
+  if (rawSplit !== undefined && !split) throw new RobotSettingsError("Pilih cara membagi tamu.", "split", "input");
+  const weights = split ? SPLIT_PRESETS[split] : null;
+  const armColumns = weights ? { arm_control_pct: weights.control, arm_core_pct: weights.core, arm_full_pct: weights.full } : {};
   const ids = [...new Set(rawCategoryIds)];
   const waysOff = BUILT_WAYS.filter((way) => !waysOn.includes(way));
   await db.transaction().execute(async (trx) => {
@@ -77,8 +90,8 @@ export async function saveOfferRules(
     }
     await trx
       .insertInto("robot_settings")
-      .values({ merchant_id: merchantId, offer_level: level, offer_ways_off: waysOff, updated_at: now })
-      .onConflict((oc) => oc.column("merchant_id").doUpdateSet({ offer_level: level, offer_ways_off: waysOff, updated_at: now }))
+      .values({ merchant_id: merchantId, offer_level: level, offer_ways_off: waysOff, ...armColumns, updated_at: now })
+      .onConflict((oc) => oc.column("merchant_id").doUpdateSet({ offer_level: level, offer_ways_off: waysOff, ...armColumns, updated_at: now }))
       .execute();
     await trx.deleteFrom("robot_offer_excluded_categories").where("merchant_id", "=", merchantId).execute();
     if (ids.length > 0) await trx.insertInto("robot_offer_excluded_categories").values(ids.map((category_id) => ({ merchant_id: merchantId, category_id }))).execute();

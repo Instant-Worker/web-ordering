@@ -35,12 +35,12 @@ describe.skipIf(!testDatabaseUrl)("offers credited to the order they were sent w
         .returning("id")
         .executeTakeFirstOrThrow()
     ).id;
-  const place = async (offerImpressionIds: string[]) =>
+  const place = async (offerImpressionIds: string[], robotArmAssignmentId?: string) =>
     (await placeGuestOrder(
       db,
       "nostro-cafe",
       TAKEAWAY,
-      parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items: [{ dishId, qty: 1, note: null, options: [] }], customerName: "Sari", expectedGrandTotal: 25_000, offerImpressionIds }),
+      parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items: [{ dishId, qty: 1, note: null, options: [] }], customerName: "Sari", expectedGrandTotal: 25_000, offerImpressionIds, robotArmAssignmentId }),
       NOON,
     )).order;
   const impression = (id: string) => db.selectFrom("crm_offer_impressions").select(["outcome", "source_order_id", "added_revenue"]).where("id", "=", id).executeTakeFirstOrThrow();
@@ -102,5 +102,16 @@ describe.skipIf(!testDatabaseUrl)("offers credited to the order they were sent w
     expect((await impression(id)).outcome).toBe("accepted");
     await complete(next.id);
     expect((await impression(id)).outcome).toBe("purchased");
+  });
+
+  it("stamps the order with the arm of the guest's assignment (ROB-06a), control included, and nothing for another merchant's assignment", async () => {
+    const other = (await db.insertInto("merchants").values({ name: "Lain", slug: "arm-other" }).returning("id").executeTakeFirstOrThrow()).id;
+    const assign = (merchant: string, arm: "control" | "core" | "full") =>
+      db.insertInto("robot_arm_assignment").values({ merchant_id: merchant, channel: "web", subject_hash: randomUUID().replaceAll("-", "").repeat(2), arm }).returning("id").executeTakeFirstOrThrow().then((r) => r.id);
+    const armOf = (orderId: string) => db.selectFrom("orders").select("robot_arm").where("id", "=", orderId).executeTakeFirstOrThrow().then((r) => r.robot_arm);
+    expect(await armOf((await place([], await assign(MERCHANT, "control"))).id)).toBe("control");
+    expect(await armOf((await place([], await assign(MERCHANT, "core"))).id)).toBe("core");
+    expect(await armOf((await place([], await assign(other, "full"))).id)).toBeNull();
+    expect(await armOf((await place([])).id)).toBeNull();
   });
 });
