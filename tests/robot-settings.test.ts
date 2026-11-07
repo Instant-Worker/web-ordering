@@ -33,6 +33,9 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     expect((await getRobotSettings(db, a.merchantId)).displayName).toBe("Kak Nia");
     for (const bad of ["", "   ", "x".repeat(31), null, 7]) await expect(saveCharacter(db, a.merchantId, bad)).rejects.toMatchObject({ field: "displayName" });
     expect((await getRobotSettings(db, a.merchantId)).displayName).toBe("Kak Nia");
+    await saveCharacter(db, a.merchantId, "😀".repeat(30));
+    await expect(saveCharacter(db, a.merchantId, "😀".repeat(31))).rejects.toMatchObject({ field: "displayName" });
+    await saveCharacter(db, a.merchantId, "Kak Nia");
     expect((await getRobotSettings(db, b.merchantId)).displayName).toBe(DEFAULT_NAME);
   });
 

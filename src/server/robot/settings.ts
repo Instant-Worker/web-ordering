@@ -37,7 +37,8 @@ export async function getRobotSettings(db: Kysely<DB>, merchantId: string): Prom
 
 export async function saveCharacter(db: Kysely<DB>, merchantId: string, rawName: unknown, now = new Date()): Promise<void> {
   const name = typeof rawName === "string" ? rawName.trim().replace(/\s+/g, " ") : "";
-  if (!name || name.length > MAX_NAME_LENGTH) throw new RobotSettingsError(`Nama: 1 sampai ${MAX_NAME_LENGTH} huruf.`, "displayName", "input");
+  // Count characters as the column does (code points), so a name of 30 emoji is accepted.
+  if (!name || [...name].length > MAX_NAME_LENGTH) throw new RobotSettingsError(`Nama: 1 sampai ${MAX_NAME_LENGTH} huruf.`, "displayName", "input");
   await db
     .insertInto("robot_settings")
     .values({ merchant_id: merchantId, display_name: name, updated_at: now })
