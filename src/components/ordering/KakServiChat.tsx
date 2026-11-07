@@ -5,8 +5,11 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Send, ShoppingBag, X } from "lucide-react";
 import { formatIdr, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
+import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
+import { deepestLevel } from "@/lib/ordering/customization-v2";
 import { motionDuration } from "@/lib/motion";
-import type { MenuItem } from "@/types/ordering";
+import { track } from "@/lib/telemetry/browser";
+import type { CartLine, MenuItem, SelectedModifierOption } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
 import { useExit } from "./motion";
 import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
@@ -16,10 +19,12 @@ import { useMotionRouter } from "./RouteTransition";
 
 const AVATAR = "/brand/kak-servi-terang.svg";
 
-type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[] };
+/** What the guest added from a sheet, kept so "Ubah" can find the line again even after the cart merged lines. */
+type Added = { item: MenuItem; key: string };
+type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added };
 
 /** The floating button on the menu page; it opens the chat and gives focus back when the chat closes. */
-export function KakServiButton() {
+export function KakServiButton({ onOpenInMenu }: { onOpenInMenu?: (item: MenuItem) => void }) {
   const { copy } = useOrder();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -29,7 +34,12 @@ export function KakServiButton() {
         <Image src={AVATAR} alt="" width={40} height={40} unoptimized />
         <span>{copy.kakServi.open}</span>
       </button>
-      {open ? <KakServiChat onClose={() => { setOpen(false); restoreFocus(buttonRef.current); }} /> : null}
+      {open ? (
+        <KakServiChat
+          onClose={() => { setOpen(false); restoreFocus(buttonRef.current); }}
+          onOpenInMenu={(item) => { setOpen(false); onOpenInMenu?.(item); }}
+        />
+      ) : null}
     </>
   );
 }
@@ -38,7 +48,7 @@ export function KakServiButton() {
  * Chat sheet. It only adds, removes and sets quantities through the same cart as the menu; a dish with
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
-function KakServiChat({ onClose }: { onClose: () => void }) {
+function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
   const { tenant, menu, cart, copy } = useOrder();
   const text = copy.kakServi;
   const router = useMotionRouter();
@@ -46,6 +56,9 @@ function KakServiChat({ onClose }: { onClose: () => void }) {
   const [messages, setMessages] = useState<Message[]>([{ id: 0, from: "kak", text: text.greeting }]);
   const [draft, setDraft] = useState("");
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
+  const [editLine, setEditLine] = useState<CartLine | undefined>(undefined);
+  // Set when the open sheet put something in the cart, so closing it afterwards is not counted as giving up.
+  const addedRef = useRef(false);
   const sheetRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(close);
@@ -81,6 +94,32 @@ function KakServiChat({ onClose }: { onClose: () => void }) {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [messages]);
 
+  function openSheet(item: MenuItem, line?: CartLine) {
+    addedRef.current = false;
+    setEditLine(line);
+    setActiveItem(item);
+    track("order.kak_servi_sheet", { dish_id: item.id, action: "opened", levels: deepestLevel(item.modifierGroups) });
+  }
+
+  function closeSheet() {
+    if (activeItem && !addedRef.current && !editLine) track("order.kak_servi_sheet", { dish_id: activeItem.id, action: "closed", levels: deepestLevel(activeItem.modifierGroups) });
+    setActiveItem(null);
+    setEditLine(undefined);
+  }
+
+  function added(item: MenuItem, selected: SelectedModifierOption[], unitPriceRupiah: number, quantityAdded: number) {
+    addedRef.current = true;
+    if (!editLine) track("order.kak_servi_sheet", { dish_id: item.id, action: "added", levels: deepestLevel(item.modifierGroups) });
+    const summary = [item.name, ...pickedNames(selected), formatIdr(unitPriceRupiah * quantityAdded)].join(" · ");
+    setMessages((current) => [...current, { id: current.length, from: "kak", text: text.addedSummary(summary), added: { item, key: choicesKey(selected) } }]);
+  }
+
+  // "Ubah" opens the line the sheet made; the key finds it again if the cart merged or reordered lines since.
+  function changeChoices({ item, key }: Added) {
+    const line = [...cart.lines].reverse().find((candidate) => candidate.menuItemId === item.id && choicesKey(candidate.selectedModifierOptions) === key);
+    if (line) openSheet(item, line);
+  }
+
   function reply(guestText: string, dishes: MenuItem[], kakText: string) {
     setMessages((current) => [
       ...current,
@@ -95,7 +134,7 @@ function KakServiChat({ onClose }: { onClose: () => void }) {
     if (!typed) return;
     setDraft("");
     const dishes = sampleMatches(menu, typed);
-    reply(typed, dishes, dishes.length ? text.found : text.none);
+    reply(typed, dishes, !dishes.length ? text.none : dishes.some(hasRequiredChoice) ? text.needsChoices : text.found);
   }
 
   return (
@@ -121,14 +160,18 @@ function KakServiChat({ onClose }: { onClose: () => void }) {
             <div key={message.id} className={`kak-servi__message kak-servi__message--${message.from}`}>
               <p>{message.text}</p>
               {message.dishes?.map((dish) => (
-                <article key={dish.id} className="kak-servi__dish">
-                  <span>
-                    <strong>{dish.name}</strong>
-                    <small>{formatIdr(dish.priceRupiah)}</small>
-                  </span>
-                  <DishAddControl menu={menu} menuItem={dish} onCustomize={setActiveItem} />
-                </article>
+                <DishCard key={dish.id} dish={dish} onCustomize={(item) => openSheet(item)} onOpenInMenu={onOpenInMenu} />
               ))}
+              {message.added ? (
+                <div className="kak-servi__actions">
+                  <button type="button" onClick={() => changeChoices(message.added!)} aria-label={text.changeFor(message.added.item.name)}>
+                    {text.change}
+                  </button>
+                  <button type="button" onClick={() => openSheet(message.added!.item)} aria-label={text.anotherFor(message.added.item.name)}>
+                    {text.another}
+                  </button>
+                </div>
+              ) : null}
             </div>
           ))}
         </div>
@@ -156,7 +199,42 @@ function KakServiChat({ onClose }: { onClose: () => void }) {
           </button>
         </form>
       </section>
-      {activeItem ? <ItemSheet key={activeItem.id} menu={menu} item={activeItem} onClose={() => setActiveItem(null)} /> : null}
+      {activeItem ? (
+        <ItemSheet
+          key={`${activeItem.id}:${editLine?.id ?? "new"}`}
+          menu={menu}
+          item={activeItem}
+          editLine={editLine}
+          markStoreDefaults
+          onAdded={({ selected, unitPriceRupiah, quantity: quantityAdded }) => added(activeItem, selected, unitPriceRupiah, quantityAdded)}
+          onClose={closeSheet}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** A dish in the conversation: its price (a floor when choices can raise it), and the control that suits it. */
+function DishCard({ dish, onCustomize, onOpenInMenu }: { dish: MenuItem; onCustomize: (item: MenuItem) => void; onOpenInMenu: (item: MenuItem) => void }) {
+  const { menu, copy } = useOrder();
+  const text = copy.kakServi;
+  const { priceRupiah, from } = startingPrice(dish);
+  const price = formatIdr(priceRupiah);
+  const deep = isTooDeepForChat(dish);
+  return (
+    <article className="kak-servi__dish">
+      <span>
+        <strong>{dish.name}</strong>
+        <small>{from ? text.startingFrom(price) : price}</small>
+        {deep ? <small>{text.openInMenuNote}</small> : null}
+      </span>
+      {deep ? (
+        <button type="button" className="kak-servi__menu-link" onClick={() => onOpenInMenu(dish)} aria-label={`${text.openInMenu}: ${dish.name}`}>
+          {text.openInMenu}
+        </button>
+      ) : (
+        <DishAddControl menu={menu} menuItem={dish} onCustomize={onCustomize} />
+      )}
+    </article>
   );
 }

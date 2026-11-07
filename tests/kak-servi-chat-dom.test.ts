@@ -30,7 +30,19 @@ const base = nostroFixtureMenu.menuItems.find((item) => item.available)!;
 const plain: MenuItem = { ...base, id: "plain", name: "Es Teh Manis", priceRupiah: 8000, modifierGroups: [], hasDishPhoto: false, promo: undefined };
 const picky: MenuItem = { ...base, id: "picky", name: "Mie Pedas", priceRupiah: 20000, modifierGroups: [level], hasDishPhoto: false, promo: undefined };
 const gone: MenuItem = { ...plain, id: "gone", name: "Es Teh Habis", available: false };
-const menu = { ...nostroFixtureMenu, menuItems: [plain, picky, gone], featuredMenuItemIds: ["plain"] };
+const size: ModifierGroup = {
+  id: "size", name: "Ukuran", helperText: "", minSelections: 1, maxSelections: 1,
+  modifierOptions: [{ id: "reg", name: "Reguler", priceDeltaRupiah: 0, isDefault: true }, { id: "big", name: "Besar", priceDeltaRupiah: 5000 }],
+};
+const sized: MenuItem = { ...base, id: "sized", name: "Kopi Susu", priceRupiah: 18000, modifierGroups: [size], hasDishPhoto: false, promo: undefined };
+// Four levels deep: past what the chat shows, so its card sends the guest to the menu.
+const deepGroups = (): ModifierGroup[] => {
+  let groups: ModifierGroup[] = [{ id: "g4", name: "Es", helperText: "", minSelections: 1, maxSelections: 1, modifierOptions: [{ id: "o4", name: "Less ice", priceDeltaRupiah: 0 }] }];
+  for (const level of [3, 2, 1]) groups = [{ id: `g${level}`, name: `G${level}`, helperText: "", minSelections: 1, maxSelections: 1, modifierOptions: [{ id: `o${level}`, name: `O${level}`, priceDeltaRupiah: 0, modifierGroups: groups }] }];
+  return groups;
+};
+const deep: MenuItem = { ...base, id: "deep", name: "Paket Komplit", priceRupiah: 40000, modifierGroups: deepGroups(), hasDishPhoto: false, promo: undefined };
+const menu = { ...nostroFixtureMenu, menuItems: [plain, picky, gone, sized, deep], featuredMenuItemIds: ["plain"] };
 const entry: OrderEntry = { storeId: "store-1", storeCode: "TBT", table: null };
 const tenant = getTenantBySlug("nostro-cafe")!;
 
@@ -139,5 +151,55 @@ describe("Kak Servi chat", () => {
     await click(host.querySelector(".kak-servi__dish button"));
     await click(checkout());
     expect(push).toHaveBeenCalledWith(`/order/${tenant.slug}/checkout`);
+  });
+  it("tells a dish with required choices from a plain one: 'mulai dari' only when the price can rise, and the right hint", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    expect(host.querySelector(".kak-servi__dish")?.textContent).toContain("mulai dari Rp18.000");
+    expect(host.querySelector(".kak-servi__message--kak:last-child p")?.textContent).toContain("perlu pilihan dulu");
+    await type("mie");
+    expect(host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish")?.textContent).not.toContain("mulai dari");
+    await type("es teh");
+    expect(host.querySelector(".kak-servi__message--kak:last-child p")?.textContent).toContain("Atur jumlahnya");
+  });
+
+  it("writes the choices back into the chat after Tambah, and 'Ubah' reopens the same line", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    await click(host.querySelector(".kak-servi__dish button"));
+    const sheet = host.querySelector(".item-sheet[role=dialog]")!;
+    // "Langsung terpilih" is pre-picked and named as the store's pick, not the guest's.
+    expect(sheet.textContent).toContain("Pilihan cabang");
+    await click(sheet.querySelector("input[type=radio]:not(:checked)"));
+    await click(sheet.querySelector(".item-sheet__footer .primary-button"));
+    const summary = [...host.querySelectorAll(".kak-servi__message--kak p")].at(-1)!.textContent!;
+    expect(summary).toContain("Kopi Susu · Besar · Rp23.000");
+    expect(host.querySelector(".kak-servi__cart")?.textContent).toContain("1 item");
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent === "Ubah")!);
+    expect(host.querySelector(".item-sheet[role=dialog]")?.textContent).toContain("Simpan");
+  });
+
+  it("offers another portion with different choices, which opens a fresh sheet", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    await click(host.querySelector(".kak-servi__dish button"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    expect(host.querySelector(".item-sheet[role=dialog]")).not.toBeNull();
+    expect(host.querySelector(".item-sheet[role=dialog]")?.textContent).not.toContain("Simpan");
+  });
+
+  it("sends a dish deeper than three levels to the menu instead of stacking steps on the chat", async () => {
+    await render(true);
+    await click(fab());
+    await type("paket");
+    expect(host.querySelector(".kak-servi__dish .dish-add")).toBeNull();
+    await click(host.querySelector(".kak-servi__menu-link"));
+    // The chat is gone and the dish's sheet is open on the menu itself.
+    expect(host.querySelector(".kak-servi")).toBeNull();
+    expect(host.querySelector(".item-sheet[role=dialog]")?.textContent).toContain("Paket Komplit");
   });
 });

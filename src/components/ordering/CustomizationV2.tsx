@@ -29,6 +29,8 @@ export interface CustomizationContext {
   /** Bumped on every rejected add, so the message plays its shake again. */
   errorTick: number;
   copy: OrderingCopy;
+  /** Kak Servi's chat: names the options Studio pre-picks "Pilihan toko". */
+  markStoreDefaults?: boolean;
   onToggle: (path: readonly string[], group: ModifierGroup, optionId: string) => void;
   onQty: (path: readonly string[], group: ModifierGroup, optionId: string, qty: number) => void;
   onStep: (path: string[]) => void;
@@ -130,6 +132,7 @@ function OptionItem({ option, group, path, layout, ctx }: { option: ModifierOpti
         <strong>{option.name}</strong>
         {option.priceDeltaRupiah > 0 ? <small>+ {formatIdr(option.priceDeltaRupiah)}</small> : null}
         {most > 1 ? <small>{copy.optionUpTo(most)}</small> : null}
+        {ctx.markStoreDefaults && option.isDefault ? <small>{copy.storeDefault}</small> : null}
       </span>
       <input
         type={single ? "radio" : "checkbox"}

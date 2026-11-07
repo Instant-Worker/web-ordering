@@ -71,6 +71,8 @@ export type EventCatalog = {
   "order.customization_selected": { dish_id: string; group_id: string; option_id: string; selected: boolean; level: number };
   /** The guest pressed add but a required choice is missing. */
   "order.dish_add_blocked": { dish_id: string; missing_group_count: number };
+  /** A dish with choices in Kak Servi's chat: its sheet opened, closed without adding, or added (ROB-03b). */
+  "order.kak_servi_sheet": { dish_id: string; action: "opened" | "closed" | "added"; levels: number };
   "order.cart_item_added": CartLineProps & { method: "quick" | "sheet" };
   "order.cart_item_removed": { dish_id: string; quantity: number; method: "quick" | "cart" };
   "order.cart_quantity_changed": { dish_id: string; from: number; to: number };
