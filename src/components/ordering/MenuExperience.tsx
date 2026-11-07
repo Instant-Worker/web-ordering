@@ -12,6 +12,7 @@ import type { GuestBanner, MenuCategory, MenuItem, MenuSnapshot } from "@/types/
 import { BannerCarousel } from "./BannerCarousel";
 import { DishPrice } from "./DishPrice";
 import { ItemSheet } from "./ItemSheet";
+import { KakServiButton } from "./KakServiChat";
 import { DishTagList, TagFilter } from "./DishTags";
 import { AnimatedRupiah, useExit } from "./motion";
 import { BrandFooter, MenuHeader } from "./BrandHeader";
@@ -28,7 +29,8 @@ function sectionId(category: MenuCategory) {
 export function MenuExperience({
   banners = [],
   reservationHref = null,
-}: { banners?: GuestBanner[]; reservationHref?: string | null } = {}) {
+  kakServi = false,
+}: { banners?: GuestBanner[]; reservationHref?: string | null; kakServi?: boolean } = {}) {
   const router = useMotionRouter();
   const { tenant, menu, cart, copy, locale, lastAddedMenuItemId, orderingBlock } = useOrder();
   const [search, setSearch] = useState("");
@@ -224,6 +226,8 @@ export function MenuExperience({
           </button>
         </div>
       ) : null}
+
+      {kakServi && !orderingBlock ? <KakServiButton /> : null}
 
       {activeItem ? (
         <ItemSheet key={activeItem.id} menu={menu} item={activeItem} playAnimation onClose={() => setActiveItem(null)} />

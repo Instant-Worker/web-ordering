@@ -19,5 +19,6 @@ export default async function MenuPage({ params }: { params: Promise<{ tenantSlu
   const reservationHref = reservable && page ? `${base}/reservation?store=${encodeURIComponent(page.entry.storeCode)}` : null;
   // Only banners running at this store now reach the browser; the layout 404s when there is no page.
   const banners = page ? await getGuestBanners(page) : [];
-  return <MenuExperience banners={banners} reservationHref={reservationHref} />;
+  // Kak Servi's button is off until a store turns it on (ROB-01b); until then only this preview switch shows it, with sample answers.
+  return <MenuExperience banners={banners} reservationHref={reservationHref} kakServi={process.env.KAK_SERVI_WEB_PREVIEW === "1"} />;
 }
