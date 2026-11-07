@@ -182,6 +182,30 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi web chat against PostgreSQL", () =>
     expect(pool.used).toBeGreaterThan(0);
   });
 
+  it("skips the address limit when the address is unknown, and the session limit still holds", async () => {
+    const reader = reads({ kind: "unclear" });
+    const results = await Promise.all(Array.from({ length: 125 }, () => ask(reader, { ip: null })));
+    expect(results.filter((r) => r.kind === "limited")).toHaveLength(0);
+    const sessionId = crypto.randomUUID();
+    for (let i = 0; i < 30; i++) await ask(reader, { sessionId, ip: null });
+    expect(await ask(reader, { sessionId, ip: null })).toEqual({ kind: "limited", scope: "session" });
+  });
+
+  it("does not spend the guest's session messages on a message the quota turned away, and gives the charge back when a limit stops it", async () => {
+    const c = await seedMerchant(db, "web-quota-order");
+    await saveWebSwitches(db, c.merchantId, new Set(c.storeIds), new Set());
+    await db.insertInto("robot_quota_store").values({ merchant_id: c.merchantId, store_id: c.storeIds[0]!, channel: "web", period_start: "2026-11-01" as never, quota: 1 }).execute();
+    const reader = reads({ kind: "unclear" });
+    const sessionId = crypto.randomUUID();
+    const send = (over: Partial<Parameters<typeof answerWebChat>[1]> = {}) =>
+      answerWebChat(db, { merchantId: c.merchantId, storeId: c.storeIds[0]!, channel: "takeaway", text: "halo", sessionId, ip: ip(90), reader, now: NOW, ...over });
+    expect((await send()).kind).toBe("reply");
+    expect(await send()).toEqual({ kind: "off", reason: "quota" });
+    const spent = await db.selectFrom("rate_events").select("id").where("kind", "=", "kak_servi_session").where("subject", "=", `${c.merchantId}:${sessionId}`).execute();
+    expect(spent).toHaveLength(1);
+    expect(await webUsed(c, c.storeIds[0]!)).toBe(1);
+  });
+
   describe("quota", () => {
     it("a branch at its cap stops using the model and leaves the other branch and the merchant pool alone", async () => {
       const c = await seedMerchant(db, "web-c");

@@ -29,7 +29,8 @@ export interface WebChatInput {
   text: string;
   /** The anonymous session cookie, random per browser. */
   sessionId: string;
-  ip: string;
+  /** Null when the address is unknown (no trusted proxy): the address limit is skipped, the session limit still holds. */
+  ip: string | null;
   /** Null when no model is configured; the chat then goes on without it. */
   reader: Interpreter | null;
   now?: Date;
@@ -94,8 +95,8 @@ export function actionsFrom(reading: Interpretation, catalog: Catalog, channel: 
 }
 
 /**
- * One guest message. The order of the checks is the order of cost: the switches (no cost), the session and address
- * limits, the menu, then the quota charge just before the model call, which a failed call gives back.
+ * One guest message. The order of the checks is the order of cost: the switches (no cost), the quota charge, the session and address
+ * limits, then the menu; a limit or a failed model call gives the charge back.
  */
 export async function answerWebChat(db: Kysely<DB>, input: WebChatInput): Promise<WebChatOutcome> {
   const now = input.now ?? new Date();
@@ -104,11 +105,18 @@ export async function answerWebChat(db: Kysely<DB>, input: WebChatInput): Promis
   if (!text || text.length > MAX_WEB_TEXT) return { kind: "reply", reply: "unclear", actions: [], unmatched: [], unavailable: [], overLimit: [] };
   // The branch's switch is off by default; the model needs its environment and the merchant's own AI switch.
   if (!input.reader || !(await isWebEnabled(db, merchantId, storeId)) || !(await aiAllowed(db, merchantId))) return { kind: "off", reason: "switch" };
-  if (!(await consumeRate(db, "kak_servi_ip", input.ip, undefined, now))) return { kind: "limited", scope: "ip" };
-  if (!(await consumeRate(db, "kak_servi_session", `${merchantId}:${input.sessionId}`, undefined, now))) return { kind: "limited", scope: "session" };
-  const catalog = await loadCatalog(db, merchantId, storeId);
+  // The quota comes first so a message that never reaches the model does not spend the guest's 30; a limit that stops it gives the charge back.
   const period = await chargeWebReply(db, merchantId, storeId, now);
   if (!period) return { kind: "off", reason: "quota" };
+  if (input.ip && !(await consumeRate(db, "kak_servi_ip", input.ip, undefined, now))) {
+    await refundWebReply(db, merchantId, storeId, period, now);
+    return { kind: "limited", scope: "ip" };
+  }
+  if (!(await consumeRate(db, "kak_servi_session", `${merchantId}:${input.sessionId}`, undefined, now))) {
+    await refundWebReply(db, merchantId, storeId, period, now);
+    return { kind: "limited", scope: "session" };
+  }
+  const catalog = await loadCatalog(db, merchantId, storeId);
   let reading: Interpretation;
   try {
     reading = await input.reader(text, { catalog, storeId });

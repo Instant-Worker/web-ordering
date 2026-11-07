@@ -47,7 +47,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       channel,
       text: raw.text,
       sessionId,
-      ip: clientIp((name) => request.headers.get(name)) ?? "unknown",
+      ip: clientIp((name) => request.headers.get(name)),
       reader: getOrderInterpreter(process.env),
     });
     const response =
