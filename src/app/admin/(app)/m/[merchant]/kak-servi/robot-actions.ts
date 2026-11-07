@@ -3,12 +3,14 @@
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/admin/action-state";
 import type { StudioAction } from "@/lib/telemetry/events";
+import { BrandImageError } from "@/server/brand/images";
+import { getObjectStorage } from "@/server/storage/object-storage";
 import { getOrderInterpreter } from "@/server/ai/order-agent";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { parseCap, requestMoreQuota, saveStoreQuotas, type QuotaChannel } from "@/server/robot/quota";
 import { ReaderError, runTrial, trialsLeft, type TrialResult } from "@/server/robot/trial";
-import { RobotSettingsError, saveCharacter, saveOfferRules, saveWebSwitches } from "@/server/robot/settings";
+import { RobotSettingsError, saveCharacter, saveOfferRules, setRobotAvatar, saveWebSwitches } from "@/server/robot/settings";
 import { trackStaffAction, trackStaffActionRejected } from "@/server/telemetry/staff";
 import { requireWaOrderWrite } from "./access";
 
@@ -23,6 +25,10 @@ async function run(action: StudioAction, slug: string, tab: string, change: (con
       trackStaffActionRejected(action, context, error.kind);
       return { error: error.message, ...(error.field ? { field: error.field } : {}) };
     }
+    if (error instanceof BrandImageError) {
+      trackStaffActionRejected(action, context, "input");
+      return { error: error.message };
+    }
     throw error;
   }
   trackStaffAction("studio", action, context);
@@ -32,6 +38,21 @@ async function run(action: StudioAction, slug: string, tab: string, change: (con
 
 export async function saveCharacterAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   return run("robot_character_saved", slug, "/karakter", ({ access }) => saveCharacter(getDb(), access.merchantId, formData.get("displayName")));
+}
+
+/** Sets or removes (`intent=remove`) the picture guests see for Kak Servi; the same upload as brand images. */
+export async function saveAvatarAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return run("robot_avatar_saved", slug, "/karakter", async ({ access }) => {
+    const storage = getObjectStorage();
+    if (!storage) throw new RobotSettingsError("Upload gambar belum diaktifkan di server ini.");
+    let bytes: Uint8Array | null = null;
+    if (formData.get("intent") !== "remove") {
+      const file = formData.get("image");
+      if (!(file instanceof File) || file.size === 0) throw new RobotSettingsError("Pilih file gambar dulu.", "image", "input");
+      bytes = new Uint8Array(await file.arrayBuffer());
+    }
+    await setRobotAvatar(getDb(), storage, access.merchantId, bytes);
+  });
 }
 
 export async function saveOfferRulesAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {

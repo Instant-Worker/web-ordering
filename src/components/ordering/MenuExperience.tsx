@@ -13,6 +13,7 @@ import type { GuestBanner, MenuCategory, MenuItem, MenuSnapshot } from "@/types/
 import { BannerCarousel } from "./BannerCarousel";
 import { DishPrice } from "./DishPrice";
 import { ItemSheet } from "./ItemSheet";
+import { DEFAULT_PERSONA, type KakServiPersona } from "@/lib/ordering/kak-servi-persona";
 import { KakServiButton } from "./KakServiChat";
 import { DishTagList, TagFilter } from "./DishTags";
 import { AnimatedRupiah, useExit } from "./motion";
@@ -31,7 +32,8 @@ export function MenuExperience({
   banners = [],
   reservationHref = null,
   kakServi = false,
-}: { banners?: GuestBanner[]; reservationHref?: string | null; kakServi?: boolean | "split" } = {}) {
+  persona = DEFAULT_PERSONA,
+}: { banners?: GuestBanner[]; reservationHref?: string | null; kakServi?: boolean | "split"; persona?: KakServiPersona } = {}) {
   const router = useMotionRouter();
   const { tenant, menu, cart, copy, locale, lastAddedMenuItemId, orderingBlock } = useOrder();
   const [search, setSearch] = useState("");
@@ -239,7 +241,7 @@ export function MenuExperience({
         </div>
       ) : null}
 
-      {kakServi && !orderingBlock ? <KakServiButton onOpenInMenu={setActiveItem} split={kakServi === "split"} /> : null}
+      {kakServi && !orderingBlock ? <KakServiButton persona={persona} onOpenInMenu={setActiveItem} split={kakServi === "split"} /> : null}
 
       {activeItem ? (
         <ItemSheet key={activeItem.id} menu={menu} item={activeItem} playAnimation onClose={() => setActiveItem(null)} />

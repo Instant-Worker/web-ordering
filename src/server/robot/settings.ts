@@ -1,7 +1,11 @@
 import "server-only";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { randomUUID } from "node:crypto";
 import { dineInModeOf } from "@/lib/stores/channel-rules";
+import type { KakServiPersona } from "@/lib/ordering/kak-servi-persona";
+import { processBrandImage } from "@/server/brand/images";
+import type { ObjectStorage } from "@/server/storage/object-storage";
 import { SPLIT_PRESETS, type ArmWeights, type SplitKey } from "./arms";
 
 /**
@@ -31,6 +35,8 @@ export const BUILT_WAYS = ["complement", "together", "context"] as const;
 
 export interface RobotSettings {
   displayName: string;
+  /** The merchant's own picture, or null for the built-in avatar. */
+  avatarUrl: string | null;
   offerLevel: OfferLevel;
   /** Ways the merchant switched off; the level decides the rest. */
   waysOff: string[];
@@ -40,24 +46,60 @@ export interface RobotSettings {
 
 /** A merchant with no row has the default name and offers nothing. */
 export async function getRobotSettings(db: Kysely<DB>, merchantId: string): Promise<RobotSettings> {
-  const row = await db.selectFrom("robot_settings").select(["display_name", "offer_level", "offer_ways_off", "arm_control_pct", "arm_core_pct", "arm_full_pct"]).where("merchant_id", "=", merchantId).executeTakeFirst();
+  const row = await db.selectFrom("robot_settings").select(["display_name", "avatar_url", "offer_level", "offer_ways_off", "arm_control_pct", "arm_core_pct", "arm_full_pct"]).where("merchant_id", "=", merchantId).executeTakeFirst();
   return {
     displayName: row?.display_name ?? DEFAULT_NAME,
+    avatarUrl: row?.avatar_url ?? null,
     offerLevel: OFFER_LEVELS.find((l) => l === row?.offer_level) ?? "off",
     waysOff: row?.offer_ways_off ?? [],
     arms: row ? { control: row.arm_control_pct, core: row.arm_core_pct, full: row.arm_full_pct } : SPLIT_PRESETS.none,
   };
 }
 
+/** The name and picture guests see, for the one merchant. */
+export async function kakServiPersona(db: Kysely<DB>, merchantId: string): Promise<KakServiPersona> {
+  const row = await db.selectFrom("robot_settings").select(["display_name", "avatar_url"]).where("merchant_id", "=", merchantId).executeTakeFirst();
+  return { name: row?.display_name || DEFAULT_NAME, avatarUrl: row?.avatar_url ?? null };
+}
+
 export async function saveCharacter(db: Kysely<DB>, merchantId: string, rawName: unknown, now = new Date()): Promise<void> {
   const name = typeof rawName === "string" ? rawName.trim().replace(/\s+/g, " ") : "";
   // Count characters as the column does (code points), so a name of 30 emoji is accepted.
   if (!name || [...name].length > MAX_NAME_LENGTH) throw new RobotSettingsError(`Nama: 1 sampai ${MAX_NAME_LENGTH} huruf.`, "displayName", "input");
+  // The name is shown in guest text and read aloud: no markup characters and no control characters.
+  if (/[<>\p{Cc}]/u.test(name)) throw new RobotSettingsError("Nama tidak boleh memuat tanda < atau >.", "displayName", "input");
   await db
     .insertInto("robot_settings")
     .values({ merchant_id: merchantId, display_name: name, updated_at: now })
     .onConflict((oc) => oc.column("merchant_id").doUpdateSet({ display_name: name, updated_at: now }))
     .execute();
+}
+
+/**
+ * Sets the picture guests see for Kak Servi, or removes it (`file` null) so the built-in avatar shows. As for brand images,
+ * the new file is stored before the row changes and the old one is deleted after the change is committed.
+ */
+export async function setRobotAvatar(db: Kysely<DB>, storage: ObjectStorage, merchantId: string, file: Uint8Array | null, now = new Date()): Promise<void> {
+  let stored: { key: string; url: string } | null = null;
+  if (file) {
+    const image = await processBrandImage(file, "avatar");
+    const key = `merchants/${merchantId}/robot/${randomUUID()}.${image.extension}`;
+    await storage.put(key, image.body, image.contentType);
+    stored = { key, url: storage.publicUrl(key) };
+  }
+  let oldKey: string | null = null;
+  try {
+    await db.transaction().execute(async (trx) => {
+      oldKey = (await trx.selectFrom("robot_settings").select("avatar_key").where("merchant_id", "=", merchantId).forUpdate().executeTakeFirst())?.avatar_key ?? null;
+      const values = { avatar_url: stored?.url ?? null, avatar_key: stored?.key ?? null, updated_at: now };
+      await trx.insertInto("robot_settings").values({ merchant_id: merchantId, ...values }).onConflict((oc) => oc.column("merchant_id").doUpdateSet(values)).execute();
+    });
+  } catch (error) {
+    if (stored) await storage.delete(stored.key).catch(() => undefined);
+    throw error;
+  }
+  const replaced = oldKey as string | null;
+  if (replaced) await storage.delete(replaced).catch((error) => console.warn("kak servi avatar left in storage", { key: replaced, error: error instanceof Error ? error.message : String(error) }));
 }
 
 export async function getExcludedCategoryIds(db: Kysely<DB>, merchantId: string): Promise<string[]> {

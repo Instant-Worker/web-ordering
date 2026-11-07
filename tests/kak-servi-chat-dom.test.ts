@@ -118,6 +118,31 @@ describe("Kak Servi chat", () => {
     expect(document.activeElement).toBe(fab());
   });
 
+  it("shows the name and picture the merchant set, escaped, on the button, header, labels and bubbles", async () => {
+    const persona = { name: "Kak Nia <b>&</b>", avatarUrl: "https://img.example.com/nia.webp" };
+    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
+    await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean; persona: typeof persona }) => ReactNode, { kakServi: true, persona }))));
+    expect(fab()?.textContent).toBe("Tanya Kak Nia <b>&</b>");
+    expect(fab()?.querySelector("img")?.getAttribute("src")).toBe(persona.avatarUrl);
+    await click(fab());
+    expect(host.querySelector("#kak-servi-title")?.textContent).toBe(persona.name);
+    expect(host.querySelector(".kak-servi__header img")?.getAttribute("src")).toBe(persona.avatarUrl);
+    expect(host.querySelector(`button[aria-label='Tutup ${persona.name}']`)).not.toBeNull();
+    expect(host.querySelector("[role=log]")?.getAttribute("aria-label")).toBe(`Percakapan dengan ${persona.name}`);
+    expect(host.querySelector(".kak-servi__message--kak .sr-only")?.textContent).toBe(`${persona.name}: `);
+    // Text, never markup.
+    expect(host.querySelector(".kak-servi-fab b")).toBeNull();
+    expect(host.querySelector("#kak-servi-title b")).toBeNull();
+  });
+
+  it("falls back to Kak Servi and the built-in avatar when nothing was set", async () => {
+    await render(true);
+    expect(fab()?.textContent).toBe("Tanya Kak Servi");
+    expect(fab()?.querySelector("img")?.getAttribute("src")).toBe("/brand/kak-servi-terang.svg");
+    await click(fab());
+    expect(host.querySelector("#kak-servi-title")?.textContent).toBe("Kak Servi");
+  });
+
   it("adds and removes a plain dish through the shared cart, and says so when nothing matches", async () => {
     await render(true);
     await click(fab());

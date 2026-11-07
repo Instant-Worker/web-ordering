@@ -11,6 +11,7 @@ import { askKakServi, type KakServiAnswer, type KakServiReply } from "@/lib/orde
 import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
 import { deepestLevel } from "@/lib/ordering/customization-v2";
 import { motionDuration, prefersReducedMotion } from "@/lib/motion";
+import { DEFAULT_AVATAR, type KakServiPersona } from "@/lib/ordering/kak-servi-persona";
 import { track } from "@/lib/telemetry/browser";
 import type { CartLine, MenuItem, SelectedModifierOption } from "@/types/ordering";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
@@ -22,7 +23,7 @@ import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 import { useCanCallStaff } from "./TableService";
 
-const AVATAR = "/brand/kak-servi-terang.svg";
+const avatarOf = (persona: KakServiPersona) => persona.avatarUrl ?? DEFAULT_AVATAR;
 
 /** What the guest added from a sheet, kept so "Ubah" can find the line again even after the cart merged lines. */
 type Added = { item: MenuItem; key: string };
@@ -30,7 +31,7 @@ type Offer = { offerId: string; dish: MenuItem; way: ChatOfferWay };
 type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added; offer?: Offer; tone?: "ok" | "error" };
 
 /** The floating button on the menu page; it opens the chat and gives focus back when the chat closes. */
-export function KakServiButton({ onOpenInMenu, split = false }: { onOpenInMenu?: (item: MenuItem) => void; split?: boolean }) {
+export function KakServiButton({ persona, onOpenInMenu, split = false }: { persona: KakServiPersona; onOpenInMenu?: (item: MenuItem) => void; split?: boolean }) {
   const { copy, tenant } = useOrder();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -48,11 +49,12 @@ export function KakServiButton({ onOpenInMenu, split = false }: { onOpenInMenu?:
   return (
     <>
       <button ref={buttonRef} className="kak-servi-fab" type="button" onClick={() => setOpen(true)}>
-        <Image src={AVATAR} alt="" width={40} height={40} unoptimized />
-        <span>{copy.kakServi.open}</span>
+        <Image src={avatarOf(persona)} alt="" width={40} height={40} unoptimized />
+        <span>{copy.kakServi.open(persona.name)}</span>
       </button>
       {open ? (
         <KakServiChat
+          persona={persona}
           onClose={() => { setOpen(false); restoreFocus(buttonRef.current); }}
           onOpenInMenu={(item) => { setOpen(false); onOpenInMenu?.(item); }}
         />
@@ -65,7 +67,7 @@ export function KakServiButton({ onOpenInMenu, split = false }: { onOpenInMenu?:
  * Chat sheet. It only adds, removes and sets quantities through the same cart as the menu; a dish with
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
-function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
+function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPersona; onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
   const { tenant, menu, cart, copy, locale, addCartLine, updateLineQuantity } = useOrder();
   const text = copy.kakServi;
   // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026), and only where the branch's call-waiter switch is on.
@@ -332,9 +334,9 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
           <button className="icon-button" type="button" onClick={close} aria-label={text.back}>
             <ArrowLeft size={20} aria-hidden="true" />
           </button>
-          <Image src={AVATAR} alt="" width={36} height={36} unoptimized />
+          <Image src={avatarOf(persona)} alt="" width={36} height={36} unoptimized />
           <div>
-            <h2 id="kak-servi-title">{text.title}</h2>
+            <h2 id="kak-servi-title">{persona.name}</h2>
             <small>{text.badge}</small>
           </div>
           {canCallStaff ? (
@@ -343,15 +345,16 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
               {text.callStaff}
             </button>
           ) : null}
-          <button className="icon-button" type="button" onClick={close} aria-label={text.close}>
+          <button className="icon-button" type="button" onClick={close} aria-label={text.close(persona.name)}>
             <X size={20} aria-hidden="true" />
           </button>
         </header>
         {offline ? <p className="kak-servi__sample" role="status">{text.offline}</p> : null}
 
-        <div ref={logRef} className="kak-servi__log" role="log" aria-live="polite" aria-label={text.messages}>
+        <div ref={logRef} className="kak-servi__log" role="log" aria-live="polite" aria-label={text.messages(persona.name)}>
           {messages.map((message) => (
             <div key={message.id} className={`kak-servi__message kak-servi__message--${message.from}${message.tone ? ` kak-servi__message--${message.tone}` : ""}`}>
+              {message.from === "kak" ? <span className="sr-only">{`${persona.name}: `}</span> : null}
               <p>{message.text}</p>
               {message.dishes?.map((dish, index) => (
                 <DishCard key={dish.id} index={index} dish={dish} onCustomize={(item) => openSheet(item)} onOpenInMenu={onOpenInMenu} />
@@ -380,7 +383,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
           {busy ? (
             <p className="kak-servi__typing" role="status">
               <span className="kak-servi__dots" aria-hidden="true"><i style={{ "--i": 0 } as CSSProperties} /><i style={{ "--i": 1 } as CSSProperties} /><i style={{ "--i": 2 } as CSSProperties} /></span>
-              {text.thinking}
+              {text.thinking(persona.name)}
             </p>
           ) : null}
         </div>
