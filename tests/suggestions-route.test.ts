@@ -56,6 +56,16 @@ describe("POST suggestions route (ORD2-18b)", () => {
     expect(state.request).toBeUndefined();
   });
 
+  it("answers the menu row with several picks, and takes the cart's channel only if the store serves it", async () => {
+    state.channels = ["dine_in", "takeaway"];
+    const body = await (await call({ placement: "dish", channel: "takeaway", lines: [{ dishId: A, qty: 1 }] })).json();
+    expect(body.offers).toHaveLength(1);
+    expect(state.request).toMatchObject({ placement: "dish", limit: 6, skipUpsize: true });
+    expect(state.channel).toBe("takeaway");
+    await call({ placement: "cart", channel: "delivery", lines: [{ dishId: A, qty: 1 }] });
+    expect(state.channel).toBe("dine_in");
+  });
+
   it("records the guest's answer for this merchant only, and refuses an unknown answer", async () => {
     expect((await call({ impressionId: "i1", outcome: "dismissed" })).status).toBe(200);
     expect(state.outcome).toEqual(["m1", "i1", "dismissed"]);
