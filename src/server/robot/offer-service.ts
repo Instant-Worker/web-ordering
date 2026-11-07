@@ -20,6 +20,7 @@ export const CONTEXT_DAYS = 90;
 const CONTEXT_MIN_ORDERS = 5;
 const CONTEXT_HOUR_SPREAD = 1;
 export const MAX_CART_DISHES = 50;
+const SESSION_MS = 24 * 60 * 60 * 1000;
 
 export type LogEvent = "shown" | "accepted" | "declined" | "not_fit";
 
@@ -31,11 +32,11 @@ export interface OfferRequest {
   sessionId: string;
   /** Dishes in the cart, including the one just added. */
   cartDishIds: readonly string[];
-  /** Dishes the chat already offered in this conversation. */
+  /** A hint from the browser: dishes the chat says it offered. The server joins it with its own log, so it can only make the engine offer less. */
   shown: readonly string[];
   /** The guest said no, or that is all. */
   stopped: boolean;
-  /** Ways the guest marked "tidak pas". */
+  /** A hint from the browser, joined with the "tidak pas" the log holds for the session. */
   notFit: readonly OfferWay[];
   lang: "id" | "en";
   now?: Date;
@@ -53,10 +54,30 @@ export interface ShownOffer {
   reason: "together" | null;
 }
 
-/** The anonymous subject in the log: a keyed hash, never the raw session id or number. The web id is a random cookie value, so the development key is safe here; a phone number (WhatsApp, later) needs the secret. */
-export function subjectHash(channel: "web" | "wa", merchantId: string, subject: string, env: Record<string, string | undefined> = process.env): string {
-  const key = unsubscribeSecret(env) ?? "servana-dev-offer-log-key-not-for-production";
-  return createHmac("sha256", key).update(`robot-offer.v1.${channel}.${merchantId}.${subject}`).digest("hex");
+/** Only the automated tests may log without the secret; any other environment would hash with a key anyone can read in the repository. */
+const TEST_KEY = "servana-test-offer-log-key-not-for-production";
+
+/** The anonymous subject in the log: a keyed hash, never the raw session id or number. Null when `CRM_UNSUBSCRIBE_SECRET` is missing or short (outside tests): nothing is then logged, and nothing is offered. */
+export function subjectHash(channel: "web" | "wa", merchantId: string, subject: string, env: Record<string, string | undefined> = process.env): string | null {
+  const key = unsubscribeSecret(env) ?? (env.NODE_ENV === "test" ? TEST_KEY : null);
+  return key ? createHmac("sha256", key).update(`robot-offer.v1.${channel}.${merchantId}.${subject}`).digest("hex") : null;
+}
+
+/** What the log already holds for this session within the cookie's lifetime (one day): the dishes shown and the ways marked "tidak pas". The server's own record, which the browser's list cannot shrink. */
+async function sessionHistory(db: Kysely<DB>, merchantId: string, storeId: string, subject: string, now: Date): Promise<{ shown: string[]; notFit: OfferWay[] }> {
+  const rows = await db
+    .selectFrom("robot_offer_log")
+    .select(["event", "dish_id", "way"])
+    .where("merchant_id", "=", merchantId)
+    .where("store_id", "=", storeId)
+    .where("subject_hash", "=", subject)
+    .where("created_at", ">", new Date(now.getTime() - SESSION_MS))
+    .where("event", "in", ["shown", "not_fit"])
+    .execute();
+  return {
+    shown: [...new Set(rows.filter((r) => r.event === "shown").map((r) => r.dish_id))],
+    notFit: [...new Set(rows.filter((r) => r.event === "not_fit").map((r) => r.way as OfferWay))],
+  };
 }
 
 /** Dishes the merchant's paid orders (180 days, already counted) show with the cart's dishes, strongest first. */
@@ -111,10 +132,16 @@ async function toneFor(db: Kysely<DB>, merchantId: string, lang: "id" | "en"): P
 export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<ShownOffer | null> {
   const now = req.now ?? new Date();
   const { merchantId, storeId } = req;
+  const subject = subjectHash("web", merchantId, req.sessionId);
+  // Without the secret nothing can be logged, so nothing is offered.
+  if (!subject) return null;
   const settings = await getRobotSettings(db, merchantId);
-  const ways = enabledWays(settings.offerLevel, settings.waysOff, req.notFit);
+  // The cap and the "tidak pas" come from the log; what the browser sent only adds to them.
+  const history = await sessionHistory(db, merchantId, storeId, subject, now);
+  const shown = [...new Set([...history.shown, ...req.shown])];
+  const ways = enabledWays(settings.offerLevel, settings.waysOff, [...new Set([...history.notFit, ...req.notFit])]);
   // The cheap exits come first: a level of "off", a stop, the cap, or a branch whose chat is off cost no further query.
-  if (req.stopped || req.shown.length >= OFFERS_PER_CONVERSATION || ways.size === 0 || !(await isWebEnabled(db, merchantId, storeId))) return null;
+  if (req.stopped || shown.length >= OFFERS_PER_CONVERSATION || ways.size === 0 || !(await isWebEnabled(db, merchantId, storeId))) return null;
 
   const [catalog, excluded, rules, schedules, store] = await Promise.all([
     loadCatalog(db, merchantId, storeId),
@@ -137,7 +164,7 @@ export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<Sh
     catalog,
     channel: req.channel,
     cartDishIds,
-    shown: req.shown,
+    shown,
     offeredThisTurn: false,
     closed: req.stopped,
     page: "chat",
@@ -161,7 +188,7 @@ export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<Sh
       way: offer.way,
       dish_id: offer.dishId,
       channel: "web",
-      subject_hash: subjectHash("web", merchantId, req.sessionId),
+      subject_hash: subject,
       event: "shown",
       price_rupiah: offer.price,
       created_at: now,
@@ -183,6 +210,8 @@ export async function recordOfferEvent(
   db: Kysely<DB>,
   input: { merchantId: string; storeId: string; sessionId: string; offerId: string; event: Exclude<LogEvent, "shown">; now?: Date },
 ): Promise<boolean> {
+  const subject = subjectHash("web", input.merchantId, input.sessionId);
+  if (!subject) return false;
   const shown = await db
     .selectFrom("robot_offer_log")
     .select(["way", "dish_id", "price_rupiah", "subject_hash"])
@@ -191,7 +220,7 @@ export async function recordOfferEvent(
     .where("offer_id", "=", input.offerId)
     .where("event", "=", "shown")
     .executeTakeFirst();
-  if (!shown || shown.subject_hash !== subjectHash("web", input.merchantId, input.sessionId)) return false;
+  if (!shown || shown.subject_hash !== subject) return false;
   await db
     .insertInto("robot_offer_log")
     .values({
