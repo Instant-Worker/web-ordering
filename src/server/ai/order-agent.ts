@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/messages/messages";
 import type { Catalog } from "@/server/counter/catalog";
 import type { GuestItemInput } from "@/server/order/place";
-import type { GuestIntent, Interpretation, Interpreter, ModelUsage } from "@/server/order/wa/interpreter";
+import type { GuestIntent, Interpretation, Interpreter, ModelUsage } from "@/server/robot/reading";
 import { menuSnapshot, ORDER_INSTRUCTIONS, ORDER_TOOL } from "./order-prompt";
 import { contentWords, isAmbiguous, leftoverWords, mentionsMenu, namesDish, partWith, quotedIn, uncoveredParts } from "./order-words";
 

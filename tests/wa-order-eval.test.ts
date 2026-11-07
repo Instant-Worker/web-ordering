@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluateSentence, parseSentences, redactError, summarize } from "@/server/ai/order-eval";
 import type { Catalog } from "@/server/counter/catalog";
-import type { Interpretation } from "@/server/order/wa/interpreter";
+import type { Interpretation } from "@/server/robot/reading";
 
 const catalog = {
   dishes: new Map([
