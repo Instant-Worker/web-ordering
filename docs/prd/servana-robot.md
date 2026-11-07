@@ -82,7 +82,7 @@ Rincian dan alasan: ADR-107.
 | ROB-03 | Tombol mengambang dan lembar chat di QR order | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ROB-04 | Tab Uji coba di Studio | Berjalan | Sebagian | Belum | Belum | Belum | Selesai | Belum |
 | ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
-| ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
 | ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai, disetujui | - |
 | ROB-09 | Guardrail: filter, niat diperluas, penolakan, eskalasi, log | Berjalan | Sebagian | Belum | Belum | Belum | - | - |
@@ -188,8 +188,14 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | - |
+| Status keseluruhan | Berjalan | 06a (pembagian acak): issue #1062, migrasi 0153 |
 | Desain (Figcraft) | Selesai | Bagian 7 |
+
+**Dibagi.** 06a pembagian acak (dikerjakan); 06b laporan Hasil di Studio (belum).
+
+**Sudah (06a, issue #1062).** Sesi web ditetapkan sekali ke pembanding, inti atau penuh dari hash berkunci sesi (rahasia `CRM_UNSUBSCRIBE_SECRET`), lewat `POST /order/<slug>/kak-servi/arm` sebelum tombol Kak Servi tampil; pembanding tidak melihat tombol atau tawaran, inti hanya cara 1, 2 dan 8 (pelengkap, sering bareng, konteks), penuh semua cara yang aktif. Penetapan ditulis sekali di `robot_arm_assignment`, jadi mengubah bobot tidak memindahkan tamu. Bobot per merchant dipilih di tab Aturan tawaran: tidak dibagi (bawaan, semua penuh), masa pembuktian (50 pembanding, 25 inti, 25 penuh) atau pembanding tetap (10, 45, 45). Tidak berlaku bila tingkat tawaran Mati. Lengan tercatat di `robot_offer_log.arm` dan di `orders.robot_arm` (id penetapan dikirim bersama pesanan, pola yang sama dengan tawaran diterima), supaya 06b bisa menghitung nilai per pesanan per lengan.
+
+**Belum.** 06b laporan Hasil (kenaikan nilai per pesanan dengan rentang 95 persen, tingkat diterima per cara, metrik pengaman); lengan untuk nomor WhatsApp (bersama ROB-05g); Nostro belum dinyalakan di produksi.
 
 **Pemilik.** Engineering; PM ordering untuk membaca hasil.
 

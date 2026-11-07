@@ -364,5 +364,3 @@ export async function setPrintRoutes(ctx: CounterContext, input: { printerId: st
   });
   return (await listPrinters(ctx)).find((p) => p.id === printer.id)!;
 }
-
-export type StoreConfig = Awaited<ReturnType<typeof getStoreConfig>>;

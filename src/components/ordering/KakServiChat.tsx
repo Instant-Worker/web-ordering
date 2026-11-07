@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
 import { findPlainLine, formatIdr, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sendTableRequest } from "@/lib/ordering/table-service";
-import { askOffer, declinesMore, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
+import { askOffer, declinesMore, settleArm, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
 import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
 import { askKakServi, type KakServiAnswer, type KakServiReply } from "@/lib/ordering/kak-servi-chat";
 import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
@@ -30,10 +30,21 @@ type Offer = { offerId: string; dish: MenuItem; way: ChatOfferWay };
 type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added; offer?: Offer; tone?: "ok" | "error" };
 
 /** The floating button on the menu page; it opens the chat and gives focus back when the chat closes. */
-export function KakServiButton({ onOpenInMenu }: { onOpenInMenu?: (item: MenuItem) => void }) {
-  const { copy } = useOrder();
+export function KakServiButton({ onOpenInMenu, split = false }: { onOpenInMenu?: (item: MenuItem) => void; split?: boolean }) {
+  const { copy, tenant } = useOrder();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  // Under a random split the guest's arm is settled before the chat can open; control and a failed lookup show no button (ROB-06a).
+  const [armed, setArmed] = useState(!split);
+  useEffect(() => {
+    if (!split) return;
+    let live = true;
+    void settleArm(tenant.slug).then((arm) => live && setArmed(arm !== null && arm !== "control"));
+    return () => {
+      live = false;
+    };
+  }, [split, tenant.slug]);
+  if (!armed) return null;
   return (
     <>
       <button ref={buttonRef} className="kak-servi-fab" type="button" onClick={() => setOpen(true)}>

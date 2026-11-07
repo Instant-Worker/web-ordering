@@ -1,4 +1,4 @@
-import { sql } from "kysely";
+
 import { requirePermission } from "./auth";
 import type { Catalog } from "./catalog";
 import type { CounterContext } from "./context";
@@ -58,37 +58,6 @@ export async function recordSaleStock(ctx: CounterContext, lines: readonly Order
         qty: String(-line.qty),
         order_item_id: line.id,
         shift_id: shiftId,
-        created_by: ctx.actor.membershipId,
-        ...offlineColumns(ctx),
-      })),
-    )
-    .execute();
-}
-
-/** Puts back what the given order items took from stock, once: an item already returned is skipped. */
-export async function returnVoidedStock(ctx: CounterContext, orderId: string, itemIds: readonly string[], type: "sale_void" | "refund") {
-  if (!itemIds.length) return;
-  const net = await ctx.db
-    .selectFrom("stock_movements as m")
-    .innerJoin("order_items as oi", "oi.id", "m.order_item_id")
-    .select(["m.order_item_id", "m.dish_id", "m.shift_id", sql<string>`sum(m.qty)`.as("net")])
-    .where("oi.order_id", "=", orderId)
-    .where("m.order_item_id", "in", [...itemIds])
-    .where("m.store_id", "=", ctx.device.storeId)
-    .groupBy(["m.order_item_id", "m.dish_id", "m.shift_id"])
-    .execute();
-  const back = net.filter((row) => Number(row.net) < 0);
-  if (!back.length) return;
-  await ctx.db
-    .insertInto("stock_movements")
-    .values(
-      back.map((row) => ({
-        store_id: ctx.device.storeId,
-        dish_id: row.dish_id,
-        type,
-        qty: String(-Number(row.net)),
-        order_item_id: row.order_item_id,
-        shift_id: row.shift_id,
         created_by: ctx.actor.membershipId,
         ...offlineColumns(ctx),
       })),

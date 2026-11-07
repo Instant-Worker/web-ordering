@@ -6,8 +6,6 @@ import type { LegalDoc, SiteLocale } from "./routes";
  * this file in the same PR. DRAFT: the owner and legal counsel review it before the store listing goes live.
  */
 
-export const LEGAL_UPDATED = "2026-11-06";
-
 export interface LegalSection {
   heading: string;
   paragraphs?: string[];

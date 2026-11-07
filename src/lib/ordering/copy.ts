@@ -35,8 +35,6 @@ export const VOUCHER_REFUSAL_CODES = [
 ] as const;
 export type VoucherRefusalCode = (typeof VOUCHER_REFUSAL_CODES)[number];
 
-export const locales: readonly Locale[] = ["id", "en"];
-
 export const defaultLocale: Locale = "id";
 
 export function isLocale(value: unknown): value is Locale {
@@ -462,6 +460,7 @@ const id = {
     form_unavailable: "Form pesanan cabang ini sedang bermasalah, jadi pesanan belum bisa dikirim. Minta bantuan staf.",
     rate_limited: "Sedang banyak pesanan masuk. Coba lagi sebentar lagi.",
     voucher_unavailable: "Voucher ini tidak bisa dipakai untuk pesanan ini. Hapus voucher atau cek totalnya lagi.",
+    voucher_number_erased: "Data nomor ini sudah dihapus dari program pelanggan, jadi voucher dan poin tidak bisa dipakai dengan nomor ini.",
     network: "Koneksi terputus. Pesanan belum pasti terkirim. Tekan kirim lagi, pesanan tidak akan dobel.",
     buzzer_reload: "Tempat ini baru meminta nomor buzzer. Muat ulang halaman ini, lalu isi nomornya.",
     other: "Pesanan belum terkirim. Coba lagi.",
@@ -599,6 +598,7 @@ const id = {
       invalid: "Permintaan tidak bisa dibaca. Muat ulang halaman, lalu coba lagi.",
       not_found: "Hadiah untuk pesanan ini tidak ditemukan. Muat ulang halaman.",
       invalid_contact: "Nomor HP belum benar. Contoh: 0812 3456 7890.",
+      number_erased: "Data nomor ini sudah dihapus dari program pelanggan, jadi voucher dan poin tidak bisa dipakai dengan nomor ini.",
       order_not_paid: "Pesanan ini dibatalkan, jadi hadiahnya tidak bisa diklaim.",
       program_inactive: "Hadiah belum bisa diberikan sekarang. Hadiahmu tetap tercatat, coba lagi nanti.",
       program_ended: "Hadiah belum bisa diberikan sekarang. Hadiahmu tetap tercatat untuk pesanan ini.",
@@ -1177,6 +1177,7 @@ const en: OrderingCopy = {
     form_unavailable: "The store's order form isn't working right now, so this order can't be sent. Please ask the staff.",
     rate_limited: "Lots of orders are coming in right now. Try again in a moment.",
     voucher_unavailable: "This voucher can't be used on this order. Remove it or check the total again.",
+    voucher_number_erased: "This number was removed from the customer program, so vouchers and points can't be used with it.",
     network: "The connection dropped, so we can't tell if the order went through. Tap send again; it won't be ordered twice.",
     buzzer_reload: "This place now asks for a buzzer number. Reload this page, then enter it.",
     other: "The order wasn't sent. Please try again.",
@@ -1310,6 +1311,7 @@ const en: OrderingCopy = {
       invalid: "That request couldn't be read. Reload the page and try again.",
       not_found: "No prize was found for this order. Reload the page.",
       invalid_contact: "That phone number doesn't look right. Example: 0812 3456 7890.",
+      number_erased: "This number was removed from the customer program, so vouchers and points can't be used with it.",
       order_not_paid: "This order was cancelled, so its prize can't be claimed.",
       program_inactive: "The prize can't be given right now. Your win is kept; try again later.",
       program_ended: "The prize can't be given right now. Your win stays recorded for this order.",
