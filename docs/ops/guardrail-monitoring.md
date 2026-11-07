@@ -46,7 +46,7 @@ Output:
 3. **Gap Category Spike Check**: Minggu ini vs minggu lalu untuk complaint/medical/off_topic/restricted
 4. **Model Quota**: Calls bulan ini, sisa, % used
 
-### Alert Thresholds (from docs/qa/guardrail-analysis-edge-cases.md)
+### Alert Thresholds
 
 #### 1. Lonjakan Kategori Gap (dua kali lipat)
 

@@ -60,7 +60,7 @@ SELECT
   ROUND(100.0 * COALESCE(t.count, 0) / NULLIF((SELECT total FROM total_this_week), 0), 1) as pct_this,
   ROUND(100.0 * COALESCE(l.count, 0) / NULLIF((SELECT total FROM total_last_week), 0), 1) as pct_last,
   CASE 
-    WHEN COALESCE(t.count, 0) > COALESCE(l.count, 0) * 2 AND COALESCE(t.count, 0) >= 10 THEN '⚠️  SPIKE'
+    WHEN COALESCE(t.count, 0) >= COALESCE(l.count, 0) * 2 AND COALESCE(t.count, 0) >= 10 THEN '⚠️  SPIKE'
     ELSE '✓'
   END as status
 FROM this_week t
