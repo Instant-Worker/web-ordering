@@ -83,7 +83,7 @@ Rincian dan alasan: ADR-107.
 | ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
-| ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Perlu 3 frame | - |
+| ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai | - |
 
 ## 7. Desain di Figcraft
 
@@ -194,7 +194,7 @@ Rincian dan alasan: ADR-107.
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #1002, PR dokumen |
 | Dokumen | Ada | `kak-servi-riset-benchmark.md` |
-| Desain (Figcraft) | Perlu 3 frame | R1 («Panggil staf» tetap di kepala chat), R4 («Tawaran ini tidak pas»), R5 (baris alasan di kartu tawaran); dikirim ke Desain |
+| Desain (Figcraft) | Usulan selesai | 6 frame «ROB USULAN» (390 px, terang dan gelap) di baris paling bawah «Refactor UI Order»; ditandai USULAN sampai owner setuju. R1 («Panggil staf» tetap di kepala chat), R4 («Tawaran ini tidak pas»), R5 (baris alasan di kartu tawaran) |
 
 **Temuan utama.** Tidak ada bukti independen bahwa asisten chat menaikkan nilai pesanan; angka 15 sampai 38 persen berasal dari vendor. Satu-satunya observasi yang metodenya terbaca: kios 13 sampai 16 persen lebih tinggi daripada kasir, kemungkinan karena tamu tidak merasa dinilai, bukan karena tawarannya. Target 20 sampai 30 persen di atas angka itu. Wawancara manusia tetap diperlukan; paket terkecil di bagian 6 dokumen riset.
 
