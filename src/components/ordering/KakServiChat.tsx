@@ -61,6 +61,8 @@ function KakServiChat({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const opener = currentFocus();
     sheetRef.current?.querySelector<HTMLElement>("input")?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (event: KeyboardEvent) => {
       // The item sheet on top handles its own Escape and Tab.
       if (document.querySelector(".kak-servi ~ .sheet-backdrop")) return;
@@ -70,6 +72,7 @@ function KakServiChat({ onClose }: { onClose: () => void }) {
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previousOverflow;
       restoreFocus(opener);
     };
   }, []);
@@ -97,7 +100,7 @@ function KakServiChat({ onClose }: { onClose: () => void }) {
 
   return (
     <div className={closing ? "sheet-backdrop kak-servi-backdrop sheet-backdrop--closing" : "sheet-backdrop kak-servi-backdrop"}>
-      <section ref={sheetRef} className={closing ? "kak-servi item-sheet--closing" : "kak-servi"} role="dialog" aria-modal="true" aria-labelledby="kak-servi-title">
+      <section ref={sheetRef} className={closing ? "kak-servi item-sheet--closing" : "kak-servi"} role="dialog" aria-modal="true" aria-hidden={activeItem ? true : undefined} aria-labelledby="kak-servi-title">
         <header className="kak-servi__header">
           <button className="icon-button" type="button" onClick={close} aria-label={text.back}>
             <ArrowLeft size={20} aria-hidden="true" />

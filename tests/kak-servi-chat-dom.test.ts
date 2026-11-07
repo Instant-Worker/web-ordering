@@ -97,7 +97,9 @@ describe("Kak Servi chat", () => {
     expect(dialog.textContent).toContain("Asisten AI");
     expect(host.querySelector("[role=log]")?.getAttribute("aria-live")).toBe("polite");
     expect(host.querySelector(".kak-servi__form input")?.getAttribute("aria-label")).toBe("Ketik nama menu");
+    expect(document.body.style.overflow).toBe("hidden");
     await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    expect(document.body.style.overflow).toBe("");
     expect(host.querySelector(".kak-servi")).toBeNull();
     expect(document.activeElement).toBe(fab());
   });
@@ -124,6 +126,7 @@ describe("Kak Servi chat", () => {
     await type("mie");
     await click(host.querySelector(".kak-servi__dish button"));
     expect(host.querySelector(".item-sheet[role=dialog]")).not.toBeNull();
+    expect(host.querySelector(".kak-servi")?.getAttribute("aria-hidden")).toBe("true");
     expect(host.querySelector(".kak-servi__cart")?.textContent).toContain("Keranjang masih kosong");
   });
 
