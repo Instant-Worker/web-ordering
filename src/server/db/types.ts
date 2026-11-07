@@ -2092,6 +2092,26 @@ export interface Reservations {
   table_id: string | null;
 }
 
+export interface RobotOfferExcludedCategories {
+  category_id: string;
+  merchant_id: string;
+}
+
+export interface RobotSettings {
+  created_at: Generated<Timestamp>;
+  display_name: Generated<string>;
+  merchant_id: string;
+  offer_level: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface RobotStoreSettings {
+  merchant_id: string;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
+  web_enabled: Generated<boolean>;
+}
+
 export interface RolePermissions {
   permission_code: string;
   role_id: string;
@@ -2776,6 +2796,9 @@ export interface DB {
   refund_items: RefundItems;
   refunds: Refunds;
   reservations: Reservations;
+  robot_offer_excluded_categories: RobotOfferExcludedCategories;
+  robot_settings: RobotSettings;
+  robot_store_settings: RobotStoreSettings;
   role_permissions: RolePermissions;
   roles: Roles;
   settings_audit_log: SettingsAuditLog;
