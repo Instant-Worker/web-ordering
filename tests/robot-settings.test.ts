@@ -24,7 +24,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
   });
 
   it("reads everything off for a merchant with no row", async () => {
-    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: DEFAULT_NAME, offerLevel: "off" });
+    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: DEFAULT_NAME, offerLevel: "off", waysOff: [] });
     expect(await getExcludedCategoryIds(db, a.merchantId)).toEqual([]);
     for (const s of await listStoreWeb(db, a.merchantId)) expect(s.webEnabled).toBe(false);
     expect(await isWebEnabled(db, a.merchantId, a.storeIds[0]!)).toBe(false);
@@ -46,7 +46,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
   it("saves the offer level and replaces the excluded categories; the name stays", async () => {
     const [c1, c2] = [...new Set(Object.values(a.dishes).map((d) => d.categoryId))];
     await saveOfferRules(db, a.merchantId, "soft", [c1!, c2!, c1!]);
-    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: "Kak Nia", offerLevel: "soft" });
+    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: "Kak Nia", offerLevel: "soft", waysOff: [] });
     expect((await getExcludedCategoryIds(db, a.merchantId)).sort()).toEqual([c1!, c2!].sort());
     await saveOfferRules(db, a.merchantId, "active", [c2!]);
     expect(await getExcludedCategoryIds(db, a.merchantId)).toEqual([c2]);
@@ -60,7 +60,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     await saveOfferRules(db, a.merchantId, "soft", [own]);
     await expect(saveOfferRules(db, a.merchantId, "loud", [])).rejects.toMatchObject({ field: "offerLevel" });
     await expect(saveOfferRules(db, a.merchantId, "active", [own, other])).rejects.toThrow("Kategori tidak ditemukan.");
-    expect(await getRobotSettings(db, a.merchantId)).toMatchObject({ offerLevel: "soft" });
+    expect(await getRobotSettings(db, a.merchantId)).toMatchObject({ offerLevel: "soft", waysOff: [] });
     expect(await getExcludedCategoryIds(db, a.merchantId)).toEqual([own]);
     expect(await getExcludedCategoryIds(db, b.merchantId)).toEqual([]);
   });

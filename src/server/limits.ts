@@ -50,7 +50,9 @@ export type RateKind =
   | "style_test_user"
   | "short_link_miss_ip"
   | "kak_servi_session"
-  | "kak_servi_ip";
+  | "kak_servi_ip"
+  | "kak_servi_offer_session"
+  | "kak_servi_offer_ip";
 
 export interface RateRule {
   limit: number;
@@ -174,6 +176,9 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // model message and is never counted. Past either, the chat goes on without the model.
   if (kind === "kak_servi_session") return { limit: 30, windowMs: 24 * HOUR };
   if (kind === "kak_servi_ip") return { limit: 120, windowMs: HOUR };
+  // Asking for an offer and logging its answer make no model call but write the offer log: one session or address cannot flood it (ROB-05a).
+  if (kind === "kak_servi_offer_session") return { limit: 60, windowMs: 24 * HOUR };
+  if (kind === "kak_servi_offer_ip") return { limit: 300, windowMs: HOUR };
   // Guest loyalty (ADR-035). Looking up a number or buying a reward: loose, since a cafe shares one address.
   if (kind === "loyalty_ip") return { limit: 60, windowMs: 15 * 60 * 1000 };
   // A WhatsApp code costs the merchant money and lands on someone's phone, so one number gets 3 in 15

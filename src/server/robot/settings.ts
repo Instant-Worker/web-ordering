@@ -24,15 +24,20 @@ export const MAX_NAME_LENGTH = 30;
 export const OFFER_LEVELS = ["off", "soft", "active"] as const;
 export type OfferLevel = (typeof OFFER_LEVELS)[number];
 
+/** The ways of offering that run today, each with its own switch (ROB-05a). The other ways are later cards. */
+export const BUILT_WAYS = ["complement", "together", "context"] as const;
+
 export interface RobotSettings {
   displayName: string;
   offerLevel: OfferLevel;
+  /** Ways the merchant switched off; the level decides the rest. */
+  waysOff: string[];
 }
 
 /** A merchant with no row has the default name and offers nothing. */
 export async function getRobotSettings(db: Kysely<DB>, merchantId: string): Promise<RobotSettings> {
-  const row = await db.selectFrom("robot_settings").select(["display_name", "offer_level"]).where("merchant_id", "=", merchantId).executeTakeFirst();
-  return { displayName: row?.display_name ?? DEFAULT_NAME, offerLevel: OFFER_LEVELS.find((l) => l === row?.offer_level) ?? "off" };
+  const row = await db.selectFrom("robot_settings").select(["display_name", "offer_level", "offer_ways_off"]).where("merchant_id", "=", merchantId).executeTakeFirst();
+  return { displayName: row?.display_name ?? DEFAULT_NAME, offerLevel: OFFER_LEVELS.find((l) => l === row?.offer_level) ?? "off", waysOff: row?.offer_ways_off ?? [] };
 }
 
 export async function saveCharacter(db: Kysely<DB>, merchantId: string, rawName: unknown, now = new Date()): Promise<void> {
@@ -51,11 +56,19 @@ export async function getExcludedCategoryIds(db: Kysely<DB>, merchantId: string)
   return rows.map((r) => r.category_id);
 }
 
-/** Sets the level and replaces the excluded categories, in one transaction; a category of another merchant is refused. */
-export async function saveOfferRules(db: Kysely<DB>, merchantId: string, rawLevel: unknown, rawCategoryIds: readonly string[], now = new Date()): Promise<void> {
+/** Sets the level, the ways that stay on (all built ways when not given) and the excluded categories, in one transaction; a category of another merchant is refused. */
+export async function saveOfferRules(
+  db: Kysely<DB>,
+  merchantId: string,
+  rawLevel: unknown,
+  rawCategoryIds: readonly string[],
+  waysOn: readonly string[] = BUILT_WAYS,
+  now = new Date(),
+): Promise<void> {
   const level = OFFER_LEVELS.find((l) => l === rawLevel);
   if (!level) throw new RobotSettingsError("Pilih tingkat tawaran.", "offerLevel", "input");
   const ids = [...new Set(rawCategoryIds)];
+  const waysOff = BUILT_WAYS.filter((way) => !waysOn.includes(way));
   await db.transaction().execute(async (trx) => {
     if (ids.length > 0) {
       const own = await trx.selectFrom("categories").select("id").where("merchant_id", "=", merchantId).where("id", "in", ids).execute();
@@ -63,8 +76,8 @@ export async function saveOfferRules(db: Kysely<DB>, merchantId: string, rawLeve
     }
     await trx
       .insertInto("robot_settings")
-      .values({ merchant_id: merchantId, offer_level: level, updated_at: now })
-      .onConflict((oc) => oc.column("merchant_id").doUpdateSet({ offer_level: level, updated_at: now }))
+      .values({ merchant_id: merchantId, offer_level: level, offer_ways_off: waysOff, updated_at: now })
+      .onConflict((oc) => oc.column("merchant_id").doUpdateSet({ offer_level: level, offer_ways_off: waysOff, updated_at: now }))
       .execute();
     await trx.deleteFrom("robot_offer_excluded_categories").where("merchant_id", "=", merchantId).execute();
     if (ids.length > 0) await trx.insertInto("robot_offer_excluded_categories").values(ids.map((category_id) => ({ merchant_id: merchantId, category_id }))).execute();

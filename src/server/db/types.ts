@@ -2097,6 +2097,20 @@ export interface RobotOfferExcludedCategories {
   merchant_id: string;
 }
 
+export interface RobotOfferLog {
+  channel: string;
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  event: string;
+  id: Generated<string>;
+  merchant_id: string;
+  offer_id: string;
+  price_rupiah: number;
+  store_id: string;
+  subject_hash: string;
+  way: string;
+}
+
 export interface RobotQuotaRequests {
   channel: string;
   created_at: Generated<Timestamp>;
@@ -2120,6 +2134,7 @@ export interface RobotSettings {
   display_name: Generated<string>;
   merchant_id: string;
   offer_level: Generated<string>;
+  offer_ways_off: Generated<string[]>;
   updated_at: Generated<Timestamp>;
 }
 
@@ -2830,6 +2845,7 @@ export interface DB {
   refunds: Refunds;
   reservations: Reservations;
   robot_offer_excluded_categories: RobotOfferExcludedCategories;
+  robot_offer_log: RobotOfferLog;
   robot_quota_requests: RobotQuotaRequests;
   robot_quota_store: RobotQuotaStore;
   robot_settings: RobotSettings;

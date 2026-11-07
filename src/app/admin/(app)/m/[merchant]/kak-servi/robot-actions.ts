@@ -36,7 +36,8 @@ export async function saveCharacterAction(slug: string, _prev: ActionState, form
 
 export async function saveOfferRulesAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const categoryIds = formData.getAll("excluded").filter((v): v is string => typeof v === "string" && isUuid(v));
-  return run("robot_offers_saved", slug, "/tawaran", ({ access }) => saveOfferRules(getDb(), access.merchantId, formData.get("offerLevel"), categoryIds));
+  const ways = formData.getAll("ways").filter((v): v is string => typeof v === "string");
+  return run("robot_offers_saved", slug, "/tawaran", ({ access }) => saveOfferRules(getDb(), access.merchantId, formData.get("offerLevel"), categoryIds, ways));
 }
 
 export async function saveWebAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
