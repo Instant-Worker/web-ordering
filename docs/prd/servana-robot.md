@@ -65,6 +65,7 @@ Nada bawaan santai sopan («Kak»); formal pilihan merchant; Inggris bila tamu m
 | 7 Nov 2026 | Nomor HP yang diisi tamu disimpan di cookie dan menjadi ID tamu bagi CRM dan pihak ketiga | Owner |
 | 7 Nov 2026 | Target 30 persen diukur pada nilai per pesanan; belum live, jadi angka memakai asumsi | Owner |
 | 7 Nov 2026 | Kuota web terpisah dari kuota WhatsApp (web tidak lewat WhatsApp); kuota WhatsApp tetap 5.000 per bulan, ukuran kuota web 5.000 sebagai asumsi dan dapat diubah admin Servana | Owner |
+| 7 Nov 2026 | Kuota tampil per store dengan konfigurasi di Studio: pemilik membagi total kuota merchant ke tiap store dan dapat mengubahnya; penambahan total lewat admin Servana (tombol «Minta tambah kuota»), swalayan bila owner mengizinkan | Owner, rancangan diasumsikan |
 | 7 Nov 2026 | Pengujian di Nostro dengan pembagian 50/50 selama masa pembuktian | Owner |
 | 7 Nov 2026 | Rekomendasi PM dipakai sebagai asumsi untuk pertanyaan yang belum dijawab: tawaran dari riwayat hanya untuk nomor terverifikasi; tombol web bawaan mati; item dengan pilihan wajib membuka lembar kustomisasi yang ada; teks tetap dulu | Owner (via koordinator), diasumsikan |
 
@@ -104,7 +105,7 @@ Rincian dan alasan: ADR-107.
 
 ### ROB-01. Menu Studio «Kak Servi»
 
-**Tujuan.** Satu menu untuk semua pengaturan: tab WhatsApp (pengaturan order WhatsApp yang sudah ada dipindah, alamat lama diarahkan), Web (saklar per cabang, bawaan mati), Karakter (nama tampilan, avatar, nada), Aturan tawaran (tingkat: mati, halus, aktif; kategori yang tidak boleh ditawarkan; aturan pasangan menu; paket hemat; izin promo mengikuti izin CRM), Kuota dan hasil. Tidak mengubah perilaku WhatsApp. Migrasi baru untuk pengaturan (dari 0145; cek `origin/main` dan PR terbuka saat mulai). Izin `wa_order.manage` dipakai dulu.
+**Tujuan.** Satu menu untuk semua pengaturan: tab WhatsApp (pengaturan order WhatsApp yang sudah ada dipindah, alamat lama diarahkan), Web (saklar per cabang, bawaan mati), Karakter (nama tampilan, avatar, nada), Aturan tawaran (tingkat: mati, halus, aktif; kategori yang tidak boleh ditawarkan; aturan pasangan menu; paket hemat; izin promo mengikuti izin CRM), Kuota dan hasil. Tab Kuota menampilkan satu baris per store (terpakai dan batas bulan ini untuk WhatsApp dan web, persentase, peringatan 80 persen); pemilik membagi total kuota merchant ke tiap store dan mengubah pembagiannya; store yang batasnya habis berhenti memakai model tanpa menghentikan store lain; «Minta tambah kuota» memberi tahu admin Servana, yang menambah total di halaman admin. Penghitung per merchant, store, kanal, dan bulan. Tidak mengubah perilaku WhatsApp. Migrasi baru untuk pengaturan (dari 0145; cek `origin/main` dan PR terbuka saat mulai). Izin `wa_order.manage` dipakai dulu.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
