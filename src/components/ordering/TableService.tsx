@@ -93,6 +93,30 @@ function useTableService({ poll }: { poll: "pending" | "always" }) {
   return { enabled, service, failure, busy, send };
 }
 
+/**
+ * Whether this table may call staff right now. The page's own copy of the switch is only as new as the page, so the
+ * answer is read from the server like the menu panel does; the page's copy stands in until that read answers, and
+ * when the connection is busy or down.
+ */
+export function useCanCallStaff(): boolean {
+  const { entry, tenant } = useOrder();
+  const atTable = Boolean(entry.table);
+  const [live, setLive] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!atTable) return;
+    let current = true;
+    void readTableService(tenant.slug).then((result) => {
+      if (!current) return;
+      if (result.ok) setLive(result.value.callWaiter);
+      else if (result.code !== "network" && result.code !== "rate_limited") setLive(false);
+    });
+    return () => {
+      current = false;
+    };
+  }, [atTable, tenant.slug]);
+  return atTable && (live ?? Boolean(entry.tableService?.callWaiter));
+}
+
 function useClock() {
   const { locale } = useOrder();
   return useCallback(

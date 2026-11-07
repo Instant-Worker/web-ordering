@@ -19,6 +19,7 @@ import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { DishAddControl } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
+import { useCanCallStaff } from "./TableService";
 
 const AVATAR = "/brand/kak-servi-terang.svg";
 
@@ -53,10 +54,10 @@ export function KakServiButton({ onOpenInMenu }: { onOpenInMenu?: (item: MenuIte
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
 function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
-  const { tenant, menu, cart, copy, entry, addCartLine, updateLineQuantity } = useOrder();
+  const { tenant, menu, cart, copy, addCartLine, updateLineQuantity } = useOrder();
   const text = copy.kakServi;
   // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026), and only where the branch's call-waiter switch is on.
-  const canCallStaff = Boolean(entry.table && entry.tableService?.callWaiter);
+  const canCallStaff = useCanCallStaff();
   const router = useMotionRouter();
   const { closing, close } = useExit(onClose, motionDuration.base);
   const [messages, setMessages] = useState<Message[]>([{ id: 0, from: "kak", text: text.greeting }]);
@@ -70,6 +71,8 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   const [editLine, setEditLine] = useState<CartLine | undefined>(undefined);
   // Set when the open sheet put something in the cart, so closing it afterwards is not counted as giving up.
   const addedRef = useRef(false);
+  // The chat row whose "Ubah" opened the sheet; saving replaces that row, so a cart line has one row to change.
+  const editingRowRef = useRef<number | null>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(close);
@@ -108,8 +111,9 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [messages]);
 
-  function openSheet(item: MenuItem, line?: CartLine) {
+  function openSheet(item: MenuItem, line?: CartLine, rowId: number | null = null) {
     addedRef.current = false;
+    editingRowRef.current = rowId;
     setEditLine(line);
     setActiveItem(item);
     track("order.kak_servi_sheet", { dish_id: item.id, action: "opened", levels: deepestLevel(item.modifierGroups) });
@@ -126,11 +130,20 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
     if (!editLine) track("order.kak_servi_sheet", { dish_id: item.id, action: "added", levels: deepestLevel(item.modifierGroups) });
     const summary = [item.name, ...pickedNames(selected), formatIdr(unitPriceRupiah * quantityAdded)].join(" · ");
     const offer = nextOffer(menu, cart.lines, item, offers);
-    setMessages((current) => [
-      ...current,
-      { id: current.length, from: "kak", text: text.addedSummary(summary), added: { item, key: choicesKey(selected) } },
-      ...(offer ? [{ id: current.length + 1, from: "kak" as const, text: text.offerIntro, offer }] : []),
-    ]);
+    const key = choicesKey(selected);
+    const editedRow = editingRowRef.current;
+    editingRowRef.current = null;
+    setMessages((current) => {
+      const row: Message = { id: current.length, from: "kak", text: text.addedSummary(summary), added: { item, key } };
+      // A row that points at the same cart line (the one just edited, or one the cart merged into this line) stops offering "Ubah".
+      const older = current.map((message) =>
+        message.id === editedRow ? { ...message, text: row.text, added: row.added } : message.added?.item.id === item.id && message.added.key === key ? { ...message, added: undefined } : message,
+      );
+      return [
+        ...(editedRow === null ? [...older, row] : older),
+        ...(offer ? [{ id: current.length + 1, from: "kak" as const, text: text.offerIntro, offer }] : []),
+      ];
+    });
     if (offer) {
       setOffers((current) => ({ ...current, shown: current.shown + 1 }));
       track("order.kak_servi_offer", { way: offer.way, dish_id: offer.dish.id, action: "shown" });
@@ -156,10 +169,10 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   }
 
   // "Ubah" opens the line the sheet made; the key finds it again if the cart merged or reordered lines since.
-  function changeChoices({ item, key }: Added) {
+  function changeChoices(rowId: number, { item, key }: Added) {
     const line = [...cart.lines].reverse().find((candidate) => candidate.menuItemId === item.id && choicesKey(candidate.selectedModifierOptions) === key);
     // A line the guest removed since is gone: open a fresh sheet rather than do nothing.
-    openSheet(item, line);
+    openSheet(item, line, rowId);
   }
 
   function reply(guestText: string, dishes: MenuItem[], kakText: string) {
@@ -279,7 +292,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
               ) : null}
               {message.added ? (
                 <div className="kak-servi__actions">
-                  <button type="button" onClick={() => changeChoices(message.added!)} aria-label={text.changeFor(message.added.item.name)}>
+                  <button type="button" onClick={() => changeChoices(message.id, message.added!)} aria-label={text.changeFor(message.added.item.name)}>
                     {text.change}
                   </button>
                   <button type="button" onClick={() => openSheet(message.added!.item)} aria-label={text.anotherFor(message.added.item.name)}>
@@ -332,19 +345,21 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
 
 /** A dish in the conversation: its price (a floor when choices can raise it), and the control that suits it. */
 function DishCard({ dish, onCustomize, onOpenInMenu }: { dish: MenuItem; onCustomize: (item: MenuItem) => void; onOpenInMenu: (item: MenuItem) => void }) {
-  const { menu, copy } = useOrder();
+  const { menu, copy, cart } = useOrder();
   const text = copy.kakServi;
   const { priceRupiah, from } = startingPrice(dish);
   const price = formatIdr(priceRupiah);
   const deep = isTooDeepForChat(dish);
+  // "Perlu pilihan dulu" is true only until the guest has picked: then the card says what is in the cart and offers nothing more.
+  const inCart = !deep && hasRequiredChoice(dish) ? cart.lines.filter((line) => line.menuItemId === dish.id).reduce((sum, line) => sum + line.quantity, 0) : 0;
   return (
     <article className="kak-servi__dish">
       <span>
         <strong>{dish.name}</strong>
         <small>{from ? text.startingFrom(price) : price}</small>
-        {deep ? <small>{text.openInMenuNote}</small> : hasRequiredChoice(dish) ? <small>{text.needsChoices}</small> : null}
+        {inCart ? <small>{copy.inCart(inCart)}</small> : deep ? <small>{text.openInMenuNote}</small> : hasRequiredChoice(dish) ? <small>{text.needsChoices}</small> : null}
       </span>
-      {deep ? (
+      {inCart ? null : deep ? (
         <button type="button" className="kak-servi__menu-link" onClick={() => onOpenInMenu(dish)} aria-label={`${text.openInMenu}: ${dish.name}`}>
           {text.openInMenu}
         </button>
