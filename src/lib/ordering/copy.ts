@@ -176,6 +176,7 @@ const id = {
   cartItems: (count: number) => `${count} item`,
   addedToCart: (name: string) => `${name} masuk keranjang`,
   pairingTitle: "Cocok ditambah",
+  offerTitle: "Tawaran untuk pesananmu",
   offerNo: "Tidak, terima kasih",
   offerAdded: (name: string) => `${name} ditambahkan ke pesananmu`,
   offerReasons: {
@@ -911,6 +912,7 @@ const en: OrderingCopy = {
   cartItems: (count) => `${count} ${count === 1 ? "item" : "items"}`,
   addedToCart: (name) => `${name} added to your cart`,
   pairingTitle: "Goes well with",
+  offerTitle: "An offer for your order",
   offerNo: "No, thanks",
   offerAdded: (name: string) => `${name} added to your order`,
   offerReasons: {

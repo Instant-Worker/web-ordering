@@ -81,7 +81,10 @@ describe("the cart offer", () => {
     expect(card?.textContent).toContain("Sering dipesan bareng");
     expect(card?.textContent).toContain("Roti Bakar");
     expect(card?.textContent).toContain("Pas dengan kopinya");
-    expect(posts[0]).toEqual({ placement: "cart", dishIds: ["dish-coffee"] });
+    expect(posts[0]).toEqual({ placement: "cart", lines: [{ dishId: "dish-coffee", qty: 1, optionIds: [] }] });
+    expect(card?.getAttribute("aria-label")).toBe("Tawaran untuk pesananmu");
+    // One block of suggestions, not two.
+    expect(host.querySelector(".pairing-section")).toBeNull();
   });
 
   it("records a refusal, hides the offer, and keeps the cart as it was", async () => {

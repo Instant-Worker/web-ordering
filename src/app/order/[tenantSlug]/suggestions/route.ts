@@ -26,7 +26,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   if (!(await consumeRate(db, "guest_offer_ip", clientIp((name) => request.headers.get(name)) ?? "unknown"))) {
     return problem(429, "rate_limited", "Terlalu banyak permintaan. Coba lagi sebentar lagi.");
   }
-  let body: { placement?: unknown; dishIds?: unknown; impressionId?: unknown; outcome?: unknown };
+  let body: { placement?: unknown; lines?: unknown; impressionId?: unknown; outcome?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -41,12 +41,19 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       return NextResponse.json({ ok: true });
     }
     const placement = body.placement === "checkout" ? "checkout" : "cart";
-    const ids = Array.isArray(body.dishIds) ? body.dishIds.filter((id): id is string => typeof id === "string" && UUID.test(id)).slice(0, 40) : [];
-    if (!ids.length) return NextResponse.json({ offer: null });
+    const lines = Array.isArray(body.lines) ? body.lines.slice(0, 40) : [];
     const entry = await findEntry(db, merchant.id, decodeEntryRequest((await cookies()).get(ENTRY_COOKIE)?.value));
-    const catalog = await loadCatalog(db, merchant.id, entry.storeId, entry.channels[0]);
+    const catalog = await loadCatalog(db, merchant.id, entry.storeId, entry.channels[0] ?? "takeaway");
     const price = new Map(catalog.map((d) => [d.id, d.price]));
-    const cart = ids.filter((id) => price.has(id)).map((dishId) => ({ dishId, qty: 1, lineTotal: price.get(dishId)!, optionIds: [] }));
+    // The browser names the dishes, how many and which choices; the price of each is the menu's.
+    const cart = lines.flatMap((raw) => {
+      const line = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+      const dishId = typeof line.dishId === "string" && UUID.test(line.dishId) ? line.dishId : null;
+      const qty = Number.isInteger(line.qty) ? Math.min(Math.max(line.qty as number, 1), 99) : 1;
+      const optionIds = Array.isArray(line.optionIds) ? line.optionIds.filter((id): id is string => typeof id === "string" && UUID.test(id)).slice(0, 40) : [];
+      return dishId && price.has(dishId) ? [{ dishId, qty, lineTotal: price.get(dishId)! * qty, optionIds }] : [];
+    });
+    if (!cart.length) return NextResponse.json({ offer: null });
     const [offer] = await getRecommendations(crm, {
       merchantId: merchant.id,
       storeId: entry.storeId,

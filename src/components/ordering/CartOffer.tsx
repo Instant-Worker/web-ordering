@@ -15,8 +15,7 @@ interface Offer {
   headline: string;
 }
 
-const DECLINED = "servana.offer.declined";
-const SHOWN = "servana.offer.shown";
+const keyOf = (slug: string, name: string) => `servana.${slug}.offer.${name}`;
 // Kak Servi's rule: at most 2 offers per visit, and a declined dish is not offered again (ADR-107).
 const PER_VISIT = 2;
 
@@ -37,13 +36,19 @@ const write = (key: string, values: string[]) => {
 };
 
 /** One add-on offer under the cart lines, picked by the server. Never a pop-up; the guest can ignore it. */
-export function CartOffer({ onCustomize }: { onCustomize: (menuItem: MenuItem) => void }) {
+export function CartOffer({ onCustomize, onShown }: { onCustomize: (menuItem: MenuItem) => void; onShown: (shown: boolean) => void }) {
   const { tenant, menu, cart, copy } = useOrder();
   const [offer, setOffer] = useState<Offer | null>(null);
   const [added, setAdded] = useState<MenuItem | null>(null);
   const answered = useRef<string | null>(null);
-  const dishKey = useMemo(() => [...new Set(cart.lines.map((line) => line.menuItemId))].sort().join(","), [cart.lines]);
+  const lines = useMemo(
+    () => cart.lines.map((line) => ({ dishId: line.menuItemId, qty: line.quantity, optionIds: line.selectedModifierOptions.map((o) => o.modifierOptionId) })),
+    [cart.lines],
+  );
+  const dishKey = useMemo(() => [...new Set(lines.map((line) => line.dishId))].sort().join(","), [lines]);
   const url = `/order/${tenant.slug}/suggestions`;
+  const SHOWN = keyOf(tenant.slug, "shown");
+  const DECLINED = keyOf(tenant.slug, "declined");
   const post = (body: object) =>
     fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -52,7 +57,7 @@ export function CartOffer({ onCustomize }: { onCustomize: (menuItem: MenuItem) =
     const shown = read(SHOWN);
     if (shown.length >= PER_VISIT) return;
     let live = true;
-    post({ placement: "cart", dishIds: dishKey.split(",") })
+    post({ placement: "cart", lines })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { offer: Offer | null } | null) => {
         if (!live || !data?.offer || read(DECLINED).includes(data.offer.dishId)) return;
@@ -78,6 +83,9 @@ export function CartOffer({ onCustomize }: { onCustomize: (menuItem: MenuItem) =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inCart]);
 
+  const visible = Boolean(offer && item && item.available && !inCart);
+  useEffect(() => onShown(visible), [visible, onShown]);
+
   if (added) {
     return (
       <p className="cart-offer cart-offer--done" role="status">
@@ -94,7 +102,7 @@ export function CartOffer({ onCustomize }: { onCustomize: (menuItem: MenuItem) =
   };
 
   return (
-    <section className="cart-offer" aria-label={copy.pairingTitle}>
+    <section className="cart-offer" aria-label={copy.offerTitle}>
       <PreviewArtwork menuItem={item} variant="compact" />
       <div className="cart-offer__copy">
         <small>{copy.offerReasons[offer.recoSource]}</small>
