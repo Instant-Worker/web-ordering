@@ -115,7 +115,7 @@ Wawancara tidak menggantikan eksperimen, dan eksperimen tidak menggantikan wawan
 | R7 | Panduan satu kalimat tentang kategori terlarang di tab Aturan tawaran. | C7 | Kecil | ROB-01 | Tidak |
 | R8 | Tambahkan ke set evaluasi 40 kalimat: kuantitas dilipatgandakan, item yang tidak ada, «itu saja» setelah tawaran. | McDonald's | Kecil | ROB-02 | Tidak |
 
-Urutan yang disarankan: R3 dan R6 sekarang (dokumen dan pengamatan, tanpa kode); R1, R4, R5 dirancang Desain sebelum ROB-05; R2 dan R8 masuk rencana teknis ROB-06 dan ROB-02.
+Urutan yang disarankan: R3 sekarang (dokumen, tanpa kode); R6 (pengamatan) dibatalkan owner 7 Nov 2026; R1, R4, R5 dirancang Desain sebelum ROB-05; R2 dan R8 masuk rencana teknis ROB-06 dan ROB-02.
 
 ### Keputusan owner
 
