@@ -346,7 +346,7 @@ export async function offlineActor(
   return { ...actor, sessionId: session.id };
 }
 
-export function requirePermission(actor: CounterActor, permission: string): void {
+export function requirePermission(actor: Pick<CounterActor, "permissions">, permission: string): void {
   if (!actor.permissions.has(permission)) {
     throw new CounterError("forbidden", "Akun ini tidak punya izin untuk tindakan ini.", { permission });
   }
