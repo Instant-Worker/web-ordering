@@ -532,7 +532,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - Hanya foto asli milik merchant; AI tidak membuat foto makanan.
 - Diputuskan PM atas delegasi owner (praktik terbaik, 8 Nov 2026):
   - Template awal tiga: kafe, warung, restoran. Tambah jenis lain setelah ada merchant yang memintanya.
-  - Warna hex bebas boleh, tetapi hanya bila lolos cek kontras WCAG saat simpan, terbit, dan muat; yang gagal ditolak dengan saran warna terdekat yang lolos.
+  - Warna hex bebas boleh dan dicek kontras WCAG saat simpan, terbit, dan muat; yang gagal disesuaikan otomatis ke warna terdekat yang lolos, ditolak hanya bila tak bisa disesuaikan (revisi 8 Nov 2026, menggantikan «gagal = tolak»).
+  - Template mengatur susunan kartu, kepadatan, sudut, font judul, dan gaya kepala; warna hanya saran. Dialog Terapkan bawaannya «susunan dan font saja». Merchant boleh menyetel parameter itu sendiri setelah memilih template (nama jadi «kustom»). «Kembalikan» 30 hari dengan satu salinan. Tanpa tema gelap atau krem di luar «kustom». Warna per cabang ditunda; per cabang cukup sampul per toko.
   - Warna per cabang boleh sebagai penimpa dari merek merchant, tanpa membuat merek baru.
   - Pembaruan template tidak menjalar otomatis: merchant yang sudah memakai template tetap pada versinya sampai memilih «Perbarui», supaya tampilan toko tidak berubah tanpa sepengetahuan merchant.
   - Unit migrasi tetap butuh persetujuan owner di PR-nya.
