@@ -235,10 +235,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       .values({ store_id: tebet, type: "console", code: "KASIR-01", name: "Kasir Tebet" })
       .returning("id")
       .executeTakeFirstOrThrow();
-    await db
-      .insertInto("printers")
-      .values({ store_id: tebet, name: "Dapur", role: "kitchen", connection: "lan", address: "192.168.1.20:9100", device_id: device.id })
-      .execute();
+    const tebetKasir = await db.selectFrom("print_stations").select("id").where("store_id", "=", tebet).where("is_cashier", "=", true).executeTakeFirstOrThrow();
+    await db.insertInto("device_print_stations").values({ merchant_id: owner.merchantId, store_id: tebet, device_id: device.id, station_id: tebetKasir.id }).execute();
     await db.insertInto("store_stock").values({ store_id: tebet, dish_id: croissant, qty_on_hand: "12" }).execute();
     await db.insertInto("store_queue_counters").values({ store_id: tebet, business_date: "2026-10-06" as unknown as Date, last_number: 42 }).execute();
 
@@ -394,7 +392,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
   it("leaves identity, physical data and the source untouched", async () => {
     const target = await db.selectFrom("stores").selectAll().where("id", "=", bintaro).executeTakeFirstOrThrow();
     expect([target.name, target.code, target.address]).toEqual(["Cafe Indy Bintaro", "BTR", null]);
-    for (const table of ["dining_tables", "ordering_devices", "printers", "store_stock", "store_queue_counters"] as const) {
+    for (const table of ["dining_tables", "ordering_devices", "device_print_stations", "store_stock", "store_queue_counters"] as const) {
       const rows = await db.selectFrom(table).select("store_id").where("store_id", "=", bintaro).execute();
       expect(rows, table).toEqual([]);
     }

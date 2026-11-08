@@ -14,7 +14,7 @@ const { loadOrderPage } = await import("@/server/order/menu");
 const { onlinePaymentFallback } = await import("@/server/payments/fallback");
 const { saveMerchantMethods, saveStoreMethods } = await import("@/server/payments/methods");
 const { saveMidtransAccount } = await import("@/server/payments/gateway");
-const { registerCounterDevice } = await import("@/server/counter/auth");
+const { registerCounterDevice } = await import("./counter-device");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
 const { orderingBlock } = await import("@/lib/ordering/availability");
@@ -81,7 +81,7 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel with no gateway and no Tuna
     const user = await db.insertInto("users").values({ email: "budi@nostro.test", full_name: "Budi", password_hash: await hashPassword(PASSWORD) }).returning("id").executeTakeFirstOrThrow();
     await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" }).execute();
     const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, NOON);
-    deviceToken = (await call("POST", "devices/pair", { pairingCode: registered.pairingCode })).deviceToken;
+    deviceToken = registered.deviceToken;
     session = (await call("POST", "auth/login", { email: "budi@nostro.test", password: PASSWORD })).sessionToken;
     await call("POST", "shifts", { id: randomUUID(), openingCash: 100_000 });
   });

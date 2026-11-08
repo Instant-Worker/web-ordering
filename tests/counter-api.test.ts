@@ -18,8 +18,10 @@ import { formatRupiah, layoutDocument, renderText } from "@/lib/printing/layout"
 import { createPreviewBridge, type PreviewTicket } from "@/lib/printing/preview";
 import { PrintSpooler } from "@/lib/printing/spooler";
 import { hashPassword } from "@/server/auth/password";
-import { registerCounterDevice, resetDevicePairing } from "@/server/counter/auth";
+import { resetDevicePairing } from "@/server/counter/auth";
 import { handleCounterRequest } from "@/server/counter/http";
+import { savePrintStation, setStationRoutes } from "@/server/stores/print-stations";
+import { holdStations, registerCounterDevice } from "./counter-device";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { COUNTER_COMMAND_EVENTS } from "@/lib/telemetry/events";
@@ -27,8 +29,8 @@ import { recordTelemetry, stopRecordingTelemetry, type RecordedEvent } from "@/s
 
 /*
  * Servana Counter API end to end against PostgreSQL, on Nostro Cafe's real menu (the dev seed) with
- * customizations, charges, printers, stock and staff added the way Servana Studio would. The steps run
- * in order as one cashier day: pair, sign in, open a shift, sell, pay, run tables, kitchen, stock,
+ * customizations, charges, print stations, stock and staff added the way Servana Studio would. The steps run
+ * in order as one cashier day: sign in, open a shift, sell, pay, run tables, kitchen, stock,
  * config, an offline stretch, and close the day.
  *
  * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
@@ -61,8 +63,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   const category: Record<string, string> = {};
   const table: Record<string, string> = {};
   const user: Record<string, { membershipId: string }> = {};
-  const printer: Record<string, string> = {};
-  let pairingCode = "";
+  const station: Record<string, string> = {};
   let deviceToken = "";
   let rina = ""; // cashier session
   let budi = ""; // supervisor session on the same device
@@ -236,8 +237,17 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       user[key] = { membershipId: m.id };
     }
 
+    // Stations the way Studio sets them: drinks of "Cold · Specialties" go to the Bar, every other category
+    // to the Dapur. The first till holds all three (the Kasir station came with the store).
+    const manager = { merchantId: MERCHANT, membershipId: null };
+    station.bar = await savePrintStation(db, manager, { id: null, storeId: STORE, name: "Bar" });
+    station.kitchen = await savePrintStation(db, manager, { id: null, storeId: STORE, name: "Dapur" });
+    station.receipt = (await db.selectFrom("print_stations").select("id").where("store_id", "=", STORE).where("is_cashier", "=", true).executeTakeFirstOrThrow()).id;
+    await setStationRoutes(db, manager, STORE, station.bar, [category["Cold · Specialties"]], []);
+    await setStationRoutes(db, manager, STORE, station.kitchen, Object.entries(category).filter(([name]) => name !== "Cold · Specialties").map(([, id]) => id), []);
     const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, at("07:00:00"));
-    pairingCode = registered.pairingCode;
+    deviceToken = registered.deviceToken;
+    await holdStations(db, { merchantId: MERCHANT, storeId: STORE, deviceId: registered.deviceId, stationIds: [station.receipt, station.bar, station.kitchen] });
   });
 
   afterAll(async () => {
@@ -251,24 +261,13 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     events = recordTelemetry();
   });
 
-  // ---------------------------------------------------------------- Pairing and sign-in
+  // ---------------------------------------------------------------- Device and sign-in
 
-  it("pairs a device once with the code from Servana Studio", async () => {
-    expect((await call("POST", "devices/pair", { body: { pairingCode: "WRONG123" }, device: null, session: null })).status).toBe(401);
-    const paired = data(await call("POST", "devices/pair", { body: { pairingCode: pairingCode.toLowerCase(), appVersion: "1.0.0" }, device: null, session: null }));
-    expect(paired.device).toMatchObject({ code: "POS-01", storeCode: "TBT", merchantSlug: "nostro-cafe" });
-    deviceToken = paired.deviceToken;
-    expect((await call("POST", "devices/pair", { body: { pairingCode }, device: null, session: null })).status).toBe(401);
-
+  it("knows the device by its token, and no longer pairs one with a code from Servana Studio (ADR-110)", async () => {
+    expect((await call("POST", "devices/pair", { body: { pairingCode: "WRONG123" }, device: null, session: null })).status).toBe(404);
     const stored = await db.selectFrom("ordering_devices").selectAll().where("code", "=", "POS-01").executeTakeFirstOrThrow();
-    expect(stored).toMatchObject({ status: "active", pairing_code: null, app_version: "1.0.0" });
+    expect(stored).toMatchObject({ status: "active", pairing_code: null });
     expect(stored.device_token_hash).not.toContain(deviceToken);
-  });
-
-  it("refuses an expired pairing code", async () => {
-    const other = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-09", name: "Cadangan" }, at("07:00:00"));
-    const late = await call("POST", "devices/pair", { body: { pairingCode: other.pairingCode }, device: null, session: null, now: new Date("2026-09-27T08:00:00+07:00") });
-    expect(late.status).toBe(401);
   });
 
   // The lockout window rolls (LOCKOUT_WINDOW_MS), so the answer gives no fixed wait (#384 review 5568918238).
@@ -315,8 +314,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
 
   it("does not accept a session on another device", async () => {
     const other = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-02", name: "Kasir belakang" }, at("07:00:00"));
-    const token = data(await call("POST", "devices/pair", { body: { pairingCode: other.pairingCode }, device: null, session: null })).deviceToken;
-    expect((await call("GET", "me", { device: token })).status).toBe(401);
+    expect((await call("GET", "me", { device: other.deviceToken })).status).toBe(401);
   });
 
   // ---------------------------------------------------------------- Pull
@@ -366,32 +364,6 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   });
 
   it("prices a takeaway order with two levels of customizations, numbers it and takes stock", async () => {
-    // Kitchen printers: drinks go to the bar, everything else to the kitchen.
-    printer.bar = randomUUID();
-    printer.kitchen = randomUUID();
-    printer.receipt = randomUUID();
-    data(await call("PUT", `printers/${printer.receipt}`, {
-      session: budi,
-      body: { name: "Struk", role: "receipt", driver: "escpos", connection: "bluetooth", address: "66:22:B3:10:4C:01", paperWidthMm: 58, copies: 1, isActive: true, onThisDevice: true, opensDrawer: true },
-    }));
-    data(await call("PUT", `printers/${printer.bar}`, {
-      session: budi,
-      body: { name: "Bar", role: "kitchen", driver: "epson", connection: "lan", address: "192.168.1.31:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
-    }));
-    data(await call("PUT", `printers/${printer.kitchen}`, {
-      session: budi,
-      body: { name: "Dapur", role: "kitchen", driver: "escpos", connection: "lan", address: "192.168.1.32:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
-    }));
-    // A second active "Dapur" would make kitchen tickets ambiguous.
-    const twin = await call("PUT", `printers/${randomUUID()}`, {
-      session: budi,
-      body: { name: " dapur ", role: "kitchen", driver: "escpos", connection: "lan", address: "192.168.1.33:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
-    });
-    expect(twin.status).toBe(409);
-    expect(twin.body.error?.message).toMatch(/sudah dipakai/);
-    const routed = data(await call("PUT", `printers/${printer.bar}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
-    expect(routed.routes.categoryIds).toEqual([category["Cold · Specialties"]]);
-
     // Today is a closure date in Studio (#368): guests cannot order, Counter still sells and says so.
     expect(data(await call("GET", "sync/pull")).closedToday).toBe(false);
     await db.insertInto("store_closures").values({ store_id: STORE, closed_on: DAY as unknown as Date, reason: "Acara internal" }).execute();
@@ -434,8 +406,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     ]);
     expect(kopiLine.options[1].options[0]).toMatchObject({ name: "Extra oat", qty: 2, lineTotal: 6_000 });
 
-    expect(printJobs.map((j: { printer: { name: string } }) => j.printer.name).sort()).toEqual(["Bar", "Dapur"]);
-    const bar = printJobs.find((j: { printer: { name: string } }) => j.printer.name === "Bar");
+    expect(printJobs.map((j: { station: { name: string } }) => j.station.name).sort()).toEqual(["Bar", "Dapur"]);
+    const bar = printJobs.find((j: { station: { name: string } }) => j.station.name === "Bar");
     expect(bar.document.items).toEqual([
       {
         qty: 2,
@@ -639,7 +611,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       grandTotal: 121_300,
       outstanding: 0,
     });
-    expect(first.printJobs.map((j: { printer: { name: string } }) => j.printer.name)).toEqual(["Dapur"]);
+    expect(first.printJobs.map((j: { station: { name: string } }) => j.station.name)).toEqual(["Dapur"]);
 
     const takeawayOnTable = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", tableSessionId: sessionId, items: [plain("Rice", 1)] } });
     expect(takeawayOnTable.status).toBe(422);
@@ -724,7 +696,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const second = data(await call("POST", "orders", { body: { id: round2, channel: "dine_in", tableSessionId: sessionId, items: [kopi(1)] } }));
     // 20.000 + service 1.000 + PB1 2.100.
     expect(second.order.grandTotal).toBe(23_100);
-    expect(second.printJobs.map((j: { printer: { name: string } }) => j.printer.name)).toEqual(["Bar"]);
+    expect(second.printJobs.map((j: { station: { name: string } }) => j.station.name)).toEqual(["Bar"]);
     // #687, the allowed side: a bill that is not paid yet still takes a new round, and asking for
     // the bill again reopens it rather than refusing.
     expect(data(await call("GET", `table-sessions/${sessionId}`)).status).toBe("open");
@@ -920,19 +892,20 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const audit = await db.selectFrom("settings_audit_log").select(["table_name", "changed_via", "device_id"]).where("merchant_id", "=", MERCHANT).execute();
     expect(audit.filter((a) => a.table_name === "store_settings")).toHaveLength(2);
     expect(audit.filter((a) => a.table_name === "store_dish_prices")).toHaveLength(2);
-    expect(audit.every((a) => a.changed_via === "console" && a.device_id)).toBe(true);
+    expect(audit.filter((a) => ["store_settings", "store_dish_prices"].includes(a.table_name)).every((a) => a.changed_via === "console" && a.device_id)).toBe(true);
   });
 
   it("prints a table QR that opens Servana Order at that table, and tracks print status", async () => {
     const job = data(await call("POST", "print-jobs", { body: { kind: "table_qr", tableId: table["3"] } }));
     expect(job.document).toMatchObject({ kind: "table_qr", tableCode: "3", area: "Teras", url: "https://order.servana.test/order/nostro-cafe?t=dev-table-3" });
-    expect(job.printer.name).toBe("Struk");
+    expect(job.station.name).toBe("Kasir");
 
     const queued = data(await call("GET", "print-jobs"));
     expect(queued.find((j: { id: string }) => j.id === job.id)).toMatchObject({
       status: "queued",
       attempts: 0,
-      printer: { driver: "escpos", connection: "bluetooth", opensDrawer: true },
+      station: { name: "Kasir", isCashier: true },
+      isUnassigned: false,
     });
 
     // Paper ran out before anything printed: failed, and the next claim is attempt 2.
@@ -963,15 +936,21 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect((await call("POST", "print-jobs", { body: { kind: "receipt" } })).status).toBe(400);
   });
 
-  it("lets one device at a time print a shared printer's job and never reprints an unknown outcome by itself", async () => {
-    const other = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-03", name: "Kasir bar" }, at("07:00:00"));
-    const token = data(await call("POST", "devices/pair", { body: { pairingCode: other.pairingCode }, device: null, session: null })).deviceToken;
+  it("lets one device at a time take a job nobody was holding, and never reprints an unknown outcome by itself", async () => {
+    const second = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-03", name: "Kasir bar" }, at("07:00:00"));
+    const token = second.deviceToken;
+    await holdStations(db, { merchantId: MERCHANT, storeId: STORE, deviceId: second.deviceId, stationIds: [] });
     const session = data(await call("POST", "auth/login", { device: token, session: null, body: { email: "budi@nostro.test", password: PASSWORD } })).sessionToken;
     const onOther = (method: string, route: string, opts: { body?: unknown; now?: Date } = {}) => call(method, route, { ...opts, device: token, session });
 
-    // The bar printer is on the network, so both devices see its tickets; only one gets each.
-    const tickets: { id: string; printer: { name: string } }[] = data(await call("POST", `orders/${takeawayId}/print-kitchen`, { body: { reprint: true } })).jobs;
-    const ticket = tickets.find((j) => j.printer.name === "Bar")!;
+    // Nobody holds the Bar: its ticket is for no device in particular. Then both devices come to hold it
+    // (a manager sets it on each device); both see the ticket, and only one gets it.
+    data(await call("PUT", "device/stations", { session: budi, body: { stationIds: [station.receipt, station.kitchen] } }));
+    const tickets: { id: string; targetDeviceId: string | null; station: { name: string } }[] = data(await call("POST", `orders/${takeawayId}/print-kitchen`, { body: { reprint: true } })).jobs;
+    const ticket = tickets.find((j) => j.station.name === "Bar")!;
+    expect(ticket.targetDeviceId).toBeNull();
+    data(await call("PUT", "device/stations", { session: budi, body: { stationIds: [station.receipt, station.bar, station.kitchen] } }));
+    data(await onOther("PUT", "device/stations", { body: { stationIds: [station.bar] } }));
     // The kitchen ticket from the same call is settled here, so no later test's spooler picks it up.
     for (const other of tickets.filter((j) => j.id !== ticket.id)) {
       data(await call("POST", `print-jobs/${other.id}/claim`));
@@ -1006,7 +985,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       status: "uncertain",
       errorCode: "disconnected",
     });
-    expect((await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "move", printerId: printer.kitchen } })).status).toBe(409);
+    // "Move to another printer" is gone with the printers: the station and the device decide (ADR-110).
+    expect((await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "move" } })).status).toBe(400);
     const again = data(await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "reprint" } }));
     expect(again).toMatchObject({ status: "queued", isReprint: true, attempts: 1, errorCode: null, document: { kind: "receipt", reprint: true } });
     const row = await db.selectFrom("print_jobs").select(["resolution", "resolved_by"]).where("id", "=", receipt.id).executeTakeFirstOrThrow();
@@ -1016,34 +996,22 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(data(await call("POST", `print-jobs/${receipt.id}/claim`))).toMatchObject({ claimed: false, reason: "uncertain" });
     expect(data(await call("POST", `print-jobs/${receipt.id}/resolve`, { body: { outcome: "printed" } }))).toMatchObject({ status: "printed" });
 
-    // A failed job can move to another printer that prints its kind; a waiting one can be cancelled.
-    const both = randomUUID();
-    data(await call("PUT", `printers/${both}`, {
-      session: budi,
-      body: { name: "Kasir + dapur", role: "receipt_kitchen", driver: "escpos", connection: "lan", address: "192.168.1.33:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false },
-    }));
+    // A failed job can be cancelled.
     const bill = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
     data(await call("POST", `print-jobs/${bill.id}/claim`));
     data(await call("PATCH", `print-jobs/${bill.id}`, { body: { attempt: 1, outcome: "failed", errorCode: "unsupported" } }));
-    const wrong = await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "move", printerId: printer.kitchen } });
-    expect(wrong.body.error).toMatchObject({ code: "invalid_input", details: { reason: "role" } });
-    expect(data(await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "move", printerId: both } }))).toMatchObject({
-      status: "queued",
-      printer: { name: "Kasir + dapur" },
-      isReprint: true,
-    });
     expect(data(await call("POST", `print-jobs/${bill.id}/resolve`, { body: { outcome: "cancel" } })).status).toBe("cancelled");
     expect(data(await call("POST", `print-jobs/${bill.id}/claim`))).toMatchObject({ claimed: false, reason: "cancelled" });
 
-    // A Bluetooth printer belongs to the device it is paired with.
+    // A job for a device belongs to that device: the other one neither lists nor claims it.
     const held = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true } }));
     expect(data(await onOther("GET", "print-jobs")).some((j: { id: string }) => j.id === held.id)).toBe(false);
     const refused = await onOther("POST", `print-jobs/${held.id}/claim`);
     expect(refused.status).toBe(422);
-    expect(refused.body.error?.details).toMatchObject({ reason: "printer_elsewhere" });
+    expect(refused.body.error?.details).toMatchObject({ reason: "device_elsewhere" });
     data(await call("POST", `print-jobs/${held.id}/resolve`, { body: { outcome: "cancel" } }));
-    await db.deleteFrom("print_jobs").where("printer_id", "=", both).execute();
-    await db.deleteFrom("printers").where("id", "=", both).execute();
+    // The other device keeps the Bar only for the next tests' sake: put it back with no station.
+    data(await onOther("PUT", "device/stations", { body: { stationIds: [] } }));
   });
 
   it("never queues the same paper twice: double taps, two tills at once and repeated kitchen requests", async () => {
@@ -1102,62 +1070,6 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     await db.deleteFrom("receipt_images").where("merchant_id", "=", MERCHANT).execute();
   });
 
-  it("lets one printer print the customer receipt and the kitchen tickets", async () => {
-    const both = randomUUID();
-    const body = { name: "Kasir + dapur", role: "receipt_kitchen", driver: "epson", connection: "lan", address: "192.168.1.34:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false, opensDrawer: true };
-    expect(data(await call("PUT", `printers/${both}`, { session: budi, body }))).toMatchObject({ role: "receipt_kitchen", opensDrawer: true });
-    data(await call("PUT", `printers/${both}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
-
-    // Cold drinks now go to this printer instead of the bar; the receipt goes to it when named.
-    const jobs = data(await call("POST", `orders/${takeawayId}/print-kitchen`, { body: { reprint: true } })).jobs as { type: string; printer: { name: string } }[];
-    expect(jobs.map((j) => j.printer.name)).toContain("Kasir + dapur");
-    const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true, printerId: both } }));
-    expect(receipt).toMatchObject({ type: "receipt", printer: { name: "Kasir + dapur" } });
-    // A kitchen-only printer does not take the receipt.
-    expect((await call("POST", "print-jobs", { body: { kind: "receipt", orderId: takeawayId, reprint: true, printerId: printer.kitchen } })).status).toBe(422);
-
-    // Switched to receipts only, it keeps the drawer and loses its kitchen routes.
-    data(await call("PUT", `printers/${both}`, { session: budi, body: { ...body, role: "receipt" } }));
-    expect(await db.selectFrom("print_routes").select("printer_id").where("printer_id", "=", both).execute()).toEqual([]);
-    expect((await call("PUT", `printers/${both}/routes`, { session: budi, body: { categoryIds: [], dishIds: [] } })).status).toBe(422);
-    await db.deleteFrom("print_jobs").where("printer_id", "=", both).execute();
-    await db.deleteFrom("printers").where("id", "=", both).execute();
-  });
-
-  it("checks that a printer's driver can use its connection", async () => {
-    let tried = 0;
-    // Each try gets its own name: two active printers of a store may not share one.
-    const save = (body: Record<string, unknown>) =>
-      call("PUT", `printers/${randomUUID()}`, {
-        session: budi,
-        body: { name: `Tes ${++tried}`, role: "receipt", paperWidthMm: 58, copies: 1, isActive: true, onThisDevice: true, ...body },
-      });
-    expect((await save({ driver: "sunmi", connection: "lan", address: "10.0.0.2:9100" })).body.error).toMatchObject({ code: "invalid_input", details: { field: "connection" } });
-    expect((await save({ driver: "escpos", connection: "sunmi_builtin" })).status).toBe(400);
-    expect((await save({ driver: "star", connection: "bluetooth", address: "00:11:62:AA:BB:CC", role: "kitchen", opensDrawer: true })).body.error?.details).toMatchObject({
-      field: "opensDrawer",
-    });
-    expect((await save({ driver: "epson", connection: "zigbee" })).status).toBe(400);
-    const sunmi = data(await save({ driver: "sunmi", connection: "sunmi_builtin", opensDrawer: true }));
-    expect(sunmi).toMatchObject({ driver: "sunmi", connection: "sunmi_builtin", opensDrawer: true });
-    const imin = data(await save({ driver: "imin", connection: "imin_builtin" }));
-    expect(imin).toMatchObject({ driver: "imin", opensDrawer: false });
-    await db.deleteFrom("printers").where("id", "in", [sunmi.id, imin.id]).execute();
-
-    // Studio and Counter share the rules, so both store the same address and drop routes the same way.
-    const lower = data(await save({ driver: "escpos", connection: "bluetooth", address: "66-22-b3-10-4c-09" }));
-    expect(lower.address).toBe("66:22:B3:10:4C:09");
-    expect((await save({ driver: "escpos", connection: "lan", address: "http://10.0.0.2", onThisDevice: false })).body.error?.details).toMatchObject({ field: "address" });
-    const kitchenId = randomUUID();
-    const kitchenBody = { name: "Dapur 2", role: "kitchen", driver: "epson", connection: "lan", address: "192.168.1.40:9100", paperWidthMm: 80, copies: 1, isActive: true, onThisDevice: false };
-    data(await call("PUT", `printers/${kitchenId}`, { session: budi, body: kitchenBody }));
-    data(await call("PUT", `printers/${kitchenId}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
-    data(await call("PUT", `printers/${kitchenId}`, { session: budi, body: { ...kitchenBody, role: "label" } }));
-    expect(await db.selectFrom("print_routes").select("printer_id").where("printer_id", "=", kitchenId).execute()).toEqual([]);
-    expect((await call("PUT", `printers/${kitchenId}/routes`, { session: budi, body: { categoryIds: [], dishIds: [] } })).status).toBe(422);
-    await db.deleteFrom("printers").where("id", "in", [lower.id, kitchenId]).execute();
-  });
-
   // ---------------------------------------------------------------- Offline
 
   it("replays an offline stretch in order, once, keeping the prices the device charged", async () => {
@@ -1190,7 +1102,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       }),
       rinaCmd("payment.create", "13:01:00", { id: randomUUID(), orderId: offlineOrder, method: "cash_at_counter", amount: 33_000, tendered: 50_000 }),
       rinaCmd("kitchen.update", "13:10:00", { itemIds: [itemId], status: "served" }),
-      rinaCmd("print.record", "13:00:05", { id: randomUUID(), printerId: printer.receipt, type: "receipt", orderId: offlineOrder, isReprint: false, status: "printed" }),
+      rinaCmd("print.record", "13:00:05", { id: randomUUID(), stationId: station.receipt, type: "receipt", orderId: offlineOrder, isReprint: false, status: "printed" }),
       // Refused: totals that do not add up.
       rinaCmd("order.create", "13:20:00", {
         id: randomUUID(),
@@ -1330,7 +1242,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     await db.insertInto("memberships").values({ user_id: u.id, merchant_id: other.id, role_id: role.id, status: "active" }).execute();
 
     const device = await registerCounterDevice(db, { merchantId: other.id, storeId: store.id, code: "POS-01", name: "Kasir" }, at("07:00:00"));
-    const token = data(await call("POST", "devices/pair", { body: { pairingCode: device.pairingCode }, device: null, session: null })).deviceToken;
+    const token = device.deviceToken;
     const session = data(await call("POST", "auth/login", { device: token, session: null, body: { email: "budi@nostro.test", password: PASSWORD } })).sessionToken;
 
     expect((await call("GET", `orders/${takeawayId}`, { device: token, session })).status).toBe(404);
@@ -1486,7 +1398,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       try {
         const round = await order({ channel: "dine_in", tableSessionId: session, items: [plain("Rice", 2)], notes: "Tanpa sambal" });
         const checker = round.printJobs.find((j: { type: string }) => j.type === "table_checker");
-        expect(checker.printer.name).toBe("Struk");
+        expect(checker.station.name).toBe("Kasir");
         expect(checker.document).toEqual({
           kind: "table_checker",
           reprint: false,
@@ -1511,7 +1423,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
 
         // Sold out: a notice for each kitchen printer, then nothing while it stays sold out.
         const soldOut = data(await as("POST", `dishes/${dish["Rice"]}/availability`, { body: { isAvailable: false } }));
-        expect(soldOut.printJobs.map((j: { printer: { name: string } }) => j.printer.name).sort()).toEqual(["Bar", "Dapur"]);
+        expect(soldOut.printJobs.map((j: { station: { name: string } }) => j.station.name).sort()).toEqual(["Bar", "Dapur"]);
         expect(soldOut.printJobs[0].document).toEqual({
           kind: "availability_notice",
           available: false,
@@ -1809,11 +1721,13 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
         });
         expect(answer.order.charges.map((c: { name: string; amount: number }) => [c.name, c.amount])).toEqual(totals.charges.map((c) => [c.name, c.amount]));
         if (channel === "takeaway") {
-          // No receipt printer for this device: the payment still lands, and the answer says why nothing printed.
-          await db.updateTable("printers").set({ is_active: false }).where("name", "=", "Struk").execute();
+          // This till no longer holds the Kasir station: the payment still lands and the receipt is queued for a device that does.
+          const till = await db.selectFrom("ordering_devices").select("id").where("code", "=", "POS-01").where("store_id", "=", STORE).executeTakeFirstOrThrow();
+          await holdStations(db, { merchantId: MERCHANT, storeId: STORE, deviceId: till.id, stationIds: [station.bar, station.kitchen] });
           const unprinted = await client.send<Loose>("POST", "payments", { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: totals.grandTotal, printReceipt: true });
-          await db.updateTable("printers").set({ is_active: true }).where("name", "=", "Struk").execute();
-          expect(unprinted).toMatchObject({ order: { paymentStatus: "paid" }, printJob: null, printError: "Belum ada printer struk untuk perangkat ini." });
+          await holdStations(db, { merchantId: MERCHANT, storeId: STORE, deviceId: till.id, stationIds: [station.receipt, station.bar, station.kitchen] });
+          expect(unprinted).toMatchObject({ order: { paymentStatus: "paid" }, printJob: { type: "receipt", station: { name: "Kasir" } }, printError: null });
+          await db.updateTable("print_jobs").set({ status: "cancelled" }).where("id", "=", unprinted.printJob.id).execute();
           continue;
         }
 
@@ -1995,7 +1909,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       const rice = randomUUID();
       const mentai = randomUUID();
       const ticket = (itemIds?: string[]) =>
-        budiCmd("print.record", "23:53:05", { id: randomUUID(), printerId: printer.kitchen, type: "kitchen_ticket", orderId: id, itemIds, isReprint: false, status: "printed" });
+        budiCmd("print.record", "23:53:05", { id: randomUUID(), stationId: station.kitchen, type: "kitchen_ticket", orderId: id, itemIds, isReprint: false, status: "printed" });
       const pushed = await push([
         budiCmd("order.create", "23:53:00", {
           id,
@@ -2145,13 +2059,10 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(data(await as("GET", "tables")).find((t: { code: string }) => t.code === "9").openOrders).toEqual([]);
     });
 
-    it("stops a replaced device's token and sessions when it is paired again", async () => {
+    it("resets the pairing of a kitchen display only, never of a Counter device (ADR-110)", async () => {
       const device = await db.selectFrom("ordering_devices").select("id").where("code", "=", "POS-01").where("store_id", "=", STORE).executeTakeFirstOrThrow();
-      const reset = await resetDevicePairing(db, { merchantId: MERCHANT, deviceId: device.id }, late);
-      expect(reset.pairingCode).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
-      expect((await as("GET", "me")).status).toBe(401);
-      const fresh = data(await call("POST", "devices/pair", { body: { pairingCode: reset.pairingCode }, device: null, session: null, now: late })).deviceToken;
-      expect((await call("GET", "me", { device: fresh, session: budi, now: late })).status).toBe(401);
+      await expect(resetDevicePairing(db, { merchantId: MERCHANT, deviceId: device.id }, late)).rejects.toThrow("Perangkat tidak ditemukan.");
+      expect((await as("GET", "me")).status).toBe(200);
     });
   });
   // ---------------------------------------------------------------- Telemetry
@@ -2176,7 +2087,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(commandEvents.some((e) => e.properties.offline === true)).toBe(true);
 
     const names = new Set(events.map((e) => e.event));
-    for (const event of ["counter.device_paired", "counter.pairing_failed", "counter.cashier_signed_in", "counter.cashier_sign_in_failed", "counter.sync_pushed", "counter.command_rejected"]) {
+    for (const event of ["counter.cashier_signed_in", "counter.cashier_sign_in_failed", "counter.sync_pushed", "counter.command_rejected"]) {
       expect(names, event).toContain(event);
     }
     expect(events.filter((e) => e.event === "counter.command_rejected").map((e) => e.properties.error_code)).toContain("forbidden");

@@ -230,7 +230,6 @@ describe.skipIf(!testDatabaseUrl)("bulk menu edit, review and apply against Post
 
   it("sends one availability notice per item up to ten in a store and one summary beyond", async () => {
     await db.insertInto("store_settings").values({ store_id: tebet, print_sold_out: true }).onConflict((oc) => oc.column("store_id").doUpdateSet({ print_sold_out: true })).execute();
-    await db.insertInto("printers").values({ store_id: tebet, name: "Dapur", role: "kitchen", connection: "lan", address: "10.0.0.5" }).execute();
     const ids: string[] = [];
     for (let n = 0; n < 12; n++) ids.push(await make(`Habis ${n}`, 1000));
     const notices = async () => (await db.selectFrom("print_jobs").select("document").where("store_id", "=", tebet).where("type", "=", "availability_notice").execute()).map((j) => (j.document as { dishName: string }).dishName);

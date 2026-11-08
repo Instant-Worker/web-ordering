@@ -29,7 +29,7 @@ describe.skipIf(!url)("Detak perangkat Servana Kasir (KSR-04)", () => {
   const store = { a: "", b: "" };
   const dev = { a: { id: "", token: "" }, a2: { id: "", token: "" }, b: { id: "", token: "" } };
   const session: Record<string, string> = {};
-  const printer = { a: "", b: "" };
+  const station = { a: "", b: "" };
 
   const one = async <T extends Record<string, unknown>>(sql: string, params: unknown[] = []) => (await raw.query<T>(sql, params)).rows[0];
 
@@ -54,11 +54,11 @@ describe.skipIf(!url)("Detak perangkat Servana Kasir (KSR-04)", () => {
     return { status: response.status, body: (await response.json()) as any };
   };
 
-  const job = async (storeId: string, printerId: string, createdAt: Date, extra: { reprint?: boolean; status?: string; type?: string } = {}) =>
+  const job = async (storeId: string, stationId: string, createdAt: Date, extra: { reprint?: boolean; status?: string; type?: string } = {}) =>
     (
       await one<{ id: string }>(
-        `INSERT INTO print_jobs (store_id, printer_id, type, status, is_reprint, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [storeId, printerId, extra.type ?? "kitchen_ticket", extra.status ?? "queued", extra.reprint ?? false, createdAt],
+        `INSERT INTO print_jobs (store_id, station_id, type, status, is_reprint, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [storeId, stationId, extra.type ?? "kitchen_ticket", extra.status ?? "queued", extra.reprint ?? false, createdAt],
       )
     ).id;
 
@@ -76,8 +76,8 @@ describe.skipIf(!url)("Detak perangkat Servana Kasir (KSR-04)", () => {
     store.a = (await one<{ id: string }>("INSERT INTO stores (merchant_id, code, name) VALUES ($1, 'S1', 'A1') RETURNING id", [m.a])).id;
     store.b = (await one<{ id: string }>("INSERT INTO stores (merchant_id, code, name) VALUES ($1, 'S1', 'B1') RETURNING id", [m.b])).id;
     for (const [key, merchant, storeId] of [["a", m.a, store.a], ["b", m.b, store.b]] as const) {
-      printer[key] = (
-        await one<{ id: string }>("INSERT INTO printers (store_id, name, role, driver, connection, address) VALUES ($1, 'Dapur', 'kitchen', 'escpos', 'lan', '10.0.0.2:9100') RETURNING id", [storeId])
+      station[key] = (
+        await one<{ id: string }>("SELECT id FROM print_stations WHERE store_id = $1 AND is_cashier", [storeId])
       ).id;
       void merchant;
     }
@@ -186,13 +186,13 @@ describe.skipIf(!url)("Detak perangkat Servana Kasir (KSR-04)", () => {
     it("memakai batas tepat 10 menit, hanya tiket dapur pertama yang belum tercetak, dan hanya di cabang sendiri", async () => {
       const edge = after(0);
       const now = new Date(edge.getTime() + LATE_TICKET_SEC * 1000);
-      const late = await job(store.a, printer.a, edge);
-      const lateFailed = await job(store.a, printer.a, after(-1), { status: "failed" });
-      await job(store.a, printer.a, after(2)); // belum 10 menit
-      await job(store.a, printer.a, edge, { reprint: true }); // cetak ulang diminta orang
-      await job(store.a, printer.a, edge, { status: "printed" });
-      await job(store.a, printer.a, edge, { type: "receipt" });
-      await job(store.b, printer.b, edge); // cabang lain
+      const late = await job(store.a, station.a, edge);
+      const lateFailed = await job(store.a, station.a, after(-1), { status: "failed" });
+      await job(store.a, station.a, after(2)); // belum 10 menit
+      await job(store.a, station.a, edge, { reprint: true }); // cetak ulang diminta orang
+      await job(store.a, station.a, edge, { status: "printed" });
+      await job(store.a, station.a, edge, { type: "receipt" });
+      await job(store.b, station.b, edge); // cabang lain
       const result = await lateTickets(db, store.a, now);
       expect(result.jobIds).toEqual([lateFailed, late]);
       expect(result.count).toBe(2);
@@ -204,7 +204,7 @@ describe.skipIf(!url)("Detak perangkat Servana Kasir (KSR-04)", () => {
     });
 
     it("antrean menandai tiket terlambat", async () => {
-      const id = await job(store.a, printer.a, after(0));
+      const id = await job(store.a, station.a, after(0));
       const r = await call("GET", "print-jobs", { now: after(LATE_TICKET_SEC + 5) });
       const found = r.body.data.find((j: { id: string }) => j.id === id);
       expect(found.late).toBe(true);
@@ -213,7 +213,7 @@ describe.skipIf(!url)("Detak perangkat Servana Kasir (KSR-04)", () => {
     });
 
     it("tidak dicetak otomatis: klaim manual:false ditolak dengan alasan late, dan tiket tetap menunggu", async () => {
-      const id = await job(store.a, printer.a, after(0));
+      const id = await job(store.a, station.a, after(0));
       const r = await call("POST", `print-jobs/${id}/claim`, { body: { manual: false }, now: after(LATE_TICKET_SEC + 60) });
       expect(r.status).toBe(200);
       expect(r.body.data).toMatchObject({ claimed: false, reason: "late" });
@@ -221,32 +221,32 @@ describe.skipIf(!url)("Detak perangkat Servana Kasir (KSR-04)", () => {
     });
 
     it("aplikasi lama tanpa field manual tetap bisa mengklaim tiket terlambat seperti sebelumnya", async () => {
-      const id = await job(store.a, printer.a, after(0));
+      const id = await job(store.a, station.a, after(0));
       const r = await call("POST", `print-jobs/${id}/claim`, { body: {}, now: after(LATE_TICKET_SEC + 60) });
       expect(r.body.data.claimed).toBe(true);
     });
 
     it("tiket yang belum terlambat tetap diklaim seperti biasa", async () => {
-      const id = await job(store.a, printer.a, after(0));
+      const id = await job(store.a, station.a, after(0));
       const r = await call("POST", `print-jobs/${id}/claim`, { body: {}, now: after(60) });
       expect(r.body.data.claimed).toBe(true);
     });
 
     it("cetak ulang tidak pernah dianggap terlambat", async () => {
-      const id = await job(store.a, printer.a, after(0), { reprint: true });
+      const id = await job(store.a, station.a, after(0), { reprint: true });
       const r = await call("POST", `print-jobs/${id}/claim`, { body: {}, now: after(LATE_TICKET_SEC * 3) });
       expect(r.body.data.claimed).toBe(true);
     });
 
     it("staf boleh mencetak yang terlambat dengan manual: kasir dan dapur ya, akun hanya-akses tidak", async () => {
       const now = after(LATE_TICKET_SEC + 60);
-      const denied = await job(store.a, printer.a, after(0));
+      const denied = await job(store.a, station.a, after(0));
       const refused = await call("POST", `print-jobs/${denied}/claim`, { body: { manual: true }, session: session.akses, now });
       expect(refused.status).toBe(403);
       expect((await one<{ status: string }>("SELECT status FROM print_jobs WHERE id = $1", [denied])).status).toBe("queued");
 
       for (const who of ["kasir", "dapur"]) {
-        const id = await job(store.a, printer.a, after(0));
+        const id = await job(store.a, station.a, after(0));
         const r = await call("POST", `print-jobs/${id}/claim`, { body: { manual: true }, session: session[who], now });
         expect(r.status, who).toBe(200);
         expect(r.body.data.claimed, who).toBe(true);
@@ -254,13 +254,13 @@ describe.skipIf(!url)("Detak perangkat Servana Kasir (KSR-04)", () => {
     });
 
     it("menolak manual yang bukan boolean", async () => {
-      const id = await job(store.a, printer.a, after(0));
+      const id = await job(store.a, station.a, after(0));
       const r = await call("POST", `print-jobs/${id}/claim`, { body: { manual: "ya" } });
       expect(r.status).toBe(400);
     });
 
     it("tidak bisa mengklaim tiket cabang lain, dengan atau tanpa manual", async () => {
-      const id = await job(store.b, printer.b, after(0));
+      const id = await job(store.b, station.b, after(0));
       const r = await call("POST", `print-jobs/${id}/claim`, { body: { manual: true }, now: after(LATE_TICKET_SEC + 60) });
       expect(r.status).toBe(404);
     });

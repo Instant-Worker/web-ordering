@@ -13,7 +13,7 @@ const { parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import(
 const { loadOrderPage } = await import("@/server/order/menu");
 const { saveMidtransAccount } = await import("@/server/payments/gateway");
 const { onlinePaymentFallback } = await import("@/server/payments/fallback");
-const { registerCounterDevice } = await import("@/server/counter/auth");
+const { registerCounterDevice } = await import("./counter-device");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
 const { salesReport } = await import("@/server/reports/sales");
@@ -87,7 +87,7 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
     const user = await db.insertInto("users").values({ email: "budi@nostro.test", full_name: "Budi", password_hash: await hashPassword(PASSWORD) }).returning("id").executeTakeFirstOrThrow();
     await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" }).execute();
     const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, NOON);
-    deviceToken = (await call("POST", "devices/pair", { pairingCode: registered.pairingCode })).deviceToken;
+    deviceToken = registered.deviceToken;
     session = (await call("POST", "auth/login", { email: "budi@nostro.test", password: PASSWORD })).sessionToken;
     await call("POST", "shifts", { id: randomUUID(), openingCash: 100_000 });
   });

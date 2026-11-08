@@ -9,8 +9,6 @@ import { migrate } from "@/server/db/migrations";
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const migrationsDir = path.join(process.cwd(), "db/migrations");
 
-const printer = (n: number) => `aaaaaaaa-0000-0000-0000-00000000000${n}`;
-
 /**
  * Migrations 0021 and 0022 on a database that already holds rows they have to repair, and on
  * inserts from the version still serving traffic, which does not know its new columns (ADR-031).
@@ -41,15 +39,6 @@ describe.skipIf(!testDatabaseUrl)("migration 0021 on existing data", () => {
     ids.other = (await one<{ id: string }>("INSERT INTO merchants (name, slug) VALUES ('Lain', 'lain') RETURNING id")).id;
     ids.store = (await one<{ id: string }>("INSERT INTO stores (merchant_id, code, name) VALUES ($1, 'TEBET', 'Tebet') RETURNING id", [ids.merchant])).id;
 
-    // "Dapur 2" is the name the app tells staff to use, so renaming "dapur" to it would collide.
-    await client.query(
-      `INSERT INTO printers (id, store_id, name, role, connection) VALUES
-         ($1, $5, 'Dapur', 'kitchen', 'lan'), ($2, $5, 'dapur', 'kitchen', 'lan'),
-         ($3, $5, 'Dapur 2', 'kitchen', 'lan'), ($4, $5, 'dapur ', 'kitchen', 'lan'),
-         ($6, $5, ' Kasir ', 'receipt', 'lan')`,
-      [printer(1), printer(2), printer(3), printer(4), ids.store, printer(5)],
-    );
-
     ids.segment = (await one<{ id: string }>("INSERT INTO crm_segments (merchant_id, name, member_count) VALUES ($1, 'Sering datang', 2) RETURNING id", [ids.merchant])).id;
     const own = await one<{ id: string }>("INSERT INTO crm_customers (merchant_id) VALUES ($1) RETURNING id", [ids.merchant]);
     const foreign = await one<{ id: string }>("INSERT INTO crm_customers (merchant_id) VALUES ($1) RETURNING id", [ids.other]);
@@ -71,17 +60,6 @@ describe.skipIf(!testDatabaseUrl)("migration 0021 on existing data", () => {
 
   afterAll(async () => {
     await client?.end();
-  });
-
-  it("gives duplicate printer names the lowest free number and trims every name (0021, 0022)", async () => {
-    const { rows } = await client.query<{ id: string; name: string }>("SELECT id, name FROM printers ORDER BY id");
-    expect(rows).toEqual([
-      { id: printer(1), name: "Dapur" },
-      { id: printer(2), name: "dapur 3" },
-      { id: printer(3), name: "Dapur 2" },
-      { id: printer(4), name: "dapur 4" },
-      { id: printer(5), name: "Kasir" },
-    ]);
   });
 
   it("recounts a segment after dropping another merchant's customer", async () => {

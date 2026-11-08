@@ -42,7 +42,7 @@ const { PaymentConfigError, saveMerchantMethods, saveStoreMethods } = await impo
 const { listCounterPaymentMethods, takePayment } = await import("@/server/counter/payments");
 const { applyDiscount, cancelOrder, voidItems } = await import("@/server/counter/orders");
 const { CounterError } = await import("@/server/counter/errors");
-const { registerCounterDevice } = await import("@/server/counter/auth");
+const { registerCounterDevice } = await import("./counter-device");
 
 /*
  * Stores paid online first, end to end against PostgreSQL and a fake Midtrans (ADR-034): the order is

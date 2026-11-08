@@ -169,14 +169,15 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     await db.updateTable("dishes").set({ track_stock: true }).where("id", "=", dish["Almond Chocolate Croissant"]).execute();
     await db.insertInto("stock_movements").values({ store_id: STORE, dish_id: dish["Almond Chocolate Croissant"], type: "stock_in", qty: "2" }).execute();
 
-    // Coffee prints at the bar; everything else goes to the kitchen printer, which has no routes.
-    for (const [name, address] of [["Dapur", "192.168.1.21:9100"], ["Bar", "192.168.1.22:9100"]]) {
-      printer[name] = (
-        await db.insertInto("printers").values({ store_id: STORE, name, role: "kitchen", connection: "lan", address, paper_width_mm: 80 }).returning("id").executeTakeFirstOrThrow()
-      ).id;
+    // Coffee prints at the bar, the croissant in the kitchen: each station takes the category of its dish.
+    for (const name of ["Dapur", "Bar"]) {
+      printer[name] = (await db.insertInto("print_stations").values({ merchant_id: MERCHANT, store_id: STORE, name }).returning("id").executeTakeFirstOrThrow()).id;
     }
-    const kopiCategory = (await db.selectFrom("category_dishes").select("category_id").where("dish_id", "=", kopiId).executeTakeFirstOrThrow()).category_id;
-    await db.insertInto("print_routes").values({ printer_id: printer["Bar"], category_id: kopiCategory }).execute();
+    const categoryOf = async (dishId: string) => (await db.selectFrom("category_dishes").select("category_id").where("dish_id", "=", dishId).executeTakeFirstOrThrow()).category_id;
+    await db.insertInto("print_station_routes").values([
+      { merchant_id: MERCHANT, store_id: STORE, station_id: printer["Bar"], category_id: await categoryOf(kopiId) },
+      { merchant_id: MERCHANT, store_id: STORE, station_id: printer["Dapur"], category_id: await categoryOf(dish["Almond Chocolate Croissant"]) },
+    ]).execute();
 
     // Open 07:00 to 22:00 every day.
     await db
@@ -266,9 +267,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     );
 
     // One ticket per station: the coffee with its choices at the bar, the croissant in the kitchen.
-    const jobs = await db.selectFrom("print_jobs").select(["printer_id", "type", "status", "document", "device_id"]).where("order_id", "=", placed.id).execute();
+    const jobs = await db.selectFrom("print_jobs").select(["station_id", "type", "status", "document", "device_id"]).where("order_id", "=", placed.id).execute();
     expect(jobs).toHaveLength(2);
-    const bar = jobs.find((job) => job.printer_id === printer["Bar"])!;
+    const bar = jobs.find((job) => job.station_id === printer["Bar"])!;
     expect(bar).toMatchObject({ type: "kitchen_ticket", status: "queued", device_id: null });
     expect(bar.document).toMatchObject({
       kind: "kitchen_ticket",
@@ -288,7 +289,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
         },
       ],
     });
-    expect(jobs.find((job) => job.printer_id === printer["Dapur"])!.document).toMatchObject({ station: "Dapur", items: [{ qty: 1, name: "Almond Chocolate Croissant" }] });
+    expect(jobs.find((job) => job.station_id === printer["Dapur"])!.document).toMatchObject({ station: "Dapur", items: [{ qty: 1, name: "Almond Chocolate Croissant" }] });
 
     // Asked again (a retry, or Counter at the same moment), nothing prints twice.
     const { queueKitchenTicketsForOrder } = await import("@/server/counter/printing");

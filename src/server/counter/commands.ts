@@ -43,11 +43,9 @@ import {
   type PrintJobView,
 } from "./printing";
 import { PRINTER_ERROR_CODES } from "@/lib/printing/errors";
-import { PRINTER_CONNECTIONS, PRINTER_DRIVERS } from "@/lib/printing/bridge";
-import { PRINTER_ROLES } from "@/lib/printing/roles";
 import { addCashMovement, closeShift, openShift } from "./shifts";
 import { recordStockCount, recordStockMovement, updateStockSettings } from "./stock";
-import { COUNTER_CHANNELS, savePrinter, setDishAvailability, setPrintRoutes, setStoreChannel, updateStoreConfig } from "./store-config";
+import { COUNTER_CHANNELS, setDeviceStations, setDishAvailability, setStoreChannel, updateStoreConfig } from "./store-config";
 import { resolveServiceRequest } from "./service-requests";
 import { closeTableSession, moveTableSession, openTableSession, requestBill } from "./tables";
 import { markReservation } from "@/server/reservations/counter";
@@ -81,10 +79,6 @@ const percent: Parser<string> = (value, path) => {
     throw new CounterError("invalid_input", `${path}: harus persen, paling banyak 3 desimal`, { field: path });
   }
   return text;
-};
-const paperWidth: Parser<58 | 80> = (value, path) => {
-  if (value !== 58 && value !== 80) throw new CounterError("invalid_input", `${path}: harus 58 atau 80`, { field: path });
-  return value;
 };
 
 const optionInput: Parser<OptionInput> = object({
@@ -130,13 +124,13 @@ const NO_PRINT: { printJob: PrintJobView | null; printError: string | null } = {
 
 /**
  * A print that rides on another command. The payment, bill or shift is already recorded, so a device
- * with no printer for the document must not undo it: the answer says why nothing printed instead.
+ * with no Kasir station for the document must not undo it: the answer says why nothing printed instead.
  */
 async function printAlongside(ctx: CounterContext, input: Parameters<typeof printDocument>[1]): Promise<typeof NO_PRINT> {
   try {
     return { printJob: await printDocument(ctx, input), printError: null };
   } catch (error) {
-    if (error instanceof CounterError && error.details?.reason === "no_printer") return { printJob: null, printError: error.message };
+    if (error instanceof CounterError && error.details?.reason === "no_station") return { printJob: null, printError: error.message };
     throw error;
   }
 }
@@ -191,7 +185,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       const { printKitchen, ...order } = input;
       const created = await createOrder(ctx, order);
       const kitchen = printKitchen !== false && !ctx.offline ? await printKitchenTickets(ctx, { orderId: input.id }) : null;
-      return { order: created, printJobs: kitchen?.jobs ?? [], unroutedItemIds: kitchen?.unroutedItemIds ?? [] };
+      return { order: created, printJobs: kitchen?.jobs ?? [], unassignedItemIds: kitchen?.unassignedItemIds ?? [], unroutedItemIds: kitchen?.unroutedItemIds ?? [] };
     },
   }),
   "order.void_items": define(
@@ -207,7 +201,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       table: "order_items",
       recordId: (i) => i.orderId,
       run: async (ctx, input) => {
-        // The tickets' locks before the items', in the order a printer's claim takes them (review of #502).
+        // The tickets' locks before the items', in the order a device's claim takes them (review of #502).
         await lockKitchenTicketsOf(ctx, input.orderId);
         const { order, voidedItemIds, refunds } = await voidItems(ctx, input);
         // A queued kitchen ticket drops the voided lines first, so the kitchen hears only about food it got (#420).
@@ -416,7 +410,6 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       tableSessionId: optional(uuid),
       tableId: optional(uuid),
       shiftId: optional(uuid),
-      printerId: optional(uuid),
       reprint: optional(boolean),
     }), {
     onlineOnly: true,
@@ -441,14 +434,14 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: (i) => i.jobId,
     run: reportPrintJob,
   }),
-  "print.resolve": define(object({ jobId: uuid, outcome: oneOf(["printed", "reprint", "cancel", "move"] as const), printerId: optional(uuid) }), {
+  "print.resolve": define(object({ jobId: uuid, outcome: oneOf(["printed", "reprint", "cancel"] as const) }), {
     table: "print_jobs",
     recordId: (i) => i.jobId,
     run: resolvePrintJob,
   }),
   "print.record": define(object({
       id: uuid,
-      printerId: uuid,
+      stationId: uuid,
       type: oneOf(["receipt", "kitchen_ticket", "bill", "table_qr", "shift_report", "void_ticket"] as const),
       orderId: optional(uuid),
       tableSessionId: optional(uuid),
@@ -489,30 +482,11 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: (i) => i.dishId,
     run: setDishAvailability,
   }),
-  "printer.save": define(object({
-      id: uuid,
-      name: string({ max: 60 }),
-      role: oneOf(PRINTER_ROLES),
-      driver: oneOf(PRINTER_DRIVERS),
-      connection: oneOf(PRINTER_CONNECTIONS),
-      address: optional(string({ max: 100 })),
-      paperWidthMm: paperWidth,
-      copies: int({ min: 1, max: 5 }),
-      isActive: boolean,
-      onThisDevice: boolean,
-      opensDrawer: optional(boolean),
-      acceptUnconfirmed: optional(boolean),
-    }), {
+  "device.stations": define(object({ stationIds: array(uuid, { max: 20 }) }), {
     onlineOnly: true,
-    table: "printers",
-    recordId: (i) => i.id,
-    run: savePrinter,
-  }),
-  "printer.routes": define(object({ printerId: uuid, categoryIds: array(uuid, { max: 200 }), dishIds: array(uuid, { max: 500 }) }), {
-    onlineOnly: true,
-    table: "print_routes",
-    recordId: (i) => i.printerId,
-    run: setPrintRoutes,
+    table: "device_print_stations",
+    recordId: () => undefined,
+    run: setDeviceStations,
   }),
   "day.close": define(object({ businessDate: optional(date), note: optional(string({ max: 300 })), allowOpenShifts: optional(boolean) }), {
     onlineOnly: true,

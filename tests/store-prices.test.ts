@@ -202,22 +202,19 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
   });
 
   it("queues a notice at the kitchen printer when Studio really changes availability and the store asks for it (#122)", async () => {
-    const [dapur] = await db
-      .insertInto("printers")
-      .values([
-        { store_id: tebet, name: "Dapur", role: "kitchen", connection: "lan", address: "10.0.0.2" },
-        { store_id: otherStore, name: "Struk B", role: "receipt", connection: "lan", address: "10.0.0.3" },
-      ])
+    const dapur = await db
+      .insertInto("print_stations")
+      .values({ merchant_id: actor.merchantId, store_id: tebet, name: "Dapur" })
       .returning("id")
-      .execute();
+      .executeTakeFirstOrThrow();
     const jobs = (storeId: string) =>
-      db.selectFrom("print_jobs").select(["type", "printer_id", "document"]).where("store_id", "=", storeId).orderBy("created_at").execute();
+      db.selectFrom("print_jobs").select(["type", "station_id", "document"]).where("store_id", "=", storeId).orderBy("created_at").execute();
     const both = (isAvailable: boolean) => [
       { storeId: tebet, channel: "dine_in", price: null, isAvailable },
       { storeId: tebet, channel: "takeaway", price: null, isAvailable },
     ];
 
-    // Off by default: with a kitchen printer in place, a real change prints nothing.
+    // Off by default: with a kitchen station in place, a real change prints nothing.
     await saveDishStorePrices(db, actor, dishId, both(true), all);
     await saveDishStorePrices(db, actor, dishId, both(false), all);
     expect(await jobs(tebet)).toEqual([]);
@@ -226,7 +223,7 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
     await saveDishStorePrices(db, actor, dishId, both(true), all);
     let queued = await jobs(tebet);
     expect(queued).toHaveLength(1);
-    expect(queued[0]).toMatchObject({ type: "availability_notice", printer_id: dapur.id });
+    expect(queued[0]).toMatchObject({ type: "availability_notice", station_id: dapur.id });
     expect(queued[0].document).toMatchObject({
       kind: "availability_notice",
       available: true,

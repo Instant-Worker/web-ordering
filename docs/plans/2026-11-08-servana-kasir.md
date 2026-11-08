@@ -40,7 +40,7 @@ Lihat `docs/prd/servana-kasir.md` bagian 4 (keputusan 1 sampai 25) dan ADR-110.
 ## Definition of Done
 
 - [ ] Tiap layar punya tampilan V2 dan T2 yang lolos kriteria aksesibilitas (target sentuh 56 px, kontras 4,5:1).
-- [ ] Item tercetak di station-nya; item tanpa station tercetak di tiket terpisah «TANPA STATION» di station Kasir, kartu pesanan bertanda «Tanpa station», dan Studio menandai item itu.
+- [ ] Item tercetak di station-nya; item tanpa station tercetak di tiket terpisah «TANPA STATION» di station Kasir, kartu pesanan bertanda «Tanpa station», dan Studio menandai item itu. Cabang yang belum menugaskan satu item atau kategori pun tidak memakai tanda, tiket, maupun penanda itu: seluruh pesanan tercetak sebagai satu tiket biasa di station Kasir, sampai ada sedikitnya satu penugasan.
 - [ ] Tiket lewat 10 menit tidak tercetak otomatis; alarm, warna, dan Cetak semua yang terlambat berfungsi.
 - [ ] Struk memuat nomor pesanan dan penanda utama; footer memuat tanggal lengkap dan nama station.
 - [ ] Kode lama (peran printer, `print_routes`) dibuang.

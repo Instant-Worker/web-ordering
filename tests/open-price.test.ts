@@ -14,7 +14,8 @@ import { cartTotals, indexMenu, lineTotal, openPriceProblem, orderItems, sameLin
 import type { OrderItemView, Snapshot, SnapshotDish } from "@/lib/counter/types";
 import type { PrintDocument } from "@/lib/printing/documents";
 import { layoutDocument, renderText } from "@/lib/printing/layout";
-import { registerCounterDevice, type CounterActor } from "@/server/counter/auth";
+import { type CounterActor } from "@/server/counter/auth";
+import { registerCounterDevice } from "./counter-device";
 import type { CounterContext } from "@/server/counter/context";
 import { CounterError } from "@/server/counter/errors";
 import { createOrder } from "@/server/counter/orders";
@@ -212,7 +213,6 @@ describe.skipIf(!testDatabaseUrl)("open-price dishes against PostgreSQL", () => 
     ).id;
     deviceId = (await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-41", name: "Kasir uji" }, NOON)).deviceId;
     await db.insertInto("cashier_shifts").values({ store_id: STORE, device_id: deviceId, opened_by: membershipId, opened_at: NOON }).execute();
-    await db.insertInto("printers").values({ store_id: STORE, name: "Struk", role: "receipt", driver: "sunmi", connection: "sunmi_builtin" }).execute();
   });
 
   afterAll(async () => {

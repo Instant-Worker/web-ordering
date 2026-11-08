@@ -161,8 +161,7 @@ Studio form actions, each sent as `studio.<action>`:
 - stores, channels, tables: `tables_added`, `table_qr_rotated`, `table_qr_restored`, `store_setup_copied` (one source to many stores), `store_copy_undone`
 - reservations: `reservation_settings_saved`, `reservation_hours_saved`
 - order forms and order modes: `form_template_saved`, `form_template_deleted`, `order_mode_saved`, `order_mode_deleted`
-- devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`, `queue_screen_created`, `queue_screen_rotated`, `queue_screen_revoked`
-- devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
+- devices: `device_enabled_changed`, `device_channels_saved`, `queue_screen_created`, `queue_screen_rotated`, `queue_screen_revoked`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
 - charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`, `store_edc_terminal_saved`
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
@@ -254,15 +253,12 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `store.update` | `counter.store_updated` |
 | `store.channel` | `counter.store_channel_changed` |
 | `dish.availability` | `counter.dish_availability_changed` |
-| `printer.save` | `counter.printer_saved` |
-| `printer.routes` | `counter.printer_routes_saved` |
+| `device.stations` | `counter.device_stations_saved` |
 | `day.close` | `counter.day_closed` |
 
 | Event | Properties | When |
 | --- | --- | --- |
 | `counter.command_rejected` | command properties plus `error_code` | The server refused a command. A `server_error` also goes to Sentry. |
-| `counter.device_paired` | `merchant_id`, `store_id`, `device_id`, `app_version` | A device paired with a code from Studio. |
-| `counter.pairing_failed` | `error_code` | A pairing code was refused. |
 | `counter.cashier_signed_in` | `merchant_id`, `store_id`, `device_id`, `role` | A cashier signed in on a device. |
 | `counter.cashier_sign_in_failed` | `error_code` | Sign-in on a device was refused. |
 | `counter.cashier_signed_out` | `merchant_id`, `store_id`, `device_id` | A cashier signed out. |

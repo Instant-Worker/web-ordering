@@ -45,7 +45,7 @@ const DISHES: [string, number][] = [
  */
 describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", () => {
   let db: Kysely<DB>;
-  const a = { merchant: "", tebet: "", blokm: "", owner: "", made: "", deviceTebet: "", deviceBlokm: "", printer: "", dishes: [] as { id: string; name: string; price: number }[] };
+  const a = { merchant: "", tebet: "", blokm: "", owner: "", made: "", deviceTebet: "", deviceBlokm: "", station: "", dishes: [] as { id: string; name: string; price: number }[] };
   const cashiers: Record<string, string> = {};
   const b = { merchant: "", store: "", cashier: "", device: "", dish: "" };
   let orderSeq = 0;
@@ -177,7 +177,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     await db.insertInto("membership_stores").values({ merchant_id: a.merchant, membership_id: a.made, store_id: a.blokm }).execute();
     a.deviceTebet = (await db.insertInto("ordering_devices").values({ store_id: a.tebet, type: "console", code: "POS-01", name: "Kasir 1", status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
     a.deviceBlokm = (await db.insertInto("ordering_devices").values({ store_id: a.blokm, type: "console", code: "POS-02", name: "Kasir 2", status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
-    a.printer = (await db.insertInto("printers").values({ store_id: a.tebet, name: "STRUK", role: "receipt", connection: "lan", address: "192.168.1.60" }).returning("id").executeTakeFirstOrThrow()).id;
+    a.station = (await db.selectFrom("print_stations").select("id").where("store_id", "=", a.tebet).where("is_cashier", "=", true).executeTakeFirstOrThrow()).id;
     for (const [name, price] of DISHES) {
       a.dishes.push({ id: (await db.insertInto("dishes").values({ merchant_id: a.merchant, name, base_price: price }).returning("id").executeTakeFirstOrThrow()).id, name, price });
     }
@@ -244,7 +244,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     await order(a.tebet, s, date, rina, [{ dish: kopi, printedAfterMin: 1 }, { dish: matcha, voidAfterMin: 0 }], { minute: 150 });
     // No kitchen ticket, but the bill was printed before the void.
     const billed = await order(a.tebet, s, date, rina, [{ dish: croissant }, { dish: kopi, voidAfterMin: 30 }], { minute: 180 });
-    await db.insertInto("print_jobs").values({ store_id: a.tebet, printer_id: a.printer, type: "bill", order_id: billed, status: "printed", printed_at: new Date(s.opened_at.getTime() + 200 * 60_000) }).execute();
+    await db.insertInto("print_jobs").values({ store_id: a.tebet, station_id: a.station, type: "bill", order_id: billed, status: "printed", printed_at: new Date(s.opened_at.getTime() + 200 * 60_000) }).execute();
     // A guest's QR order Rina voided during her shift.
     await order(a.tebet, null, date, null, [{ dish: kopi, printedAfterMin: 1, voidAfterMin: 30, voidedBy: rina }], { minute: 200 });
     // Manual discounts count; a promo does not.

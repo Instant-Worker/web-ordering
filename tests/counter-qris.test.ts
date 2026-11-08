@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 vi.mock("server-only", () => ({}));
 import { hashPassword } from "@/server/auth/password";
-import { registerCounterDevice } from "@/server/counter/auth";
+import { registerCounterDevice } from "./counter-device";
 import { handleCounterRequest } from "@/server/counter/http";
 import { COUNTER_QRIS_MINUTES, sweepCounterQris } from "@/server/counter/qris";
 import { migrate } from "@/server/db/migrations";
@@ -157,11 +157,11 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
 
     const pair = async (storeId: string, code: string) => {
       const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId, code, name: code }, NOON);
-      return registered.pairingCode;
+      return registered.deviceToken;
     };
-    deviceToken = (await data(call("POST", "devices/pair", { body: { pairingCode: await pair(STORE, "POS-01") } }))).deviceToken;
+    deviceToken = await pair(STORE, "POS-01");
     session = (await data(call("POST", "auth/login", { body: { email: "budi@nostro.test", password: PASSWORD } }))).sessionToken;
-    otherDeviceToken = (await data(call("POST", "devices/pair", { body: { pairingCode: await pair(secondStore, "KMG-01") }, other: true }))).deviceToken;
+    otherDeviceToken = await pair(secondStore, "KMG-01");
     otherSession = (await data(call("POST", "auth/login", { body: { email: "budi@nostro.test", password: PASSWORD }, other: true }))).sessionToken;
     shiftId = randomUUID();
     await data(call("POST", "shifts", { body: { id: shiftId, openingCash: 100_000 } }));
@@ -235,8 +235,8 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
     const paid = await data(call("GET", `payments/${id}`, { now: new Date(later.getTime() + 10_000) }));
     expect(paid.payment).toMatchObject({ status: "paid", qrString: null });
     expect(paid.order).toMatchObject({ paymentStatus: "paid", outstanding: 0 });
-    // This store has no receipt printer: the counter is told why nothing printed.
-    expect(paid.printError).toBe("Belum ada printer struk untuk perangkat ini.");
+    // The till holds the Kasir station, so the receipt is queued and nothing is wrong.
+    expect(paid.printError).toBeNull();
     expect(await paymentRow(id)).toMatchObject({ verified_via: "status_check", provider_transaction_id: `tx-${id}` });
     const shift = await data(call("GET", `shifts/${shiftId}`));
     expect(shift.payments.find((p: Loose) => p.method === "qris")).toMatchObject({ type: "qris", count: 1, amount: 50_000 });
@@ -421,8 +421,8 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
   });
 
   it("queues the receipt once when a QRIS clears the bill, on the counter that made it (review of #194)", async () => {
-    const printer = await db.insertInto("printers").values({ store_id: STORE, name: "Struk QRIS", role: "receipt", connection: "lan" }).returning("id").executeTakeFirstOrThrow();
-    const receipts = (orderId: string) => db.selectFrom("print_jobs").select(["printer_id", "device_id", "type"]).where("order_id", "=", orderId).where("type", "=", "receipt").execute();
+    const printer = await db.selectFrom("print_stations").select("id").where("store_id", "=", STORE).where("is_cashier", "=", true).executeTakeFirstOrThrow();
+    const receipts = (orderId: string) => db.selectFrom("print_jobs").select(["station_id", "device_id", "type"]).where("order_id", "=", orderId).where("type", "=", "receipt").execute();
     try {
       // A part of the bill prints nothing; the QRIS that clears it prints the receipt, once.
       const created = await data(call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [{ id: randomUUID(), dishId: dish, qty: 2 }], printKitchen: false } }));
@@ -443,7 +443,7 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
       const answer = await data(call("GET", `payments/${last}`, { now: new Date(NOON.getTime() + 10_000) }));
       expect(answer).toMatchObject({ payment: { status: "paid" }, order: { paymentStatus: "paid" }, printError: null });
       const device = await paymentRow(last);
-      expect(await receipts(orderId)).toEqual([{ printer_id: printer.id, device_id: device.device_id, type: "receipt" }]);
+      expect(await receipts(orderId)).toEqual([{ station_id: printer.id, device_id: device.device_id, type: "receipt" }]);
 
       // The job is written just after the payment commits. A poll in between, with a printer in place,
       // answers "not known yet" (printPending), neither sent nor failed; after the window, the error (reviews of #358).
@@ -474,7 +474,7 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
       expect(await data(call("GET", `payments/${skipped}`))).toMatchObject({ printError: null, printSkipped: "takeaway_receipt_off" });
 
       // A table's bill: cash for a part, QRIS for the rest; the bill (not a receipt) is queued, once.
-      const bills = (sessionId: string) => db.selectFrom("print_jobs").select(["printer_id", "device_id", "type"]).where("table_session_id", "=", sessionId).where("type", "=", "bill").execute();
+      const bills = (sessionId: string) => db.selectFrom("print_jobs").select(["station_id", "device_id", "type"]).where("table_session_id", "=", sessionId).where("type", "=", "bill").execute();
       // A table of its own: the seed has two, and earlier cases keep both taken.
       const freeTable = (await db.insertInto("dining_tables").values({ store_id: STORE, code: "Q3", area: "Indoor", qr_token: `qris-receipt-${randomUUID()}` }).returning("id").executeTakeFirstOrThrow()).id;
       const sessionId = randomUUID();
@@ -488,10 +488,9 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
       expect((await handleMidtransNotification(db, notification(rest, 70_000, "settlement"), deps(), NOON)).outcome).toBe("paid");
       await handleMidtransNotification(db, notification(rest, 70_000, "settlement"), deps(), NOON);
       expect(await data(call("GET", `payments/${rest}`, { now: new Date(NOON.getTime() + 10_000) }))).toMatchObject({ payment: { status: "paid" }, tableSession: { status: "paid" }, printError: null });
-      expect(await bills(sessionId)).toEqual([{ printer_id: printer.id, device_id: (await paymentRow(rest)).device_id, type: "bill" }]);
+      expect(await bills(sessionId)).toEqual([{ station_id: printer.id, device_id: (await paymentRow(rest)).device_id, type: "bill" }]);
     } finally {
       await db.updateTable("merchant_settings").set({ print_takeaway_receipt: true }).where("merchant_id", "=", MERCHANT).execute();
-      await db.updateTable("printers").set({ is_active: false }).where("id", "=", printer.id).execute();
     }
   });
 
