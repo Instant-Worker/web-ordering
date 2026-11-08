@@ -274,7 +274,7 @@ interface PairingRule {
 export interface MenuSnapshot {
   id: string;
   tenantId: string;
-  source: "FIXTURE" | "ESB" | "DATABASE";
+  source: "FIXTURE" | "DATABASE";
   categories: MenuCategory[];
   menuItems: MenuItem[];
   /** Dishes the store wants shown first. Set by the merchant, never inferred. */

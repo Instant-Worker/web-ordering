@@ -25,18 +25,6 @@ export const PRINTER_CONNECTIONS = ["bluetooth", "lan", "usb", "sunmi_builtin", 
 export type PrinterConnection = (typeof PRINTER_CONNECTIONS)[number];
 
 /** Which connections each driver can use; built-in connections belong to their own driver. */
-const DRIVER_CONNECTIONS: Record<PrinterDriver, readonly PrinterConnection[]> = {
-  escpos: ["bluetooth", "lan", "usb"],
-  sunmi: ["sunmi_builtin"],
-  epson: ["lan", "bluetooth", "usb"],
-  star: ["lan", "bluetooth", "usb"],
-  imin: ["imin_builtin"],
-};
-
-export function isDriverConnection(driver: PrinterDriver, connection: string): connection is PrinterConnection {
-  return (DRIVER_CONNECTIONS[driver] as readonly string[]).includes(connection);
-}
-
 export interface PrinterTarget {
   driver: PrinterDriver;
   connection: PrinterConnection;

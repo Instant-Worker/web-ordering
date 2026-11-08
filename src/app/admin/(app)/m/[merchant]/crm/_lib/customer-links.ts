@@ -32,8 +32,7 @@ export function customerListHref(base: string, state: CustomerListState): string
   return qs ? `${base}?${qs}` : base;
 }
 
-/** A filter chip keeps the search; "Hapus pencarian" keeps the chip and drops the search (QA smoke of #511). */
-export const filterHref = (base: string, q: string | undefined, filter: string) => customerListHref(base, { q, filter });
+/** "Hapus pencarian" keeps the chip and drops the search (QA smoke of #511). */
 export const clearSearchHref = (base: string, filter: string) => customerListHref(base, { filter });
 
 /**
