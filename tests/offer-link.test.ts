@@ -35,12 +35,12 @@ describe.skipIf(!testDatabaseUrl)("offers credited to the order they were sent w
         .returning("id")
         .executeTakeFirstOrThrow()
     ).id;
-  const place = async (offerImpressionIds: string[], robotArmAssignmentId?: string) =>
+  const place = async (offerImpressionIds: string[], robotArmAssignmentId?: string, viaRobot?: boolean) =>
     (await placeGuestOrder(
       db,
       "nostro-cafe",
       TAKEAWAY,
-      parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items: [{ dishId, qty: 1, note: null, options: [] }], customerName: "Sari", expectedGrandTotal: 25_000, offerImpressionIds, robotArmAssignmentId }),
+      parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items: [{ dishId, qty: 1, note: null, options: [] }], customerName: "Sari", expectedGrandTotal: 25_000, offerImpressionIds, robotArmAssignmentId, viaRobot }),
       NOON,
     )).order;
   const impression = (id: string) => db.selectFrom("crm_offer_impressions").select(["outcome", "source_order_id", "added_revenue"]).where("id", "=", id).executeTakeFirstOrThrow();
@@ -113,5 +113,13 @@ describe.skipIf(!testDatabaseUrl)("offers credited to the order they were sent w
     expect(await armOf((await place([], await assign(MERCHANT, "core"))).id)).toBe("core");
     expect(await armOf((await place([], await assign(other, "full"))).id)).toBeNull();
     expect(await armOf((await place([])).id)).toBeNull();
+  });
+
+  it("labels only orders made through the chat, and a control-arm order without the chat stays unlabelled (ROB-10)", async () => {
+    const viaOf = (orderId: string) => db.selectFrom("orders").select("via_robot").where("id", "=", orderId).executeTakeFirstOrThrow().then((r) => r.via_robot);
+    expect(await viaOf((await place([], undefined, true)).id)).toBe(true);
+    expect(await viaOf((await place([])).id)).toBe(false);
+    const control = await db.insertInto("robot_arm_assignment").values({ merchant_id: MERCHANT, channel: "web", subject_hash: randomUUID().replaceAll("-", "").repeat(2), arm: "control" }).returning("id").executeTakeFirstOrThrow();
+    expect(await viaOf((await place([], control.id)).id)).toBe(false);
   });
 });
