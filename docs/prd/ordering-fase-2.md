@@ -539,6 +539,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - Dialog «Terapkan» menerapkan susunan dan font saja; warna hanya bila dicentang. Merchant boleh menyetel susunan kartu, kepadatan, sudut, gaya kepala setelah memilih template (kunci menjadi Kustom). Dapat dikembalikan 30 hari (satu salinan). Tidak ada tema gelap atau krem di luar Kustom. Empat template usulan menunggu.
 - Warna per cabang ditunda ke unit sesudah UI Studio; per cabang cukup sampul per toko. Pembaruan template tidak menjalar sendiri; merchant memilih «Perbarui».
 - Migrasi (Unit 3) tetap butuh persetujuan owner di PR-nya.
+- Warna selalu pilihan merchant (owner, 8 Nov 2026): heks bebas, menang atas saran template; template hanya mengatur susunan dan warnanya hanya saran yang dicentang merchant; kontras lewat varian turunan; berlaku untuk tamu, pratinjau Studio, dan per cabang (Unit 7).
 - Warna tersimpan merchant tidak diubah diam-diam (PM, 8 Nov 2026, PR #1123): penyelesai menyimpan warna asli dan hanya menurunkan varian yang disesuaikan untuk teks dan kontrol (tombol, tautan, fokus); dekorasi tetap warna asli. Merchant yang tampilannya akan berubah melihat pratinjau sebelum/sesudah dan satu catatan di Studio sebelum penyelesai aktif baginya; sampai itu ada, tampilan merchant yang sudah tayang (Nostro termasuk) tidak berubah.
 - Setiap tema lolos pemeriksaan kontras WCAG AA di CI dan saat dimuat; yang gagal jatuh ke template lalu ke tampilan sekarang.
 
