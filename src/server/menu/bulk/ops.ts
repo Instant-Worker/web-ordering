@@ -48,7 +48,7 @@ export interface RowIssue {
   column: string | null;
   code:
     | "not_found" | "ambiguous_name" | "bad_value" | "price_uncertain" | "free_unconfirmed" | "unknown_category"
-    | "unknown_store" | "no_permission" | "duplicate_row" | "stale" | "duplicate_code" | "price_unchanged";
+    | "unknown_store" | "no_permission" | "duplicate_row" | "stale" | "duplicate_code" | "price_unchanged" | "unchanged";
   message: string;
   conflict?: { by: string | null; at: string };
 }
@@ -275,6 +275,15 @@ export interface BulkActor {
 }
 
 /**
+ * The one answer to "may this actor change this column?". The permission check below and the table's
+ * `editable` flags (unit 3) both read it, so the screen never offers what the server would refuse.
+ */
+export function canEditColumn(column: BulkColumn, actor: BulkActor): boolean {
+  if (!actor.permissions.has(COLUMN_PERMISSION[column])) return false;
+  return actor.storeScope === null || !MERCHANT_COLUMNS.includes(column);
+}
+
+/**
  * Per-column permission check, run when a draft is made and again when it is applied (the applier may be someone
  * else). Merchant-wide columns need no store limit; store columns need the store to be inside the limit.
  */
@@ -283,7 +292,7 @@ export function checkBulkPermissions(ops: readonly BulkRowOp[], actor: BulkActor
   for (const op of ops) for (const column of columnsOf(op)) columns.add(column);
   for (const column of columns) {
     if (!actor.permissions.has(COLUMN_PERMISSION[column])) return bad(`Akun Anda tidak punya izin mengubah ${COLUMN_LABEL[column].toLowerCase()}.`);
-    if (actor.storeScope !== null && MERCHANT_COLUMNS.includes(column)) {
+    if (!canEditColumn(column, actor)) {
       return bad(`Kolom ${COLUMN_LABEL[column].toLowerCase()} berlaku untuk semua cabang. Hanya akun tanpa batas cabang yang boleh mengubahnya.`);
     }
   }
