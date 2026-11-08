@@ -44,6 +44,7 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Ganti bahasa Indonesia/Inggris | tamu | semua halaman `/order` | ada |
 | Tagihan meja: lihat tagihan, minta tutup | tamu, Kasir | `/order/<slug>/bill` | ada tapi belum diuji |
 | Panggil kasir / minta bantuan | tamu | tombol di halaman pesanan | ada tapi belum diuji |
+| Mode mudah di chat Kak Servi (`ordering/mode-mudah.md`) | tamu | `/order/<slug>/menu`, tombol «Tanya Kak Servi» | ada tapi belum diuji |
 | Reservasi meja dan tiket reservasi | tamu | `/order/<slug>/reservation`, `/order/<slug>/reservation/<token>` | ada tapi belum diuji |
 | Struk dari tautan WhatsApp | tamu | `/order/<slug>/struk/<token>` | ada tapi belum diuji |
 | Halaman tautan rusak atau kedaluwarsa | tamu | `/order/<slug>/s` | ada tapi belum diuji |
@@ -78,6 +79,7 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Pesanan: daftar dan detail | Owner, Manajer toko | `/admin/m/<merchant>/orders`, `/orders/<orderId>` | ada tapi belum diuji |
 | Reservasi | Owner, Manajer toko | `/admin/m/<merchant>/reservations` | ada tapi belum diuji |
 | Tutup sementara (toko berhenti menerima pesanan) | Owner, Manajer toko | `/admin/m/<merchant>/closures` | ada |
+| Dapur: layar antrean dengan timer, kode layar untuk tablet dapur, batas waktu (manual: `docs/manual/kds-layar-dapur.md`) | Dapur, Kasir, Manajer toko | `/admin/m/<merchant>/kds`, `/kds` | ada tapi belum diuji |
 | Menu: daftar, tambah, ubah, sorotan, tag | Owner, Manajer toko | `/admin/m/<merchant>/menu` (+ `/new`, `/<dishId>`, `/highlights`, `/tags`) | ada tapi belum diuji |
 | Impor menu dari berkas | Owner, Manajer toko | `/admin/m/<merchant>/menu/import` | ada tapi belum diuji |
 | Stok: bahan dan ketersediaan (Habis) | Owner, Manajer toko, Kasir | `/admin/m/<merchant>/stock`, `/stock/ingredients` | ada tapi belum diuji |
@@ -89,13 +91,14 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Perangkat kasir per cabang | Owner, Manajer toko | `/admin/m/<merchant>/stores/<storeId>/devices` | ada tapi belum diuji |
 | Form pesanan tambahan | Owner, Manajer toko | `/admin/m/<merchant>/forms` | ada tapi belum diuji |
 | Laporan penjualan | Owner, Manajer toko | `/admin/m/<merchant>/sales` | ada tapi belum diuji |
+| Laporan PB1 (dasar pajak belum dikonfirmasi), halaman: `ordering/laporan-pb1.md` | Owner, Manajer toko | `/admin/m/<merchant>/pb1` | ada tapi belum diuji |
 | Laba rugi | Owner, Manajer toko | `/admin/m/<merchant>/profit` | ada tapi belum diuji |
 | Biaya operasional | Owner, Manajer toko | `/admin/m/<merchant>/costs` | ada tapi belum diuji |
 | Shift kasir dan selisih kas | Owner, Manajer toko | `/admin/m/<merchant>/anomalies`, `/anomalies/<shiftId>` | ada tapi belum diuji |
 | Pembayaran: refund dan selisih | Owner | `/admin/m/<merchant>/payments` | ada tapi belum diuji |
 | Pajak dan biaya tambahan | Owner | `/admin/m/<merchant>/charges` | ada tapi belum diuji |
 | Brand: logo, warna, identitas | Owner | `/admin/m/<merchant>/brand` | ada tapi belum diuji |
-| Struk: template dan isi | Owner, Manajer toko | `/admin/m/<merchant>/receipt` | ada tapi belum diuji |
+| Struk: template dan isi (blok Penanda utama, variabel Buzzer, nomor pesanan wajib, footer tanggal lengkap) | Owner, Manajer toko | `/admin/m/<merchant>/receipt` | ada tapi belum diuji |
 | Staf, peran, dan izin | Owner | `/admin/m/<merchant>/staff`, `/staff/roles` | ada tapi belum diuji |
 | PIN kasir | Owner | `/admin/m/<merchant>/pin` | ada tapi belum diuji |
 | Pengaturan toko | Owner, Manajer toko | `/admin/m/<merchant>/settings` | ada tapi belum diuji |
@@ -132,7 +135,6 @@ Diambil dari `docs/ROADMAP.md` fase 2 dan 3 ("belum mulai"); tidak ada halamanny
 - Rekonsiliasi otomatis mutasi QRIS dan bank.
 - Ulasan Google Business Profile.
 - Edit menu massal seperti spreadsheet.
-- Laporan pajak PB1.
 - Kiosk self-order.
 - Layar dapur (KDS) dengan timer.
 - Template tema per jenis usaha: baru draf di `docs/manual/ordering/template-tema.md`, ditulis ulang saat UI terbit.
@@ -140,6 +142,6 @@ Diambil dari `docs/ROADMAP.md` fase 2 dan 3 ("belum mulai"); tidak ada halamanny
 
 ## Jumlah
 
-- ordering: 18 baris pesanan tamu + 15 baris Counter + 30 baris Studio = 63.
+- ordering: 18 baris pesanan tamu + 15 baris Counter + 31 baris Studio = 64.
 - crm: 16 baris.
-- belum ada: 8.
+- belum ada: 7.

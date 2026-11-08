@@ -1,21 +1,19 @@
 import { effectiveTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { sql } from "kysely";
-import type { PrinterRole } from "@/lib/printing/roles";
 import type { Json } from "@/server/db/types";
 import { requirePermission } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
-import type { PrinterConnection, PrinterDriver } from "@/lib/printing/bridge";
-import { PrinterRuleError, checkPrinter, checkRoutes, keepsRoutes, requireRoutable } from "@/server/printing/rules";
 import { isPausedNow } from "@/lib/stores/pause";
-import { PRINTER_NAME_TAKEN, printerNameTaken } from "@/server/printing/names";
 import { resolvePrintSettings } from "@/server/printing/settings";
+import { activeStations } from "@/server/printing/stations";
 import { queueAvailabilityNotices } from "./printing";
+import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 
 /*
  * The store settings a cashier may change from Counter: pausing online orders, the receipt footer,
- * sold-out dishes, and the store's printers and kitchen routes. Every change bumps
+ * sold-out dishes, and the print stations a device holds. Every change bumps
  * `store_settings.version` (other devices pull again) and is written to `settings_audit_log` with
  * `changed_via = 'console'`.
  */
@@ -136,6 +134,43 @@ export async function updateStoreConfig(
   return getStoreConfig(ctx);
 }
 
+export const COUNTER_CHANNELS = ["dine_in", "takeaway", "delivery"] as const;
+
+/**
+ * Switches one of the store's own channels on or off (KSR-07, ADR-110). Needs `store.write`, online only
+ * (the command is `onlineOnly`). Orders already placed are untouched; guests and Counter are refused on
+ * the channel from the next order. The row is locked, so two devices (or Counter and Studio) switching
+ * the same channel wait for each other and only a real change is audited. A channel paid at the till
+ * is not switched on while the till could take no money, as Studio refuses it too.
+ */
+export async function setStoreChannel(ctx: CounterContext, input: { channel: (typeof COUNTER_CHANNELS)[number]; isEnabled: boolean }) {
+  requirePermission(ctx.actor, "store.write");
+  const row = await ctx.db
+    .selectFrom("store_channels as c")
+    .innerJoin("stores as s", "s.id", "c.store_id")
+    .select(["c.is_enabled", "c.payment_timing"])
+    .where("c.store_id", "=", ctx.device.storeId)
+    .where("s.merchant_id", "=", ctx.device.merchantId)
+    .where("c.channel", "=", input.channel)
+    .forUpdate("c")
+    .executeTakeFirst();
+  if (!row) throw new CounterError("unprocessable", `Cara pesan ${input.channel} tidak ada di toko ini.`, { channel: input.channel });
+  if (row.is_enabled === input.isEnabled) return getStoreConfig(ctx);
+  const paysAtTill = row.payment_timing === "pay_at_counter" || row.payment_timing === "open_bill";
+  if (input.isEnabled && paysAtTill && !(await storesTakingCounterMoney(ctx.db, ctx.device.merchantId, [ctx.device.storeId])).has(ctx.device.storeId)) {
+    throw new CounterError("unprocessable", "Toko ini belum bisa menerima bayar di kasir. Minta Owner mengaktifkan Tunai di Pembayaran dulu.", { channel: input.channel });
+  }
+  await ctx.db
+    .updateTable("store_channels")
+    .set({ is_enabled: input.isEnabled })
+    .where("store_id", "=", ctx.device.storeId)
+    .where("channel", "=", input.channel)
+    .execute();
+  await bumpStoreVersion(ctx);
+  await audit(ctx, "store_channels", ctx.device.storeId, { channel: input.channel, isEnabled: row.is_enabled }, { channel: input.channel, isEnabled: input.isEnabled });
+  return getStoreConfig(ctx);
+}
+
 /**
  * Marks a dish sold out (or back) at this store, on the given channels or on every channel the store
  * sells on. Runs in one transaction that holds the dish row: two devices (or Counter and Studio, which
@@ -209,158 +244,82 @@ async function applyDishAvailability(ctx: CounterContext, input: DishAvailabilit
   return { dishId: dish.id, name: dish.name, isAvailable: input.isAvailable, channels, printJobs };
 }
 
-export async function listPrinters(ctx: Pick<CounterContext, "db" | "device">) {
-  const [printers, routes] = await Promise.all([
+/**
+ * The store's print stations and what goes to them, for the device's snapshot (ADR-110): the stations,
+ * the category and dish assignments, and the stations this device holds. A dish with assignments of its
+ * own goes to those stations only; otherwise it goes to the stations of its categories; neither means
+ * "TANPA STATION" (printed at the Kasir station). A device offline uses the last copy it pulled.
+ */
+export async function listPrintStations(ctx: Pick<CounterContext, "db" | "device">) {
+  const { merchantId, storeId } = ctx.device;
+  const [stations, routes, held] = await Promise.all([
+    activeStations(ctx.db, merchantId, storeId),
     ctx.db
-      .selectFrom("printers")
-      .select(["id", "name", "role", "driver", "connection", "address", "paper_width_mm", "device_id", "copies", "is_active", "opens_drawer", "accept_unconfirmed"])
-      .where("store_id", "=", ctx.device.storeId)
-      .orderBy("name")
+      .selectFrom("print_station_routes as r")
+      .innerJoin("print_stations as s", "s.id", "r.station_id")
+      .select(["r.station_id", "r.category_id", "r.dish_id"])
+      .where("r.merchant_id", "=", merchantId)
+      .where("r.store_id", "=", storeId)
+      .where("s.is_active", "=", true)
       .execute(),
     ctx.db
-      .selectFrom("print_routes as r")
-      .innerJoin("printers as p", "p.id", "r.printer_id")
-      .select(["r.printer_id", "r.category_id", "r.dish_id"])
-      .where("p.store_id", "=", ctx.device.storeId)
+      .selectFrom("device_print_stations")
+      .select("station_id")
+      .where("merchant_id", "=", merchantId)
+      .where("store_id", "=", storeId)
+      .where("device_id", "=", ctx.device.id)
       .execute(),
   ]);
-  return printers.map((p) => ({
-    id: p.id,
-    name: p.name,
-    role: p.role,
-    driver: p.driver,
-    connection: p.connection,
-    address: p.address,
-    paperWidthMm: p.paper_width_mm,
-    deviceId: p.device_id,
-    copies: p.copies,
-    isActive: p.is_active,
-    opensDrawer: p.opens_drawer,
-    acceptUnconfirmed: p.accept_unconfirmed,
-    routes: {
-      categoryIds: routes.filter((r) => r.printer_id === p.id && r.category_id).map((r) => r.category_id!),
-      dishIds: routes.filter((r) => r.printer_id === p.id && r.dish_id).map((r) => r.dish_id!),
-    },
-  }));
-}
-
-export interface PrinterInput {
-  id: string;
-  name: string;
-  role: PrinterRole;
-  driver: PrinterDriver;
-  connection: PrinterConnection;
-  address?: string;
-  paperWidthMm: 58 | 80;
-  copies: number;
-  isActive: boolean;
-  /** Bluetooth, USB and built-in printers belong to the device that drives them. */
-  onThisDevice: boolean;
-  /** A cash drawer is wired to this receipt printer. */
-  opensDrawer?: boolean;
-  /** Plain ESC/POS only: count a fully written job as printed (ADR-027). Defaults to on for ESC/POS. */
-  acceptUnconfirmed?: boolean;
-}
-
-/** Runs a shared printer rule and answers its refusal as invalid input on the same field. */
-function printerRule<T>(check: () => T): T {
-  try {
-    return check();
-  } catch (error) {
-    if (error instanceof PrinterRuleError) throw new CounterError("invalid_input", error.message, { field: error.field });
-    throw error;
-  }
-}
-
-export async function savePrinter(ctx: CounterContext, input: PrinterInput) {
-  requirePermission(ctx.actor, "store.write");
-  const { connection, address } = printerRule(() =>
-    checkPrinter({
-      role: input.role,
-      driver: input.driver,
-      connection: input.connection,
-      address: input.address,
-      paperWidthMm: input.paperWidthMm,
-      copies: input.copies,
-      opensDrawer: input.opensDrawer ?? false,
-      onDevice: input.onThisDevice,
-    }),
-  );
-  const existing = await ctx.db.selectFrom("printers").selectAll().where("id", "=", input.id).executeTakeFirst();
-  if (existing && existing.store_id !== ctx.device.storeId) throw new CounterError("conflict", "Id printer sudah dipakai.");
-  if (input.isActive && (await printerNameTaken(ctx.db, ctx.device.storeId, input.name, input.id))) {
-    throw new CounterError("conflict", PRINTER_NAME_TAKEN, { field: "name" });
-  }
-  const values = {
-    name: input.name,
-    role: input.role,
-    driver: input.driver,
-    connection,
-    address,
-    paper_width_mm: input.paperWidthMm,
-    copies: input.copies,
-    is_active: input.isActive,
-    device_id: input.onThisDevice ? ctx.device.id : null,
-    opens_drawer: input.opensDrawer ?? false,
-    accept_unconfirmed: input.driver === "escpos" && (input.acceptUnconfirmed ?? true),
+  const heldIds = new Set(held.map((h) => h.station_id));
+  return {
+    stations: stations.map((s) => ({
+      id: s.id,
+      name: s.name,
+      isCashier: s.isCashier,
+      categoryIds: routes.filter((r) => r.station_id === s.id && r.category_id).map((r) => r.category_id!),
+      dishIds: routes.filter((r) => r.station_id === s.id && r.dish_id).map((r) => r.dish_id!),
+    })),
+    heldStationIds: stations.filter((s) => heldIds.has(s.id)).map((s) => s.id),
   };
-  if (existing) {
-    await ctx.db.updateTable("printers").set(values).where("id", "=", input.id).execute();
-    if (!keepsRoutes(input.role)) await ctx.db.deleteFrom("print_routes").where("printer_id", "=", input.id).execute();
-  }
-  else await ctx.db.insertInto("printers").values({ id: input.id, store_id: ctx.device.storeId, ...values }).execute();
-  await bumpStoreVersion(ctx);
-  await audit(ctx, "printers", input.id, existing ?? null, values);
-  return (await listPrinters(ctx)).find((p) => p.id === input.id)!;
 }
 
-/** Replaces a kitchen printer's routes: the categories and dishes it prints. No routes = default kitchen printer. */
-export async function setPrintRoutes(ctx: CounterContext, input: { printerId: string; categoryIds: string[]; dishIds: string[] }) {
-  requirePermission(ctx.actor, "store.write");
-  const printer = await ctx.db
-    .selectFrom("printers")
-    .select(["id", "role"])
-    .where("id", "=", input.printerId)
-    .where("store_id", "=", ctx.device.storeId)
-    .executeTakeFirst();
-  if (!printer) throw notFound("Printer");
-  try {
-    requireRoutable(printer.role);
-  } catch (error) {
-    if (error instanceof PrinterRuleError) throw new CounterError("unprocessable", error.message);
-    throw error;
+/**
+ * The stations this device prints for (replaces the list). A manager or the owner sets them; a station
+ * must belong to this store. It takes effect at once on this device, and jobs made from now on go to it.
+ */
+export async function setDeviceStations(ctx: CounterContext, input: { stationIds: string[] }): Promise<Awaited<ReturnType<typeof listPrintStations>>> {
+  // One step: a failure between the delete and the insert must not leave the device without stations.
+  if (!ctx.db.isTransaction) {
+    return ctx.db.transaction().execute((trx) => setDeviceStations({ ...ctx, db: trx }, input));
   }
-  const routes = printerRule(() => checkRoutes(input.categoryIds, input.dishIds));
-
-  if (routes.categoryIds.length) {
+  requirePermission(ctx.actor, "device.manage");
+  const ids = [...new Set(input.stationIds)];
+  const { merchantId, storeId } = ctx.device;
+  if (ids.length) {
     const found = await ctx.db
-      .selectFrom("categories")
+      .selectFrom("print_stations")
       .select("id")
-      .where("id", "in", routes.categoryIds)
-      .where("merchant_id", "=", ctx.device.merchantId)
+      .where("id", "in", ids)
+      .where("merchant_id", "=", merchantId)
+      .where("store_id", "=", storeId)
+      .where("is_active", "=", true)
       .execute();
-    if (found.length !== routes.categoryIds.length) throw notFound("Kategori");
+    if (found.length !== ids.length) throw notFound("Station cetak");
   }
-  if (routes.dishIds.length) {
-    const found = await ctx.db
-      .selectFrom("dishes")
-      .select("id")
-      .where("id", "in", routes.dishIds)
-      .where("merchant_id", "=", ctx.device.merchantId)
+  const before = await listPrintStations(ctx);
+  await ctx.db
+    .deleteFrom("device_print_stations")
+    .where("device_id", "=", ctx.device.id)
+    .where("merchant_id", "=", merchantId)
+    .where("store_id", "=", storeId)
+    .execute();
+  if (ids.length) {
+    await ctx.db
+      .insertInto("device_print_stations")
+      .values(ids.map((stationId) => ({ merchant_id: merchantId, store_id: storeId, device_id: ctx.device.id, station_id: stationId })))
       .execute();
-    if (found.length !== routes.dishIds.length) throw notFound("Menu");
   }
-  const before = await listPrinters(ctx);
-  await ctx.db.deleteFrom("print_routes").where("printer_id", "=", printer.id).execute();
-  const rows = [
-    ...routes.categoryIds.map((id) => ({ printer_id: printer.id, category_id: id, dish_id: null })),
-    ...routes.dishIds.map((id) => ({ printer_id: printer.id, category_id: null, dish_id: id })),
-  ];
-  if (rows.length) await ctx.db.insertInto("print_routes").values(rows).execute();
   await bumpStoreVersion(ctx);
-  await audit(ctx, "print_routes", printer.id, before.find((p) => p.id === printer.id)?.routes ?? null, {
-    categoryIds: routes.categoryIds,
-    dishIds: routes.dishIds,
-  });
-  return (await listPrinters(ctx)).find((p) => p.id === printer.id)!;
+  await audit(ctx, "device_print_stations", ctx.device.id, { stationIds: before.heldStationIds }, { stationIds: ids });
+  return listPrintStations(ctx);
 }

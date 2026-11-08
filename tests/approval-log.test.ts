@@ -9,7 +9,7 @@ vi.mock("server-only", () => ({}));
 import { approvalAmount, refundRow } from "@/app/admin/(app)/m/[merchant]/_reports/approval-amount";
 import { formatIdr } from "@/lib/ordering/cart";
 import { hashPassword } from "@/server/auth/password";
-import { registerCounterDevice } from "@/server/counter/auth";
+import { registerCounterDevice } from "./counter-device";
 import { handleCounterRequest } from "@/server/counter/http";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
@@ -166,13 +166,7 @@ describe.skipIf(!testDatabaseUrl)("manager approval log against PostgreSQL", () 
 
     const device = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, later(-300));
     deviceId = device.deviceId;
-    const pair = await handleCounterRequest(
-      db,
-      new Request("http://counter.test/api/counter/v1/devices/pair", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairingCode: device.pairingCode }) }),
-      ["devices", "pair"],
-      { now: later(-240) },
-    );
-    deviceToken = (await pair.json()).data.deviceToken;
+    deviceToken = device.deviceToken;
     const login = await handleCounterRequest(
       db,
       new Request("http://counter.test/api/counter/v1/auth/login", {

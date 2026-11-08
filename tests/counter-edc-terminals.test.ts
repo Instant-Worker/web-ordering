@@ -9,7 +9,7 @@ vi.mock("server-only", () => ({}));
 import { layoutDocument, renderText } from "@/lib/printing/layout";
 import type { ShiftReportDocument } from "@/lib/printing/documents";
 import { hashPassword } from "@/server/auth/password";
-import { registerCounterDevice } from "@/server/counter/auth";
+import { registerCounterDevice } from "./counter-device";
 import { handleCounterRequest } from "@/server/counter/http";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
@@ -136,7 +136,7 @@ describe.skipIf(!testDatabaseUrl)("EDC machines per store against PostgreSQL", (
 
     const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, NOON);
     session = "";
-    deviceToken = (await data(call("POST", "devices/pair", { body: { pairingCode: registered.pairingCode } }))).deviceToken;
+    deviceToken = registered.deviceToken;
     session = (await data(call("POST", "auth/login", { body: { email: "budi@nostro.test", password: PASSWORD } }))).sessionToken;
     shiftId = randomUUID();
     await data(call("POST", "shifts", { body: { id: shiftId, openingCash: 100_000 } }));

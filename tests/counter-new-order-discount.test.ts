@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 import { hashPassword } from "@/server/auth/password";
-import { registerCounterDevice } from "@/server/counter/auth";
+import { registerCounterDevice } from "./counter-device";
 import { handleCounterRequest } from "@/server/counter/http";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
@@ -99,13 +99,7 @@ describe.skipIf(!testDatabaseUrl)("an over-limit discount on a new Counter order
     await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.budi }, PIN, PIN);
 
     const device = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, later(-300));
-    const pair = await handleCounterRequest(
-      db,
-      new Request("http://counter.test/api/counter/v1/devices/pair", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairingCode: device.pairingCode }) }),
-      ["devices", "pair"],
-      { now: later(-240) },
-    );
-    deviceToken = (await pair.json()).data.deviceToken;
+    deviceToken = device.deviceToken;
     const login = async (email: string) => {
       const response = await handleCounterRequest(
         db,

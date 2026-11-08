@@ -6,6 +6,8 @@ export type RateKind =
   | "signup_ip"
   | "login_ip"
   | "pairing_ip"
+  | "password_reset_ip"
+  | "staff_reset_link"
   | "ai_merchant"
   | "guest_order_ip"
   | "guest_order_store"
@@ -75,6 +77,11 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "login_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };
   // A pairing code is 8 characters; this keeps one address from guessing through the code space.
   if (kind === "pairing_ip") return { limit: 10, windowMs: 15 * 60 * 1000 };
+  // Failed reset-link tries from one address (KSR-12). A token has 256 random bits, so this only stops
+  // an address that guesses; only refused tries count.
+  if (kind === "password_reset_ip") return { limit: 10, windowMs: 15 * 60 * 1000 };
+  // Reset links a manager makes (subject: membership): a lockout or two in a shift, not a bulk tool.
+  if (kind === "staff_reset_link") return { limit: 10, windowMs: HOUR };
   // Checkout asks for a quote on every cart change, and a whole cafe can share one Wi-Fi address, so
   // this only stops a flood: a busy lunch of many guests editing their carts stays well under it.
   if (kind === "guest_quote_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };

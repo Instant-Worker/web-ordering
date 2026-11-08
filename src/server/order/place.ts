@@ -174,6 +174,8 @@ export interface GuestOrderInput {
   offerImpressionIds?: string[];
   /** The guest's assignment in Kak Servi's random split (ROB-06a); the order is stamped with its arm. */
   robotArmAssignmentId?: string | null;
+  /** Built through Kak Servi's chat (ROB-10): a label for staff, claimed by the browser or set by the WhatsApp flow. */
+  viaRobot?: boolean;
   /** How the guest will pay an order paid online first; ignored for counter and open-bill orders. */
   paymentChannel: PaymentChannel | null;
   /** Answers to the channel's or order mode's form, by field id; checked against the template when placed. */
@@ -318,6 +320,7 @@ export function parseGuestOrderInput(body: unknown): GuestOrderInput {
     voucherCode: optionalVoucherCode(raw.voucherCode),
     offerImpressionIds: Array.isArray(raw.offerImpressionIds) ? raw.offerImpressionIds.filter((id): id is string => typeof id === "string" && UUID_SHAPE.test(id)).slice(0, 5) : [],
     robotArmAssignmentId: typeof raw.robotArmAssignmentId === "string" && UUID_SHAPE.test(raw.robotArmAssignmentId) ? raw.robotArmAssignmentId : null,
+    viaRobot: raw.viaRobot === true,
     paymentChannel: optionalPaymentChannel(raw.paymentChannel),
     formAnswers: answerInput(raw.formAnswers),
     scheduledFor: optionalInstant(raw.scheduledFor),
@@ -1598,6 +1601,7 @@ async function placeNewGuestOrder(
           customer_phone: customerPhone,
           customer_phone_origin: customerPhoneOrigin,
           notes: input.notes,
+          via_robot: input.viaRobot === true,
           subtotal: totals.subtotal,
           discount_total: totals.discountTotal,
           charge_total: totals.chargeTotal,

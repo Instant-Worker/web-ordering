@@ -65,7 +65,7 @@ export default async function KakServiResultsPage({ params, searchParams }: { pa
   const db = getDb();
   const [results, settings] = await Promise.all([loadResults(db, access.merchantId, days), getRobotSettings(db, access.merchantId)]);
   const { arms } = results;
-  const empty = ARMS.every((arm) => arms[arm].sessions === 0 && arms[arm].orders === 0) && results.ways.length === 0;
+  const empty = ARMS.every((arm) => arms[arm].sessions === 0 && arms[arm].orders === 0) && results.ways.length === 0 && results.viaChat === 0;
   const unsplit = settings.arms.control + settings.arms.core === 0;
 
   return (
@@ -100,6 +100,9 @@ export default async function KakServiResultsPage({ params, searchParams }: { pa
             <p className="admin-muted">
               Sejak {results.since?.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" })}. Tamu dihitung sekali: yang dibagi pada periode ini atau yang memesan di dalamnya. Pesanan uji tidak dihitung.
               Nilai per pesanan memakai pesanan lunas yang tidak dibatalkan.
+            </p>
+            <p role="status">
+              Pesanan lewat chat Kak Servi: <strong>{number(results.viaChat)}</strong> pada periode ini (web dan WhatsApp, tanpa pesanan uji dan batal).
             </p>
             <div className="crm-table-scroll" role="region" aria-label="Hasil per kelompok, geser ke samping" tabIndex={0}>
               <table className="crm-table">

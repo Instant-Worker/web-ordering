@@ -9,7 +9,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | Servana | The platform and company brand. Merchants such as Nostro Cafe use it under their own brand. | Web Ordering (as the product name) |
 | Servana Order | The guest-facing web app: QR table, QR takeaway/dine-in, e-menu and kiosk. | Web Ordering, guest web app, Nostro Ordering, ServQR |
 | Servana Studio | The staff web app for menu setup and store configuration, at `/admin`. | Web Admin, back office, dashboard |
-| Servana Counter | The Android cashier app: ordering, payment, printing, stock in/out, open/close tables, table QR. | Console, POS app, cashier app |
+| Servana Counter | The Android cashier app: ordering, payment, printing, stock in/out, open/close tables, table QR. Shown to people as "Servana Kasir" (ADR-110); the technical name stays Counter. | Console, POS app, cashier app |
 
 ## Accounts and setup
 
@@ -32,6 +32,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | dining table | meja | A table in a store, with its QR code. | `dining_tables` | |
 | reservation | reservasi | A guest's booking of a time at a store for a party, with a cancel link; `booked`, `arrived`, `no_show` or `cancelled`. | `reservations`, `store_reservation_settings` | booking |
 | ordering device | perangkat | A kiosk or Servana Counter device registered to a store. | `ordering_devices` | |
+| station cetak | Where a ticket prints (Kasir, Dapur, Bar), set per store in Studio; items go to stations by category, and each device pairs to stations locally (ADR-110). | printer profile, printer route |
 
 ## Menu
 
@@ -75,7 +76,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | shift anomaly | shift perlu dilihat | A closed cashier shift whose voids after printing, manual discounts or cash difference stand out from the store's and the cashier's last 28 days (ADR-053). Never an accusation. | `shift_anomalies` | fraud, kecurangan |
 | daily close | tutup hari | The locked end-of-day report for one store and business date. Closing again writes a new version. | `daily_closings` | Z-report, EOD |
 | offline sync | sinkron offline | Counter replaying rows it wrote without a connection, using ids it generated itself. | `device_sync_runs` | |
-| pairing code | kode pasang | One-time code that links a new Counter device to a store and gives it a device token. | `ordering_devices.pairing_code` | activation key |
+| pairing code | kode pasang | One-time code that links a new kitchen display screen (KDS) to a store and gives it a screen token. Counter devices no longer use one (ADR-110). | `ordering_devices.pairing_code` | activation key |
 | counter session | sesi kasir | A cashier signed in on one Counter device, with email and password, for up to 18 hours. | `counter_sessions` | login token |
 | counter command | perintah kasir | One write from Counter with a device-generated id; repeating it returns the first answer. | `counter_commands` | request, transaction |
 | WhatsApp order | pesanan WhatsApp | An order placed from a WhatsApp conversation through the guest order path: `orders.source = 'whatsapp'`, `channel` still `dine_in` or `takeaway`. Paid at the counter first. | `orders` | whatsapp channel |

@@ -69,6 +69,10 @@ export interface ReceiptDocument extends StoreHeader {
   reprint: boolean;
   orderNo: string;
   queueNumber: string | null;
+  /** The pager number (ADR-098); absent on receipts queued before it was printed. */
+  buzzerNumber?: number | null;
+  /** The print station's name, once stations exist (ADR-110); absent before. */
+  stationName?: string | null;
   channel: string;
   tableCode: string | null;
   customerName: string | null;

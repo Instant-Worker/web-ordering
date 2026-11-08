@@ -44,7 +44,7 @@ const snapshot = {
   counterQris: { available: false },
   memberLookup: { available: true, codeAvailable: true, mode: "points" },
   whatsappReceipt: { available: true },
-  printers: [],
+  printStations: { stations: [], heldStationIds: [] },
 };
 const counter = {
   snapshot,

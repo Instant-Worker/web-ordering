@@ -128,6 +128,7 @@ describe("layout", () => {
         Kembali                 20.200
       --------------------------------
          Terima kasih sudah mampir!
+          26 September 2026 13:05
 
 
 
@@ -223,6 +224,8 @@ describe("layout", () => {
       --------------------------------
       Catatan: Alergi kacang
       ================================
+                    Bar
+          26 September 2026 13:05
 
 
 
@@ -262,6 +265,8 @@ describe("layout", () => {
       ================================
       1 x Nasi Goreng Nostro
       ================================
+                   Dapur
+          26 September 2026 13:05
 
 
 

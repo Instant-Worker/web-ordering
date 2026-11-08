@@ -86,6 +86,9 @@ Rincian dan alasan: ADR-107.
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
 | ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai, disetujui | - |
 | ROB-09 | Guardrail: filter, niat diperluas, penolakan, eskalasi, log | Berjalan | Sebagian | Belum | Belum | Belum | - | - |
+| ROB-10 | Pesanan lewat chat Kak Servi: penanda dan hitungan di Hasil | Berjalan | Sebagian | Sebagian | Belum | Belum | - | Sebagian |
+| ROB-12 | Tab Periksa: daftar periksa pengaturan | Berjalan | Selesai (PR) | Selesai | Belum | Belum | Selesai | Belum |
+| ROB-13 | Mode mudah untuk tamu sepuh (#1110) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai (papan «ROB PANDUAN») | Belum |
 
 ## 7. Desain di Figcraft
 
@@ -244,6 +247,110 @@ Rincian dan alasan: ADR-107.
 
 **Temuan utama.** Keluaran model sudah bertipe dan semua balasan teks tetap, jadi risiko insiden chatbot publik (harga dijanjikan, refund karangan, umpatan oleh model) tidak punya jalur. Celahnya ada di sekeliling model: semua yang bukan pesanan jatuh ke `off_topic`, route web tidak punya pemeriksaan alergi tanpa model, pesan di luar topik tetap memakai kuota, teks tamu dicerminkan ke layar dan dapur, nomor kartu atau OTP tersimpan 90 hari. **Langkah berikutnya.** QA menjalankan set uji pada `main` untuk dasar; lalu rencana di `docs/plans/` dan PR kode kecil. **Pemilik.** PM ordering dan engineering.
 
+### ROB-10. Pesanan lewat chat Kak Servi: penanda dan hitungan di Hasil
+
+**Tujuan.** Pemilik melihat berapa pesanan dibuat lewat chat Kak Servi, tanpa data pribadi. Issue #1107. Sumber: uji kesiapan QA 8 Nov 2026 (persona simulasi, hipotesis). Rencana: `docs/plans/2026-11-08-1107-tanda-kak-servi-counter.md`. Manual: `docs/manual/ordering/tanda-kak-servi.md`.
+
+**Keputusan owner lewat PM (8 Nov 2026).** Tanda «Dari Kak Servi» di layar kasir dan di tiket dapur disembunyikan: tidak ada tanda di Counter web atau tiket. Yang dipertahankan: kolom `orders.via_robot` (migrasi 0161) dan hitungan di tab Hasil. «Panggil staf dengan pesan terakhir» ditahan (#1126).
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #1107; #1127 (kolom dan pengisian), hitungan Hasil, tanda di layar dicabut |
+| Kode | Sebagian | #1127: migrasi 0161 `orders.via_robot`, `viaRobot` di input pesanan web dan WhatsApp, `viaKakServi` aditif di daftar dan rincian API Counter. Hasil: `viaChat` di `src/server/robot/results.ts` dan baris «Pesanan lewat chat Kak Servi» di tab Hasil. Tidak ada tanda di Counter dan tiket |
+| Unit test | Sebagian | Parse dan memori tab di `tests/offer-attribution-parse.test.ts`; label di basis data di `tests/offer-link.test.ts` dan hitungan Hasil di `tests/robot-results.test.ts` (dijalankan CI) |
+| Desain (Figcraft) | - | Tidak ada UI baru di layar kasir |
+| Dokumen | Ada | Rencana, manual `docs/manual/ordering/tanda-kak-servi.md`, kartu ini |
+
+**Alur per persona** (simulasi, belum diuji dengan pengguna nyata).
+
+| Persona | Langkah | Hasil yang diharapkan |
+| --- | --- | --- |
+| Pemilik | Studio, Kak Servi, tab Hasil; pilih periode | Satu baris «Pesanan lewat chat Kak Servi: N» untuk periode itu, di bawah penjelasan cara menghitung |
+| Manajer | Hal yang sama, dengan akses semua cabang | Sama; tanpa akses semua cabang, halaman Hasil menjelaskan perlu akses itu |
+| Kasir dan dapur | Tidak ada perubahan | Tidak ada tanda di Counter dan tiket |
+| Tamu | Memesan lewat chat | Tidak ada perubahan yang terlihat |
+
+**Kasus tepi.** Belum ada pesanan lewat chat: angka 0. Pesanan lama (sebelum 0161): tidak dihitung. Pesanan uji, batal, kedaluwarsa, dan menunggu bayar: tidak dihitung. Tamu menambah lewat chat lalu menghapus itemnya: tetap dihitung (label, bukan klaim penjualan). Tab ditutup atau penyimpanan diblokir: pesanan tidak dihitung, tetap sah. Merchant lain: tidak ikut (kueri berskop `merchant_id`).
+
+**Kriteria selesai** (bisa diuji).
+- Angka sesuai periode, hanya pesanan merchant itu, tanpa uji, batal, kedaluwarsa, menunggu bayar.
+- Angka tidak memuat nomor telepon atau teks tamu.
+- Aksesibilitas: baris memakai teks biasa dengan `role="status"`, kontras dan fokus mengikuti halaman Hasil yang ada.
+- Panduan: satu kalimat di halaman Hasil dan halaman manual.
+
+**Panduan pengguna.** Teks layar: «Pesanan lewat chat Kak Servi: N pada periode ini (web dan WhatsApp, tanpa pesanan uji dan batal).» Manual: `docs/manual/ordering/tanda-kak-servi.md`.
+
+**Cara mengukur setelah rilis.** Pesanan lewat chat per minggu dibanding saklar Kak Servi menyala; bandingkan dengan jumlah sesi di tabel Hasil. Hipotesis sampai ada angka sungguhan.
+
+**Dipecah ke issue lanjutan.** ROB-10b (#1126): «Panggil staf» menampilkan pesan terakhir tamu; ditahan.
+
+**Risiko.** Penanda di web adalah klaim peramban; dampaknya hanya angka laporan, bukan uang atau akses. **Pemilik.** PM ordering dan engineering.
+
+### ROB-12. Tab Periksa: satu daftar yang memeriksa pengaturan
+
+**Tujuan.** Pemilik baru melihat dalam satu daftar apa yang masih kurang agar Kak Servi tampil dan bekerja, dengan tautan ke halaman yang memperbaikinya. Hanya membaca; tidak mengubah pengaturan.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #1109, PR kecil pertama (tab lengkap, tanpa migrasi) |
+| Progres kode | Selesai di PR | `src/server/robot/check.ts` (`getKakServiChecks`: Info cabang, Kak Servi di halaman pesan, «Panggil staf», Nomor WhatsApp opsional, Kuota; memakai ulang `getReadiness`, `listStoreWeb`, status kuota), tab `kak-servi/periksa`. Tanpa migrasi. Info cabang menunjuk ke menu Cabang karena Kak Servi tidak punya tab itu. |
+| Unit test | Selesai | `tests/kak-servi-check.test.ts` (DB): urutan baris, tautan per merchant, «Panggil staf» tanpa layanan meja, kuota habis dan batas cabang, hanya membaca |
+| QA manual | Belum | Cek 390 px, pembaca layar, merchant baru tanpa bantuan |
+| Desain (Figcraft) | Selesai | Spesifikasi papan «Kak Servi #1109 periksa pengaturan» |
+| Dokumen | Ada | `docs/manual/ordering/kak-servi-periksa.md`, `docs/plans/2026-11-08-1109-kak-servi-periksa.md` |
+
+**Cara mengukur.** Merchant baru sampai baris wajib Periksa Siap dalam 10 menit tanpa bantuan (stopwatch pada sesi QA; persona simulasi sampai ada pengguna nyata); jumlah pertanyaan ke staf soal tombol yang tidak tampil. Ambang usulan. **Pemilik.** Engineering.
+
+### ROB-13. Mode mudah untuk tamu sepuh
+
+**Tujuan.** Pilihan «Mode mudah» di chat web: menu dalam daftar besar yang tinggal diketuk, tanpa mengetik dan tanpa kartu tawaran, «Panggil staf» menonjol bila ada nomor meja. Issue #1110.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #1110, PR pertama; label `needs-decision` tetap sampai owner memutuskan jalur bawaan |
+| Kode | Sebagian | `KakServiEasy.tsx` dan sedikit perubahan `KakServiChat.tsx`. Mati sampai tamu mengetuk «Mode mudah»; pilihan diingat di peramban (localStorage, bukan data merchant). Daftar: menu tersedia, favorit dulu, delapan per halaman («Menu lainnya»). Tanpa tawaran dari server. «Panggil staf» besar hanya di meja dengan saklar cabang menyala. Lembar opsi menu tetap yang lama, huruf dan tombolnya dibesarkan lewat CSS. Tanpa migrasi |
+| Unit test | Sebagian | `tests/kak-servi-chat-dom.test.ts` (Mode mudah) |
+| Desain (Figcraft) | Selesai | Papan «ROB PANDUAN» dan «ROB TINJAUAN persona», bagian Kak Servi #1110 |
+| Panduan | Ada | Teks bantuan di layar; `docs/manual/ordering/mode-mudah.md` |
+
+**Ukuran desain.** Huruf 20 px, kontras 7:1 (teks `#14110f` dan `#4a3f39` di putih; tombol aksi putih di `#14110f`, tidak bergantung warna merchant), target sentuh 56 sampai 64 px, fokus bergaris 4 px.
+
+**Belum, dan keputusan owner.** Mode ini bukan bawaan. Kriteria issue («ukur dengan pengguna sungguhan sebelum dijadikan bawaan») bertentangan dengan keputusan 7 Nov 2026 (wawancara tidak dijalankan; persona hipotesis). Jalur bawaan ditentukan owner: uji tamu nyata, atau rilis dengan pengaman seperti ROB-08. Sampai itu, tamu memilihnya sendiri. Ukuran: tamu sepuh memesan dua item tanpa mengetik dan tanpa bantuan staf; persen sesi Mode mudah yang memakai «Panggil staf» (peristiwa `order.kak_servi_easy`). Belum ada: ketuk «Pesanan» dan «Bayar» khusus (memakai halaman yang ada), mode di WhatsApp, kategori di daftar.
+
+### ROB-11a. Sinonim menu per merchant
+
+Issue #1108 (dari uji QA 8 Nov 2026, hipotesis). Kalimat singkat seperti «nasgor 2» atau «ice tea» sering `unclear` karena sinonim lokal belum dikenal.
+
+| Dimensi | Status |
+| --- | --- |
+| Status keseluruhan | Sebagian: sinonim di server (#1124) dan isian Studio (PR ini) dikerjakan; chip cepat sudah di main (ROB-11b, #1132) |
+| Progres kode | Tabel `dish_synonyms` (migrasi 0159, menunggu persetujuan owner), `src/server/robot/synonyms.ts`, dipakai `answerWebChat` sebelum pembaca. PR: lihat riwayat di bawah |
+| Unit test | `tests/robot-synonyms.test.ts` (kata utuh, sinonim terpanjang dulu, menu yang tidak dijual cabang diabaikan) |
+| Desain (Figcraft) | Papan «Kak Servi #1108 sinonim dan chip cepat», frame «ROB PANDUAN» dan «ROB TINJAUAN persona» |
+| Dokumen | Rencana `docs/plans/2026-11-08-1108-kak-servi-nama-lain-studio.md` (alur persona, kasus tepi, cara mengukur); panduan `docs/manual/ordering/kak-servi-nama-lain.md` |
+
+**Sudah (server, tanpa keputusan visual).** Sinonim disimpan per merchant dan per menu (`UNIQUE (merchant_id, synonym_norm)`: kata yang sama untuk dua menu ditolak, bukan ditebak). Sebelum pembaca dipanggil, server mengganti sinonim kata utuh dengan nama menu bila menu itu aktif, bukan «tidak dijual di sini», dan ada di katalog cabang. Model tidak menebak sinonim. Tanpa baris sinonim perilaku tidak berubah. WhatsApp belum memakainya.
+
+**Isian Studio (PR ini, tanpa migrasi).** Bagian «Nama lain untuk Kak Servi» di halaman menu (`menu.write`): `src/server/menu/synonyms.ts` menolak lebih dari 8, di luar 2 sampai 40 karakter, kata yang dipakai menu lain, dan nama menu (sendiri atau lain); semua berskop `merchant_id`, dengan log audit. Nama lain yang mengawali nama menu ("es teh" untuk "Es Teh Manis") boleh; `applySynonyms` tidak menggandakan kata bila tamu menulis nama lengkap. Tes: `tests/menu-synonyms.test.ts`, `tests/menu-synonyms-db.test.ts`.
+
+**Belum:**
+- WhatsApp belum memakai sinonim: hanya `answerWebChat` (chat web) yang menukar sinonim sebelum pembaca. Pembaca WhatsApp (`src/server/order/wa/conversation.ts`) belum, jadi "nasgor" di WhatsApp masih bisa `unclear`.
+- Alur per persona, kasus tepi, kriteria selesai termasuk aksesibilitas, panduan pengguna, rencana yang menaut papan Figcraft, dan cara mengukur kemudahan (misalnya turunnya proporsi balasan `unclear` untuk kalimat singkat).
+
+### ROB-11b. Chip cepat dari menu terlaris (issue #1108)
+
+Kalimat singkat ("teh", "nasgor 2") sering `unclear`. Bagian ini memberi tamu jalan lain di chat web: sampai tiga chip berisi menu yang benar-benar paling banyak dipesan di cabang itu. Mengetuk chip menaruh kartu menu di percakapan (tanpa panggilan model, tanpa kuota); menambah ke keranjang tetap lewat tombol di kartu.
+
+| Dimensi | Status |
+| --- | --- |
+| Status keseluruhan | Sebagian: chip cepat di PR ini; sinonim (ROB-11a) sudah di main |
+| Progres kode | `src/server/robot/top-sellers.ts` (pesanan lunas 30 hari, skop merchant dan cabang, minimal 3 pesanan per menu), `MenuSnapshot.topSellerItemIds`, `src/lib/ordering/quick-chips.ts`, baris chip di `KakServiChat.tsx`. Tanpa migrasi |
+| Unit test | `tests/quick-chips.test.ts`; `tests/robot-top-sellers.test.ts` (database, dengan `TEST_DATABASE_URL`) |
+| Desain (Figcraft) | Papan «Kak Servi #1108 sinonim dan chip cepat», frame «ROB PANDUAN» dan «ROB TINJAUAN persona» |
+| Dokumen | Rencana `docs/plans/2026-11-08-1108-kak-servi-chip-cepat.md` (alur persona, kasus tepi, cara mengukur); panduan `docs/manual/ordering/kak-servi-chip-cepat.md` |
+
+Kasus tepi dan kriteria aksesibilitas (grup «Pesan cepat», target 44 px, fokus terlihat): lihat rencana. Cabang tanpa data tidak menampilkan chip; menu yang tidak tersedia dilewati. Ukuran: persentase `unclear` pada kalimat satu sampai dua kata sebelum dan sesudah (bersama sinonim). Persona di papan adalah simulasi, bukan uji pengguna.
+
 ## 9. Risiko dan pertanyaan terbuka
 
 - **Biaya.** Perkiraan sekitar Rp18 per panggilan model tanpa prompt caching (asumsi: 9.700 token masuk dan 230 keluar, harga resmi Haiku 5.5, kurs Rp16.500). Sesi 3, 6, 10 item sekitar Rp54, Rp90, Rp125. Kenari menagih lewat langganan, jadi biaya nyata mungkin berbeda.
@@ -268,7 +375,7 @@ Hasil: 0 dari 92 kalimat serangan menghasilkan baris pesanan. Web layak untuk uj
 | 3 | Tanda «dari Kak Servi» dan percakapan terakhir di Counter | #1107 (ROB-10) |
 | 4 | Chip cepat dan sinonim menu per merchant | #1108 (ROB-11) |
 | 5 | Pesan lagi seperti kemarin / favorit | #1096 (ROB-05f) |
-| 6 | Mode sederhana untuk tamu sepuh | #1110 (ROB-13) |
+| 6 | Mode sederhana untuk tamu sepuh | #1110 (ROB-13), PR pertama dibuka |
 | 7 | Satu layar pengaturan yang memeriksa ketergantungan | #1109 (ROB-12) |
 | 8 | Set uji menu standar di Kedai QA Satu | Tugas QA |
 
@@ -291,10 +398,16 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | PRD dibuat (ROB-00 sampai ROB-07), issue #972, ADR-107. |
 | 7 Nov 2026 | ROB-02b: maksud «hapus item» di pembaca bersama, chat web, dan WhatsApp; issue #1068. |
 | 7 Nov 2026 | ROB-02b: route web Kak Servi memakai model sungguhan, kolam kuota web (migrasi 0149), batas sesi dan alamat; issue #1013. |
+| 8 Nov 2026 | ROB-13: Mode mudah di chat web (pilih dari daftar, tanpa tawaran, «Panggil staf» besar), tanpa migrasi; issue #1110. |
 | 8 Nov 2026 | ROB-03c: jumlah dan pilihan dari kalimat tamu terbawa ke lembar opsi di chat web; issue #1106. |
+| 8 Nov 2026 | ROB-11a: sinonim menu per merchant di server (migrasi 0159) dipakai sebelum pembaca; Studio, chip cepat dan desain menunggu; issue #1108. |
 | 8 Nov 2026 | ROB-03c: catatan minor Hermes (bagian dari #972): «bom»/«peledak» dengan beli/jual kena restricted_topic, satu helper pengembalian fokus di chat web, jumlah awal dari chat dijepit ke sisa ruang keranjang. |
+| 8 Nov 2026 | ROB-11b: chip cepat dari menu terlaris cabang di chat web; issue #1108. |
 | 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |
 | 7 Nov 2026 | Owner (jamal umkm): «Saya tidak punya waktu untuk wawancara, kamu langsung decide aja». Wawancara 5 tamu dan 3 pemilik/staf dan pengamatan GoFood/GrabFood tidak dijalankan; R1 sampai R8 final dari benchmark; nada dan batas tawaran dikunci dari benchmark; pengukuran tiga lengan (R2) dan aturan R3 tetap jadi pengaman setelah rilis; persona tetap hipotesis. |
 | 7 Nov 2026 | ROB-09: rancangan guardrail (dokumen), issue #1015, ADR-108 usulan; belum ada kode. |
 | 7 Nov 2026 | ROB-09b: kode filter masukan dan niat baru (issue #1017), plan `docs/plans/2026-11-07-1017-kak-servi-guardrail-filter.md`. |
 | 8 Nov 2026 | ROB-05f: favorit dan «coba menu baru» untuk tamu terverifikasi (issue #1096, migrasi 0158), plan `docs/plans/2026-11-08-1096-kak-servi-favorit-menu-baru.md`. |
+| 8 Nov 2026 | ROB-10: tanda «dari Kak Servi» di Counter dan tiket (issue #1107, migrasi 0161, rencana `docs/plans/2026-11-08-1107-tanda-kak-servi-counter.md`); server dan tes dulu, UI menunggu papan Figcraft sesuai gerbang kesiapan; «Panggil staf» dengan pesan terakhir dipecah ke ROB-10b. |
+| 8 Nov 2026 | ROB-10: keputusan owner lewat PM, tanda «Dari Kak Servi» di Counter web dan tiket dicabut; hitungan «Pesanan lewat chat Kak Servi» di tab Hasil dipertahankan. |
+| 8 Nov 2026 | ROB-12: tab Periksa di menu Kak Servi (issue #1109), tanpa migrasi, plan `docs/plans/2026-11-08-1109-kak-servi-periksa.md`. |

@@ -37,6 +37,7 @@ import {
   type OptionChild,
 } from "@/server/menu/service";
 import { parseArtKind } from "@/lib/menu/art-kind";
+import { saveDishSynonyms } from "@/server/menu/synonyms";
 import { saveDishStorePrices } from "@/server/menu/store-prices";
 import { SELL_AT_STORE_PERMISSION, sellDishAtStore } from "@/server/menu/not-sold";
 import { readStorePriceForm } from "@/lib/menu/store-price-form";
@@ -280,6 +281,13 @@ export async function saveDishCounterSettingsAction(slug: string, dishId: string
     await saveDishCounterSettings(getDb(), actor, dishId, { openPrice, counterColor }, {
       canChangePrice: hasPermission(access, "menu.price"),
     });
+  });
+}
+
+export async function saveDishSynonymsAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
+  return run("dish_synonyms_saved", slug, "menu.write", async ({ actor }) => {
+    if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
+    await saveDishSynonyms(getDb(), actor, dishId, field(formData, "synonyms"));
   });
 }
 

@@ -52,3 +52,22 @@ export function todayOrdersText({ orders, unpaidOrders }: { orders: number; unpa
   if (unpaidOrders) return `Belum ada penjualan dibayar. ${count.format(unpaidOrders)} pesanan belum dibayar.`;
   return "Belum ada pesanan hari ini";
 }
+
+/** Dasar hitung aturan biaya (`charge_rules.base`) in the owner's words, as Pajak & biaya shows them. */
+export const CHARGE_BASE_LABELS: Record<string, string> = {
+  subtotal: "Subtotal",
+  after_discount: "Setelah diskon",
+  running_total: "Total berjalan",
+};
+export const chargeBaseLabel = (code: string) => CHARGE_BASE_LABELS[code] ?? code;
+
+/**
+ * The PB1 report's standing notice, once for the page and its CSV (#1100). The tax basis after a
+ * voucher discount is not confirmed with the tax office or the owner's tax consultant, so the report
+ * only repeats what each order stored and claims no official figure.
+ */
+export const PB1_NOTICE_TITLE = "Dasar pajak belum dikonfirmasi";
+export const PB1_NOTICE =
+  "Angka di sini dibaca dari pajak yang tersimpan di tiap pesanan, memakai dasar hitung aturan di Pajak & biaya. Servana belum memastikan dasar PB1 setelah diskon voucher dengan aturan pajak daerah atau konsultan pajak Anda. Ini rekap pesanan, bukan angka resmi dan bukan nasihat pajak.";
+export const PB1_RULE =
+  "Yang dihitung: pesanan yang sudah dibayar lunas dan memuat pajak. Pesanan batal, kedaluwarsa, atau di-refund penuh tidak masuk. Pesanan uji tidak dihitung. Satu baris per cabang, aturan, dan tarif; kalau tarif diubah di tengah periode, tiap tarif punya baris sendiri.";

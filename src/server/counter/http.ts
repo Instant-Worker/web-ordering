@@ -1,6 +1,6 @@
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
-import { authenticateDevice, pairDevice, resolveSession, signIn, signOut, type CounterActor, type CounterDevice } from "./auth";
+import { authenticateDevice, resolveSession, signIn, signOut, type CounterActor, type CounterDevice } from "./auth";
 import { listApprovers, requestApproval, type ApprovalAction, type ApprovalRequest } from "./approvals";
 import { runCommand } from "./commands";
 import { normalizeVoidLines } from "./voids";
@@ -11,11 +11,12 @@ import { listKitchenItems } from "./kitchen";
 import { getOrder, listOrders } from "./orders";
 import { listCounterPaymentMethods } from "./payments";
 import { cancelCounterQris, checkCounterQris, startCounterQris, type CounterQrisDeps } from "./qris";
+import { heartbeatInput, lateTickets, recordHeartbeat } from "./heartbeat";
 import { listQueuedPrintJobs } from "./printing";
 import { currentShift, shiftSummary } from "./shifts";
 import { buildSnapshot } from "./snapshot";
 import { listStock, listStockMovements } from "./stock";
-import { getStoreConfig, listPrinters } from "./store-config";
+import { getStoreConfig } from "./store-config";
 import { listOpenRejects, MAX_COMMANDS_PER_PUSH, pushOfflineCommands, recordPull } from "./sync";
 import { listServiceRequests } from "./service-requests";
 import { getTableSession, listTables } from "./tables";
@@ -36,8 +37,8 @@ import { lookupCustomer, lookupWaCode, memberView, sendMemberCode, verifyMember,
  * HTTP surface of the Counter API, version 1 (ADR-017). Mounted at /api/counter/v1 by a catch-all
  * route handler; kept here as a plain function of (db, Request) so tests call it directly.
  *
- * Headers: `X-Device-Token` on every call except pairing; `Authorization: Bearer <session token>` on
- * every call except pairing and sign-in; `Idempotency-Key: <uuid>` on every write, which becomes the
+ * Headers: `X-Device-Token` on every call; `Authorization: Bearer <session token>` on
+ * every call except sign-in; `Idempotency-Key: <uuid>` on every write, which becomes the
  * command id. Bodies and answers are JSON: `{ data }` or `{ error: { code, message, details } }`.
  */
 
@@ -313,6 +314,12 @@ route("POST", "stock/counts", command("stock.count"));
 route("PATCH", "stock/:dishId", command("stock.settings", (body, [dishId]) => ({ ...body, dishId })));
 
 route("GET", "print-jobs", async (env, _params, { device }) => ok(await listQueuedPrintJobs({ db: env.db, device }, env.now)));
+// Detak perangkat (KSR-04): laporan keadaan, bukan perintah, jadi bukan command; mengirim ulang aman.
+route("POST", "devices/heartbeat", async (env, _params, { device }) => {
+  const body = parse(heartbeatInput, await readBody(env.request));
+  return ok(await recordHeartbeat(env.db, device, body, env.now));
+});
+route("GET", "print-jobs/late", async (env, _params, { device }) => ok(await lateTickets(env.db, device.storeId, env.now)));
 route("POST", "print-jobs", command("print.document"));
 route("POST", "print-jobs/:id/claim", command("print.claim", (body, [id]) => ({ ...body, jobId: id })));
 route("PATCH", "print-jobs/:id", command("print.status", (body, [id]) => ({ ...body, jobId: id })));
@@ -320,12 +327,11 @@ route("POST", "print-jobs/:id/resolve", command("print.resolve", (body, [id]) =>
 
 route("GET", "store-config", async (env, _params, { device }) => ok(await getStoreConfig({ db: env.db, device })));
 route("PATCH", "store-config", command("store.update"));
+route("PUT", "store-config/channels/:channel", command("store.channel", (body, [channel]) => ({ ...body, channel })));
 // Scheduled takeaway (ADR-043): the slots a cashier may give as `scheduledFor` on order.create.
 route("GET", "pickup-slots", async (env, _params, { device }) => ok(await takeawayPickupSlots(env.db, device.storeId, env.now)));
 route("POST", "dishes/:id/availability", command("dish.availability", (body, [id]) => ({ ...body, dishId: id })));
-route("GET", "printers", async (env, _params, { device }) => ok(await listPrinters({ db: env.db, device })));
-route("PUT", "printers/:id", command("printer.save", (body, [id]) => ({ ...body, id })));
-route("PUT", "printers/:id/routes", command("printer.routes", (body, [id]) => ({ ...body, printerId: id })));
+route("PUT", "device/stations", command("device.stations"));
 
 route("GET", "reports/day", async (env, _params, { device, actor }) => {
   const runtime = await loadStoreRuntime(env.db, device.storeId);
@@ -382,18 +388,6 @@ export async function handleCounterRequest(db: Kysely<DB>, request: Request, pat
   const env: Env = { db, request, url: new URL(request.url), now, orderBaseUrl: options.orderBaseUrl ?? null, paymentDeps: options.paymentDeps ?? {}, otp: otpFrom(options) };
   const key = path.join("/");
   try {
-    if (key === "devices/pair" && request.method === "POST") {
-      if (!(await consumeRate(db, "pairing_ip", clientIp((name) => request.headers.get(name)) ?? "unknown"))) {
-        throw new CounterError("rate_limited", "Terlalu banyak percobaan kode pasang dari jaringan ini. Coba lagi dalam 15 menit.");
-      }
-      const body = parse(object({ pairingCode: string({ max: 20 }), appVersion: optional(string({ max: 40 })) }), await readBody(request));
-      const paired = await pairDevice(db, { pairingCode: body.pairingCode, appVersion: body.appVersion ?? null }, now).catch((error: unknown) => {
-        if (error instanceof CounterError) trackServer("counter.pairing_failed", { error_code: error.code }, { distinctId: "anonymous:counter" });
-        throw error;
-      });
-      trackServer("counter.device_paired", { ...deviceProps(paired.device), app_version: body.appVersion ?? null }, counterActor(paired.device));
-      return ok(paired);
-    }
     if (key === "auth/login" && request.method === "POST") {
       const device = await authenticateDevice(db, deviceToken(request), now);
       const body = parse(object({ email: string({ max: 200 }), password: string({ max: 200 }) }), await readBody(request));

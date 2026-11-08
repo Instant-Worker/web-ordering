@@ -45,12 +45,14 @@ export interface Results {
   ways: WayResult[];
   /** Offers shown, declined with "tidak" and marked "tidak pas", per arm that sees offers. */
   shownByArm: Record<"core" | "full", { shown: number; declined: number; notFit: number }>;
+  /** Orders made through the chat in the window (ROB-10): not test, not cancelled or refunded; any arm, web and WhatsApp. */
+  viaChat: number;
 }
 
 function emptyResults(days: Period): Results {
   const arms = { control: blank("control"), core: blank("core"), full: blank("full") };
   const none = { kind: "insufficient" as const, sentence: decide(arms.control, arms.core).sentence };
-  return { days, since: null, arms, lifts: { core: null, full: null }, verdicts: { core: none, full: none }, ways: [], shownByArm: { core: { shown: 0, declined: 0, notFit: 0 }, full: { shown: 0, declined: 0, notFit: 0 } } };
+  return { days, since: null, arms, lifts: { core: null, full: null }, verdicts: { core: none, full: none }, ways: [], shownByArm: { core: { shown: 0, declined: 0, notFit: 0 }, full: { shown: 0, declined: 0, notFit: 0 } }, viaChat: 0 };
 }
 
 const blank = (arm: Arm): ArmResult => ({ arm, sessions: 0, orders: 0, cancelled: 0, n: 0, mean: 0, variance: 0 });
@@ -59,7 +61,7 @@ export async function loadResults(db: Kysely<DB>, merchantId: string, days: Peri
   const first = days === "all" ? await db.selectFrom("robot_arm_assignment").select((eb) => eb.fn.min("assigned_at").as("first")).where("merchant_id", "=", merchantId).executeTakeFirst() : null;
   const since = days === "all" ? (first?.first ? new Date(first.first) : null) : new Date(now.getTime() - days * 86_400_000);
   if (!since) return emptyResults(days);
-  const [sessions, orders, offers] = await Promise.all([
+  const [sessions, orders, offers, chat] = await Promise.all([
     db
       .selectFrom("robot_arm_assignment")
       .select(["arm", (eb) => eb.fn.countAll<string>().as("sessions")])
@@ -110,6 +112,15 @@ export async function loadResults(db: Kysely<DB>, merchantId: string, days: Peri
       .where("s.created_at", ">=", since)
       .groupBy(["s.way", "s.arm"])
       .execute(),
+    db
+      .selectFrom("orders")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("merchant_id", "=", merchantId)
+      .where("via_robot", "=", true)
+      .where("is_test", "=", false)
+      .where("placed_at", ">=", since)
+      .where("status", "not in", ["pending_payment", "expired", "cancelled", "refunded"])
+      .executeTakeFirst(),
   ]);
 
   const arms: Record<Arm, ArmResult> = { control: blank("control"), core: blank("core"), full: blank("full") };
@@ -143,5 +154,6 @@ export async function loadResults(db: Kysely<DB>, merchantId: string, days: Peri
     verdicts: { core: decide(arms.control, arms.core), full: decide(arms.control, arms.full) },
     ways: [...byWay.values()].sort((x, y) => y.shown - x.shown),
     shownByArm,
+    viaChat: Number(chat?.n ?? 0),
   };
 }

@@ -13,7 +13,7 @@ vi.mock("server-only", () => ({}));
 
 const { CounterLive } = await import("@/lib/counter/live");
 const { hashPassword } = await import("@/server/auth/password");
-const { registerCounterDevice } = await import("@/server/counter/auth");
+const { registerCounterDevice } = await import("./counter-device");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { startLiveServer } = await import("@/server/counter/live");
 const { parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
@@ -79,12 +79,7 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
   /** Pairs a Counter device at the store and signs the user in on it. */
   async function counterDevice(key: string, merchantId: string, storeId: string, email: string) {
     const registered = await registerCounterDevice(db, { merchantId, storeId, code: `POS-${key}`, name: key }, NOON);
-    const pair = new Request("http://counter.test/api/counter/v1/devices/pair", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ pairingCode: registered.pairingCode }),
-    });
-    const deviceToken = ((await (await handleCounterRequest(db, pair, ["devices", "pair"], { now: NOON })).json()) as Loose).data.deviceToken;
+    const { deviceToken } = registered;
     const login = new Request("http://counter.test/api/counter/v1/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json", "x-device-token": deviceToken },

@@ -56,10 +56,16 @@ describe("brand palette", () => {
     expect(palette.onAccent).toBe("#ffffff");
     expect(Object.keys(brandCssVars(palette)).sort()).toEqual([
       "--brand-accent",
+      "--brand-dark-bg",
+      "--brand-dark-card",
+      "--brand-dark-line",
+      "--brand-muted-on-dark",
       "--brand-on-accent",
+      "--brand-on-dark",
       "--brand-on-primary",
       "--brand-on-secondary",
       "--brand-primary",
+      "--brand-primary-on-dark",
       "--brand-primary-soft",
       "--brand-primary-strong",
       "--brand-primary-text",

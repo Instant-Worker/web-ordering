@@ -31,7 +31,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { indexMenu } from "@/lib/counter/cart";
 import { DEFAULT_SOUND_SETTINGS } from "@/lib/counter/sounds";
 import { hashPassword } from "@/server/auth/password";
-import { registerCounterDevice } from "@/server/counter/auth";
+import { registerCounterDevice } from "./counter-device";
 import { handleCounterRequest } from "@/server/counter/http";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
@@ -107,8 +107,7 @@ describe.skipIf(!testDatabaseUrl)("akun Dapur di Counter (#688)", () => {
     }
 
     const registered = await registerCounterDevice(db, { merchantId, storeId: store.id, code: "POS-01", name: "Kasir depan" }, NOON);
-    const paired = await call("POST", "devices/pair", { body: { pairingCode: registered.pairingCode } });
-    deviceToken = paired.body.data.deviceToken;
+    deviceToken = registered.deviceToken;
     dapurSession = await login("dewi@dapur.test");
     kasirSession = await login("rina@dapur.test");
   });
@@ -216,7 +215,7 @@ function counterFor(permissions: string[]) {
     counterQris: { available: false },
     memberLookup: { available: true, codeAvailable: true, mode: "points" },
     whatsappReceipt: { available: true },
-    printers: [],
+    printStations: { stations: [], heldStationIds: [] },
   };
   return {
     phase: "ready",

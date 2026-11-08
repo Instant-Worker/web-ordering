@@ -69,6 +69,7 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | `order.customization_selected` | `dish_id`, `group_id`, `option_id`, `selected`, `level` | A choice is ticked or unticked; `level` is 1 for the dish's own groups, 2 and deeper for groups under a picked option. |
 | `order.dish_add_blocked` | `dish_id`, `missing_group_count` | Add was pressed with a required choice missing. |
 | `order.kak_servi_sheet` | `dish_id`, `action` (`opened`, `closed`, `added`), `levels` | A dish with choices is opened from Kak Servi's chat, closed without adding, or added. Compared with the same path from the menu (ROB-03b). |
+| `order.kak_servi_easy` | `action` (`on`, `off`, `added`, `staff_called`) | Mode mudah di chat Kak Servi dihidupkan atau dimatikan, satu menu ditambah dari daftarnya, atau staf dipanggil. Dasar ukuran #1110: persen sesi Mode mudah yang memanggil staf, dan tamu yang menambah dua menu tanpa mengetik. |
 | `order.cart_item_added` | `dish_id`, `dish_name`, `quantity`, `unit_price_rupiah`, `customization_count`, `has_note`, `method` (`quick`, `sheet`) | A dish goes into the cart. The note itself is never sent. |
 | `order.cart_item_removed` | `dish_id`, `quantity`, `method` (`quick`, `cart`) | A line or one quick-added dish leaves the cart. |
 | `order.cart_quantity_changed` | `dish_id`, `from`, `to` | A line's quantity changes in the cart. |
@@ -144,7 +145,7 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 Studio form actions, each sent as `studio.<action>`:
 
 - menu: `category_created`, `category_renamed`, `category_deleted`, `category_moved`, `category_dishes_added`
-- menu: `dish_quick_added` (every new item, from quick add; it replaced `dish_created`), `dish_quick_add_undone`, `dish_change_undone` ("Batalkan" in the item editor), `dish_updated`, `dish_deleted`, `dish_counter_settings_saved`
+- menu: `dish_quick_added` (every new item, from quick add; it replaced `dish_created`), `dish_quick_add_undone`, `dish_change_undone` ("Batalkan" in the item editor), `dish_updated`, `dish_deleted`, `dish_synonyms_saved` (Nama lain untuk Kak Servi), `dish_counter_settings_saved`
 - menu: `customization_group_created`, `customization_group_updated`, `customization_group_deleted`, `customization_group_unshared` (one item leaves a shared group, ADR-056), `customization_group_moved`, `customization_groups_reused`
 - menu: `customization_option_added`, `customization_option_updated`, `customization_option_removed`, `customization_option_moved`
 - menu: `suggested_group_added`, `store_prices_saved`
@@ -160,8 +161,7 @@ Studio form actions, each sent as `studio.<action>`:
 - stores, channels, tables: `tables_added`, `table_qr_rotated`, `table_qr_restored`, `store_setup_copied` (one source to many stores), `store_copy_undone`
 - reservations: `reservation_settings_saved`, `reservation_hours_saved`
 - order forms and order modes: `form_template_saved`, `form_template_deleted`, `order_mode_saved`, `order_mode_deleted`
-- devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`, `queue_screen_created`, `queue_screen_rotated`, `queue_screen_revoked`
-- devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
+- devices: `device_enabled_changed`, `device_channels_saved`, `queue_screen_created`, `queue_screen_rotated`, `queue_screen_revoked`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
 - charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`, `store_edc_terminal_saved`
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
@@ -251,16 +251,14 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `print.resolve` | `counter.print_job_resolved` |
 | `print.record` | `counter.offline_print_recorded` |
 | `store.update` | `counter.store_updated` |
+| `store.channel` | `counter.store_channel_changed` |
 | `dish.availability` | `counter.dish_availability_changed` |
-| `printer.save` | `counter.printer_saved` |
-| `printer.routes` | `counter.printer_routes_saved` |
+| `device.stations` | `counter.device_stations_saved` |
 | `day.close` | `counter.day_closed` |
 
 | Event | Properties | When |
 | --- | --- | --- |
 | `counter.command_rejected` | command properties plus `error_code` | The server refused a command. A `server_error` also goes to Sentry. |
-| `counter.device_paired` | `merchant_id`, `store_id`, `device_id`, `app_version` | A device paired with a code from Studio. |
-| `counter.pairing_failed` | `error_code` | A pairing code was refused. |
 | `counter.cashier_signed_in` | `merchant_id`, `store_id`, `device_id`, `role` | A cashier signed in on a device. |
 | `counter.cashier_sign_in_failed` | `error_code` | Sign-in on a device was refused. |
 | `counter.cashier_signed_out` | `merchant_id`, `store_id`, `device_id` | A cashier signed out. |

@@ -9,7 +9,7 @@ import { CounterError } from "./errors";
 
 /*
  * Two credentials guard the Counter API (ADR-017):
- *  - the device token, given once when a device is paired with the code Servana Studio shows, and
+ *  - the device token, given once when the device is paired,
  *  - the cashier session token, from signing in with email and password on that device.
  * Only SHA-256 hashes of both are stored. A session works only on the device it was made on.
  */
@@ -50,43 +50,7 @@ export function newPairingCode(): string {
   return code;
 }
 
-/**
- * Registers a Counter device for a store and returns its one-time pairing code. Called from Servana
- * Studio by staff with `device.manage`; the caller has already checked the store belongs to the merchant.
- */
-export async function registerCounterDevice(
-  db: Kysely<DB>,
-  input: { merchantId: string; storeId: string; code: string; name: string },
-  now = new Date(),
-): Promise<{ deviceId: string; pairingCode: string; expiresAt: Date }> {
-  const store = await db
-    .selectFrom("stores")
-    .select("id")
-    .where("id", "=", input.storeId)
-    .where("merchant_id", "=", input.merchantId)
-    .where("deleted_at", "is", null)
-    .executeTakeFirst();
-  if (!store) throw new CounterError("not_found", "Toko tidak ditemukan.");
-
-  const pairingCode = newPairingCode();
-  const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
-  const device = await db
-    .insertInto("ordering_devices")
-    .values({
-      store_id: input.storeId,
-      type: "console",
-      code: input.code,
-      name: input.name,
-      status: "pending",
-      pairing_code: pairingCode,
-      pairing_expires_at: expiresAt,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  return { deviceId: device.id, pairingCode, expiresAt };
-}
-
-/** A fresh pairing code for an existing device, e.g. a replaced tablet. The old device token stops working. */
+/** A fresh pairing code for a kitchen display screen (KDS), e.g. a replaced tablet. The old token stops working. */
 export async function resetDevicePairing(
   db: Kysely<DB>,
   input: { merchantId: string; deviceId: string },
@@ -98,7 +62,7 @@ export async function resetDevicePairing(
     .updateTable("ordering_devices")
     .set({ pairing_code: pairingCode, pairing_expires_at: expiresAt, device_token_hash: null, status: "pending" })
     .where("id", "=", input.deviceId)
-    .where("type", "=", "console")
+    .where("type", "=", "kitchen_display")
     .where("store_id", "in", db.selectFrom("stores").select("id").where("merchant_id", "=", input.merchantId))
     .executeTakeFirst();
   if (Number(updated.numUpdatedRows) === 0) throw new CounterError("not_found", "Perangkat tidak ditemukan.");
@@ -113,36 +77,6 @@ export async function revokeDeviceSessions(db: Kysely<DB>, deviceId: string, now
     .where("device_id", "=", deviceId)
     .where("revoked_at", "is", null)
     .execute();
-}
-
-/** Exchanges a pairing code for the device token. The code works once and only before it expires. */
-export async function pairDevice(
-  db: Kysely<DB>,
-  input: { pairingCode: string; appVersion: string | null },
-  now = new Date(),
-): Promise<{ deviceToken: string; device: CounterDevice }> {
-  const token = newSessionToken();
-  const updated = await db
-    .updateTable("ordering_devices")
-    .set({
-      device_token_hash: hashSessionToken(token),
-      pairing_code: null,
-      pairing_expires_at: null,
-      paired_at: now,
-      status: "active",
-      app_version: input.appVersion,
-      last_seen_at: now,
-    })
-    .where("pairing_code", "=", input.pairingCode.trim().toUpperCase())
-    .where("pairing_expires_at", ">", now)
-    .where("type", "=", "console")
-    .where("status", "!=", "disabled")
-    .returning("id")
-    .executeTakeFirst();
-  if (!updated) throw new CounterError("unauthorized", "Kode pasang salah atau sudah kedaluwarsa. Minta kode baru di Servana Studio.");
-  const device = await loadDevice(db, updated.id);
-  if (!device) throw new CounterError("unauthorized", "Toko untuk perangkat ini tidak aktif.");
-  return { deviceToken: token, device };
 }
 
 export async function loadDevice(db: Kysely<DB>, deviceId: string): Promise<CounterDevice | null> {

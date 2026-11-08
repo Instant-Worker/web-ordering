@@ -7,6 +7,7 @@ import {
   ChevronDown,
   CreditCard,
   GripVertical,
+  Hash,
   ImageIcon,
   ListOrdered,
   Minus,
@@ -51,6 +52,7 @@ const TYPE_META: Record<TemplateBlockType, { label: string; icon: typeof Type }>
   items: { label: "Daftar pesanan", icon: ListOrdered },
   totals: { label: "Total", icon: Sigma },
   payments: { label: "Pembayaran", icon: CreditCard },
+  marker: { label: "Penanda utama", icon: Hash },
   qr: { label: "Kode QR", icon: QrCode },
 };
 
@@ -58,6 +60,8 @@ const SIZE_LABELS = { small: "Kecil", normal: "Normal", tall: "Tinggi", large: "
 const ALIGN_LABELS = { left: "Kiri", center: "Tengah", right: "Kanan" } as const;
 const WIDTH_LABELS = { small: "Kecil", medium: "Sedang", full: "Penuh" } as const;
 const DIVIDER_LABELS = { dash: "Garis - - -", double: "Garis = = =", blank: "Baris kosong" } as const;
+
+const MARK_LABELS = { table: "Meja", buzzer: "Buzzer", queue: "Antrean" } as const;
 
 const VARIABLE_NAMES = new Map(TEMPLATE_VARIABLES.map((v) => [v.key, v.label.split(" (")[0]]));
 
@@ -82,6 +86,8 @@ function summary(block: TemplateBlock): string {
       return "Subtotal, diskon, pajak dan total";
     case "payments":
       return "Metode bayar, uang diterima dan kembalian";
+    case "marker":
+      return `Tercetak besar: ${MARK_LABELS[block.mark]}`;
     case "qr":
       return readable(block.data) || "Isi QR kosong";
   }
@@ -104,6 +110,8 @@ function newBlock(type: TemplateBlockType): TemplateBlock {
       return { id, type, totalSize: "tall" };
     case "payments":
       return { id, type };
+    case "marker":
+      return { id, type, mark: "queue" };
     case "qr":
       return { id, type, data: "", size: "medium" };
   }
@@ -186,7 +194,7 @@ export function ReceiptTemplateEditor(props: ReceiptTemplateEditorProps) {
 
   const problem = useMemo(() => {
     try {
-      parseTemplate(blocks);
+      parseTemplate(blocks, { requireOrderNo: true });
       return null;
     } catch (error) {
       return error instanceof TemplateError ? error.message : "Template tidak terbaca.";
@@ -201,7 +209,7 @@ export function ReceiptTemplateEditor(props: ReceiptTemplateEditorProps) {
     });
     const doc: ReceiptDocument =
       scenario === "dine_in"
-        ? { ...sample, channel: "dine_in", tableCode: "12", queueNumber: null, template: resolved }
+        ? { ...sample, channel: "dine_in", tableCode: "12", queueNumber: null, buzzerNumber: 7, template: resolved }
         : { ...sample, template: resolved };
     try {
       return layoutDocument(doc, { paperWidthMm: paper, timeZone });
@@ -474,6 +482,13 @@ export function ReceiptTemplateEditor(props: ReceiptTemplateEditorProps) {
         );
       case "payments":
         return <p className="receipt-hint">Tercetak kalau pesanan sudah dibayar. Sisa tagihan tampil sebagai BELUM DIBAYAR.</p>;
+      case "marker":
+        return (
+          <>
+            <Segments legend="Penanda utama" name={`${block.id}-mark`} value={block.mark} options={MARK_LABELS} onChange={(mark) => update(block.id, { mark })} disabled={disabled} />
+            <p className="receipt-hint">Tercetak besar di struk. Kalau kosong, dipakai urutan Buzzer, Meja, lalu Antrean. Nomor pesanan tetap tercetak.</p>
+          </>
+        );
       case "qr":
         return (
           <>
@@ -540,7 +555,7 @@ export function ReceiptTemplateEditor(props: ReceiptTemplateEditorProps) {
             </div>
           </header>
           <div className="receipt-add" role="group" aria-label="Tambah blok">
-            {(["text", "row", "image", "divider", "qr"] as const).map((type) => {
+            {(["text", "row", "image", "divider", "marker", "qr"] as const).map((type) => {
               const Icon = TYPE_META[type].icon;
               const blocked = full || (type === "image" && images >= TEMPLATE_LIMITS.images);
               return (

@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 import { hashPassword } from "@/server/auth/password";
-import { registerCounterDevice } from "@/server/counter/auth";
+import { registerCounterDevice } from "./counter-device";
 import { handleCounterRequest } from "@/server/counter/http";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
@@ -81,7 +81,7 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     secondStore = (await db.insertInto("stores").values({ merchant_id: MERCHANT, code: "KMG", name: "Nostro Kemang" }).returning("id").executeTakeFirstOrThrow()).id;
 
     const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, NOON);
-    deviceToken = (await data(call("POST", "devices/pair", { body: { pairingCode: registered.pairingCode } }))).deviceToken;
+    deviceToken = registered.deviceToken;
     session = (await data(call("POST", "auth/login", { body: { email: "budi@nostro.test", password: PASSWORD } }))).sessionToken;
     shiftId = randomUUID();
     await data(call("POST", "shifts", { body: { id: shiftId, openingCash: 100_000 } }));

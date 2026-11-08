@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { hashPassword } from "@/server/auth/password";
 import { NO_MANAGER_PIN_MESSAGE, OFFLINE_APPROVAL_MESSAGE } from "@/server/counter/approvals";
-import { registerCounterDevice } from "@/server/counter/auth";
+import { registerCounterDevice } from "./counter-device";
 import { handleCounterRequest } from "@/server/counter/http";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
@@ -117,13 +117,7 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.kemang }, "135792", "135792");
 
     const device = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, later(-300));
-    const pair = await handleCounterRequest(
-      db,
-      new Request("http://counter.test/api/counter/v1/devices/pair", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairingCode: device.pairingCode }) }),
-      ["devices", "pair"],
-      { now: later(-240) },
-    );
-    deviceToken = (await pair.json()).data.deviceToken;
+    deviceToken = device.deviceToken;
     const login = async (email: string) => {
       const response = await handleCounterRequest(
         db,
@@ -426,15 +420,6 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
       });
 
       describe("the window ends at the first of the ticket going out, the order moving on, or 2 minutes (#363)", () => {
-        let printerId = "";
-        beforeAll(async () => {
-          printerId = randomUUID();
-          await db.insertInto("printers").values({ id: printerId, store_id: STORE, name: "Dapur uji", role: "kitchen", driver: "escpos", connection: "lan", address: "192.168.1.90:9100" }).execute();
-        });
-        afterAll(async () => {
-          await db.deleteFrom("print_jobs").where("printer_id", "=", printerId).execute();
-          await db.deleteFrom("printers").where("id", "=", printerId).execute();
-        });
         const queueTicket = async (orderId: string, now: Date, reprint = false) =>
           data(await call("POST", `orders/${orderId}/print-kitchen`, { session: dewi, body: reprint ? { reprint: true } : {}, now })).jobs as { id: string }[];
         const sentAt = async (orderId: string) =>

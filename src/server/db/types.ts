@@ -47,6 +47,12 @@ export interface Brands {
   receipt_logo_url: string | null;
   secondary_color: Generated<string>;
   tagline: string | null;
+  theme_draft: Json | null;
+  theme_key: Generated<string>;
+  theme_overrides: Generated<Json>;
+  theme_previous: Json | null;
+  theme_previous_at: Timestamp | null;
+  theme_template_version: Generated<number>;
   tiktok: string | null;
   updated_at: Generated<Timestamp>;
   version: Generated<number>;
@@ -980,6 +986,14 @@ export interface DailyClosings {
   void_item_count: number;
 }
 
+export interface DevicePrintStations {
+  created_at: Generated<Timestamp>;
+  device_id: string;
+  merchant_id: string;
+  station_id: string;
+  store_id: string;
+}
+
 export interface DeviceSyncRejects {
   created_at: Generated<Timestamp>;
   id: Generated<Int8>;
@@ -1051,6 +1065,15 @@ export interface DishImages {
   sort_order: Generated<number>;
   still_url: string | null;
   url: string;
+}
+
+export interface DishSynonyms {
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  id: Generated<string>;
+  merchant_id: string;
+  synonym: string;
+  synonym_norm: string;
 }
 
 export interface DishTags {
@@ -1401,6 +1424,12 @@ export interface MerchantBrand {
   receipt_logo_url: string | null;
   secondary_color: Generated<string>;
   tagline: string | null;
+  theme_draft: Json | null;
+  theme_key: Generated<string>;
+  theme_overrides: Generated<Json>;
+  theme_previous: Json | null;
+  theme_previous_at: Timestamp | null;
+  theme_template_version: Generated<number>;
   tiktok: string | null;
   updated_at: Generated<Timestamp>;
   version: Generated<number>;
@@ -1577,6 +1606,8 @@ export interface OrderingDevices {
   default_language: Generated<string>;
   device_token_hash: string | null;
   extra: Generated<Json>;
+  heartbeat_at: Timestamp | null;
+  heartbeat_sent_at: Timestamp | null;
   id: Generated<string>;
   idle_reset_sec: Generated<number>;
   last_seen_at: Timestamp | null;
@@ -1588,6 +1619,7 @@ export interface OrderingDevices {
   payment_terminal_integration_id: string | null;
   payment_terminal_ref: string | null;
   printer_config: Json | null;
+  printer_status: Json | null;
   require_phone: boolean | null;
   status: Generated<string>;
   store_id: string;
@@ -1614,6 +1646,7 @@ export interface OrderItems {
   parent_order_item_id: string | null;
   plu_snapshot: string | null;
   preparing_at: Timestamp | null;
+  print_station_ids: string[] | null;
   qty: number;
   ready_at: Timestamp | null;
   served_at: Timestamp | null;
@@ -1707,6 +1740,7 @@ export interface Orders {
   table_id: string | null;
   table_session_id: string | null;
   test_expires_at: Timestamp | null;
+  via_robot: Generated<boolean>;
 }
 
 export interface OrderStatusHistory {
@@ -1878,28 +1912,13 @@ export interface PosFollowups {
   store_id: string;
 }
 
-export interface Printers {
-  accept_unconfirmed: Generated<boolean>;
-  address: string | null;
-  connection: string;
-  copies: Generated<number>;
-  device_id: string | null;
-  driver: Generated<string>;
-  id: Generated<string>;
-  is_active: Generated<boolean>;
-  name: string;
-  opens_drawer: Generated<boolean>;
-  paper_width_mm: Generated<number>;
-  role: string;
-  store_id: string;
-}
-
 export interface PrintJobs {
   attempts: Generated<number>;
   claim_expires_at: Timestamp | null;
   claimed_at: Timestamp | null;
   claimed_by_device: string | null;
   created_at: Generated<Timestamp>;
+  dedupe_key: string | null;
   device_created_at: Timestamp | null;
   device_id: string | null;
   document: Json | null;
@@ -1907,27 +1926,43 @@ export interface PrintJobs {
   error_code: string | null;
   id: Generated<string>;
   is_reprint: Generated<boolean>;
+  is_unassigned: Generated<boolean>;
   order_id: string | null;
   order_item_ids: string[] | null;
   printed_at: Timestamp | null;
-  printer_id: string;
   requested_by: string | null;
   resolution: string | null;
   resolved_at: Timestamp | null;
   resolved_by: string | null;
   shift_id: string | null;
+  station_id: string | null;
   status: Generated<string>;
   store_id: string;
   synced_at: Timestamp | null;
   table_id: string | null;
   table_session_id: string | null;
+  target_device_id: string | null;
   type: string;
 }
 
-export interface PrintRoutes {
+export interface PrintStationRoutes {
   category_id: string | null;
+  created_at: Generated<Timestamp>;
   dish_id: string | null;
-  printer_id: string;
+  merchant_id: string;
+  station_id: string;
+  store_id: string;
+}
+
+export interface PrintStations {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  is_cashier: Generated<boolean>;
+  merchant_id: string;
+  name: string;
+  sort_order: Generated<number>;
+  store_id: string;
 }
 
 export interface Promotions {
@@ -2825,10 +2860,12 @@ export interface DB {
   daily_closing_edc_terminals: DailyClosingEdcTerminals;
   daily_closing_payments: DailyClosingPayments;
   daily_closings: DailyClosings;
+  device_print_stations: DevicePrintStations;
   device_sync_rejects: DeviceSyncRejects;
   device_sync_runs: DeviceSyncRuns;
   dining_tables: DiningTables;
   dish_images: DishImages;
+  dish_synonyms: DishSynonyms;
   dish_tags: DishTags;
   dishes: Dishes;
   effective_store_settings: EffectiveStoreSettings;
@@ -2886,8 +2923,8 @@ export interface DB {
   platform_audit_log: PlatformAuditLog;
   pos_followups: PosFollowups;
   print_jobs: PrintJobs;
-  print_routes: PrintRoutes;
-  printers: Printers;
+  print_station_routes: PrintStationRoutes;
+  print_stations: PrintStations;
   promotion_stores: PromotionStores;
   promotion_targets: PromotionTargets;
   promotions: Promotions;

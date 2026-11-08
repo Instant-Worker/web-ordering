@@ -73,6 +73,8 @@ export type EventCatalog = {
   "order.dish_add_blocked": { dish_id: string; missing_group_count: number };
   /** A dish with choices in Kak Servi's chat: its sheet opened, closed without adding, or added (ROB-03b). */
   "order.kak_servi_sheet": { dish_id: string; action: "opened" | "closed" | "added"; levels: number };
+  /** Easy mode in Kak Servi's chat (#1110): turned on or off, a dish added from its list, or staff called. Counts only; the share who call staff is a metric of the board. */
+  "order.kak_servi_easy": { action: "on" | "off" | "added" | "staff_called" };
   "order.cart_item_added": CartLineProps & { method: "quick" | "sheet" };
   "order.cart_item_removed": { dish_id: string; quantity: number; method: "quick" | "cart" };
   "order.cart_quantity_changed": { dish_id: string; from: number; to: number };
@@ -151,7 +153,7 @@ export type EventCatalog = {
 export const STUDIO_ACTIONS = [
   // menu
   "category_created", "category_renamed", "category_deleted", "category_moved", "category_dishes_added",
-  "dish_quick_added", "dish_quick_add_undone", "dish_change_undone", "dish_updated", "dish_deleted", "dish_counter_settings_saved",
+  "dish_quick_added", "dish_quick_add_undone", "dish_change_undone", "dish_updated", "dish_deleted", "dish_counter_settings_saved", "dish_synonyms_saved",
   "customization_group_created", "customization_group_updated", "customization_group_deleted", "customization_group_unshared", "customization_group_moved", "customization_groups_reused",
   "customization_option_added", "customization_option_updated", "customization_option_removed", "customization_option_moved",
   "suggested_group_added", "store_prices_saved",
@@ -174,8 +176,7 @@ export const STUDIO_ACTIONS = [
   // order forms and order modes (ADR-038)
   "form_template_saved", "form_template_deleted", "order_mode_saved", "order_mode_deleted",
   // devices and printers
-  "device_added", "device_repaired", "device_enabled_changed", "device_channels_saved",
-  "printer_saved", "printer_removed", "printer_routes_saved",
+  "device_enabled_changed", "device_channels_saved",
   "queue_screen_created", "queue_screen_rotated", "queue_screen_revoked",
   // charges and payments
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
@@ -256,9 +257,9 @@ export const COUNTER_COMMAND_EVENTS = {
   "print.resolve": "counter.print_job_resolved",
   "print.record": "counter.offline_print_recorded",
   "store.update": "counter.store_updated",
+  "store.channel": "counter.store_channel_changed",
   "dish.availability": "counter.dish_availability_changed",
-  "printer.save": "counter.printer_saved",
-  "printer.routes": "counter.printer_routes_saved",
+  "device.stations": "counter.device_stations_saved",
   "day.close": "counter.day_closed",
 } as const;
 export type CounterCommandType = keyof typeof COUNTER_COMMAND_EVENTS;
@@ -275,8 +276,6 @@ export type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "pri
 
 type CounterEvents = CounterCommandEvents & {
   "counter.command_rejected": CounterCommandProps & { error_code: string };
-  "counter.device_paired": CounterDeviceProps & { app_version: string | null };
-  "counter.pairing_failed": { error_code: string };
   "counter.cashier_signed_in": CounterDeviceProps & { role: string };
   "counter.cashier_sign_in_failed": { error_code: string };
   "counter.cashier_signed_out": CounterDeviceProps;

@@ -190,8 +190,8 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
     expect(await deleteTestOrder(db, MERCHANT, realOrderId, null)).toBe(false);
     expect(await deleteTestOrder(db, otherMerchant, testOrderId, null)).toBe(false);
     expect(await deleteTestOrder(db, MERCHANT, testOrderId, [otherStore])).toBe(false);
-    const printer = await db.insertInto("printers").values({ store_id: STORE, name: "DAPUR UJI", role: "kitchen", connection: "lan", address: "192.168.1.61" }).returning("id").executeTakeFirstOrThrow();
-    await db.insertInto("print_jobs").values({ store_id: STORE, printer_id: printer.id, order_id: testOrderId, type: "kitchen_ticket" }).execute();
+    const station = await db.insertInto("print_stations").values({ merchant_id: MERCHANT, store_id: STORE, name: "DAPUR UJI" }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("print_jobs").values({ store_id: STORE, station_id: station.id, order_id: testOrderId, type: "kitchen_ticket" }).execute();
     expect(await deleteTestOrder(db, MERCHANT, testOrderId, [STORE])).toBe(true);
     expect(await db.selectFrom("orders").select("id").where("id", "=", testOrderId).executeTakeFirst()).toBeUndefined();
     expect(await db.selectFrom("print_jobs").select("id").where("order_id", "=", testOrderId).executeTakeFirst()).toBeUndefined();
