@@ -1,5 +1,6 @@
+import { defaultSelections, groupKey, setOptionQty, toggleOption, type Selections } from "@/lib/ordering/customization";
 import { deepestLevel } from "@/lib/ordering/customization-v2";
-import type { MenuItem, SelectedModifierOption } from "@/types/ordering";
+import type { MenuItem, ModifierGroup, SelectedModifierOption } from "@/types/ordering";
 
 /** Kak Servi's chat shows choices up to this level; a dish with deeper groups is chosen on the menu (ROB-03b). */
 export const KAK_SERVI_MAX_LEVELS = 3;
@@ -45,4 +46,34 @@ export function choicesKey(selected: readonly SelectedModifierOption[]): string 
     .map((option) => `${option.parentOptionIds?.join("/") ?? ""}>${option.modifierGroupId}:${option.modifierOptionId}x${option.quantity ?? 1}`)
     .sort()
     .join("|");
+}
+
+/** What the sheet opens with when the guest wrote it in the chat (#1106): the quantity and the options named, as ids of the menu. */
+export interface SheetStart {
+  quantity: number;
+  options: { optionId: string; qty: number }[];
+}
+
+/**
+ * The picks a Kak Servi sheet opens with: the store's "Langsung terpilih" options, then the options the guest named on top (a named
+ * option replaces the default of a one-pick group). An id the page's menu does not have, or a group already full, is left for the guest to pick.
+ */
+export function startSelections(groups: readonly ModifierGroup[], options: SheetStart["options"]): Selections {
+  let selections = defaultSelections(groups);
+  const wanted = new Map(options.map((option) => [option.optionId, option.qty]));
+  const visit = (level: readonly ModifierGroup[], path: readonly string[]) => {
+    for (const group of level) {
+      for (const option of group.modifierOptions) {
+        const qty = wanted.get(option.id);
+        if (qty === undefined) continue;
+        const key = groupKey(path, group.id);
+        if (!(selections[key] ?? []).includes(option.id)) selections = toggleOption(selections, path, group, option.id);
+        if (!(selections[key] ?? []).includes(option.id)) continue;
+        if (qty > 1) selections = setOptionQty(selections, path, group, option.id, qty);
+        if (option.modifierGroups?.length) visit(option.modifierGroups, [...path, option.id]);
+      }
+    }
+  };
+  visit(groups, []);
+  return selections;
 }

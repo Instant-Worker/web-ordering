@@ -69,7 +69,7 @@ async function aiAllowed(db: Kysely<DB>, merchantId: string): Promise<boolean> {
  * Turns a reading into cart actions, checked against the menu now:
  * - a dish that is sold out, off this branch's menu or sold only at the till goes to `unavailable` by its menu name;
  * - a dish with any choice group, or a line where the guest named a size or variant, is `choose`: the customization
- *   sheet opens and nothing is picked for the guest;
+ *   sheet opens with the quantity and the options the guest wrote (a required choice they did not write stays theirs to pick);
  * - a quantity above the per-dish limit is `overLimit`, never trimmed;
  * - a `remove` reading becomes `remove` actions by menu name; the browser holds the cart, so it finds the line (and asks when there is none or several);
  * - `add` mode ("tambah") adds, `replace` mode sets the quantity of the dishes named (the cart stays the whole order,
@@ -91,7 +91,8 @@ export function actionsFrom(reading: Interpretation, catalog: Catalog, channel: 
   }
   const kind = reading.mode === "add" ? "add" : "set";
   const quantities = new Map<string, number>();
-  const choose = new Set<string>();
+  // One sheet per dish and set of choices: "2 kopi large, 1 kopi large" is one sheet of 3, "2 kopi large, 1 kopi" two.
+  const choose = new Map<string, { dishId: string; qty: number; options: { optionId: string; qty: number }[] }>();
   const unavailable: string[] = [];
   const overLimit: { name: string; max: number }[] = [];
   for (const line of reading.lines) {
@@ -101,14 +102,20 @@ export function actionsFrom(reading: Interpretation, catalog: Catalog, channel: 
       continue;
     }
     if ((catalog.groupsByDish.get(dish.id) ?? []).length > 0 || line.options.length > 0) {
-      choose.add(dish.id);
+      const options = line.options.map((option) => ({ optionId: option.optionId, qty: option.qty })).sort((x, y) => x.optionId.localeCompare(y.optionId));
+      const key = `${dish.id}:${options.map((option) => `${option.optionId}x${option.qty}`).join(",")}`;
+      choose.set(key, { dishId: dish.id, options, qty: (choose.get(key)?.qty ?? 0) + line.qty });
       continue;
     }
     // The same dish named twice is one quantity, so "2 kopi dan 1 kopi" is 3 and never silently the last.
     quantities.set(dish.id, (quantities.get(dish.id) ?? 0) + line.qty);
   }
   const actions: KakServiAction[] = [];
-  for (const dishId of choose) actions.push({ type: "choose", dishId, name: catalog.dishes.get(dishId)!.name });
+  for (const { dishId, qty, options } of choose.values()) {
+    const name = catalog.dishes.get(dishId)!.name;
+    if (qty > GUEST_MAX_QTY) overLimit.push({ name, max: GUEST_MAX_QTY });
+    else actions.push({ type: "choose", dishId, name, qty, options });
+  }
   for (const [dishId, qty] of quantities) {
     const dish = catalog.dishes.get(dishId)!;
     if (qty > GUEST_MAX_QTY) overLimit.push({ name: dish.name, max: GUEST_MAX_QTY });

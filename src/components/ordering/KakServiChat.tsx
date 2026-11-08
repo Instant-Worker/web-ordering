@@ -8,7 +8,7 @@ import { sendTableRequest } from "@/lib/ordering/table-service";
 import { answerHeadcount, askOffer, declinesMore, offerLines, settleArm, shownKey, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferAction, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
 import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
 import { askKakServi, type KakServiAnswer, type KakServiReply } from "@/lib/ordering/kak-servi-chat";
-import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
+import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice, type SheetStart } from "@/lib/ordering/kak-servi-dish";
 import { deepestLevel } from "@/lib/ordering/customization-v2";
 import { motionDuration, motionV2, prefersReducedMotion, replyReveal } from "@/lib/motion";
 import { DEFAULT_AVATAR, type KakServiPersona } from "@/lib/ordering/kak-servi-persona";
@@ -29,7 +29,7 @@ const avatarOf = (persona: KakServiPersona) => persona.avatarUrl ?? DEFAULT_AVAT
 type Added = { item: MenuItem; key: string };
 /** A card in the chat. `dish` is absent for the threshold nudge and the headcount question; `action` is set for the ways that change a cart line or ask (ROB-05c to 05e). */
 type Offer = { offerId: string; way: ChatOfferWay; priceRupiah: number; dish?: MenuItem; action?: OfferAction };
-type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added; offer?: Offer; tone?: "ok" | "error"; reveal?: boolean; fade?: boolean };
+type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; starts?: (SheetStart | undefined)[]; added?: Added; offer?: Offer; tone?: "ok" | "error"; reveal?: boolean; fade?: boolean };
 
 /** px from the end of the chat within which the guest still counts as following the newest text. */
 const FOLLOW_SLACK_PX = 24;
@@ -110,6 +110,8 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   const [offline, setOffline] = useState(false);
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   const [editLine, setEditLine] = useState<CartLine | undefined>(undefined);
+  // What the guest wrote for the dish whose sheet is open (#1106): its quantity and options.
+  const [start, setStart] = useState<SheetStart | undefined>(undefined);
   // Set when the open sheet put something in the cart, so closing it afterwards is not counted as giving up.
   const addedRef = useRef(false);
   // The chat row whose "Ubah" opened the sheet; saving replaces that row, so a cart line has one row to change.
@@ -209,10 +211,11 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   }
   const revealing = (message: Message) => Boolean(message.reveal) && !doneIds.includes(message.id);
 
-  function openSheet(item: MenuItem, line?: CartLine, rowId: number | null = null) {
+  function openSheet(item: MenuItem, line?: CartLine, rowId: number | null = null, written?: SheetStart) {
     addedRef.current = false;
     editingRowRef.current = rowId;
     setEditLine(line);
+    setStart(written);
     setActiveItem(item);
     track("order.kak_servi_sheet", { dish_id: item.id, action: "opened", levels: deepestLevel(item.modifierGroups) });
   }
@@ -221,6 +224,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     if (activeItem && !addedRef.current && !editLine) track("order.kak_servi_sheet", { dish_id: activeItem.id, action: "closed", levels: deepestLevel(activeItem.modifierGroups) });
     setActiveItem(null);
     setEditLine(undefined);
+    setStart(undefined);
   }
 
   function added(item: MenuItem, selected: SelectedModifierOption[], unitPriceRupiah: number, quantityAdded: number) {
@@ -404,9 +408,9 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   // The model's answer applied to the one cart. The server named each dish and price from the database menu; a dish the
   // page's menu no longer shows at that price is not added (the page is older than the menu), and a dish with choices
   // becomes a card that opens the customization sheet, so nothing is picked for the guest.
-  function apply(answer: Extract<KakServiAnswer, { kind: "reply" }>): { done: string[]; pick: MenuItem[]; stale: boolean; notInCart: string[]; several: string[] } {
+  function apply(answer: Extract<KakServiAnswer, { kind: "reply" }>): { done: string[]; pick: { item: MenuItem; start: SheetStart }[]; stale: boolean; notInCart: string[]; several: string[] } {
     const done: string[] = [];
-    const pick: MenuItem[] = [];
+    const pick: { item: MenuItem; start: SheetStart }[] = [];
     const notInCart: string[] = [];
     const several: string[] = [];
     let stale = false;
@@ -424,7 +428,8 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       }
       const item = menu.menuItems.find((candidate) => candidate.id === action.dishId);
       if (!item?.available) { stale = true; continue; }
-      if (action.type === "choose" || item.modifierGroups.length > 0) { pick.push(item); continue; }
+      if (action.type === "choose") { pick.push({ item, start: { quantity: action.qty, options: action.options } }); continue; }
+      if (item.modifierGroups.length > 0) { pick.push({ item, start: { quantity: action.qty, options: [] } }); continue; }
       if (action.unitPriceRupiah !== item.priceRupiah) { stale = true; continue; }
       const now = cartRef.current;
       const plain = action.type === "set" ? findPlainLine(now.lines, item.id) : undefined;
@@ -458,7 +463,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     };
     const parts = [
       ...applied.done,
-      applied.pick.length ? text.replyChoose(applied.pick.map((item) => item.name).join(", ")) : "",
+      applied.pick.length ? text.replyChoose([...new Set(applied.pick.map(({ item }) => item.name))].join(", ")) : "",
       applied.notInCart.length ? text.replyNotInCart(applied.notInCart.join(", ")) : "",
       applied.several.length ? text.replySeveralInCart(applied.several.join(", ")) : "",
       answer.unavailable.length ? text.replyUnavailable(answer.unavailable.join(", ")) : "",
@@ -489,7 +494,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       setMessages((current) => [
         ...current,
         { id: current.length, from: "guest", text: typed },
-        { id: current.length + 1, from: "kak", text: answerText(result, applied), dishes: applied.pick, reveal: !prefersReducedMotion(), fade: prefersReducedMotion() },
+        { id: current.length + 1, from: "kak", text: answerText(result, applied), dishes: applied.pick.map(({ item }) => item), starts: applied.pick.map(({ start: written }) => written), reveal: !prefersReducedMotion(), fade: prefersReducedMotion() },
       ]);
       return;
     }
@@ -554,7 +559,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
                 <p>{message.text}</p>
               )}
               {revealing(message) ? null : message.dishes?.map((dish, index) => (
-                <DishCard key={dish.id} index={index} dish={dish} onCustomize={(item) => openSheet(item)} onAdded={(item) => setAskFor({ item })} onOpenInMenu={onOpenInMenu} />
+                <DishCard key={`${dish.id}:${index}`} index={index} dish={dish} onCustomize={(item) => openSheet(item, undefined, null, message.starts?.[index])} onAdded={(item) => setAskFor({ item })} onOpenInMenu={onOpenInMenu} />
               ))}
               {message.offer && !revealing(message) ? (
                 <OfferCard
@@ -624,6 +629,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
           item={activeItem}
           editLine={editLine}
           markStoreDefaults
+          start={start}
           onAdded={({ selected, unitPriceRupiah, quantity: quantityAdded }) => added(activeItem, selected, unitPriceRupiah, quantityAdded)}
           onClose={closeSheet}
         />
