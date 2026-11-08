@@ -11,7 +11,7 @@
 | KSR-01 | UI adaptif V2 dan T2, nama Servana Kasir, warna brand | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-02 | Station cetak di Studio, penugasan per kategori, pratinjau routing | Direncanakan | Belum (migrasi, butuh kartu owner) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-03 | Pemasangan lokal, cetak per perangkat, multi printer | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
-| KSR-04 | Alarm tiket terlambat, Cetak semua yang terlambat, detak perangkat | Server di PR (KSR-04 server, migrasi 0166); UI belum | Server: detak, status printer, tiket terlambat, klaim manual. UI belum | Server: `tests/counter-heartbeat.test.ts` (25 tes, matriks izin) | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-04 | Alarm tiket terlambat, Cetak semua yang terlambat, detak perangkat | Server di PR #1148 (migrasi 0166); UI belum | Server: detak, status printer, tiket terlambat, klaim manual. UI belum | Server: `tests/counter-heartbeat.test.ts` (25 tes, matriks izin) | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-05 | Suara pesanan baru khas Servana dan suara terlambat | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-06 | Stok masuk dan keluar di Kasir | Direncanakan | Belum (API siap) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-07 | Buka tutup toko dan saklar channel | Direncanakan | Belum (endpoint baru) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
