@@ -1,8 +1,7 @@
-# Edit menu massal (draf)
+# Edit menu massal
 
-Draf untuk fitur ORD2-09 (#1098). Halaman Studio belum ada di `main` (lapisan server sudah, layarnya belum),
-jadi langkah di bawah belum bisa dijalankan. Tulis ulang dari layar sebenarnya sebelum masuk manual; nama tombol
-mengikuti papan «ROB U1» dan bisa berubah. Kata-kata di layar ada di `src/lib/menu/bulk-help.ts`.
+Panduan untuk halaman **Edit massal** di Servana Studio (ORD2-09, #1098). Tombolnya ada di halaman Menu. Kata-kata di layar
+ada di `src/lib/menu/bulk-help.ts`.
 
 ## Untuk apa
 
@@ -27,18 +26,18 @@ cabangnya sendiri.
 
 ## Langkah: naikkan harga 10 persen untuk beberapa menu
 
-1. Buka menu di Studio dan pilih mode **Tabel**.
+1. Di halaman Menu, tekan **Edit massal**. Di komputer pilih tampilan **Tabel**, di ponsel **Kartu**.
 2. Centang menu yang mau diubah.
-3. Tekan **Ubah harga**, pilih **Naik**, isi **10 %**, dan pilih pembulatan bila perlu. Layar menampilkan contoh hasil.
+3. Tekan **Ubah harga**, pilih **Naik**, isi **10 %**, dan pilih pembulatan bila perlu. Layar menampilkan contoh hasil, dan harga baru muncul di tabel dengan bingkai kuning dan tulisan «tadinya».
 4. Tekan **Tinjau perubahan**. Setiap perubahan tampil dengan nilai «tadinya». Belum ada yang tersimpan.
-5. Tekan **Terapkan**. Anda bisa membatalkan dari Riwayat.
+5. Tekan **Terapkan N item**. Anda bisa membatalkan dari **Riwayat dan saran** di bawah tabel (**Batalkan**).
 
 ## Langkah: tempel dari spreadsheet
 
-1. Di Studio, salin tabel menu (kolom id ikut). Tempel ke Sheets atau Excel.
+1. Di halaman Edit massal, tekan **Tempel dari spreadsheet**, lalu **Salin tabel untuk spreadsheet** (kolom id ikut). Tempel ke Sheets atau Excel.
 2. Ubah selnya. Sel yang dikosongkan tidak mengubah apa-apa. Tulis `-` untuk menghapus nama English atau kode
    kasir, atau supaya harga cabang ikut harga dasar lagi.
-3. Salin kembali dan tempel di **Tempel dari spreadsheet**. Periksa pemetaan kolom.
+3. Salin kembali dan tempel di kotak yang tersedia, lalu tekan **Baca tempelan**. Periksa **Cocokkan kolom**; salah baca bisa diganti per kolom.
 4. Lihat status tiap baris: **Siap**, **Perlu dicek**, **Salah**, **Dilewati**. Baris Salah tidak ikut disimpan.
 5. Tekan **Tinjau perubahan**, lalu **Terapkan**.
 
@@ -55,8 +54,14 @@ Batas sekali tempel: 500 baris, 3.000 perubahan, 40 kolom, 256 KB. Bila lebih, p
 - «Kode kasir … sudah dipakai item lain»: ganti kodenya.
 - Tidak ada koneksi: tombol simpan nonaktif dan perubahan tetap di layar sampai koneksi kembali.
 
+## Perubahan yang belum disimpan
+
+Sel yang diubah berbingkai kuning. **Buang semua** membuang semuanya setelah konfirmasi. Menutup halaman dengan perubahan
+yang belum disimpan memunculkan peringatan. Pembaca layar mengumumkan tiap perubahan. Di dalam tabel, panah dan Tab
+berpindah sel, Enter turun satu baris, dan Esc mengembalikan sel ke nilai tersimpan.
+
 ## Saran AI
 
 Saran dari AI muncul sebagai draf berlabel «saran AI», berlaku 7 hari. Isinya hanya habis atau tersedia dan
-kategori; AI tidak pernah mengubah harga atau nama dan tidak menghapus. Hanya orang yang menekan **Terapkan**
-yang menyimpannya.
+kategori; AI tidak pernah mengubah harga atau nama dan tidak menghapus. Buka lewat **Buka dan tinjau** di **Riwayat dan saran**; hanya orang yang menekan **Terapkan** yang menyimpannya.
+Saran yang tidak diperlukan bisa dibuang dengan **Buang saran**.

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarClock, ImageUp, Plus, Tags } from "lucide-react";
+import { CalendarClock, ImageUp, Plus, Table2, Tags } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { WITHOUT_RECIPE_FILTER, foodCostBadge, foodCostBasisNote, itemsWithoutRecipe, menuFilterHref, withoutRecipeLabel, withoutRecipeOnly, type SellingPrice } from "@/lib/costing/badge";
 import { formatIdr } from "@/lib/ordering/cart";
@@ -211,6 +211,9 @@ export default async function MenuPage({
           className="admin-button admin-button-quiet"
         >
           <Tags size={16} aria-hidden="true" /> Label item
+        </Link>
+        <Link href={`/admin/m/${slug}/menu/table`} className="admin-button admin-button-quiet">
+          <Table2 size={16} aria-hidden="true" /> Edit massal
         </Link>
         {canWrite && (
           <Link

@@ -485,13 +485,13 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1098, 8 Nov 2026 |
-| Progres kode | Sebagian | Unit 2 merged (#1125: migrasi 0160 `menu_bulk_batches`, jenis operasi, `parseBulkOps`, izin per kolom, batas ukuran). Unit 4 (`previewBulk` tanpa tulis, `applyBulk` per baris dengan savepoint, `updateDishIn`; tanpa UI) di PR #1138. Unit 3 (`listMenuTable`, `parsePaste`, aturan harga dan pembuat operasi bilah massal, teks bantuan, draf manual) siap di cabang, PR dibuka setelah #1138 merge. Unit 5 dan 6 menyusul satu per satu. Issue #1098. Rencana ada; bagian server jalan paralel dengan desain. Menu sudah punya impor CSV (hanya insert); mode tabel Fase 0 belum ada, hanya desainnya (koreksi dari rencana #1104). |
-| Unit test | Sebagian | `tests/menu-bulk-ops.test.ts`, `tests/menu-bulk-migration.test.ts` (unit 2) |
+| Progres kode | Selesai di PR (menunggu tinjau) | Unit 2 merged (#1125), unit 4 merged (#1138). Satu PR besar atas percepatan owner (8 Nov 2026) memuat unit 3 (`listMenuTable`, `parsePaste`, aturan harga), unit 5 (undo, riwayat, saran AI), unit 6 (server action, telemetri) dan layar Studio «Edit massal» (tabel, kartu HP, tinjau, tempel, riwayat). Issue #1098. |
+| Unit test | Selesai | `tests/menu-bulk-*.test.ts` (ops, migration, apply, table, paste, price-rule, help, undo, actions, ai-guard, edits); suite database nyata lulus |
 | Automation / E2E | Belum | - |
-| QA manual | Belum | - |
+| QA manual | Belum | Sasaran ukur: pemilik menaikkan 10 harga menu 10 % dalam 3 menit tanpa bantuan |
 | Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 9 frame «ROB U1 edit massal» (6 desktop, 3 HP), melanjutkan «Alur inti» 3.4. Tautan lihat tidak ditulis di repo (token), lihat `servana-design/fase-berikutnya/README.md` |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Sebagian | ROADMAP bagian 7; rencana lapisan data `docs/plans/2026-11-08-1098-edit-menu-massal.md` (issue #1098) |
+| Dokumen | Selesai | ROADMAP bagian 7; rencana `docs/plans/2026-11-08-1098-edit-menu-massal.md`; manual `docs/manual/ordering/edit-menu-massal.md` (issue #1098) |
 
 **Keputusan dan aturan produk**
 

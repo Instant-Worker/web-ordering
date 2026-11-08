@@ -138,7 +138,7 @@ Diambil dari `docs/ROADMAP.md` fase 2 dan 3 ("belum mulai"); tidak ada halamanny
 - Kiosk self-order.
 - Layar dapur (KDS) dengan timer.
 - Template tema per jenis usaha: baru draf di `docs/manual/ordering/template-tema.md`, ditulis ulang saat UI terbit.
-- Edit menu massal: baru draf di `docs/manual/ordering/edit-menu-massal.md`, ditulis ulang saat UI terbit.
+- Edit menu massal (ubah harga, habis, kategori, tempel dari spreadsheet, batalkan): `docs/manual/ordering/edit-menu-massal.md`.
 
 ## Jumlah
 
