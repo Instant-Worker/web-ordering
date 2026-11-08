@@ -1,7 +1,8 @@
-import { channelLabel, orderStatusLabel, paymentStatusLabel, REFUND_RULE, SALES_RULE, SOURCE_LABELS } from "@/lib/reports/labels";
+import { channelLabel, chargeBaseLabel, orderStatusLabel, paymentStatusLabel, PB1_NOTICE, PB1_NOTICE_TITLE, PB1_RULE, REFUND_RULE, SALES_RULE, SOURCE_LABELS } from "@/lib/reports/labels";
 import { csvLine } from "./csv";
 import type { ReportFilter } from "./filters";
 import type { OrderRow } from "./orders";
+import type { Pb1Report } from "./pb1";
 import type { SalesReport } from "./sales";
 
 /** The rows of Studio's CSV downloads. Amounts stay integer rupiah; dates are store business dates. */
@@ -87,4 +88,20 @@ export function* salesCsvLines(report: SalesReport, filter: ReportFilter, storeN
     const hour = String(h.hour).padStart(2, "0");
     yield csvLine(["Per jam", `${hour}:00-${hour}:59`, h.orders, null, h.net]);
   }
+}
+
+/**
+ * The PB1 report for a tax consultant (#1100): the notice first, then one row per store, rule and
+ * rate, and a total row. Amounts are integer rupiah; rates are plain text so the sheet keeps "7.5".
+ */
+export function* pb1CsvLines(report: Pb1Report, filter: ReportFilter, storeName: string): Generator<string> {
+  yield csvLine([`${PB1_NOTICE_TITLE}. ${PB1_NOTICE}`]);
+  yield csvLine([PB1_RULE]);
+  yield csvLine([`Periode ${filter.from} s/d ${filter.to}. Toko: ${storeName}. Cara pesan: ${filter.channel ? channelLabel(filter.channel) : "Semua"}.`]);
+  yield csvLine([]);
+  yield csvLine(["Toko", "Aturan pajak", "Kode", "Tarif (%)", "Dasar hitung", "Cara hitung", "Pesanan (per aturan)", "Dasar pajak (Rp)", "Pajak (Rp)"]);
+  for (const l of report.lines) {
+    yield csvLine([l.storeName, l.name, l.code, l.rate, chargeBaseLabel(l.base), l.isInclusive ? "Sudah termasuk di harga" : "Ditambahkan ke total", l.orders, l.baseAmount, l.taxAmount]);
+  }
+  yield csvLine(["Jumlah", null, null, null, null, null, report.taxedOrders, report.baseAmount, report.taxAmount]);
 }

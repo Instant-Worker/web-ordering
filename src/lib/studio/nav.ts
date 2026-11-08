@@ -124,6 +124,7 @@ export function studioNavGroups(
       icon: "money",
       entries: [
         { href: `${base}/sales`, label: "Laporan", icon: "reports", when: reports },
+        { href: `${base}/pb1`, label: "Laporan PB1", icon: "reports", when: reports },
         { href: `${base}/reconciliation`, label: "Rekonsiliasi", icon: "reconcile", when: can("recon.read") },
         { href: `${base}/profit`, label: "Laba rugi", icon: "profit", when: reports },
         { href: `${base}/costs`, label: "Biaya operasional", icon: "costs", when: reports && can("expense.manage") },
