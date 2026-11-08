@@ -10,7 +10,7 @@ import { loadActor, lockKey, requirePermission, type CounterActor, type CounterD
 import { requireShift, type CounterContext } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
 import { balance, checkMethodRange, paymentResult, settle } from "./payments";
-import { printDocument, receiptPrinterProblem } from "./printing";
+import { printDocument, receiptStationProblem } from "./printing";
 import { recountClosedShift } from "./shifts";
 
 /*
@@ -150,7 +150,7 @@ async function receiptOutcome(
   if (target.kind === "order" && cleared.channel === "takeaway" && !(await loadPrintSettings(ctx.db, ctx.device.merchantId, ctx.device.storeId)).takeawayReceipt) {
     return { printError: null, printSkipped: "takeaway_receipt_off" };
   }
-  const problem = await receiptPrinterProblem(ctx);
+  const problem = await receiptStationProblem(ctx);
   if (problem) return { printError: problem };
   // Measured from settlement (the payment's own stamp), so polling again does not extend it.
   // The deadline goes with the answer, so the counter asks again just after it and the window lives only here.
@@ -161,7 +161,7 @@ async function receiptOutcome(
 
 /**
  * Queues the receipt of a QRIS that cleared its bill, on the device that made the code, after the
- * payment is committed: the money is never undone by the paper. No printer is told to the counter by
+ * payment is committed: the money is never undone by the paper. A store with no Kasir station is told to the counter by
  * `receiptOutcome`; anything else is reported, and the cashier can print from Pesanan.
  */
 async function printClearedBill(db: Kysely<DB>, payment: { id: string; device_id: string | null; received_by: string | null }, target: Target, now: Date) {

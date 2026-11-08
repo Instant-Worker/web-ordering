@@ -75,7 +75,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | shift anomaly | shift perlu dilihat | A closed cashier shift whose voids after printing, manual discounts or cash difference stand out from the store's and the cashier's last 28 days (ADR-053). Never an accusation. | `shift_anomalies` | fraud, kecurangan |
 | daily close | tutup hari | The locked end-of-day report for one store and business date. Closing again writes a new version. | `daily_closings` | Z-report, EOD |
 | offline sync | sinkron offline | Counter replaying rows it wrote without a connection, using ids it generated itself. | `device_sync_runs` | |
-| pairing code | kode pasang | One-time code that links a new Counter device to a store and gives it a device token. | `ordering_devices.pairing_code` | activation key |
+| pairing code | kode pasang | One-time code that links a new kitchen display screen (KDS) to a store and gives it a screen token. Counter devices no longer use one (ADR-110). | `ordering_devices.pairing_code` | activation key |
 | counter session | sesi kasir | A cashier signed in on one Counter device, with email and password, for up to 18 hours. | `counter_sessions` | login token |
 | counter command | perintah kasir | One write from Counter with a device-generated id; repeating it returns the first answer. | `counter_commands` | request, transaction |
 | WhatsApp order | pesanan WhatsApp | An order placed from a WhatsApp conversation through the guest order path: `orders.source = 'whatsapp'`, `channel` still `dine_in` or `takeaway`. Paid at the counter first. | `orders` | whatsapp channel |

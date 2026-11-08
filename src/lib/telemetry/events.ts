@@ -176,8 +176,7 @@ export const STUDIO_ACTIONS = [
   // order forms and order modes (ADR-038)
   "form_template_saved", "form_template_deleted", "order_mode_saved", "order_mode_deleted",
   // devices and printers
-  "device_added", "device_repaired", "device_enabled_changed", "device_channels_saved",
-  "printer_saved", "printer_removed", "printer_routes_saved",
+  "device_enabled_changed", "device_channels_saved",
   "queue_screen_created", "queue_screen_rotated", "queue_screen_revoked",
   // charges and payments
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
@@ -259,8 +258,7 @@ export const COUNTER_COMMAND_EVENTS = {
   "print.record": "counter.offline_print_recorded",
   "store.update": "counter.store_updated",
   "dish.availability": "counter.dish_availability_changed",
-  "printer.save": "counter.printer_saved",
-  "printer.routes": "counter.printer_routes_saved",
+  "device.stations": "counter.device_stations_saved",
   "day.close": "counter.day_closed",
 } as const;
 export type CounterCommandType = keyof typeof COUNTER_COMMAND_EVENTS;
@@ -277,8 +275,6 @@ export type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "pri
 
 type CounterEvents = CounterCommandEvents & {
   "counter.command_rejected": CounterCommandProps & { error_code: string };
-  "counter.device_paired": CounterDeviceProps & { app_version: string | null };
-  "counter.pairing_failed": { error_code: string };
   "counter.cashier_signed_in": CounterDeviceProps & { role: string };
   "counter.cashier_sign_in_failed": { error_code: string };
   "counter.cashier_signed_out": CounterDeviceProps;

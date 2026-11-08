@@ -10,7 +10,7 @@ import type { DB } from "@/server/db/types";
 
 vi.mock("server-only", () => ({}));
 
-const { registerCounterDevice } = await import("@/server/counter/auth");
+const { registerCounterDevice } = await import("./counter-device");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { WA_CODE_REFUSAL } = await import("@/server/counter/member");
 const { hashPassword } = await import("@/server/auth/password");
@@ -143,7 +143,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     await db.insertInto("memberships").values({ user_id: sari.id, merchant_id: MERCHANT, role_id: cashierRole.id, status: "active" }).execute();
 
     const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, START);
-    deviceToken = (await call("POST", "devices/pair", { pairingCode: registered.pairingCode })).deviceToken;
+    deviceToken = registered.deviceToken;
     as = "sari";
     sessions.sari = (await call("POST", "auth/login", { email: "sari@pelanggan.test", password: PASSWORD })).sessionToken;
     as = "owner";

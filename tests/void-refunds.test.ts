@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 import { hashPassword } from "@/server/auth/password";
-import { registerCounterDevice } from "@/server/counter/auth";
+import { registerCounterDevice } from "./counter-device";
 import { handleCounterRequest } from "@/server/counter/http";
 import { REFUND_OFFLINE_MESSAGE, REFUND_PIN_MESSAGE, attributeRefunds, splitByWeight } from "@/server/counter/refunds";
 import { migrate } from "@/server/db/migrations";
@@ -172,13 +172,7 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.budi }, PIN, PIN);
 
     const device = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, later(-300));
-    const pair = await handleCounterRequest(
-      db,
-      new Request("http://counter.test/api/counter/v1/devices/pair", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairingCode: device.pairingCode }) }),
-      ["devices", "pair"],
-      { now: later(-240) },
-    );
-    deviceToken = (await pair.json()).data.deviceToken;
+    deviceToken = device.deviceToken;
     const login = async (email: string) => {
       const response = await handleCounterRequest(
         db,
@@ -527,14 +521,9 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     expect(viewB).toMatchObject({ keptTotal: Number(bill.grand_total), owedTotal: Number(bill.grand_total), paidTotal: 0 });
     expect(viewB.payments[0].orderId).toBeNull();
     // A receipt for one order of the bill lists only that order's own money, not the bill's (review of #236).
-    const printer = await db.insertInto("printers").values({ store_id: STORE, name: "Struk uji", role: "receipt", connection: "lan" }).returning("id").executeTakeFirstOrThrow();
-    try {
-      const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: b.id, printerId: printer.id, reprint: true } }));
-      expect(receipt.document).toMatchObject({ kind: "receipt", grandTotal: b.order.grandTotal, payments: [] });
-    } finally {
-      await db.deleteFrom("print_jobs").where("printer_id", "=", printer.id).execute();
-      await db.deleteFrom("printers").where("id", "=", printer.id).execute();
-    }
+    const receipt = data(await call("POST", "print-jobs", { body: { kind: "receipt", orderId: b.id, reprint: true } }));
+    expect(receipt.document).toMatchObject({ kind: "receipt", grandTotal: b.order.grandTotal, payments: [] });
+    await db.deleteFrom("print_jobs").where("id", "=", receipt.id).execute();
 
     const approval = data(await approve({ action: "void", orderId: a.id, lines: [{ itemId: a.croissant, qty: 1 }] }));
     const done = data(

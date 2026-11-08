@@ -18,7 +18,7 @@ const { getStoreBrand, brandForDevice } = await import("@/server/brand/read");
 const { loadOrderPage, readTheme } = await import("@/server/order/menu");
 const { buildSnapshot } = await import("@/server/counter/snapshot");
 const { printDocument } = await import("@/server/counter/printing");
-const { registerCounterDevice } = await import("@/server/counter/auth");
+const { registerCounterDevice } = await import("./counter-device");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
 const { listGuestStores } = await import("@/server/order/stores");
@@ -202,9 +202,6 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
       await db.insertInto("stores").values({ merchant_id: NOSTRO, code: "BTR", name: "Nostro Cafe Bintaro" }).returning("id").executeTakeFirstOrThrow()
     ).id;
     await db.insertInto("store_channels").values({ store_id: bintaro, channel: "takeaway", payment_timing: "pay_per_order" }).execute();
-    for (const store of [TEBET, bintaro]) {
-      await db.insertInto("printers").values({ store_id: store, name: "STRUK", role: "receipt", connection: "lan", address: "192.168.1.60" }).execute();
-    }
     await db.insertInto("dining_tables").values({ store_id: bintaro, code: "1", area: "Teras", qr_token: "btr-table-1" }).execute();
 
     other = (await db.insertInto("merchants").values({ name: "Kopi Lain", slug: "kopi-lain", status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
@@ -224,7 +221,7 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
     ).id;
     const registered = await registerCounterDevice(db, { merchantId: NOSTRO, storeId: TEBET, code: "POS-01", name: "Kasir depan" }, NOON);
     deviceId = registered.deviceId;
-    deviceToken = (await counter("devices/pair", { pairingCode: registered.pairingCode })).deviceToken;
+    deviceToken = registered.deviceToken;
     session = (await counter("auth/login", { email: "budi@nostro.test", password: PASSWORD })).sessionToken;
 
     // A manager limited to Bintaro.

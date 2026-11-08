@@ -1219,6 +1219,9 @@ async function stockShortNames(db: Kysely<DB>, storeId: string, orderId: string)
   return rows.filter((row) => Number(row.on_hand) < Number(row.needed)).map((row) => row.name);
 }
 
+/** Some item of the order went on the "TANPA STATION" slip (ADR-110): the card carries a small mark. */
+const noStationSql = sql<boolean>`EXISTS (SELECT 1 FROM print_jobs pj WHERE pj.order_id = o.id AND pj.is_unassigned AND pj.type = 'kitchen_ticket')`.as("no_station");
+
 export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string, now: Date = new Date()) {
   const order = await db
     .selectFrom("orders as o")
@@ -1240,6 +1243,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       "o.status",
       "o.payment_status",
       "o.is_test",
+      noStationSql,
       "o.table_id",
       "t.code as table_code",
       "o.table_session_id",
@@ -1364,6 +1368,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     source: order.source,
     /** Made through Kak Servi's chat (ROB-10); an addition to the contract, so an older Counter ignores it. */
     viaKakServi: order.via_robot,
+    noStation: order.no_station,
     status: order.status,
     paymentStatus: order.payment_status,
     table: order.table_id ? { id: order.table_id, code: order.table_code } : null,
@@ -1490,6 +1495,7 @@ export async function listOrders(
       "o.scheduled_at",
       "o.is_test",
       sql<string>`o.business_date::text`.as("business_date"),
+      noStationSql,
     ])
     .where("o.store_id", "=", ctx.device.storeId)
     .where("o.merchant_id", "=", ctx.device.merchantId)
@@ -1539,6 +1545,7 @@ function orderRow(row: {
   scheduled_at: Date | null;
   is_test: boolean;
   business_date: string;
+  no_station: boolean;
 }, today: string) {
   return {
     id: row.id,
@@ -1548,6 +1555,7 @@ function orderRow(row: {
     channel: row.channel,
     source: row.source,
     viaKakServi: row.via_robot,
+    noStation: row.no_station,
     status: row.status,
     paymentStatus: row.payment_status,
     tableCode: row.table_code,

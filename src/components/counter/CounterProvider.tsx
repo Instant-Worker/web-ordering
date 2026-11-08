@@ -64,7 +64,7 @@ interface CounterState {
   signOut(): Promise<void>;
   refresh(): Promise<void>;
   syncPrints(): Promise<void>;
-  resolvePrint(job: SpoolerJob, outcome: "printed" | "reprint" | "cancel" | "move", printerId?: string): Promise<void>;
+  resolvePrint(job: SpoolerJob, outcome: "printed" | "reprint" | "cancel"): Promise<void>;
   retryPrint(job: SpoolerJob): Promise<void>;
   /** Prints a ticket held because auto print is off. */
   printNow(job: SpoolerJob): Promise<void>;
@@ -242,7 +242,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     else if (previewEnabled) {
       bridge = createPreviewBridge(
         (ticket) => setPreviewTickets((list) => [ticket, ...list].slice(0, 20)),
-        (request) => snapshotRef.current?.printers.find((p) => p.address === request.address && p.driver === request.driver)?.name ?? "Printer",
+        () => "Printer",
       );
     }
     const spooler = new PrintSpooler({
@@ -546,10 +546,10 @@ export function CounterProvider({ children }: { children: ReactNode }) {
       forgetStaff();
       setPhase("signin");
     },
-    async resolvePrint(job, outcome, printerId) {
+    async resolvePrint(job, outcome) {
       const spooler = spoolerRef.current;
-      if (spooler) await spooler.resolve(job, outcome, printerId);
-      else await client.send("POST", `print-jobs/${job.id}/resolve`, { outcome, printerId });
+      if (spooler) await spooler.resolve(job, outcome);
+      else await client.send("POST", `print-jobs/${job.id}/resolve`, { outcome });
       await (printSyncRef.current?.() ?? client.get<SpoolerJob[]>("print-jobs").then(setPrintJobs));
     },
     async retryPrint(job) {

@@ -20,7 +20,7 @@ import type {
 } from "@/lib/printing/bridge";
 import { PrintSpooler, type SpoolerAlert } from "@/lib/printing/spooler";
 import { hashPassword } from "@/server/auth/password";
-import { registerCounterDevice } from "@/server/counter/auth";
+import { holdStations, registerCounterDevice } from "./counter-device";
 import { handleCounterRequest } from "@/server/counter/http";
 import {
   LIVE_APPLICATION_NAME,
@@ -34,8 +34,8 @@ import type { DB } from "@/server/db/types";
 
 /*
  * Real-time printing on Servana Counter (ADR-027), end to end against PostgreSQL: the database triggers,
- * the live WebSocket server, the Counter API, and two Counter devices whose spoolers drive the same two
- * LAN kitchen printers and a receipt printer. The printers are fakes that take 0.6 to 2 s per ticket
+ * the live WebSocket server, the Counter API, and two Counter devices, each holding stations (the first Kasir
+ * and Dapur, the second Bar) and printing on its own printer. The printers are fakes that take 0.6 to 2 s per ticket
  * and print one at a time; 10% of attempts are refused before anything is sent (0.1 to 0.5 s), and 1%
  * lose the connection after printing.
  *
@@ -79,7 +79,7 @@ const percentile = (values: number[], p: number) => {
   ];
 };
 
-/** One physical printer on the LAN, shared by both devices. It prints one ticket at a time. */
+/** The printer of one device. It prints one ticket at a time. */
 class FakePrinter {
   printed = new Map<string, number>();
   printedAt = new Map<string, number>();
@@ -134,7 +134,7 @@ function seeded(seed: number) {
 }
 
 function fakeBridge(
-  printers: Map<string, FakePrinter>,
+  printer: FakePrinter,
   onPrintCall: (request: NativePrintRequest) => void,
 ): ServanaCounterNative {
   return {
@@ -148,7 +148,7 @@ function fakeBridge(
     status: async () => ({ ready: true, problems: [] }),
     print: async (request) => {
       onPrintCall(request);
-      return printers.get(request.address ?? "")!.print(request);
+      return printer.print(request);
     },
     openDrawer: async () => ({ outcome: "printed", warnings: [] }),
     secureGet: async () => null,
@@ -185,7 +185,7 @@ describe.skipIf(!testDatabaseUrl)(
     let server: LiveServer;
     const devices: Device[] = [];
     const printers = new Map<string, FakePrinter>();
-    const printerIds: Record<string, string> = {};
+    const stationIds: Record<string, string> = {};
     const dish: Record<string, string> = {};
     const random = seeded(20260926);
 
@@ -268,33 +268,28 @@ describe.skipIf(!testDatabaseUrl)(
         })
         .execute();
 
-      for (const [name, role, address] of [
-        ["Bar", "kitchen", "192.168.1.51:9100"],
-        ["Dapur", "kitchen", "192.168.1.52:9100"],
-        ["Kasir", "receipt", "192.168.1.50:9100"],
-      ] as const) {
-        printerIds[name] = (
+      for (const name of ["Bar", "Dapur"]) {
+        stationIds[name] = (
           await db
-            .insertInto("printers")
-            .values({
-              store_id: STORE,
-              name,
-              role,
-              driver: "escpos",
-              connection: "lan",
-              address,
-              accept_unconfirmed: true,
-            })
+            .insertInto("print_stations")
+            .values({ merchant_id: MERCHANT, store_id: STORE, name })
             .returning("id")
             .executeTakeFirstOrThrow()
         ).id;
-        printers.set(address, new FakePrinter(address, random));
       }
+      stationIds.Kasir = (
+        await db
+          .selectFrom("print_stations")
+          .select("id")
+          .where("store_id", "=", STORE)
+          .where("is_cashier", "=", true)
+          .executeTakeFirstOrThrow()
+      ).id;
       await db
-        .insertInto("print_routes")
+        .insertInto("print_station_routes")
         .values([
-          { printer_id: printerIds.Bar, category_id: drinks },
-          { printer_id: printerIds.Dapur, category_id: food },
+          { merchant_id: MERCHANT, store_id: STORE, station_id: stationIds.Bar, category_id: drinks },
+          { merchant_id: MERCHANT, store_id: STORE, station_id: stationIds.Dapur, category_id: food },
         ])
         .execute();
 
@@ -356,21 +351,18 @@ describe.skipIf(!testDatabaseUrl)(
       await db?.destroy();
     });
 
-    it("pairs two devices that share the store's LAN printers and keeps a live socket open on each", async () => {
-      for (const [code, email] of [
-        ["POS-01", "rina@nostro.test"],
-        ["POS-02", "sari@nostro.test"],
-      ]) {
-        const { pairingCode } = await registerCounterDevice(
+    it("sets up two devices that hold the stations between them and keeps a live socket open on each", async () => {
+      for (const [code, email, held] of [
+        ["POS-01", "rina@nostro.test", ["Kasir", "Dapur"]],
+        ["POS-02", "sari@nostro.test", ["Bar"]],
+      ] as const) {
+        const { deviceToken, deviceId } = await registerCounterDevice(
           db,
           { merchantId: MERCHANT, storeId: STORE, code, name: code },
           new Date(),
         );
-        const anonymous = handler(null, null);
-        const { deviceToken, device } = await anonymous.send<{
-          deviceToken: string;
-          device: { id: string };
-        }>("POST", "devices/pair", { pairingCode });
+        await holdStations(db, { merchantId: MERCHANT, storeId: STORE, deviceId, stationIds: held.map((name) => stationIds[name]) });
+        printers.set(code, new FakePrinter(code, random));
         const { sessionToken } = await handler(deviceToken, null).send<{
           sessionToken: string;
         }>("POST", "auth/login", { email, password: PASSWORD });
@@ -391,9 +383,9 @@ describe.skipIf(!testDatabaseUrl)(
           poll: null,
         } as unknown as Device;
         entry.spooler = new PrintSpooler({
-          deviceId: device.id,
+          deviceId,
           api: spoolerApi(client),
-          bridge: fakeBridge(printers, (request) =>
+          bridge: fakeBridge(printers.get(code)!, (request) =>
             calls.push({ at: Date.now(), escpos: request.escpos }),
           ),
           journal: new LocalJournal(`journal-${code}`, memoryStorage()),
@@ -468,7 +460,7 @@ describe.skipIf(!testDatabaseUrl)(
 
       const jobs = await db
         .selectFrom("print_jobs")
-        .select(["id", "order_id", "printer_id", "document"])
+        .select(["id", "order_id", "station_id", "document"])
         .where("store_id", "=", STORE)
         .where("type", "=", "kitchen_ticket")
         .execute();

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { canPrintJob, PRINTER_ROLE_LABELS } from "@/lib/printing/roles";
 import { holdsIncoming } from "@/lib/counter/sounds";
 import type { SpoolerAlert, SpoolerJob } from "@/lib/printing/spooler";
 import { useCounter } from "./CounterProvider";
@@ -9,7 +8,7 @@ import { timeOf } from "./format";
 
 /*
  * Everything about printing in one place: problems that need the cashier (paper out, printer off, a
- * ticket that may or may not have printed), the queue, the printers this device drives, and the
+ * ticket that may or may not have printed), the queue, the stations this device prints for, and the
  * on-screen preview printer for a browser without the Android shell.
  */
 
@@ -45,11 +44,9 @@ function useNow(ms: number): number {
 }
 
 export function AlertCard({ alert, job }: { alert: SpoolerAlert; job: SpoolerJob | undefined }) {
-  const { resolvePrint, retryPrint, attempt, notify, snapshot } = useCounter();
+  const { resolvePrint, retryPrint, attempt, notify } = useCounter();
   const [busy, setBusy] = useState(false);
-  const [moveTo, setMoveTo] = useState("");
   const now = useNow(1000);
-  const others = (snapshot?.printers ?? []).filter((p) => p.isActive && p.id !== alert.printerId && canPrintJob(p.role, alert.jobType));
 
   async function act(label: string, action: () => Promise<void>) {
     setBusy(true);
@@ -61,7 +58,7 @@ export function AlertCard({ alert, job }: { alert: SpoolerAlert; job: SpoolerJob
     if (done) notify("success", label);
   }
 
-  const what = `${jobLabel(alert.jobType)} · ${alert.printerName}`;
+  const what = `${jobLabel(alert.jobType)} · ${alert.stationName}`;
   const seconds = alert.nextRetryAt ? Math.max(0, Math.ceil((alert.nextRetryAt - now) / 1000)) : null;
 
   if (alert.kind === "decision") {
@@ -120,24 +117,6 @@ export function AlertCard({ alert, job }: { alert: SpoolerAlert; job: SpoolerJob
           <button type="button" className="c-btn c-btn-primary" disabled={busy} onClick={() => act("Mencoba mencetak lagi.", () => retryPrint(job))}>
             Coba sekarang
           </button>
-          {others.length ? (
-            <>
-              <label className="c-field c-field-inline">
-                <span className="sr-only">Pindah ke printer</span>
-                <select className="c-input" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
-                  <option value="">Pindah ke printer…</option>
-                  {others.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" className="c-btn c-btn-ghost" disabled={busy || !moveTo} onClick={() => act("Dipindah ke printer lain.", () => resolvePrint(job, "move", moveTo))}>
-                Pindah
-              </button>
-            </>
-          ) : null}
           <button type="button" className="c-btn c-btn-quiet" disabled={busy} onClick={() => act("Cetakan dibatalkan.", () => resolvePrint(job, "cancel"))}>
             Batalkan
           </button>
@@ -159,8 +138,8 @@ export function PrintCenter() {
     setPrinting(null);
   }
   const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
-  const deviceId = snapshot?.device.id;
-  const printers = (snapshot?.printers ?? []).filter((p) => p.isActive);
+  const heldIds = new Set(snapshot?.printStations.heldStationIds ?? []);
+  const stations = (snapshot?.printStations.stations ?? []).filter((s) => heldIds.has(s.id));
   const alerted = new Set(alerts.map((a) => a.jobId));
   const queue = printJobs.filter((j) => !alerted.has(j.id));
 
@@ -194,7 +173,7 @@ export function PrintCenter() {
                       {job.isReprint ? " · cetak ulang" : ""}
                     </strong>
                     <span>
-                      {job.printer.name}
+                      {job.station?.name ?? "Riwayat"}{job.isUnassigned ? " · tanpa station" : ""}
                       {job.attempts > 1 ? ` · percobaan ke-${job.attempts}` : ""}
                     </span>
                   </span>
@@ -213,21 +192,17 @@ export function PrintCenter() {
       </section>
 
       <section className="c-card">
-        <h2>Printer</h2>
-        {printers.length === 0 ? (
-          <p className="c-muted">Belum ada printer. Tambahkan printer di Servana Studio.</p>
+        <h2>Station di perangkat ini</h2>
+        {stations.length === 0 ? (
+          <p className="c-muted">Perangkat ini belum memegang station. Minta manajer memasangkannya.</p>
         ) : (
           <ul className="c-rows">
-            {printers.map((p) => (
-              <li key={p.id} className="c-row c-row-flat">
+            {stations.map((st) => (
+              <li key={st.id} className="c-row c-row-flat">
                 <span className="c-row-main">
-                  <strong>{p.name}</strong>
-                  <span>
-                    {PRINTER_ROLE_LABELS[p.role]} · {p.driver.toUpperCase()} · {p.connection.replace("_", " ")} · {p.paperWidthMm} mm
-                    {p.opensDrawer ? " · buka laci" : ""}
-                  </span>
+                  <strong>{st.name}</strong>
+                  <span>{st.isCashier ? "Struk, bill, dan tiket tanpa station" : "Tiket dapur"}</span>
                 </span>
-                <span className="c-status">{p.connection === "lan" ? "Semua perangkat" : p.deviceId === deviceId ? "Perangkat ini" : "Perangkat lain"}</span>
               </li>
             ))}
           </ul>

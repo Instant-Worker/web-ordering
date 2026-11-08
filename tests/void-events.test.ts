@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { hashPassword } from "@/server/auth/password";
 import { DISCOUNT_NO_PERMISSION_MESSAGE } from "@/server/counter/approvals";
-import { registerCounterDevice } from "@/server/counter/auth";
+import { registerCounterDevice } from "./counter-device";
 import { handleCounterRequest } from "@/server/counter/http";
 import { repriceOrder } from "@/server/counter/orders";
 import { eventShare } from "@/server/counter/voids";
@@ -148,13 +148,7 @@ describe.skipIf(!testDatabaseUrl)("void events against PostgreSQL", () => {
     await setOwnPin(db, { merchantId: MERCHANT, membershipId: member.budi }, PIN, PIN);
 
     const device = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, later(-300));
-    const pair = await handleCounterRequest(
-      db,
-      new Request("http://counter.test/api/counter/v1/devices/pair", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairingCode: device.pairingCode }) }),
-      ["devices", "pair"],
-      { now: later(-240) },
-    );
-    deviceToken = (await pair.json()).data.deviceToken;
+    deviceToken = device.deviceToken;
     const login = async (email: string) => {
       const response = await handleCounterRequest(
         db,

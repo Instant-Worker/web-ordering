@@ -1,4 +1,3 @@
-import type { PrinterRole } from "@/lib/printing/roles";
 import type { ChargeRuleInput, TotalRounding } from "@/server/pricing/order-pricing";
 
 /*
@@ -63,19 +62,14 @@ export interface TableSessionSummary {
   orderCount?: number;
 }
 
-export interface CounterPrinter {
+/** A print station of the store (ADR-110) with the categories and dishes assigned to it. */
+export interface CounterPrintStation {
   id: string;
   name: string;
-  role: PrinterRole;
-  driver: string;
-  connection: string;
-  address: string | null;
-  paperWidthMm: number;
-  deviceId: string | null;
-  copies: number;
-  isActive: boolean;
-  opensDrawer: boolean;
-  acceptUnconfirmed: boolean;
+  /** Kasir: customer receipts, bills, table QR, shift reports and the "TANPA STATION" slip. */
+  isCashier: boolean;
+  categoryIds: string[];
+  dishIds: string[];
 }
 
 export interface PaymentMethod {
@@ -180,7 +174,11 @@ export interface Snapshot {
   whatsappReceipt?: { available: boolean };
   /** "Pelanggan" on the pay sheet (#403): points programme on; `codeAvailable` when a WhatsApp code can be sent. Absent on older servers. */
   memberLookup?: { available: boolean; codeAvailable: boolean; mode?: "points" | "stamps" };
-  printers: CounterPrinter[];
+  /**
+   * The stations, what is assigned to them, and the ones this device prints for. A dish with assignments of
+   * its own goes to those stations only; otherwise to the stations of its categories; neither: "TANPA STATION".
+   */
+  printStations: { stations: CounterPrintStation[]; heldStationIds: string[] };
   /** The merchant's brand from Servana Studio, once it sends one; read with readBrand. */
   brand?: unknown;
   /** Store settings from Servana Studio; only the parts the app reads are typed. */
@@ -206,6 +204,8 @@ export interface OrderView {
   source?: string;
   /** Made through the Kak Servi chat (ROB-10); absent on older servers. */
   viaKakServi?: boolean;
+  /** Some item went on the "TANPA STATION" slip (ADR-110); the card carries a small mark. Absent on older servers. */
+  noStation?: boolean;
   cancelReason?: string | null;
   status: string;
   paymentStatus: string;

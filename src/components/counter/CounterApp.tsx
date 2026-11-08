@@ -162,7 +162,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
             <p>
               <strong>{top.kind === "decision" ? `Cek ${jobLabel(top.jobType).toLowerCase()}: sudah tercetak?` : top.error.title}</strong>
               <small>
-                {jobLabel(top.jobType)} · {top.printerName}
+                {jobLabel(top.jobType)} · {top.stationName}
                 {alerts.length > 1 ? ` · ${alerts.length - 1} masalah lain` : ""}
               </small>
             </p>

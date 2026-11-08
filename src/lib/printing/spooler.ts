@@ -40,20 +40,39 @@ export interface SpoolerJob {
   /** The device that asked for it; null when the server queued it for a guest's order. */
   requestedByDevice?: string | null;
   createdAt?: string;
-  printer: {
-    id: string;
-    name: string;
-    driver: string;
-    connection: string;
-    address: string | null;
-    paperWidthMm: number;
-    copies: number;
-    deviceId: string | null;
-    opensDrawer: boolean;
-    /** Count a job whose bytes were all written as printed; plain ESC/POS printers cannot confirm. */
-    acceptUnconfirmed?: boolean;
-  };
+  /** The station the job is for (null for old history). Which printer prints it is this device's own setting. */
+  station: { id: string; name: string; isCashier: boolean } | null;
+  /** The device that prints it; null when no device held the station, so any device that holds it may. */
+  targetDeviceId?: string | null;
+  /** The "TANPA STATION" slip. */
+  isUnassigned?: boolean;
 }
+
+/**
+ * The printer this device prints with (ADR-110: the device decides, not the server). Until the local
+ * setup screen (KSR-03) the app uses the built-in printer of a Sunmi device.
+ */
+export interface LocalPrinter {
+  driver: PrinterDriver;
+  connection: PrinterConnection;
+  address: string | null;
+  paperWidthMm: 58 | 80;
+  copies: number;
+  /** The cash drawer hangs off this printer: it opens for a cash receipt from the Kasir station. */
+  opensDrawer: boolean;
+  /** Count a job whose bytes were all written as printed; plain ESC/POS printers cannot confirm. */
+  acceptUnconfirmed: boolean;
+}
+
+export const DEFAULT_LOCAL_PRINTER: LocalPrinter = {
+  driver: "sunmi",
+  connection: "sunmi_builtin",
+  address: null,
+  paperWidthMm: 58,
+  copies: 1,
+  opensDrawer: true,
+  acceptUnconfirmed: false,
+};
 
 export type ClaimResult = { claimed: true; attempt: number; job: SpoolerJob } | { claimed: false; reason: string; job: SpoolerJob };
 
@@ -71,7 +90,7 @@ export interface SpoolerApi {
   report(jobId: string, report: PrintReport, idempotencyKey: string): Promise<unknown>;
   resolve(
     jobId: string,
-    input: { outcome: "printed" | "reprint" | "cancel" | "move"; printerId?: string },
+    input: { outcome: "printed" | "reprint" | "cancel" },
     idempotencyKey: string,
   ): Promise<unknown>;
 }
@@ -102,8 +121,8 @@ export interface JournalStore {
 
 export interface SpoolerAlert {
   jobId: string;
-  printerId: string;
-  printerName: string;
+  stationId: string | null;
+  stationName: string;
   jobType: string;
   kind: "error" | "decision" | "warning";
   error: PrinterErrorInfo & { code: PrinterErrorCode };
@@ -114,6 +133,8 @@ export interface SpoolerAlert {
 
 export interface SpoolerOptions {
   deviceId: string;
+  /** This device's printer; read for every job, so a change applies at once. */
+  printer?: () => LocalPrinter;
   api: SpoolerApi;
   bridge: ServanaCounterNative | null;
   journal: JournalStore;
@@ -140,16 +161,14 @@ export const RETRY_DELAYS_MS = [1_000, 3_000, 10_000, 30_000, 60_000] as const;
 /** How often a printer that needs fixing (paper, cover…) is asked whether it is ready again. */
 export const STATUS_POLL_MS = 5_000;
 
-function toTarget(job: SpoolerJob): PrinterTarget {
-  return {
-    driver: job.printer.driver as PrinterDriver,
-    connection: job.printer.connection as PrinterConnection,
-    address: job.printer.address,
-    paperWidthMm: job.printer.paperWidthMm >= 80 ? 80 : 58,
-  };
+function toTarget(printer: LocalPrinter): PrinterTarget {
+  return { driver: printer.driver, connection: printer.connection, address: printer.address, paperWidthMm: printer.paperWidthMm };
 }
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** One job at a time per physical printer keeps tickets in order; this device drives one for now. */
+const PRINTER_KEY = "local";
 
 export class PrintSpooler {
   private readonly now: () => number;
@@ -238,7 +257,7 @@ export class PrintSpooler {
     for (const jobId of [...this.alerts.keys()]) if (!open.has(jobId) && !this.inFlight.has(jobId)) this.clearAlert(jobId);
 
     for (const job of jobs) {
-      if (job.printer.deviceId && job.printer.deviceId !== this.opts.deviceId) continue;
+      if (job.targetDeviceId && job.targetDeviceId !== this.opts.deviceId) continue;
       // A retry is already scheduled; its timer starts the job.
       if (this.retries.get(job.id)?.pending && job.status !== "uncertain") continue;
       if (job.status === "uncertain") this.setAlert(job, "decision", job.errorCode ?? "unknown", job.error ?? "", null);
@@ -263,9 +282,9 @@ export class PrintSpooler {
   }
 
   /** The cashier decides on an uncertain or stuck job. */
-  async resolve(job: SpoolerJob, outcome: "printed" | "reprint" | "cancel" | "move", printerId?: string): Promise<void> {
+  async resolve(job: SpoolerJob, outcome: "printed" | "reprint" | "cancel"): Promise<void> {
     this.cancelRetry(job.id);
-    await this.opts.api.resolve(job.id, { outcome, printerId }, this.opts.newId());
+    await this.opts.api.resolve(job.id, { outcome }, this.opts.newId());
     this.clearAlert(job.id);
     await this.sync();
   }
@@ -280,13 +299,13 @@ export class PrintSpooler {
 
   private async run(job: SpoolerJob): Promise<void> {
     if (this.stopped || this.inFlight.has(job.id)) return;
-    if (this.busyPrinters.has(job.printer.id)) {
+    if (this.busyPrinters.has(PRINTER_KEY)) {
       this.passedOver = true;
       return;
     }
     this.inFlight.add(job.id);
     // One job at a time per printer keeps tickets in order.
-    this.busyPrinters.add(job.printer.id);
+    this.busyPrinters.add(PRINTER_KEY);
     try {
       if (job.status !== "printing") {
         const blocked = await this.checkPrinter(job);
@@ -295,7 +314,7 @@ export class PrintSpooler {
       await this.claimAndPrint(job, this.opts.newId());
     } finally {
       this.inFlight.delete(job.id);
-      this.busyPrinters.delete(job.printer.id);
+      this.busyPrinters.delete(PRINTER_KEY);
       // The next ticket for this printer starts now, not at the next event or poll.
       if (this.passedOver && !this.stopped) {
         this.passedOver = false;
@@ -305,6 +324,10 @@ export class PrintSpooler {
   }
 
   /** Asks the printer for its state first, so a job is not sent to a printer that cannot print it. */
+  private printer(): LocalPrinter {
+    return this.opts.printer?.() ?? DEFAULT_LOCAL_PRINTER;
+  }
+
   private async checkPrinter(job: SpoolerJob): Promise<boolean> {
     const bridge = this.opts.bridge;
     if (!bridge) {
@@ -313,7 +336,7 @@ export class PrintSpooler {
     }
     let status: NativePrinterStatus;
     try {
-      status = await bridge.status(toTarget(job));
+      status = await bridge.status(toTarget(this.printer()));
     } catch (error) {
       status = { ready: false, problems: ["unknown"], detail: errorMessage(error) };
     }
@@ -349,11 +372,12 @@ export class PrintSpooler {
       await this.finish(current, claim.attempt, { outcome: "failed", code: "invalid_job", detail: "Isi cetakan tidak dikenali." });
       return;
     }
-    const request = buildPrintRequest(current.document, toTarget(current), {
-      copies: current.printer.copies,
+    const printer = this.printer();
+    const request = buildPrintRequest(current.document, toTarget(printer), {
+      copies: printer.copies,
       timeZone: this.opts.timeZone,
-      openDrawer: current.printer.opensDrawer && opensDrawer(current.document, this.opts.cashMethodNames),
-      acceptUnconfirmed: Boolean(current.printer.acceptUnconfirmed),
+      openDrawer: printer.opensDrawer && Boolean(current.station?.isCashier) && opensDrawer(current.document, this.opts.cashMethodNames),
+      acceptUnconfirmed: printer.acceptUnconfirmed,
     });
     await this.opts.journal.save({ jobId: job.id, stage: "sending", attempt: claim.attempt, job: journalJob(current) });
     const outcome = await printThroughShell(this.opts.bridge, request);
@@ -430,8 +454,8 @@ export class PrintSpooler {
   private setAlert(job: SpoolerJob, kind: SpoolerAlert["kind"], code: string, detail: string, nextRetryAt: number | null) {
     this.alerts.set(job.id, {
       jobId: job.id,
-      printerId: job.printer.id,
-      printerName: job.printer.name,
+      stationId: job.station?.id ?? null,
+      stationName: job.station?.name ?? "",
       jobType: job.type,
       kind,
       error: printerError(code),

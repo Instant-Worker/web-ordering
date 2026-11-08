@@ -13,14 +13,14 @@ import { otpSendingAvailable } from "@/server/crm/providers";
 import { crmDb } from "@/server/crm/db";
 import { readSavedProgram } from "@/server/crm/program";
 import { currentShift } from "./shifts";
-import { getStoreConfig, listPrinters } from "./store-config";
+import { getStoreConfig, listPrintStations } from "./store-config";
 import { listTables } from "./tables";
 import { brandForDevice, getStoreBrand } from "@/server/brand/read";
 import { isClosedToday } from "@/server/stores/availability";
 
 /*
  * What a device keeps to work offline: the menu with prices per channel, charge rules and rounding
- * (so it can price an order the way the server would), payment methods and EDC machines, printers and
+ * (so it can price an order the way the server would), payment methods and EDC machines, print stations and
  * routes, tables.
  * `cursor` is a hash of the slow-changing part; a device that already has it gets only the live part
  * (tables and its shift) back.
@@ -42,11 +42,11 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
   const pricing = Object.fromEntries(
     await Promise.all(channels.map(async (channel) => [channel, await loadStorePricing(db, device.merchantId, device.storeId, channel)] as const)),
   );
-  const [paymentMethods, edcTerminals, qris, printers, tables, shift, closedToday] = await Promise.all([
+  const [paymentMethods, edcTerminals, qris, printStations, tables, shift, closedToday] = await Promise.all([
     listCounterPaymentMethods(ctx),
     listEdcTerminals(db, device.merchantId, device.storeId, { activeOnly: true }),
     counterQrisAvailability(db, device),
-    listPrinters(ctx),
+    listPrintStations(ctx),
     listTables(ctx),
     currentShift(ctx),
     isClosedToday(db, device.storeId, device.timezone, now),
@@ -127,7 +127,7 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
     // (without it, only the guest's member QR proves the number).
     // `mode` words the panel in stempel for a stamp card (QA M2 on #607).
     memberLookup: { available: program?.isActive === true, codeAvailable: program?.isActive === true && otpSendingAvailable(), mode: program?.mode === "stamps" ? "stamps" : "points" },
-    printers,
+    printStations,
     tableList: tables.map((t) => ({ id: t.id, code: t.code, area: t.area, capacity: t.capacity })),
   };
   const nextCursor = createHash("sha256").update(JSON.stringify(stable)).digest("hex").slice(0, 32);

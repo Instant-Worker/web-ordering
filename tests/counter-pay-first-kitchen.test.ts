@@ -11,7 +11,7 @@ vi.mock("server-only", () => ({}));
 
 const { parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { createTestPass } = await import("@/server/order/test-orders");
-const { registerCounterDevice } = await import("@/server/counter/auth");
+const { registerCounterDevice } = await import("./counter-device");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { settle } = await import("@/server/counter/payments");
 const { queueKitchenTicketsForOrder } = await import("@/server/counter/printing");
@@ -108,8 +108,6 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
       .returning("id")
       .executeTakeFirstOrThrow();
     await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: kopi, ingredient_id: beans.id, qty_milli: 18_000 }).execute();
-    // One kitchen printer for every dish.
-    await db.insertInto("printers").values({ store_id: STORE, name: "Dapur", role: "kitchen", connection: "lan", address: "192.168.1.21:9100", paper_width_mm: 80 }).execute();
     // Takeaway is paid per order at the counter; dine in at a table goes on the table's bill.
     await db.updateTable("store_channels").set({ payment_timing: "pay_at_counter", is_enabled: true }).where("store_id", "=", STORE).where("channel", "=", "takeaway").execute();
     await db.updateTable("store_channels").set({ payment_timing: "open_bill", is_enabled: true }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
@@ -118,7 +116,7 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     membershipId = (await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" }).returning("id").executeTakeFirstOrThrow()).id;
     const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, NOON);
     deviceId = registered.deviceId;
-    deviceToken = (await call("POST", "devices/pair", { pairingCode: registered.pairingCode })).deviceToken;
+    deviceToken = registered.deviceToken;
     session = (await call("POST", "auth/login", { email: "budi@uji.test", password: PASSWORD })).sessionToken;
     await call("POST", "shifts", { id: randomUUID(), openingCash: 100_000 });
   });

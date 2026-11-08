@@ -19,6 +19,7 @@ const audit = await import("@/server/platform/audit");
 const staff = await import("@/server/staff/staff");
 const config = await import("@/server/stores/config");
 const counter = await import("@/server/counter/auth");
+const { registerCounterDevice } = await import("./counter-device");
 const access = await import("@/server/stores/access");
 const prices = await import("@/server/menu/store-prices");
 
@@ -261,8 +262,8 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
   it("suspends a merchant with a reason: staff lose Studio and Counter, the admin keeps it", async () => {
     await expect(merchants.setMerchantStatus(db, admin.userId, nostro.merchantId, "suspended", " ", T0)).rejects.toThrow(/Tulis alasannya/);
 
-    const device = await counter.registerCounterDevice(db, { merchantId: nostro.merchantId, storeId: nostro.storeId, code: "POS-01", name: "Kasir" }, T0);
-    const paired = await counter.pairDevice(db, { pairingCode: device.pairingCode, appVersion: "1.0.0" }, T0);
+    const device = await registerCounterDevice(db, { merchantId: nostro.merchantId, storeId: nostro.storeId, code: "POS-01", name: "Kasir" }, T0);
+    const paired = { device: (await counter.loadDevice(db, device.deviceId))! };
     const andi = await counter.signIn(db, paired.device, { email: "andi@nostro.test", password: "pemilik-rahasia-1" }, meta, T0);
 
     await merchants.setMerchantStatus(db, admin.userId, nostro.merchantId, "suspended", "Tagihan belum dibayar", T0);
@@ -336,8 +337,8 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
 
   it("lets a platform admin sign in to Counter at any store with every permission", async () => {
     const senjaStore = (await merchants.getPlatformMerchant(db, "kopi-senja", T0))!.stores.find((s) => s.code === "BLM")!;
-    const device = await counter.registerCounterDevice(db, { merchantId: senjaId, storeId: senjaStore.id, code: "POS-01", name: "Kasir" }, T0);
-    const paired = await counter.pairDevice(db, { pairingCode: device.pairingCode, appVersion: "1.0.0" }, T0);
+    const device = await registerCounterDevice(db, { merchantId: senjaId, storeId: senjaStore.id, code: "POS-01", name: "Kasir" }, T0);
+    const paired = { device: (await counter.loadDevice(db, device.deviceId))! };
     const dina = await sessionUser(admin2Id);
     expect((await listMerchantAccess(db, dina)).find((a) => a.merchantId === senjaId)!.membershipId).toBeNull();
 
@@ -452,8 +453,8 @@ describe.skipIf(!testDatabaseUrl)("platform admins across merchants and stores a
 
   it("signs someone out of every Studio browser and Counter device", async () => {
     await createSession(db, nostro.ownerUserId, meta);
-    const device = await counter.registerCounterDevice(db, { merchantId: nostro.merchantId, storeId: nostro.storeId, code: "POS-09", name: "Kasir depan" }, T0);
-    const paired = await counter.pairDevice(db, { pairingCode: device.pairingCode, appVersion: "1.0.0" }, T0);
+    const device = await registerCounterDevice(db, { merchantId: nostro.merchantId, storeId: nostro.storeId, code: "POS-09", name: "Kasir depan" }, T0);
+    const paired = { device: (await counter.loadDevice(db, device.deviceId))! };
     const signed = await counter.signIn(db, paired.device, { email: "andi@nostro.test", password: "pemilik-rahasia-1" }, meta, T0);
     const openStudio = () =>
       db.selectFrom("user_sessions").select("id").where("user_id", "=", nostro.ownerUserId).where("revoked_at", "is", null).execute();

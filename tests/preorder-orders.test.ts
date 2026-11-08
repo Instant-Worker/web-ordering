@@ -14,7 +14,7 @@ const { queueKitchenTicketsForOrder, releaseScheduledKitchenTickets } = await im
 const { cancelOrder, createOrder, getOrder, listOrders } = await import("@/server/counter/orders");
 const { listTables } = await import("@/server/counter/tables");
 const { printKitchenTickets } = await import("@/server/counter/printing");
-const { registerCounterDevice } = await import("@/server/counter/auth");
+const { registerCounterDevice } = await import("./counter-device");
 const { takeawayPickupSlots } = await import("@/server/order/schedule");
 const { takePayment } = await import("@/server/counter/payments");
 type CounterContext = import("@/server/counter/context").CounterContext;
@@ -100,7 +100,6 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
       .insertInto("store_hours")
       .values([1, 2, 3, 4, 5, 6, 7].map((day) => ({ store_id: STORE, day_of_week: day, open_time: "07:00", close_time: "22:00" })))
       .execute();
-    await db.insertInto("printers").values({ store_id: STORE, name: "Dapur", role: "kitchen", connection: "lan", address: "192.168.1.21:9100", paper_width_mm: 80 }).execute();
   });
 
   beforeEach(async () => {
