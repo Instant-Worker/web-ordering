@@ -7,7 +7,7 @@ import { migrate } from "@/server/db/migrations";
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!testDatabaseUrl)("menu_bulk_batches (migration 0159)", () => {
+describe.skipIf(!testDatabaseUrl)("menu_bulk_batches (migration 0160)", () => {
   let client: Client;
   let merchantId: string;
   let otherMerchantId: string;
