@@ -25,11 +25,11 @@ export interface ReadinessItem {
 
 const count = (n: unknown) => Number(n ?? 0);
 
-export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: string, now = new Date()): Promise<ReadinessItem[]> {
+export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: string, env: Record<string, string | undefined>, now = new Date()): Promise<ReadinessItem[]> {
   const base = `/admin/m/${slug}`;
   const [settings, shared, own, methods, stores, dishes] = await Promise.all([
     getWaOrderSettings(db, merchantId),
-    sharedNumber(db),
+    sharedNumber(db, env),
     // "up" is the picker's own question (an active row, a connected channel, no session reported down), so a number
     // that is active on paper but cannot send does not count.
     db.selectFrom("merchant_wa_numbers").select(["status", ownNumberUp("merchant_wa_numbers.merchant_id", now).as("up")]).where("merchant_id", "=", merchantId).executeTakeFirst(),

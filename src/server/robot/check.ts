@@ -34,7 +34,7 @@ const list = (names: string[]) => (names.length <= 3 ? names.join(", ") : `${nam
 export async function getKakServiChecks(db: Kysely<DB>, merchantId: string, slug: string, now = new Date()): Promise<CheckItem[]> {
   const base = `/admin/m/${slug}`;
   const [readiness, stores, webPool, waPool, webCaps] = await Promise.all([
-    getReadiness(db, merchantId, slug, now),
+    getReadiness(db, merchantId, slug, process.env, now),
     listStoreWeb(db, merchantId),
     getWebQuotaStatus(db, merchantId, now),
     getQuotaStatus(db, merchantId, now),

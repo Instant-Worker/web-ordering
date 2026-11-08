@@ -21,10 +21,10 @@ import {
   textOn,
 } from "./palette";
 
-const CARD_LAYOUTS = ["daftar", "kisi", "foto-lebar"] as const;
-const DENSITIES = ["rapat", "biasa", "lega"] as const;
+export const CARD_LAYOUTS = ["daftar", "kisi", "foto-lebar"] as const;
+export const DENSITIES = ["rapat", "biasa", "lega"] as const;
 /** Confirmed by design (ROB U14, 8 Nov 2026). Change the list here and nowhere else. */
-const HEADER_STYLES = ["kompak", "sampul", "tengah"] as const;
+export const HEADER_STYLES = ["kompak", "sampul", "tengah"] as const;
 
 type CardLayout = (typeof CARD_LAYOUTS)[number];
 type Density = (typeof DENSITIES)[number];

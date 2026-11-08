@@ -23,10 +23,10 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
   const [settings, allStores, phone, number, view, readiness] = await Promise.all([
     getWaOrderSettings(db, access.merchantId),
     listStaffContacts(db, access.merchantId),
-    sharedNumber(db),
+    sharedNumber(db, process.env),
     getMerchantNumber(db, access.merchantId),
     numberView(db, access.merchantId, new Date(), process.env),
-    getReadiness(db, access.merchantId, slug),
+    getReadiness(db, access.merchantId, slug, process.env),
   ]);
   // Staff limited to some branches see only those.
   const stores = reach ? allStores.filter((s) => reach.has(s.storeId)) : allStores;
