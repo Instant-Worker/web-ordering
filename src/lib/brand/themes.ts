@@ -1,0 +1,286 @@
+/**
+ * Theme templates and the contrast guard behind them (U14, ORD2-10, #1099).
+ * Pure and client-safe, built on `palette.ts`. Nothing reads this yet: guest pages and Studio keep
+ * their current look until a later unit wires it in, so a merchant that picks no template sees no change.
+ *
+ * A template sets structure (card layout, density, corner radius, header style, display font) and only
+ * suggests the three colours. The merchant's colours win; whatever fails WCAG AA is adjusted and
+ * reported, and only a colour that cannot be adjusted is replaced.
+ */
+import {
+  AA_TEXT,
+  type BrandColors,
+  type BrandPalette,
+  DEFAULT_BRAND_COLORS,
+  type DisplayFont,
+  brandPalette,
+  contrast,
+  mix,
+  normalizeHex,
+  readableOn,
+  textOn,
+} from "./palette";
+
+export const CARD_LAYOUTS = ["daftar", "kisi", "foto-lebar"] as const;
+export const DENSITIES = ["rapat", "biasa", "lega"] as const;
+/** Confirmed by design (ROB U14, 8 Nov 2026). Change the list here and nowhere else. */
+export const HEADER_STYLES = ["kompak", "sampul", "tengah"] as const;
+
+export type CardLayout = (typeof CARD_LAYOUTS)[number];
+export type Density = (typeof DENSITIES)[number];
+export type HeaderStyle = (typeof HEADER_STYLES)[number];
+
+export const RADIUS_MIN = 4;
+export const RADIUS_MAX = 16;
+/** WCAG 1.4.11: non-text contrast for graphics such as an accent line or icon. */
+export const AA_GRAPHIC = 3;
+
+export interface ThemeStructure {
+  cardLayout: CardLayout;
+  density: Density;
+  /** Card corner radius in px, 4 to 16. */
+  radius: number;
+  headerStyle: HeaderStyle;
+}
+
+/** Exact numbers a template brings that a merchant does not change one by one (ROB U14). All sizes in px. */
+export interface ThemeDetail {
+  buttonRadius: number;
+  chipRadius: number;
+  /** Space between cards. */
+  gap: number;
+  /** Dish photo on a card: a square of `size`, or full width at height `size`. */
+  photo: { shape: "persegi" | "lebar"; size: number; radius?: number };
+  coverHeight: number;
+  /** `terang`: light header; `gelap`: header in the merchant's second colour. */
+  headerTone: "terang" | "gelap";
+}
+
+export interface ThemeTemplate {
+  key: string;
+  label: string;
+  /** Raised when the template's values change; a merchant is offered "Perbarui", nothing moves by itself. */
+  version: number;
+  structure: ThemeStructure;
+  /** Absent for `kustom`, which keeps today's look. */
+  detail?: ThemeDetail;
+  displayFont: DisplayFont;
+  suggestedColors: BrandColors;
+}
+
+/**
+ * `kustom` is no template: the look every merchant has today. The other values are the ROB U14 numbers
+ * (design, 8 Nov 2026). The colours are suggestions; the accent is only a label background or
+ * highlight, and where it must read as text or a control line `checkColors` derives a darker variant.
+ */
+export const THEME_TEMPLATES: readonly ThemeTemplate[] = [
+  {
+    key: "kustom",
+    label: "Kustom",
+    version: 1,
+    structure: { cardLayout: "daftar", density: "biasa", radius: 12, headerStyle: "kompak" },
+    displayFont: "classic",
+    suggestedColors: DEFAULT_BRAND_COLORS,
+  },
+  {
+    key: "kafe",
+    label: "Kafe & kopi",
+    version: 1,
+    structure: { cardLayout: "daftar", density: "biasa", radius: 16, headerStyle: "sampul" },
+    detail: { buttonRadius: 22, chipRadius: 22, gap: 14, photo: { shape: "persegi", size: 84, radius: 12 }, coverHeight: 150, headerTone: "terang" },
+    displayFont: "warm",
+    suggestedColors: { primary: "#2f5d50", secondary: "#211c18", accent: "#d89245" },
+  },
+  {
+    key: "warung",
+    label: "Warung & rumah makan",
+    version: 1,
+    structure: { cardLayout: "kisi", density: "rapat", radius: 8, headerStyle: "sampul" },
+    detail: { buttonRadius: 14, chipRadius: 16, gap: 10, photo: { shape: "lebar", size: 92 }, coverHeight: 110, headerTone: "terang" },
+    displayFont: "bold",
+    suggestedColors: { primary: "#b3361c", secondary: "#2b1a12", accent: "#e8a317" },
+  },
+  {
+    key: "restoran",
+    label: "Restoran",
+    version: 1,
+    structure: { cardLayout: "foto-lebar", density: "lega", radius: 4, headerStyle: "sampul" },
+    detail: { buttonRadius: 10, chipRadius: 12, gap: 14, photo: { shape: "lebar", size: 150 }, coverHeight: 150, headerTone: "gelap" },
+    displayFont: "classic",
+    suggestedColors: { primary: "#5a1f2b", secondary: "#1c1917", accent: "#c9a24d" },
+  },
+];
+
+const KUSTOM = THEME_TEMPLATES[0];
+
+/** An unknown key (a row edited outside the app) is `kustom`. */
+export function getTemplate(key: string): ThemeTemplate {
+  return THEME_TEMPLATES.find((t) => t.key === key) ?? KUSTOM;
+}
+
+/**
+ * The guest surfaces colours sit on. Fixed in code (`defaultTheme` in `server/order/menu.ts`; a test
+ * keeps the two equal), not a merchant choice.
+ */
+export const GUEST_SURFACES = { canvas: "#ebe7e1", surface: "#fffdf8" } as const;
+const SURFACES: readonly string[] = [GUEST_SURFACES.canvas, GUEST_SURFACES.surface];
+
+export interface ThemeIssue {
+  token: "primaryText" | "accent" | "onPrimary" | "onSecondary";
+  against: string;
+  ratio: number;
+  need: number;
+  /** `adjusted`: shown at a corrected shade. `blocking`: no shade of this colour can be read on it. */
+  severity: "adjusted" | "blocking";
+}
+
+const FILL_TEXT = { primary: "onPrimary", secondary: "onSecondary" } as const;
+
+/** Text colour on a fill reaches AA only when white or near-black does; mid greys fail both. */
+function textReads(fill: string): boolean {
+  return contrast(textOn(fill), fill) >= AA_TEXT;
+}
+
+/**
+ * The nearest colour to `color` where text reads on it at AA (lightness moved toward black or white
+ * in small steps, hue kept). `null` when nothing within reach passes. Deterministic.
+ */
+export function suggestPassingColor(color: string): string | null {
+  const from = normalizeHex(color);
+  if (!from) return null;
+  if (textReads(from)) return from;
+  for (let step = 1; step <= 40; step++) {
+    for (const end of ["#000000", "#ffffff"]) {
+      const candidate = mix(from, end, step * 0.025);
+      if (textReads(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * The accent, darkened until it reads as a graphic (3:1) on both guest surfaces. At that depth neither
+ * white nor dark text reaches AA, so it goes on to where white does; the accent never blocks.
+ */
+function graphicShade(color: string): string {
+  return readableOn(SURFACES.reduce((c, surface) => readableOn(c, surface, AA_GRAPHIC), color), "#ffffff");
+}
+
+function worst(color: string): { against: string; ratio: number } {
+  const [a, b] = SURFACES.map((s) => ({ against: s, ratio: contrast(color, s) }));
+  return a.ratio <= b.ratio ? a : b;
+}
+
+/**
+ * The shades that pass where a colour must be read. The merchant's colour is never changed: decoration
+ * keeps it, text and controls (buttons, links, focus) use these.
+ */
+export interface ContrastVariants {
+  /** Small coloured text and links on the page and on cards (4.5:1). */
+  primaryText: string;
+  /** The accent as a line, icon or focus ring (3:1), deep enough that white text reads on it. */
+  accent: string;
+  onAccent: string;
+}
+
+/** The palette as the merchant chose it, the contrast variants beside it, and what differs. Never throws. */
+export function checkColors(colors: BrandColors): { palette: BrandPalette; contrast: ContrastVariants; issues: ThemeIssue[] } {
+  const palette = brandPalette(colors);
+  const issues: ThemeIssue[] = [];
+
+  // Small coloured text must read on the page and on cards, not only on white.
+  let primaryText = palette.primaryText;
+  for (const surface of SURFACES) primaryText = readableOn(primaryText, surface);
+  const w = worst(palette.primary);
+  if (w.ratio < AA_TEXT) issues.push({ token: "primaryText", ...w, need: AA_TEXT, severity: "adjusted" });
+
+  const accent = graphicShade(palette.accent);
+  if (accent !== palette.accent) issues.push({ token: "accent", ...worst(palette.accent), need: AA_GRAPHIC, severity: "adjusted" });
+
+  for (const token of ["primary", "secondary"] as const) {
+    const fill = palette[token];
+    if (!textReads(fill)) {
+      issues.push({ token: FILL_TEXT[token], against: fill, ratio: contrast(textOn(fill), fill), need: AA_TEXT, severity: "blocking" });
+    }
+  }
+  return { palette, contrast: { primaryText, accent, onAccent: textOn(accent) }, issues };
+}
+
+export interface ThemeOverrides {
+  cardLayout?: CardLayout;
+  density?: Density;
+  radius?: number;
+  headerStyle?: HeaderStyle;
+}
+
+/** Keeps only valid structure tokens from untrusted JSON: unknown keys and values are dropped, radius is clamped. */
+export function sanitizeOverrides(raw: unknown): ThemeOverrides {
+  if (typeof raw !== "object" || raw === null) return {};
+  const input = raw as Record<string, unknown>;
+  const out: ThemeOverrides = {};
+  if (CARD_LAYOUTS.includes(input.cardLayout as CardLayout)) out.cardLayout = input.cardLayout as CardLayout;
+  if (DENSITIES.includes(input.density as Density)) out.density = input.density as Density;
+  if (HEADER_STYLES.includes(input.headerStyle as HeaderStyle)) out.headerStyle = input.headerStyle as HeaderStyle;
+  if (typeof input.radius === "number" && Number.isFinite(input.radius)) {
+    out.radius = Math.min(RADIUS_MAX, Math.max(RADIUS_MIN, Math.round(input.radius)));
+  }
+  return out;
+}
+
+export interface ThemeSelection {
+  templateKey: string;
+  colors: BrandColors;
+  displayFont: DisplayFont;
+  overrides?: unknown;
+}
+
+/** A store's own layer; empty until per-branch colours are built (plan unit 7), but the order is fixed now. */
+export interface StoreThemeOverrides {
+  colors?: Partial<BrandColors>;
+  overrides?: unknown;
+}
+
+export interface ResolvedSelection {
+  templateKey: string;
+  structure: ThemeStructure;
+  displayFont: DisplayFont;
+  colors: BrandColors;
+  /** As the merchant chose it, for decoration. */
+  palette: BrandPalette;
+  /** Adjusted shades for text and controls. */
+  contrast: ContrastVariants;
+  issues: ThemeIssue[];
+  /** A colour could not be read at any shade and was replaced by the template's, then the default. */
+  fellBack: boolean;
+}
+
+/** Whether the selection can be saved: only a colour that cannot be adjusted refuses it. */
+export function validateTheme(selection: ThemeSelection): { ok: boolean; issues: ThemeIssue[] } {
+  const { issues } = checkColors(selection.colors);
+  return { ok: !issues.some((i) => i.severity === "blocking"), issues };
+}
+
+/**
+ * Template, then the merchant's brand, then the store, each layer over the one before. Contrast is
+ * checked on the result: a colour that fails is adjusted; one that cannot be is replaced by the
+ * template's suggestion, then the default, so no selection renders unreadable.
+ */
+export function resolveThemeSelection(selection: ThemeSelection, store: StoreThemeOverrides = {}): ResolvedSelection {
+  const template = getTemplate(selection.templateKey);
+  const structure: ThemeStructure = {
+    ...template.structure,
+    ...sanitizeOverrides(selection.overrides),
+    ...sanitizeOverrides(store.overrides),
+  };
+  const wanted = { ...selection.colors, ...store.colors };
+  const colors = { ...DEFAULT_BRAND_COLORS };
+  let fellBack = false;
+  for (const token of ["primary", "secondary", "accent"] as const) {
+    const candidates = [normalizeHex(wanted[token]), template.suggestedColors[token]];
+    const index = candidates.findIndex((c) => c !== null && textReads(token === "accent" ? graphicShade(c) : c));
+    if (index !== 0) fellBack = true;
+    if (index >= 0) colors[token] = candidates[index] as string;
+  }
+  const { palette, contrast, issues } = checkColors(colors);
+  return { templateKey: template.key, structure, displayFont: selection.displayFont, colors, palette, contrast, issues, fellBack };
+}
