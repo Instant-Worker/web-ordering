@@ -70,6 +70,14 @@ describe("the order commands are registered in the one keyword list (K5, K6)", (
   });
 });
 
+describe("what asks for the menu book (ROB-14)", () => {
+  it("takes a short ask for the menu and not knowing what to order, and nothing else", async () => {
+    const { asksForMenu } = await import("@/server/order/wa/conversation");
+    for (const text of ["menu", "Menu dong", "lihat menu", "kirim menunya ya", "ada menu apa", "bingung mau pesan apa", "gak tau mau makan apa", "belum tau mau pilih apa"]) expect(asksForMenu(text), text).toBe(true);
+    for (const text of ["nasi goreng 1", "mau pesan 2 nasi goreng", "menu ayam geprek 2", "ambil sendiri. 1x Es Teh", "bingung mau bayar pakai apa", "aku bingung mau pulang"]) expect(asksForMenu(text), text).toBe(false);
+  });
+});
+
 describe("the words of the conversation", () => {
   it("has every text in all three tones, and no promo in any", () => {
     const vars = { branch: "Nostro Cafe Tebet", name: "Rani", menuUrl: MENU, orderNo: "A1", total: 88_000, channel: "takeaway" as const, lines: [{ qty: 1, name: "Kopi", options: [], lineTotal: 1000 }], payUrl: "x", payMinutes: 15, dish: "Kopi", group: "Gula", choices: ["a", "b"], max: 2, names: ["pain au chocolat"], unavailable: "Roti", changes: [{ name: "Kopi", was: 1000, now: 2000 }] };

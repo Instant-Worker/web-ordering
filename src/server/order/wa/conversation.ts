@@ -237,7 +237,7 @@ async function opensLaterToday(db: Db, storeId: string, now: Date): Promise<stri
 const ASKS_FOR_MENU = new RegExp(
   [
     String.raw`^\s*(?:(?:tolong\s+)?(?:minta|kirim(?:kan)?|lihat|liat|mau\s+(?:lihat|liat)|boleh\s+(?:lihat|liat)|ada)\s+)?(?:buku\s+)?(?:daftar\s+)?menu(?:nya)?(?:\s+(?:dong|ya|kak|nya|apa\s+aja|apa\s+saja))*[\s.!?]*$`,
-    String.raw`\b(?:bingung|belum\s+tahu|belum\s+tau|(?:ga|gak|nggak|ngga|tidak|enggak)\s+(?:tahu|tau))\b.{0,25}\b(?:pesan|pilih|mau|makan|minum)\b`,
+    String.raw`\b(?:bingung|belum\s+tahu|belum\s+tau|(?:ga|gak|nggak|ngga|tidak|enggak)\s+(?:tahu|tau))\b.{0,25}\b(?:pesan|pilih|mau\s+(?:pesan|makan|minum|beli|pilih))\b`,
     String.raw`\b(?:ada|punya)\s+menu\s+apa\b`,
   ].join("|"),
   "i",
