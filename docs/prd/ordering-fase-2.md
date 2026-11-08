@@ -497,7 +497,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 - Perubahan AI jadi draf yang diperiksa owner.
 - Temuan audit kode 8 Nov 2026: mode tabel Fase 0 hanya desain (ORD0-04); `menu/page.tsx` berupa daftar kartu, dan impor CSV (`csv-draft.ts`, `import.ts`) hanya membuat item baru, tidak mengubah yang ada. Mode tabel dan sunting massal dibangun dari nol.
-- Rencana lapisan data (belum kode): draf perubahan dengan pratinjau diff dan hash, terapkan dan undo idempoten, tempel TSV/CSV dengan galat per baris, kolom nama, harga dasar, harga per cabang dan kanal (integer rupiah), ketersediaan, aktif, kategori dan urutan. Tinjau tidak menyimpan apa pun; hanya saran AI yang disimpan sebagai draf (berlabel, kedaluwarsa 7 hari), tidak pernah diterapkan oleh AI, tanpa harga sampai PM menjawab. Migrasi tabel baru (nomor diambil PR migrasi pertama). Desain «ROB U1» (9 frame) selesai 8 Nov 2026 dan rencana diselaraskan dengannya; UI di PR terpisah.
+- Rencana lapisan data (belum kode): draf perubahan dengan pratinjau diff dan hash, terapkan dan undo idempoten, tempel TSV/CSV dengan galat per baris, kolom nama, harga dasar, harga per cabang dan kanal (integer rupiah), ketersediaan, aktif, kategori, urutan dan kode kasir (SKU/PLU). Tinjau tidak menyimpan apa pun; hanya saran AI yang disimpan sebagai draf (berlabel, kedaluwarsa 7 hari), tidak pernah diterapkan oleh AI, tanpa harga (harga hanya lewat aturan harga yang diketik pemilik). Migrasi tabel baru (nomor diambil PR migrasi pertama). Desain «ROB U1» (9 frame) selesai 8 Nov 2026 dan rencana diselaraskan dengannya; UI di PR terpisah.
 
 **Risiko**
 
