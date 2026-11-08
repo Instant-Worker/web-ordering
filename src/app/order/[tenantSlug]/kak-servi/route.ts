@@ -6,6 +6,7 @@ import { clientIp } from "@/server/http/client-ip";
 import { decodeEntryRequest } from "@/server/order/menu";
 import { ENTRY_COOKIE } from "@/server/order/page-data";
 import { GuestOrderError, findEntry, findMerchant } from "@/server/order/place";
+import { kakServiPersona } from "@/server/robot/settings";
 import { answerWebChat, MAX_WEB_TEXT } from "@/server/robot/web-chat";
 import { resolveSession, SESSION_COOKIE, setSessionCookie } from "@/server/robot/web-session";
 import { captureServerError } from "@/server/telemetry/posthog";
@@ -29,9 +30,11 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   const raw = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
   if (typeof raw.text !== "string" || !raw.text.trim() || raw.text.length > MAX_WEB_TEXT) return problem(400, "invalid_input", `Tulis pesan 1 sampai ${MAX_WEB_TEXT} huruf.`);
   const db = getDb();
+  let merchantId: string | null = null;
   try {
     const jar = await cookies();
     const merchant = await findMerchant(db, tenantSlug);
+    merchantId = merchant.id;
     const entry = await findEntry(db, merchant.id, decodeEntryRequest(jar.get(ENTRY_COOKIE)?.value));
     // The price channel is the link's own; the browser's choice only picks among the channels the link has.
     const channel = entry.channels.find((c) => c === raw.channel) ?? entry.channels[0] ?? "takeaway";
@@ -55,6 +58,8 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
     if (error instanceof GuestOrderError) return problem(error.status, error.code, error.message);
     console.error("kak servi chat failed", error);
     captureServerError(error, { service: "order", tags: { route: "kak_servi_chat", merchant_slug: tenantSlug } });
-    return problem(500, "server_error", "Kak Servi belum bisa menjawab. Coba lagi.");
+    // The merchant may have renamed the character; fall back to the default name if even that read fails.
+    const name = merchantId ? await kakServiPersona(db, merchantId).then((persona) => persona.name, () => "Kak Servi") : "Kak Servi";
+    return problem(500, "server_error", `${name} belum bisa menjawab. Coba lagi.`);
   }
 }

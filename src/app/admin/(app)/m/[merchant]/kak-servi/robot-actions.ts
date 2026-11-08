@@ -58,7 +58,7 @@ export async function saveAvatarAction(slug: string, _prev: ActionState, formDat
 export async function saveOfferRulesAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const categoryIds = formData.getAll("excluded").filter((v): v is string => typeof v === "string" && isUuid(v));
   const ways = formData.getAll("ways").filter((v): v is string => typeof v === "string");
-  return run("robot_offers_saved", slug, "/tawaran", ({ access }) => saveOfferRules(getDb(), access.merchantId, formData.get("offerLevel"), categoryIds, ways, formData.get("split") ?? undefined));
+  return run("robot_offers_saved", slug, "/tawaran", ({ access }) => saveOfferRules(getDb(), access.merchantId, formData.get("offerLevel"), categoryIds, ways, formData.get("split") ?? undefined, { rupiah: formData.get("thresholdRupiah"), reward: formData.get("thresholdReward") }));
 }
 
 export async function saveWebAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {

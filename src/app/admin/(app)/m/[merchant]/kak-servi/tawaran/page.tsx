@@ -1,4 +1,4 @@
-import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { PermissionNotice } from "@/components/admin/PermissionNotice";
 import { getDb } from "@/server/db/client";
 import { splitKeyOf, type SplitKey } from "@/server/robot/arms";
@@ -12,7 +12,7 @@ export const metadata = { title: "Kak Servi · Aturan tawaran · Servana Studio"
 const LEVELS: { value: OfferLevel; label: string; hint: string }[] = [
   { value: "off", label: "Mati", hint: "Kak Servi tidak menawarkan apa pun." },
   { value: "soft", label: "Halus", hint: "Menawarkan pelengkap dari aturan pasangan menu dan menu yang sering dipesan bareng." },
-  { value: "active", label: "Aktif", hint: "Menambah menu yang sering dipesan pada jam dan jenis pesanan itu. Tetap paling banyak satu tawaran per giliran dan dua per percakapan." },
+  { value: "active", label: "Aktif", hint: "Menambah menu yang sering dipesan pada jam dan jenis pesanan itu, ajakan naik ukuran, dorongan ke ambang, dan pertanyaan jumlah orang. Tetap paling banyak satu tawaran per giliran dan dua per percakapan." },
 ];
 
 /** The ways with their own switch. A way runs only when the level above allows it and its box is ticked. */
@@ -20,6 +20,9 @@ const WAYS: { value: (typeof BUILT_WAYS)[number]; label: string; hint: string }[
   { value: "complement", label: "Pelengkap setelah menu utama", hint: "Dari aturan pasangan menu di Saran tambahan." },
   { value: "together", label: "Sering dipesan bareng", hint: "Dari pesanan lunas di semua cabang dalam 180 hari terakhir." },
   { value: "context", label: "Konteks jam dan jenis pesanan", hint: "Menu yang sering dipesan di cabang ini pada jam dan jenis pesanan yang sama (90 hari terakhir)." },
+  { value: "upsize", label: "Naik ukuran atau tingkat", hint: "Untuk menu di keranjang yang punya grup pilihan wajib bernama ukuran, size, porsi, tingkat, atau level: menawarkan satu tingkat di atasnya dengan selisih harga dari menu. Hanya di tingkat Aktif." },
+  { value: "threshold", label: "Dorongan ke ambang", hint: "Hanya muncul bila ambang dan hadiah di bawah sudah diisi. Hanya di tingkat Aktif." },
+  { value: "headcount", label: "Tanya jumlah orang", hint: "Satu pertanyaan «Untuk berapa orang?» sekali per percakapan. Jawabannya hanya mengusulkan tambahan porsi; keranjang tidak berubah tanpa persetujuan tamu. Hanya di tingkat Aktif." },
 ];
 
 /** The random split that proves the offers work: Kak Servi's guests are drawn once into three groups (ROB-06a). */
@@ -39,6 +42,7 @@ export default async function KakServiOffersPage({ params }: { params: Promise<{
     db.selectFrom("categories").select(["id", "name"]).where("merchant_id", "=", access.merchantId).orderBy("sort_order").orderBy("name").execute(),
   ]);
 
+  const currentSplit = splitKeyOf(settings.arms);
   return (
     <>
       {!wholeMerchant && <PermissionNotice label="Ubah pengaturan Kak Servi (perlu akses ke semua cabang)" />}
@@ -61,12 +65,17 @@ export default async function KakServiOffersPage({ params }: { params: Promise<{
             <legend>Pembuktian dengan pembagian acak</legend>
             {SPLITS.map((split) => (
               <label key={split.value} className="summary-switch">
-                <input type="radio" name="split" value={split.value} defaultChecked={splitKeyOf(settings.arms) === split.value} disabled={!wholeMerchant} />
+                <input type="radio" name="split" value={split.value} defaultChecked={currentSplit === split.value} disabled={!wholeMerchant} />
                 <span>
                   {split.label}. {split.hint}
                 </span>
               </label>
             ))}
+            {currentSplit === "custom" && (
+              <p role="status">
+                Kustom: pembanding {settings.arms.control}%, inti {settings.arms.core}%, penuh {settings.arms.full}%. Pembagian ini berlaku dan tidak berubah kecuali Anda memilih salah satu di atas lalu menyimpan.
+              </p>
+            )}
             <p className="admin-muted">
               Tiap tamu dibagi sekali dan tetap di kelompoknya pada kunjungan berikutnya. Tawaran inti hanya pelengkap, sering dipesan bareng, dan konteks jam. Pembagian tidak berlaku selama tingkat tawaran Mati.
             </p>
@@ -82,6 +91,14 @@ export default async function KakServiOffersPage({ params }: { params: Promise<{
               </label>
             ))}
             <p className="admin-muted">Tanpa centang, Kak Servi tidak menawarkan apa pun.</p>
+          </fieldset>
+          <fieldset>
+            <legend>Ambang untuk dorongan hadiah</legend>
+            <ActionField name="thresholdRupiah" label="Ambang belanja (Rp)" hint="Rupiah utuh, 1.000 sampai 5.000.000. Contoh: 100000." inputMode="numeric" autoComplete="off" defaultValue={settings.threshold?.rupiah ?? ""} disabled={!wholeMerchant} />
+            <ActionField name="thresholdReward" label="Hadiah (singkat)" hint="Apa yang didapat tamu, sampai 60 huruf. Contoh: gratis es teh." maxLength={60} autoComplete="off" defaultValue={settings.threshold?.reward ?? ""} disabled={!wholeMerchant} />
+            <p className="admin-muted">
+              Tamu melihat «Tambah Rp X lagi, dapat (hadiah)» bila belanjanya sudah dekat ambang (selisih kurang dari 30 persen) dan belum melewatinya. Kosongkan keduanya untuk mematikan dorongan ini. Kak Servi hanya menyebut hadiah ini; pemberiannya Anda atur sendiri di kasir atau promo.
+            </p>
           </fieldset>
           <fieldset>
             <legend>Kategori yang tidak pernah ditawarkan</legend>

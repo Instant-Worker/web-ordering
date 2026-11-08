@@ -166,7 +166,7 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #1022 (05a) |
-| Progres kode | Sebagian | 05a: tiga cara di chat web (pelengkap dari aturan pasangan menu, «sering dipesan bareng» dari `crm_item_affinities` dengan lift di atas 1, konteks jam dan jenis pesanan dari pesanan lunas cabang 90 hari); `src/server/robot/offers.ts` (aturan keras, kategori dikecualikan), `offer-service.ts`, route `POST /order/<slug>/kak-servi/offer`; migrasi 0150 (`robot_settings.offer_ways_off`, `robot_offer_log` dengan kanal, cara, dish, id sesi ter-hash, peristiwa shown/accepted/declined/not_fit); tingkat mati/halus/aktif dan saklar per cara di tab Aturan tawaran; teks dari templat tetap per nada. Tawaran di web mati sampai merchant memilih tingkat. WhatsApp tidak diubah. Model belum memilih di antara kandidat (urutan peringkat saja; pilihan model menunggu ROB-07). Rencana: `docs/plans/2026-11-07-1022-kak-servi-tawaran-v1.md`. |
+| Progres kode | Sebagian | 05a: tiga cara di chat web (pelengkap dari aturan pasangan menu, «sering dipesan bareng» dari `crm_item_affinities` dengan lift di atas 1, konteks jam dan jenis pesanan dari pesanan lunas cabang 90 hari); `src/server/robot/offers.ts` (aturan keras, kategori dikecualikan), `offer-service.ts`, route `POST /order/<slug>/kak-servi/offer`; migrasi 0150 (`robot_settings.offer_ways_off`, `robot_offer_log` dengan kanal, cara, dish, id sesi ter-hash, peristiwa shown/accepted/declined/not_fit); tingkat mati/halus/aktif dan saklar per cara di tab Aturan tawaran; teks dari templat tetap per nada. Tawaran di web mati sampai merchant memilih tingkat. WhatsApp tidak diubah. Model belum memilih di antara kandidat (urutan peringkat saja; pilihan model menunggu ROB-07). Rencana: `docs/plans/2026-11-07-1022-kak-servi-tawaran-v1.md`. 05c, 05d, 05e (issue #1073, PR #1079, rencana `docs/plans/2026-11-08-1073-kak-servi-cara-tawaran-cde.md`): tiga cara baru hanya di tingkat Aktif dan hanya di lengan penuh, tiap cara dengan saklar sendiri dan baris log sendiri (migrasi 0154: ambang dan hadiah, `dish_id` boleh kosong, kolom `answer`); merchant yang sudah menyimpan aturan tidak melihat cara baru sampai mencentangnya. Belum: tangkapan layar 390 px dan penanda grup ukuran di Studio. |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 
 **Kartu lanjutan (belum dikerjakan, tiap cara punya saklar dan log sendiri di struktur 05a):**
@@ -174,9 +174,9 @@ Rincian dan alasan: ADR-107.
 | ID | Cara | Catatan |
 | --- | --- | --- |
 | ROB-05b | Paket hemat buatan merchant | Butuh bentuk paket di Studio dan izin promo CRM (`promo: true` di kandidat). |
-| ROB-05c | Naik ukuran atau tingkat | Mengikuti grup pilihan ukuran; harga selisih dari DB. |
-| ROB-05d | Pendorong ambang (hadiah diatur merchant) | Hanya angka yang diatur merchant, tidak ada janji yang tidak ada di pengaturan. |
-| ROB-05e | Tanya jumlah orang | Mengubah kandidat porsi; bukan tawaran dish. |
+| ROB-05c | Naik ukuran atau tingkat | Berjalan di lengan penuh (issue #1073, PR #1079). Grup wajib dan tunggal yang namanya memuat ukuran, size, porsi, tingkat atau level; tawaran satu langkah di atas pilihan tamu, selisih per item dari DB per cabang dan kanal; tombol «Ganti ke X» mengganti pilihan di baris keranjang. Penanda grup ukuran eksplisit di Studio belum ada (asumsi nama grup). |
+| ROB-05d | Pendorong ambang (hadiah diatur merchant) | Berjalan di lengan penuh (issue #1073, PR #1079, migrasi 0154). Ambang rupiah dan hadiah singkat diisi di tab Aturan tawaran (keduanya atau tidak sama sekali, 1.000 sampai 5.000.000, hadiah sampai 60 huruf, tanpa kata «toko»); muncul hanya bila selisih ke ambang kurang dari 30 persen ambang dan keranjang belum melewatinya. Subtotal dihitung dari harga dish dan opsi tingkat pertama di katalog (perkiraan). Kak Servi hanya menyebut hadiah; pemberiannya diatur merchant. |
+| ROB-05e | Tanya jumlah orang | Berjalan di lengan penuh (issue #1073, PR #1079). «Untuk berapa orang?» dengan tombol 1 sampai 5+ dan «Lewati», sekali per percakapan, di luar batas dua tawaran. Jawaban dicatat di baris pertanyaan (`robot_offer_log.answer`); server mengusulkan porsi yang kurang di baris terbaru (paling banyak 4), keranjang berubah hanya pada tombol «Tambah N». |
 | ROB-05f | Favorit dan «coba menu baru» | Hanya nomor terverifikasi (OTP); butuh jalur WhatsApp dan cookie nomor. |
 | ROB-05g | Tawaran di WhatsApp | Memakai inti yang sama lewat `subjectHash("wa", ...)`; tanpa mengubah BENAR, GANTI, TAMBAH. |
 
@@ -188,14 +188,16 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | 06a (pembagian acak): issue #1062, migrasi 0153 |
+| Status keseluruhan | Berjalan | 06a (pembagian acak): issue #1062, migrasi 0153. 06b (laporan Hasil): issue #1072, PR #1074 terbuka, tanpa migrasi |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 
-**Dibagi.** 06a pembagian acak (dikerjakan); 06b laporan Hasil di Studio (belum).
+**Dibagi.** 06a pembagian acak (dikerjakan); 06b laporan Hasil di Studio (issue #1072, PR #1074 terbuka).
 
 **Sudah (06a, issue #1062).** Sesi web ditetapkan sekali ke pembanding, inti atau penuh dari hash berkunci sesi (rahasia `CRM_UNSUBSCRIBE_SECRET`), lewat `POST /order/<slug>/kak-servi/arm` sebelum tombol Kak Servi tampil; pembanding tidak melihat tombol atau tawaran, inti hanya cara 1, 2 dan 8 (pelengkap, sering bareng, konteks), penuh semua cara yang aktif. Penetapan ditulis sekali di `robot_arm_assignment`, jadi mengubah bobot tidak memindahkan tamu. Bobot per merchant dipilih di tab Aturan tawaran: tidak dibagi (bawaan, semua penuh), masa pembuktian (50 pembanding, 25 inti, 25 penuh) atau pembanding tetap (10, 45, 45). Tidak berlaku bila tingkat tawaran Mati. Lengan tercatat di `robot_offer_log.arm` dan di `orders.robot_arm` (id penetapan dikirim bersama pesanan, pola yang sama dengan tawaran diterima), supaya 06b bisa menghitung nilai per pesanan per lengan.
 
-**Belum.** 06b laporan Hasil (kenaikan nilai per pesanan dengan rentang 95 persen, tingkat diterima per cara, metrik pengaman); lengan untuk nomor WhatsApp (bersama ROB-05g); Nostro belum dinyalakan di produksi.
+**Sudah (06b, issue #1072).** Tab «Hasil» di menu Kak Servi (izin `wa_order.manage` yang sama, hanya untuk akses ke semua cabang), periode 7 atau 30 hari: sesi, pesanan dan pesanan lunas per kelompok; nilai rata-rata per pesanan (rupiah utuh); kenaikan inti dan penuh terhadap pembanding dengan rentang 95 persen (selisih dua rata-rata cara Welch, dihitung di `src/server/robot/results-stats.ts`, bukan bootstrap: hasil tetap sama tiap dimuat dan tidak butuh pesanan mentah); tingkat diterima per cara; metrik pengaman (tingkat «tidak pas», tawaran ditolak, pesanan batal, pesanan per sesi). Aturan R3 menampilkan «Belum cukup data», «Terbukti» atau «Tidak terbukti»: terbukti bila batas bawah rentang 95 persen di atas Rp0 dan pesanan per sesi tidak turun lebih dari 2 poin dari pembanding. **Ambang ukuran sampel: 250 pesanan lunas di tiap kelompok yang dibandingkan** (angka PRD untuk kenaikan 20 persen; asumsi bahwa angka yang sama dipakai sebagai syarat minimum, bukan hanya perkiraan daya). Pesanan uji tidak dihitung, semua kueri berskop `merchant_id`. Sekalian dari review #1069: tab Aturan tawaran menampilkan «Kustom» bila bobot di luar tiga pilihan (bobot tidak diubah). Pemeriksaan jalur «Panggil pelayan» untuk tamu pembanding: panel layanan meja (`TableServicePanel` di `MenuExperience`) tampil di menu terlepas dari Kak Servi, jadi tamu pembanding di meja bernomor tetap bisa memanggil pelayan; tidak ada jalur yang hilang.
+
+**Belum.** Filter cabang di laporan (penetapan lengan tidak punya `store_id`; butuh migrasi 0155 yang menambah kolom itu), laba kotor per pesanan, berhenti otomatis saat konversi turun, konversi keranjang ke pesanan sungguhan (sekarang pesanan per sesi sebagai pengganti); lengan untuk nomor WhatsApp (bersama ROB-05g); Nostro belum dinyalakan di produksi.
 
 **Pemilik.** Engineering; PM ordering untuk membaca hasil.
 
