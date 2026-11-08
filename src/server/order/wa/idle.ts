@@ -25,6 +25,8 @@ export async function sweepIdleConversations(db: Kysely<DB>, env: Record<string,
     .innerJoin("wa_order_drafts as d", (join) => join.onRef("d.merchant_id", "=", "c.merchant_id").onRef("d.store_id", "=", "c.store_id").onRef("d.peer", "=", "c.peer"))
     .select(["c.id as conversation_id", "c.merchant_id", "c.store_id", "d.id as draft_id", "d.customer_name"])
     .where("d.status", "in", [...OPEN])
+    // A guest handed to staff is not the robot's to nudge or close.
+    .where("c.agent_state", "=", "active")
     .where("c.last_inbound_at", "<=", new Date(now.getTime() - WARN_AFTER_MS))
     .limit(PER_SWEEP)
     .execute();

@@ -256,6 +256,17 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(await draftOf(number)).toBeUndefined();
     });
 
+    it("leaves a guest who was handed to staff alone", async () => {
+      const number = peer();
+      await toSummary(number);
+      const last = (await conv(number)).last_inbound_at.getTime();
+      await db.updateTable("wa_order_conversations").set({ agent_state: "needs_staff", needs_staff_since: new Date(last), needs_staff_reason: "guest" }).where("peer", "=", number).execute();
+      await sweep(new Date(last + 10 * 60_000));
+      await sweep(new Date(last + 14 * 60_000));
+      expect(sentTo(number).filter((text) => /masih bersama kami|sesi pesan ini kami tutup/.test(text))).toEqual([]);
+      expect(await draftOf(number)).toBeDefined();
+    });
+
     it("starts the count again when the guest writes after the question, and leaves a guest with no open order alone", async () => {
       const number = peer();
       await toSummary(number);
