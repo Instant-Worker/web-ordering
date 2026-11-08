@@ -71,7 +71,7 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
       },
     );
   const orderRow = (id: string) => db.selectFrom("orders").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
-  const printJobs = (orderId: string) => db.selectFrom("print_jobs").select(["id", "type"]).where("order_id", "=", orderId).execute();
+  const printJobs = (orderId: string) => db.selectFrom("print_jobs").select(["id", "type"]).where("order_id", "=", orderId).where("type", "=", "kitchen_ticket").execute();
   const ingredientsOf = (orderId: string) =>
     db.selectFrom("ingredient_movements").select(["type", "qty_milli", "value"]).where("order_id", "=", orderId).where("ingredient_id", "=", beans).execute();
   const orderCount = async () => Number((await db.selectFrom("orders").select((eb) => eb.fn.countAll<string>().as("n")).executeTakeFirstOrThrow()).n);
@@ -280,7 +280,7 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
       .values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" })
       .returning("id")
       .executeTakeFirstOrThrow();
-    const { deviceId } = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: `PRE-${tag}`, name: "Kasir depan" }, NOW);
+    const { deviceId } = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: `PRE-${tag}`, name: "Kasir depan", cashier: false }, NOW);
     await db
       .insertInto("cashier_shifts")
       .values({ id: randomUUID(), store_id: STORE, device_id: deviceId, opened_by: membership.id, opening_cash: 0, business_date: "2026-10-06", opened_at: NOW })

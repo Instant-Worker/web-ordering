@@ -235,8 +235,8 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
     const paid = await data(call("GET", `payments/${id}`, { now: new Date(later.getTime() + 10_000) }));
     expect(paid.payment).toMatchObject({ status: "paid", qrString: null });
     expect(paid.order).toMatchObject({ paymentStatus: "paid", outstanding: 0 });
-    // This store has no receipt printer: the counter is told why nothing printed.
-    expect(paid.printError).toBe("Belum ada printer struk untuk perangkat ini.");
+    // The till holds the Kasir station, so the receipt is queued and nothing is wrong.
+    expect(paid.printError).toBeNull();
     expect(await paymentRow(id)).toMatchObject({ verified_via: "status_check", provider_transaction_id: `tx-${id}` });
     const shift = await data(call("GET", `shifts/${shiftId}`));
     expect(shift.payments.find((p: Loose) => p.method === "qris")).toMatchObject({ type: "qris", count: 1, amount: 50_000 });
