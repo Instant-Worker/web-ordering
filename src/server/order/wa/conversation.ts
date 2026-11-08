@@ -601,7 +601,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     await patchConv(db, conv.id, { pending_offer: null }, now);
     const log = (event: "accepted" | "declined") => recordOfferEvent(db, { merchantId, storeId, sessionId: conv.peer, offerId: offer.offerId, event, via: "wa", now });
     if (draft?.status !== "awaiting_confirm" || draft.version !== offer.version) {
-      if (draft?.status === "awaiting_confirm") say("perintahasing");
+      if (draft?.status === "awaiting_confirm") say("tawarantolak");
       else await promptNext();
       return "offer_stale";
     }

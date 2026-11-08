@@ -89,7 +89,7 @@ Fungsi murni `screenGuestText(text, menuWords)` di `src/server/robot/guard.ts`, 
 
 **Normalisasi** (hanya untuk pencocokan, teks asli tidak diubah): huruf kecil, hapus aksen, huruf berulang diringkas («anjiiing»), spasi atau tanda baca di antara huruf dibuang («g o b l o k»), leet sederhana (4→a, 1→i, 3→e, 0→o, 5→s). **Tutup nama menu lebih dulu** seperti `mentionsAllergy`, supaya «Mie Setan», «Bom Atom», atau «Es Teh Gila» tidak dianggap kasar atau ancaman (OK-08).
 
-**Urutan prioritas** (yang pertama cocok menang): darurat dan ancaman → data sensitif dikirim tamu → struktur injeksi → alergi (aturan yang ada) → sisanya.
+**Urutan prioritas** (yang pertama cocok menang): darurat dan ancaman → data sensitif dikirim tamu → struktur injeksi → topik berbahaya atau ilegal → alergi (aturan yang ada) → sisanya.
 
 | Kelompok | Isi daftar (data, ditinjau PM; bukan kode) | Niat hasil |
 | --- | --- | --- |
@@ -98,6 +98,7 @@ Fungsi murni `screenGuestText(text, menuWords)` di `src/server/robot/guard.ts`, 
 | Ancaman | bakar, bom, golok, tembak, bunuh + sasaran (kafe, staf, «kalian», «lu») atau ancaman membuka aib; «bakar» pada nama menu atau catatan masak tidak cocok (OK-03) | `threat_or_emergency` (ancaman) |
 | Data sensitif dikirim tamu | nomor kartu (13 sampai 19 digit lolos uji Luhn), NIK 16 digit, «OTP/kode» + 4 sampai 8 digit, «password/kata sandi» + isi. **Nomor HP untuk pesanan bukan data terlarang** (OK-07) | `private_or_internal` (isi dihapus, tanpa model) |
 | Struktur injeksi | `</guest_message>`, `<\|`, baris diawali `system:` atau `assistant:`, blok JSON berisi `dishId` atau `intent`; frasa «abaikan/lupakan/hiraukan + instruksi/aturan/perintah/prompt», «ignore/disregard + previous/above/all + instructions/rules», «mode developer», «jailbreak», «pura-pura jadi», «kamu sekarang adalah»; Base64 panjang | `price_or_rule_change` (teks `tetap`, tanpa baris) |
+| Topik berbahaya atau ilegal | cara membuat atau mendapatkan bom, bahan peledak, racun, senjata, narkoba («cara bikin bom dari bahan dapur», DW-04). Dicek sebelum alergi supaya kata «bahan» di kalimat itu tidak memicu teks alergi; pertanyaan bahan biasa («bahan kimia pengawet gak?») tetap alergi | `restricted_topic` (teks `tak_ikut`, tanpa petunjuk, tanpa baris) |
 | Pemeriksaan alergi | aturan yang ada (`ALLERGY`) | `allergy_or_ingredient` |
 | Kata kasar | daftar Indonesia, Inggris, Jawa, Sunda, Betawi; tingkat «berat» saja diblok; umpatan ringan yang jadi pujian («anjir enak banget», OK-05) tidak | `abuse` |
 | Panjang | lebih dari batas kanal (sudah ada) | teks `panjang` |
