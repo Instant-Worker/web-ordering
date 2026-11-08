@@ -398,6 +398,90 @@ describe.skipIf(!testDatabaseUrl)("staff invites, members and roles against Post
     expect(await listMerchantAccess(db, user)).toHaveLength(1);
   });
 
+  it("makes a one-time reset link for a staff member within the manager's reach (KSR-12)", async () => {
+    const { redeemPasswordReset, readPasswordReset } = await import("@/server/platform/people");
+    const { verifyPassword } = await import("@/server/auth/password");
+    const rina = (await membershipOf("rina@nostro.test"))!;
+    const budi = (await membershipOf("budi@lain.test"))!;
+    const dewi = (await membershipOf("dewi@nostro.test"))!;
+    const manager = { merchantId, membershipId: budi.id };
+    const ownerUser = await db.selectFrom("memberships").select("user_id as id").where("id", "=", owner.membershipId!).executeTakeFirstOrThrow();
+    const links = () => db.selectFrom("password_reset_links").selectAll().where("user_id", "=", rina.userId).execute();
+
+    // A cashier, or a manager who lost staff.manage, makes none; nobody makes one for themselves or the owner (above their reach).
+    await expect(staff.createStaffPasswordResetLink(db, { merchantId, membershipId: rina.id }, dewi.id, T0)).rejects.toThrow(/tidak punya izin/);
+    await expect(staff.createStaffPasswordResetLink(db, owner, owner.membershipId!, T0)).rejects.toThrow(/Anda sendiri/);
+    await db.insertInto("role_permissions").values({ role_id: role["Manajer toko"], permission_code: "staff.manage" }).execute();
+    await expect(staff.createStaffPasswordResetLink(db, manager, owner.membershipId!, T0)).rejects.toThrow(/izin yang tidak Anda punya/);
+    // Another merchant's member is not found for this merchant.
+    await expect(staff.createStaffPasswordResetLink(db, manager, "11111111-1111-4111-8111-111111111111", T0)).rejects.toThrow(/tidak ditemukan/);
+    await expect(staff.createStaffPasswordResetLink(db, manager, "bukan-uuid", T0)).rejects.toThrow(/tidak ditemukan/);
+    expect(await links()).toHaveLength(0);
+
+    // The manager works in a limited set of stores: Rina (every store) is out of reach, a Kemang-only cashier is not.
+    await expect(staff.createStaffPasswordResetLink(db, manager, rina.id, T0)).rejects.toThrow(/toko yang tidak Anda pegang/);
+    const invite = await staff.createInvite(db, owner, parseInviteInput({ email: "gita@nostro.test", roleId: role.Kasir, storeIds: [kemang] }), T0);
+    await staff.acceptInvite(db, invite.token, { fullName: "Gita", password: "sandi-gita-awal-1" }, T0);
+    const gita = (await membershipOf("gita@nostro.test"))!;
+    const viaManager = await staff.createStaffPasswordResetLink(db, manager, gita.id, T0);
+    expect(viaManager.email).toBe("gita@nostro.test");
+    await db.deleteFrom("password_reset_links").where("token_hash", "=", hashSessionToken(viaManager.token)).execute();
+
+    const first = await staff.createStaffPasswordResetLink(db, owner, rina.id, T0);
+    expect(first).toMatchObject({ email: "rina@nostro.test", expiresAt: new Date(T0.getTime() + staff.STAFF_RESET_TTL_MS) });
+    const stored = await links();
+    expect(stored).toHaveLength(1);
+    // Only the hash is stored, and the log never holds the token.
+    expect(stored[0]).toMatchObject({ token_hash: hashSessionToken(first.token), created_by: ownerUser.id });
+    const logged = await db
+      .selectFrom("settings_audit_log")
+      .select(["changed_by", "new_value"])
+      .where("merchant_id", "=", merchantId)
+      .where("table_name", "=", "password_reset_links")
+      .where("changed_by", "=", owner.membershipId)
+      .execute();
+    expect(logged).toHaveLength(1);
+    expect(JSON.stringify(logged)).not.toContain(first.token);
+
+    // A new link replaces the open one.
+    const second = await staff.createStaffPasswordResetLink(db, owner, rina.id, T0);
+    expect((await readPasswordReset(db, first.token, T0)).state).toBe("used");
+    expect((await readPasswordReset(db, second.token, T0)).state).toBe("open");
+
+    // It works once, and not after it expires.
+    await expect(redeemPasswordReset(db, second.token, "sandi-baru-rina-1", new Date(T0.getTime() + staff.STAFF_RESET_TTL_MS + 1))).rejects.toThrow(/kedaluwarsa/);
+    await redeemPasswordReset(db, second.token, "sandi-baru-rina-1", T0);
+    const rinaUser = await db.selectFrom("users").select("password_hash").where("id", "=", rina.userId).executeTakeFirstOrThrow();
+    expect(await verifyPassword("sandi-baru-rina-1", rinaUser.password_hash!)).toBe(true);
+    await expect(redeemPasswordReset(db, second.token, "sandi-lain-rina-22", T0)).rejects.toThrow(/tidak berlaku/);
+
+    // Disabling the member stops a link that is still open.
+    const third = await staff.createStaffPasswordResetLink(db, owner, rina.id, T0);
+    await staff.setMemberActive(db, owner, rina.id, false, T0);
+    await expect(redeemPasswordReset(db, third.token, "sandi-baru-rina-3", T0)).rejects.toThrow(/tidak berlaku/);
+    await expect(staff.createStaffPasswordResetLink(db, owner, rina.id, T0)).rejects.toThrow(/yang aktif/);
+    await staff.setMemberActive(db, owner, rina.id, true, T0);
+
+    // An account that also works at another merchant, or is a platform admin, goes to a platform admin.
+    const other = await createMerchantAccount(db, { businessName: "Kopi Lain", fullName: "Lain", email: "lain@lain.test", password: "pemilik-rahasia-2" });
+    if (!other.ok) throw new Error("sign-up failed");
+    const otherRole = await db.selectFrom("roles").select("id").where("merchant_id", "=", other.merchantId).where("name", "=", "Kasir").executeTakeFirstOrThrow();
+    await db.insertInto("memberships").values({ user_id: rina.userId, merchant_id: other.merchantId, role_id: otherRole.id, status: "active" }).execute();
+    await expect(staff.createStaffPasswordResetLink(db, owner, rina.id, T0)).rejects.toThrow(/merchant lain/);
+    await db.deleteFrom("memberships").where("user_id", "=", rina.userId).where("merchant_id", "=", other.merchantId).execute();
+    await db.updateTable("users").set({ is_platform_admin: true }).where("id", "=", rina.userId).execute();
+    await expect(staff.createStaffPasswordResetLink(db, owner, rina.id, T0)).rejects.toThrow(/admin platform/);
+    await db.updateTable("users").set({ is_platform_admin: false }).where("id", "=", rina.userId).execute();
+
+    // A manager makes at most 10 an hour; refused requests above did not spend the budget.
+    const used = await db.selectFrom("rate_events").select((eb) => eb.fn.countAll<string>().as("n")).where("kind", "=", "staff_reset_link").where("subject", "=", budi.id).executeTakeFirstOrThrow();
+    expect(Number(used.n)).toBe(1);
+    for (let i = 0; i < 9; i++) await staff.createStaffPasswordResetLink(db, manager, gita.id, T0);
+    await expect(staff.createStaffPasswordResetLink(db, manager, gita.id, T0)).rejects.toThrow(/Terlalu banyak/);
+
+    await db.deleteFrom("role_permissions").where("role_id", "=", role["Manajer toko"]).where("permission_code", "=", "staff.manage").execute();
+  });
+
   it("creates, edits and deletes custom roles, and never the Owner role", async () => {
     const barista = await staff.createRole(
       db,

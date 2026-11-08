@@ -29,6 +29,11 @@ describe("rate rules", () => {
     expect(rateRule("queue_display_bad_token")).toEqual({ limit: 60, windowMs: 10 * 60 * 1000 });
   });
 
+  it("holds failed reset-link tries per address and a manager's new links per hour (KSR-12)", () => {
+    expect(rateRule("password_reset_ip")).toEqual({ limit: 10, windowMs: 15 * 60 * 1000 });
+    expect(rateRule("staff_reset_link")).toEqual({ limit: 10, windowMs: 60 * 60 * 1000 });
+  });
+
   it("holds one unsubscribe link posted over and over, and keeps only a coarse flood stop per address (#562)", () => {
     expect(rateRule("unsubscribe_token")).toEqual({ limit: 30, windowMs: 10 * 60 * 1000 });
     expect(rateRule("unsubscribe_ip")).toEqual({ limit: 3000, windowMs: 10 * 60 * 1000 });

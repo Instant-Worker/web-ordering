@@ -24,7 +24,7 @@ export default async function ResetPasswordPage({ params }: { params: Promise<{ 
             <p className="admin-muted">
               {link.state === "used"
                 ? "Link ini sudah dipakai atau diganti dengan link baru."
-                : "Minta link ganti password baru ke admin Servana."}
+                : "Minta link ganti password baru ke manajer atau admin Servana."}
             </p>
             <Link className="admin-button" href="/admin/login">
               Masuk
