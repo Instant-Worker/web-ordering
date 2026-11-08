@@ -3,6 +3,7 @@ import type { Catalog, CatalogDish } from "@/server/counter/catalog";
 
 vi.mock("server-only", () => ({}));
 const { applySynonyms, normalizeSynonym } = await import("@/server/robot/synonyms");
+const { uncoveredParts } = await import("@/server/ai/order-words");
 
 const dish = (id: string, name: string, over: Partial<CatalogDish> = {}): CatalogDish => ({ id, name, kind: "item", isActive: true, notSoldHere: false, ...over }) as CatalogDish;
 const catalog = (...dishes: CatalogDish[]) => ({ dishes: new Map(dishes.map((d) => [d.id, d])) }) as unknown as Catalog;
@@ -25,6 +26,20 @@ describe("synonyms of a dish (ROB-11)", () => {
     const text = "mie 1 sama telur";
     const synonyms = [{ dishId: "d3", synonymNorm: "mie" }, { dishId: "d4", synonymNorm: "telur" }, { dishId: "gone", synonymNorm: "sama" }];
     expect(applySynonyms(text, synonyms, menu)).toBe(text);
+  });
+  // The reader asks about an item it could not place by its own part of the text (`uncoveredParts`), so the separators must survive the swap.
+  it.each([
+    ["comma", "Nasgor 2, mie ayam"],
+    ["semicolon", "Nasgor 2; mie ayam"],
+    ["newline", "Nasgor 2\nmie ayam"],
+    ["plus", "Nasgor 2 + mie ayam"],
+  ])("keeps the %s between items, so an unreadable item is still asked about", (_name, text) => {
+    const swapped = applySynonyms(text, [{ dishId: "d1", synonymNorm: "nasgor" }], menu);
+    expect(swapped).toContain("nasi goreng 2");
+    expect(uncoveredParts(swapped, ["nasi goreng"])).toEqual(["mie ayam"]);
+  });
+  it("leaves a part without a synonym exactly as written", () => {
+    expect(applySynonyms("Nasgor 2, Mie  Ayam!", [{ dishId: "d1", synonymNorm: "nasgor" }], menu)).toBe("nasi goreng 2, Mie  Ayam!");
   });
   it("returns the text as written when there is nothing to swap", () => {
     expect(applySynonyms("Satu Kopi!", [], menu)).toBe("Satu Kopi!");
