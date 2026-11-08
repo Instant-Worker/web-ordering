@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_BRAND_COLORS, contrast, textOn } from "@/lib/brand/palette";
+import { DEFAULT_BRAND_COLORS, brandPalette, contrast, textOn } from "@/lib/brand/palette";
 import {
   AA_GRAPHIC,
   GUEST_SURFACES,
@@ -24,14 +24,14 @@ function selectionWith(primary: string, secondary = primary, accent = primary, t
 
 /** Every pair the guest page relies on, read off the resolved palette. */
 function expectReadable(r: ReturnType<typeof resolveThemeSelection>) {
-  const { palette } = r;
+  const { palette, contrast: shade } = r;
   for (const surface of Object.values(GUEST_SURFACES)) {
-    expect(contrast(palette.primaryText, surface)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(palette.accent, surface)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    expect(contrast(shade.primaryText, surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(shade.accent, surface)).toBeGreaterThanOrEqual(AA_GRAPHIC);
   }
   expect(contrast(palette.onPrimary, palette.primary)).toBeGreaterThanOrEqual(4.5);
   expect(contrast(palette.onSecondary, palette.secondary)).toBeGreaterThanOrEqual(4.5);
-  expect(contrast(palette.onAccent, palette.accent)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(shade.onAccent, shade.accent)).toBeGreaterThanOrEqual(4.5);
   expect(r.issues.filter((i) => i.severity === "blocking")).toEqual([]);
 }
 
@@ -61,6 +61,15 @@ describe("theme templates", () => {
     expect(r.issues.map((i) => i.token)).toContain("accent");
   });
 
+  it("never rewrites the saved colours: Nostro's accent stays, only a darker variant is derived", () => {
+    const r = resolveThemeSelection({ templateKey: "kustom", colors: DEFAULT_BRAND_COLORS, displayFont: "classic" });
+    expect(r.colors).toEqual(DEFAULT_BRAND_COLORS);
+    expect(r.palette).toEqual(brandPalette(DEFAULT_BRAND_COLORS));
+    expect(r.palette.accent).toBe("#d89245");
+    expect(r.contrast.accent).not.toBe("#d89245");
+    expect(contrast(r.contrast.accent, GUEST_SURFACES.canvas)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+
   it("treats an unknown key as kustom", () => {
     expect(getTemplate("hilang").key).toBe("kustom");
     expect(resolveThemeSelection({ ...selectionWith("#2f5d50"), templateKey: "hilang" }).templateKey).toBe("kustom");
@@ -75,7 +84,8 @@ describe("extreme merchant colours", () => {
   it("adjusts a failing colour and keeps the one the merchant chose", () => {
     const r = resolveThemeSelection(selectionWith("#ffff00"));
     expect(r.colors.primary).toBe("#ffff00");
-    expect(r.palette.primaryText).not.toBe("#ffff00");
+    expect(r.palette.primary).toBe("#ffff00");
+    expect(r.contrast.primaryText).not.toBe("#ffff00");
     expect(r.issues.some((i) => i.token === "primaryText" && i.severity === "adjusted")).toBe(true);
   });
 

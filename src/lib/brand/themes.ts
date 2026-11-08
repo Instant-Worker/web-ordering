@@ -152,35 +152,39 @@ function worst(color: string): { against: string; ratio: number } {
   return a.ratio <= b.ratio ? a : b;
 }
 
-/** The three colours' palette on the guest surfaces, with what had to be adjusted. Never throws. */
-export function checkColors(colors: BrandColors): { palette: BrandPalette; issues: ThemeIssue[] } {
-  const base = brandPalette(colors);
+/**
+ * The shades that pass where a colour must be read. The merchant's colour is never changed: decoration
+ * keeps it, text and controls (buttons, links, focus) use these.
+ */
+export interface ContrastVariants {
+  /** Small coloured text and links on the page and on cards (4.5:1). */
+  primaryText: string;
+  /** The accent as a line, icon or focus ring (3:1), deep enough that white text reads on it. */
+  accent: string;
+  onAccent: string;
+}
+
+/** The palette as the merchant chose it, the contrast variants beside it, and what differs. Never throws. */
+export function checkColors(colors: BrandColors): { palette: BrandPalette; contrast: ContrastVariants; issues: ThemeIssue[] } {
+  const palette = brandPalette(colors);
   const issues: ThemeIssue[] = [];
 
   // Small coloured text must read on the page and on cards, not only on white.
-  let primaryText = base.primaryText;
+  let primaryText = palette.primaryText;
   for (const surface of SURFACES) primaryText = readableOn(primaryText, surface);
-  const w = worst(base.primary);
+  const w = worst(palette.primary);
   if (w.ratio < AA_TEXT) issues.push({ token: "primaryText", ...w, need: AA_TEXT, severity: "adjusted" });
 
-  const accent = graphicShade(base.accent);
-  if (accent !== base.accent) issues.push({ token: "accent", ...worst(base.accent), need: AA_GRAPHIC, severity: "adjusted" });
-
-  const palette: BrandPalette = {
-    ...base,
-    primaryText,
-    primaryAdjusted: primaryText !== base.primary,
-    accent,
-    onAccent: textOn(accent),
-  };
+  const accent = graphicShade(palette.accent);
+  if (accent !== palette.accent) issues.push({ token: "accent", ...worst(palette.accent), need: AA_GRAPHIC, severity: "adjusted" });
 
   for (const token of ["primary", "secondary"] as const) {
-    const fill = base[token];
+    const fill = palette[token];
     if (!textReads(fill)) {
       issues.push({ token: FILL_TEXT[token], against: fill, ratio: contrast(textOn(fill), fill), need: AA_TEXT, severity: "blocking" });
     }
   }
-  return { palette, issues };
+  return { palette, contrast: { primaryText, accent, onAccent: textOn(accent) }, issues };
 }
 
 export interface ThemeOverrides {
@@ -222,7 +226,10 @@ export interface ResolvedSelection {
   structure: ThemeStructure;
   displayFont: DisplayFont;
   colors: BrandColors;
+  /** As the merchant chose it, for decoration. */
   palette: BrandPalette;
+  /** Adjusted shades for text and controls. */
+  contrast: ContrastVariants;
   issues: ThemeIssue[];
   /** A colour could not be read at any shade and was replaced by the template's, then the default. */
   fellBack: boolean;
@@ -255,6 +262,6 @@ export function resolveThemeSelection(selection: ThemeSelection, store: StoreThe
     if (index !== 0) fellBack = true;
     if (index >= 0) colors[token] = candidates[index] as string;
   }
-  const { palette, issues } = checkColors(colors);
-  return { templateKey: template.key, structure, displayFont: selection.displayFont, colors, palette, issues, fellBack };
+  const { palette, contrast, issues } = checkColors(colors);
+  return { templateKey: template.key, structure, displayFont: selection.displayFont, colors, palette, contrast, issues, fellBack };
 }
