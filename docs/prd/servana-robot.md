@@ -244,6 +244,20 @@ Rincian dan alasan: ADR-107.
 
 **Temuan utama.** Keluaran model sudah bertipe dan semua balasan teks tetap, jadi risiko insiden chatbot publik (harga dijanjikan, refund karangan, umpatan oleh model) tidak punya jalur. Celahnya ada di sekeliling model: semua yang bukan pesanan jatuh ke `off_topic`, route web tidak punya pemeriksaan alergi tanpa model, pesan di luar topik tetap memakai kuota, teks tamu dicerminkan ke layar dan dapur, nomor kartu atau OTP tersimpan 90 hari. **Langkah berikutnya.** QA menjalankan set uji pada `main` untuk dasar; lalu rencana di `docs/plans/` dan PR kode kecil. **Pemilik.** PM ordering dan engineering.
 
+### ROB-11. Chip cepat dari menu terlaris (issue #1108)
+
+Kalimat singkat ("teh", "nasgor 2") sering `unclear`. Bagian ini memberi tamu jalan lain di chat web: sampai tiga chip berisi menu yang benar-benar paling banyak dipesan di cabang itu. Mengetuk chip menaruh kartu menu di percakapan (tanpa panggilan model, tanpa kuota); menambah ke keranjang tetap lewat tombol di kartu.
+
+| Dimensi | Status |
+| --- | --- |
+| Status keseluruhan | Sebagian: chip cepat di PR ini; sinonim di server di #1124; isian sinonim di Studio menunggu #1124 merge |
+| Progres kode | `src/server/robot/top-sellers.ts` (pesanan lunas 30 hari, skop merchant dan cabang, minimal 3 pesanan per menu), `MenuSnapshot.topSellerItemIds`, `src/lib/ordering/quick-chips.ts`, baris chip di `KakServiChat.tsx`. Tanpa migrasi |
+| Unit test | `tests/quick-chips.test.ts`; `tests/robot-top-sellers.test.ts` (database, dengan `TEST_DATABASE_URL`) |
+| Desain (Figcraft) | Papan «Kak Servi #1108 sinonim dan chip cepat», frame «ROB PANDUAN» dan «ROB TINJAUAN persona» |
+| Dokumen | Rencana `docs/plans/2026-11-08-1108-kak-servi-chip-cepat.md` (alur persona, kasus tepi, cara mengukur); panduan `docs/manual/ordering/kak-servi-chip-cepat.md` |
+
+Kasus tepi dan kriteria aksesibilitas (grup «Pesan cepat», target 44 px, fokus terlihat): lihat rencana. Cabang tanpa data tidak menampilkan chip; menu yang tidak tersedia dilewati. Ukuran: persentase `unclear` pada kalimat satu sampai dua kata sebelum dan sesudah (bersama sinonim). Persona di papan adalah simulasi, bukan uji pengguna.
+
 ## 9. Risiko dan pertanyaan terbuka
 
 - **Biaya.** Perkiraan sekitar Rp18 per panggilan model tanpa prompt caching (asumsi: 9.700 token masuk dan 230 keluar, harga resmi Haiku 5.5, kurs Rp16.500). Sesi 3, 6, 10 item sekitar Rp54, Rp90, Rp125. Kenari menagih lewat langganan, jadi biaya nyata mungkin berbeda.
@@ -293,6 +307,7 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | ROB-02b: route web Kak Servi memakai model sungguhan, kolam kuota web (migrasi 0149), batas sesi dan alamat; issue #1013. |
 | 8 Nov 2026 | ROB-03c: jumlah dan pilihan dari kalimat tamu terbawa ke lembar opsi di chat web; issue #1106. |
 | 8 Nov 2026 | ROB-03c: catatan minor Hermes (bagian dari #972): «bom»/«peledak» dengan beli/jual kena restricted_topic, satu helper pengembalian fokus di chat web, jumlah awal dari chat dijepit ke sisa ruang keranjang. |
+| 8 Nov 2026 | ROB-11: chip cepat dari menu terlaris cabang di chat web; issue #1108. |
 | 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |
 | 7 Nov 2026 | Owner (jamal umkm): «Saya tidak punya waktu untuk wawancara, kamu langsung decide aja». Wawancara 5 tamu dan 3 pemilik/staf dan pengamatan GoFood/GrabFood tidak dijalankan; R1 sampai R8 final dari benchmark; nada dan batas tawaran dikunci dari benchmark; pengukuran tiga lengan (R2) dan aturan R3 tetap jadi pengaman setelah rilis; persona tetap hipotesis. |
 | 7 Nov 2026 | ROB-09: rancangan guardrail (dokumen), issue #1015, ADR-108 usulan; belum ada kode. |

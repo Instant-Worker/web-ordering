@@ -1,5 +1,6 @@
 import { stockSoldOut } from "@/server/counter/catalog";
 import "server-only";
+import { topSellerDishIds } from "@/server/robot/top-sellers";
 import { webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
@@ -465,12 +466,13 @@ export async function loadMenuSnapshot(
   /** The merchant's live promos, loaded once per page; without them no dish shows a promo. */
   promotions: LivePromotions | null = null,
 ): Promise<MenuSnapshot> {
-  const [settings, store, schedules, featured, pairings] = await Promise.all([
+  const [settings, store, schedules, featured, pairings, topSellers] = await Promise.all([
     db.selectFrom("effective_store_settings").select("sold_out_display").where("store_id", "=", storeId).executeTakeFirst(),
     db.selectFrom("stores").select("timezone").where("id", "=", storeId).executeTakeFirst(),
     loadStoreSchedules(db, merchantId, storeId),
     getFeatured(db, merchantId, storeId),
     listPairingRules(db, merchantId),
+    topSellerDishIds(db, merchantId, storeId, now),
   ]);
   const hideSoldOut = settings?.sold_out_display === "hide";
   const clock = localClock(now, store?.timezone ?? "Asia/Jakarta");
@@ -622,6 +624,7 @@ export async function loadMenuSnapshot(
     categories: [{ id: "all", name: "All" }, ...categories],
     menuItems,
     featuredMenuItemIds: featured.dishIds.filter((id) => menuItems.some((item) => item.id === id)),
+    topSellerItemIds: topSellers.filter((id) => menuItems.some((item) => item.id === id)),
     pairingRules: pairings.flatMap((rule) => {
       const nameOf = (id: string) => categories.find((category) => category.id === id)?.section;
       const whenSection = nameOf(rule.whenCategoryId);
