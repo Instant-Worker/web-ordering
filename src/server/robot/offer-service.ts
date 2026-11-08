@@ -11,6 +11,7 @@ import { assignArm, splitActive, waysForArm, type Arm } from "./arms";
 import {
   MAX_LINE_QUANTITY,
   OFFERS_PER_CONVERSATION,
+  hasRepeatedPick,
   cartSubtotal,
   chooseOffer,
   complementCandidates,
@@ -213,7 +214,7 @@ async function prepare(db: Kysely<DB>, req: OfferRequest, skip: (history: { show
   // Only dishes of this merchant count; an id from the browser that is not in the catalog is dropped here.
   const lines = (req.cartLines ?? [])
     .slice(0, MAX_CART_DISHES)
-    .filter((line) => catalog.dishes.has(line.dishId))
+    .filter((line) => catalog.dishes.has(line.dishId) && !hasRepeatedPick(line))
     .map((line) => ({ dishId: line.dishId, options: line.options.slice(0, MAX_LINE_OPTIONS), quantity: Math.min(Math.max(Math.trunc(line.quantity) || 1, 1), MAX_LINE_QUANTITY) }));
   const cartDishIds = new Set([...new Set([...req.cartDishIds, ...lines.map((l) => l.dishId)])].slice(0, MAX_CART_DISHES).filter((id) => catalog.dishes.has(id)));
   return { subject, arm, settings, armWays, shown, questionAsked: history.questionAsked, catalog, lines, cartDishIds, timezone: store.timezone, excluded, rules, schedules };

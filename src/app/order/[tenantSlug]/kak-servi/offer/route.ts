@@ -22,6 +22,17 @@ const EVENTS = ["accepted", "declined", "not_fit"] as const;
 const problem = (status: number, code: string, message: string) => NextResponse.json({ error: { code, message } }, { status });
 const uuids = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && UUID.test(v)).slice(0, MAX_CART_DISHES) : []);
 
+/** What the chat remembers as shown: a dish id, `way:dish id` for a change to a line, or the name of a way with no dish. Anything else is dropped. */
+function shownKeys(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const keys = value.filter((v): v is string => {
+    if (typeof v !== "string") return false;
+    const [way, id, ...rest] = v.split(":");
+    return rest.length === 0 && (id === undefined ? UUID.test(way!) || way === "threshold" : CHAT_OFFER_WAYS.some((known) => known === way) && UUID.test(id));
+  });
+  return keys.slice(0, MAX_CART_DISHES);
+}
+
 /** The options picked on a line: an option id, the ids it was picked under (at most 6 deep), how many of it (1 to 99). Anything else is dropped. */
 function lineOptions(value: unknown): LineOption[] {
   if (!Array.isArray(value)) return [];
@@ -80,7 +91,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       sessionId: session.sessionId,
       cartDishIds: uuids(raw.cartDishIds),
       cartLines: cartLines(raw.cartLines),
-      shown: uuids(raw.shown),
+      shown: shownKeys(raw.shown),
       stopped: raw.stopped === true,
       notFit: CHAT_OFFER_WAYS.filter((way) => Array.isArray(raw.notFit) && raw.notFit.includes(way)),
       lang: raw.lang === "en" ? ("en" as const) : ("id" as const),

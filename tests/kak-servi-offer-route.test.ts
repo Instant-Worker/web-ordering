@@ -57,6 +57,12 @@ describe("POST kak-servi/offer route (ROB-05a)", () => {
     expect(state.ask?.cartLines).toEqual([]);
   });
 
+  it("keeps the shown keys the chat sends: a dish id, `way:dish id` for a change to a line, and a way with no dish; drops the rest", async () => {
+    const keys = [ID, `upsize:${ID}`, `headcount:${ID}`, "threshold", `complement:${ID}`, `upsize:x`, `bogus:${ID}`, `upsize:${ID}:${ID}`, "upsize", "x", 7];
+    await call({ op: "next", shown: keys });
+    expect(state.ask?.shown).toEqual([ID, `upsize:${ID}`, `headcount:${ID}`, "threshold", `complement:${ID}`]);
+  });
+
   it("answers the headcount question only with an offer id and a number of people from 1 to 5", async () => {
     for (const body of [{ op: "headcount", people: 2 }, { op: "headcount", offerId: ID }, { op: "headcount", offerId: ID, people: 0 }, { op: "headcount", offerId: ID, people: 6 }, { op: "headcount", offerId: ID, people: "2" }]) {
       expect((await call(body)).status).toBe(400);
