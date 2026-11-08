@@ -497,7 +497,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 - Perubahan AI jadi draf yang diperiksa owner.
 - Temuan audit kode 8 Nov 2026: mode tabel Fase 0 hanya desain (ORD0-04); `menu/page.tsx` berupa daftar kartu, dan impor CSV (`csv-draft.ts`, `import.ts`) hanya membuat item baru, tidak mengubah yang ada. Mode tabel dan sunting massal dibangun dari nol.
-- Rencana lapisan data (belum kode): draf perubahan dengan pratinjau diff dan hash, terapkan dan undo idempoten, tempel TSV/CSV dengan galat per baris, kolom nama, harga dasar, harga per cabang dan kanal (integer rupiah), ketersediaan, aktif, kategori dan urutan. Draf AI tidak pernah diterapkan oleh AI dan tidak memuat harga. Migrasi `0159` (tabel baru). UI menunggu papan Figcraft.
+- Rencana lapisan data (belum kode): draf perubahan dengan pratinjau diff dan hash, terapkan dan undo idempoten, tempel TSV/CSV dengan galat per baris, kolom nama, harga dasar, harga per cabang dan kanal (integer rupiah), ketersediaan, aktif, kategori dan urutan. Draf AI tidak pernah diterapkan oleh AI dan tidak memuat harga. Migrasi tabel baru (nomor diambil PR migrasi pertama). UI menunggu papan Figcraft.
 
 **Risiko**
 
@@ -507,7 +507,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 **Pertanyaan terbuka**
 
 - Urutan terhadap ulasan dan PB1 setelah wawancara G1.
-- Enam pertanyaan untuk owner dan PM ada di rencana (kolom tingkat merchant bagi staf terbatas cabang, pemberitahuan cetak, undo sebagian, baris galat, harga di draf AI, harga pilihan kustomisasi).
+- Keputusan PM 8 Nov 2026 sudah masuk rencana: kolom tingkat merchant hanya untuk staf tanpa batas cabang, satu ringkasan Counter untuk ketersediaan lebih dari 10 item per cabang, undo sebagian. Tersisa untuk dicek: apakah Counter Android mencetak jenis ringkasan baru tanpa rilis.
 
 **Langkah berikutnya**
 
