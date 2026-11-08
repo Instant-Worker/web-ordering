@@ -68,7 +68,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   const type = typeof body === "object" && body !== null ? (body as { type?: unknown }).type : undefined;
   if (!isTableServiceType(type)) return problem(400, "invalid_input", "Permintaan tidak dikenal.");
   try {
-    const result = await requestTableService(db, tenantSlug, await entry(), type);
+    const result = await requestTableService(db, tenantSlug, await entry(), type, new Date(), (body as { note?: unknown }).note);
     return NextResponse.json({ request: result }, { status: result.created ? 201 : 200 });
   } catch (error) {
     return failed(error, tenantSlug, "table_service_request");

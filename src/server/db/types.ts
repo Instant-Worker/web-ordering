@@ -2585,6 +2585,7 @@ export interface StoreStock {
 }
 
 export interface TableServiceRequests {
+  guest_note: string | null;
   id: Generated<string>;
   last_requested_at: Generated<Timestamp>;
   merchant_id: string;

@@ -249,6 +249,18 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
     expect(await db.selectFrom("table_service_requests").select("id").execute()).toEqual([]);
   });
 
+  it("stores the guest's cleaned last message on a call, keeps it when a repeat has none, and ignores it on a bill request", async () => {
+    const call = await requestTableService(db, SLUG, TABLE_1, "call_waiter", minutes(1), "Minta sendok, hubungi 0878 3213 2821");
+    const note = () => db.selectFrom("table_service_requests").select("guest_note").where("id", "=", call.id).executeTakeFirstOrThrow();
+    expect((await note()).guest_note).toBe("Minta sendok, hubungi •••");
+    await requestTableService(db, SLUG, TABLE_1, "call_waiter", minutes(2));
+    expect((await note()).guest_note).toBe("Minta sendok, hubungi •••");
+    await requestTableService(db, SLUG, TABLE_1, "call_waiter", minutes(3), "kode OTP saya 1234");
+    expect((await note()).guest_note).toBe("Minta sendok, hubungi •••");
+    const bill = await requestTableService(db, SLUG, TABLE_1, "request_bill", minutes(3), "halo");
+    expect((await db.selectFrom("table_service_requests").select("guest_note").where("id", "=", bill.id).executeTakeFirstOrThrow()).guest_note).toBeNull();
+  });
+
   it("keeps one open request per table and type, and a new one after staff mark it done", async () => {
     const first = await requestTableService(db, SLUG, TABLE_1, "call_waiter", minutes(1));
     expect(first).toMatchObject({ type: "call_waiter", created: true });

@@ -54,6 +54,7 @@ export function ServiceRequests() {
                   {request.table.area ? `${request.table.area} · ` : ""}sejak {timeOf(request.requestedAt, tz)}
                   {request.requestCount > 1 ? ` · dipanggil ${request.requestCount}×` : ""}
                 </small>
+                {request.guestNote ? <small>Pesan terakhir: “{request.guestNote}”</small> : null}
               </span>
               {canResolve ? (
                 <button
