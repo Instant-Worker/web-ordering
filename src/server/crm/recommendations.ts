@@ -289,6 +289,8 @@ export interface RecommendationRequest {
   /** The dish being looked at, for placement "dish". */
   viewingDishId?: string | null;
   limit?: number;
+  /** Dishes this visit has already been counted as shown (the menu row asks again as the cart changes): no new impression for them. */
+  countedDishIds?: readonly string[];
   /** A surface that adds a dish (not a choice on a dish in the cart) has no use for an upsize rule. */
   skipUpsize?: boolean;
   now?: Date;
@@ -311,8 +313,12 @@ export interface Recommendation {
 }
 
 type Candidate = Omit<Recommendation, "impressionId">;
+/** With `countedDishIds`, a counted dish comes back with a null id: the caller keeps the id of its first impression. */
+export type CountedRecommendation = Omit<Recommendation, "impressionId"> & { impressionId: string | null };
 
-export async function getRecommendations(db: CrmConn, request: RecommendationRequest): Promise<Recommendation[]> {
+export async function getRecommendations(db: CrmConn, request: RecommendationRequest & { countedDishIds?: undefined }): Promise<Recommendation[]>;
+export async function getRecommendations(db: CrmConn, request: RecommendationRequest): Promise<CountedRecommendation[]>;
+export async function getRecommendations(db: CrmConn, request: RecommendationRequest): Promise<CountedRecommendation[]> {
   const now = request.now ?? new Date();
   const limit = Math.min(Math.max(request.limit ?? 3, 1), 6);
   const available = new Map(request.catalog.filter((d) => d.available).map((d) => [d.id, d]));
@@ -434,25 +440,32 @@ export async function getRecommendations(db: CrmConn, request: RecommendationReq
   }
 
   if (!picked.length) return [];
-  const rows = await db
-    .insertInto("crm_offer_impressions")
-    .values(
-      picked.map((c) => ({
-        merchant_id: request.merchantId,
-        offer_rule_id: c.offerRuleId,
-        reco_source: c.recoSource,
-        session_id: uuidOrNull(request.sessionId),
-        customer_id: request.customerId ?? null,
-        store_id: request.storeId,
-        source: request.source,
-        placement: request.placement,
-        dish_id: c.dishId,
-        shown_at: now,
-      })),
-    )
-    .returning("id")
-    .execute();
-  return picked.map((c, i) => ({ ...c, impressionId: rows[i].id }));
+  const counted = new Set(request.countedDishIds ?? []);
+  const fresh = picked.filter((c) => !counted.has(c.dishId));
+  const rows = fresh.length
+    ? await db
+        .insertInto("crm_offer_impressions")
+        .values(
+          fresh.map((c) => ({
+            merchant_id: request.merchantId,
+            offer_rule_id: c.offerRuleId,
+            reco_source: c.recoSource,
+            session_id: uuidOrNull(request.sessionId),
+            customer_id: request.customerId ?? null,
+            store_id: request.storeId,
+            source: request.source,
+            placement: request.placement,
+            dish_id: c.dishId,
+            shown_at: now,
+          })),
+        )
+        .returning("id")
+        .execute()
+    : [];
+  return picked.map((c) => {
+    const at = fresh.indexOf(c);
+    return { ...c, impressionId: at < 0 ? null : rows[at].id };
+  });
 }
 
 /** The guest tapped or dismissed a suggestion. A purchase is recorded when the order arrives. */

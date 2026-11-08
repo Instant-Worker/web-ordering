@@ -71,6 +71,7 @@ async function aiAllowed(db: Kysely<DB>, merchantId: string): Promise<boolean> {
  * - a dish with any choice group, or a line where the guest named a size or variant, is `choose`: the customization
  *   sheet opens and nothing is picked for the guest;
  * - a quantity above the per-dish limit is `overLimit`, never trimmed;
+ * - a `remove` reading becomes `remove` actions by menu name; the browser holds the cart, so it finds the line (and asks when there is none or several);
  * - `add` mode ("tambah") adds, `replace` mode sets the quantity of the dishes named (the cart stays the whole order,
  *   so a dish the guest did not name is left alone);
  * - what the reader could not place stays in `unmatched` so the chat asks about it by name.
@@ -79,6 +80,15 @@ async function aiAllowed(db: Kysely<DB>, merchantId: string): Promise<boolean> {
 export function actionsFrom(reading: Interpretation, catalog: Catalog, channel: "dine_in" | "takeaway"): KakServiAnswer {
   if (reading.kind === "intent") return textOnly(replyOf(reading.intent, reading.detail));
   if (reading.kind === "unclear") return { kind: "reply", reply: "unclear", actions: [], unmatched: reading.unmatched ?? [], unavailable: [], overLimit: [] };
+  if (reading.kind === "remove") {
+    // Taking a dish out needs no availability: a dish that sold out since it was added can still leave the cart. The name comes from the menu.
+    const actions: KakServiAction[] = [];
+    for (const dishId of reading.dishIds) {
+      const dish = catalog.dishes.get(dishId);
+      if (dish?.kind === "item") actions.push({ type: "remove", dishId, name: dish.name });
+    }
+    return { kind: "reply", reply: actions.length ? "order" : "ask", actions, unmatched: reading.unmatched ?? [], unavailable: [], overLimit: [] };
+  }
   const kind = reading.mode === "add" ? "add" : "set";
   const quantities = new Map<string, number>();
   const choose = new Set<string>();

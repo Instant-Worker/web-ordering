@@ -520,6 +520,45 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
     expect(lastKak()).toContain("jadi 5");
   });
 
+  it("removes the dish's one cart line by the server's remove action, with the name from the server", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 2, unitPriceRupiah: 8000 }] }));
+    await open();
+    await type("2 es teh");
+    expect(cart()).toContain("2 item");
+    answer(reply({ actions: [{ type: "remove", dishId: "plain", name: "Es Teh Manis" }] }));
+    await type("hapus es teh");
+    expect(cart()).toContain("Keranjang masih kosong");
+    expect(lastKak()).toContain("Es Teh Manis sudah dihapus dari keranjang.");
+  });
+
+  it("removes only the dish named and leaves the rest of the cart, also when the dish is unavailable on the page", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 8000 }] }));
+    await open();
+    await type("es teh");
+    answer(reply({ actions: [{ type: "remove", dishId: "gone", name: "Es Teh Habis" }, { type: "remove", dishId: "plain", name: "Es Teh Manis" }], unmatched: ["boba"] }));
+    await type("hapus es teh habis, es teh manis, boba");
+    expect(cart()).toContain("Keranjang masih kosong");
+    expect(lastKak()).toContain("Es Teh Habis tidak ada di keranjang, jadi belum ada yang dihapus.");
+    expect(lastKak()).toContain("Yang ini belum ketemu di menu: boba");
+  });
+
+  it("does not guess among several lines of one dish: it says so and removes none", async () => {
+    answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu" }] }));
+    await open();
+    await type("kopi susu");
+    const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+    await click(host.querySelector(".kak-servi__dish button"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet[role=dialog] input[type=radio]:not(:checked)"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(cart()).toContain("2 item");
+    answer(reply({ actions: [{ type: "remove", dishId: "sized", name: "Kopi Susu" }] }));
+    await type("hapus kopi susu");
+    expect(cart()).toContain("2 item");
+    expect(lastKak()).toContain("Kopi Susu ada lebih dari satu di keranjang");
+  });
+
   it("opens a card for a dish with choices and adds nothing; the partial order then asks about the rest", async () => {
     answer(reply({ actions: [{ type: "choose", dishId: "picky", name: "Mie Pedas" }, { type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 8000 }], unmatched: ["donat"] }));
     await open();

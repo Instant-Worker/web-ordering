@@ -9,12 +9,14 @@ import type { Interpretation, ModelUsage } from "@/server/robot/reading";
 
 export interface EvalRecord {
   sentence: string;
-  /** `order`, `add_to_order`, a guest intent, `unclear`, or `failed` (the call threw). */
+  /** `order`, `add_to_order`, `remove_from_order`, a guest intent, `unclear`, or `failed` (the call threw). */
   intent: string;
   language: string | null;
   lines: { dish: string; qty: number; options: { name: string; qty: number }[]; note: string | null }[];
   /** What the guest asked for that was not placed (ADR-106); the guest is asked about each by name. */
   unmatched?: string[];
+  /** For `remove_from_order`: the menu names the guest wants taken out. */
+  removed?: string[];
   status: "ok" | "unclear" | "failed";
   error?: string;
   latencyMs: number;
@@ -50,6 +52,7 @@ export async function evaluateSentence(sentence: string, read: EvalRead, catalog
     if (reading.kind === "unclear") return { ...base, intent: "unclear", lines: [], ...(reading.unmatched?.length ? { unmatched: reading.unmatched } : {}), status: "unclear" };
     if (reading.kind === "intent") return { ...base, intent: reading.intent, lines: [], status: "ok" };
     const name = (dishId: string) => catalog.dishes.get(dishId)?.name ?? dishId;
+    if (reading.kind === "remove") return { ...base, intent: "remove_from_order", lines: [], removed: reading.dishIds.map(name), ...(reading.unmatched?.length ? { unmatched: reading.unmatched } : {}), status: "ok" };
     const lines = reading.lines.map((line) => ({
       dish: name(line.dishId),
       qty: line.qty,

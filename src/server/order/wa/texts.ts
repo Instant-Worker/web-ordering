@@ -94,6 +94,10 @@ export type TextKey =
   | "keluhan"
   | "bahasalain"
   | "tidakdikenal"
+  | "hapustidakada"
+  | "hapusbanyak"
+  | "hapustidakjelas"
+  | "hapuskosong"
   | "jumlahbesar";
 
 const lines = (...parts: (string | false | null | undefined)[]) => parts.filter((p): p is string => typeof p === "string").join("\n");
@@ -307,6 +311,27 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
     santai: (v) => (v.partial ? `Yang ini belum masuk ke pesanan di atas, Kak: ${quoted(v.names)}. Aku tidak menemukannya di menu. Tulis nama menunya untuk menambah, balas *BENAR* kalau lanjut tanpa itu, atau *GANTI* untuk mulai ulang.` : `Maaf Kak, aku belum menemukan ${quoted(v.names)} di menu. Tulis nama menunya sesuai menu ya, atau balas *STAF*.`),
     formal: (v) => (v.partial ? `Bagian ini belum masuk ke pesanan di atas: ${quoted(v.names)}. Kami tidak menemukannya di menu. Silakan tulis nama menunya untuk menambah, balas *BENAR* untuk melanjutkan tanpa itu, atau *GANTI* untuk mengulang.` : `Mohon maaf, kami belum menemukan ${quoted(v.names)} di menu. Silakan tulis nama menunya sesuai menu, atau balas *STAF*.`),
     english: (v) => (v.partial ? `This is not in the order above: ${quoted(v.names)}. I could not find it on the menu. Write the menu name to add it, reply *BENAR* or *CONFIRM* to go on without it, or *GANTI* or *CHANGE* to start over.` : `Sorry, I could not find ${quoted(v.names)} on the menu. Please write the name as on the menu, or reply *STAF* or *STAFF*.`),
+  },
+  // Taking an item out (ROB-02b, Kak Servi): engineering texts until the design board writes them. The confirm words stay BENAR, GANTI, TAMBAH, BATAL, STAF.
+  hapustidakada: {
+    santai: (v) => `Aku tidak menemukan ${quoted(v.names)} di pesanan Kakak yang sedang disusun, jadi belum ada yang dihapus. Balas *STAF* kalau perlu bantuan.`,
+    formal: (v) => `Kami tidak menemukan ${quoted(v.names)} di pesanan yang sedang disusun, sehingga belum ada yang dihapus. Balas *STAF* bila memerlukan bantuan.`,
+    english: (v) => `I could not find ${quoted(v.names)} in the order you are building, so nothing was removed. Reply *STAF* or *STAFF* for help.`,
+  },
+  hapusbanyak: {
+    santai: (v) => `${quoted(v.names)} ada lebih dari satu di pesanan Kakak, dengan pilihan berbeda, jadi belum aku hapus. Balas *GANTI* lalu tulis ulang pesanannya, atau *STAF*.`,
+    formal: (v) => `${quoted(v.names)} ada lebih dari satu di pesanan dengan pilihan yang berbeda, sehingga belum kami hapus. Balas *GANTI* lalu tulis ulang pesanan, atau *STAF*.`,
+    english: (v) => `${quoted(v.names)} appears more than once in your order with different choices, so I did not remove it. Reply *GANTI* or *CHANGE* and write the order again, or *STAF* or *STAFF*.`,
+  },
+  hapustidakjelas: {
+    santai: (v) => `Aku belum yakin menu mana yang Kakak maksud: ${quoted(v.names)}. Tulis nama menunya sesuai menu, supaya aku hapus yang tepat.`,
+    formal: (v) => `Kami belum yakin menu mana yang dimaksud: ${quoted(v.names)}. Silakan tulis nama menunya sesuai menu agar kami menghapus yang tepat.`,
+    english: (v) => `I am not sure which item you mean: ${quoted(v.names)}. Please write the name as on the menu so I remove the right one.`,
+  },
+  hapuskosong: {
+    santai: () => "Semua item sudah dihapus, Kak, jadi pesanannya kosong. Mau pesan lagi? Tulis saja pesanannya.",
+    formal: () => "Seluruh item sudah dihapus sehingga pesanan kosong. Jika ingin memesan lagi, silakan tulis pesanan Anda.",
+    english: () => "Everything was removed, so the order is empty. To order again, just write your order.",
   },
   jumlahbesar: {
     santai: (v) => `Pesan lewat chat maksimal ${v.max} per menu, Kak. Untuk jumlah lebih banyak, staf ${v.branch} yang bantu. Mohon tunggu sebentar ya.`,

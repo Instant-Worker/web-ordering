@@ -86,6 +86,7 @@ describe("describing a reading", () => {
   it("labels an intent and an unclear reading in words, and keeps the unmatched parts", () => {
     expect(describeReading({ kind: "intent", intent: "ask_staff" }, catalog)).toMatchObject({ verdict: "intent", intent: "Minta staf", lines: [] });
     expect(describeReading({ kind: "unclear", unmatched: ["boba"], usage: { input: 1, output: 1 } }, catalog)).toMatchObject({ verdict: "unclear", unmatched: ["boba"], usage: { input: 1, output: 1 } });
+    expect(describeReading({ kind: "remove", dishIds: ["d1", "zz"], unmatched: ["boba"] }, catalog)).toEqual({ verdict: "remove", removed: ["Kopi Susu", "(tidak ada di menu)"], lines: [], unmatched: ["boba"], usage: null });
     expect(describeReading({ kind: "order", mode: "add", lines: [{ dishId: "d1", qty: 1, note: null, options: [] }] }, catalog).lines[0]).toEqual({ name: "Kopi Susu", qty: 1, note: null, options: 0 });
   });
 });
