@@ -9,7 +9,7 @@
 | ID | Fitur | Status | Kode | Unit test | E2E | QA | Desain | Deploy |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | KSR-01 | UI adaptif V2 dan T2, nama Servana Kasir, warna brand | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
-| KSR-02 | Station cetak di Studio, penugasan per kategori, pratinjau routing | Server selesai, PR dibuka (bagian server; UI Studio menyusul) | Server: migrasi 0165, API Counter, layanan Studio | Ada (DB: devices-stations, counter-stations, counter-api, print-spooler) | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-02 | Station cetak di Studio, penugasan per kategori, pratinjau routing | Server merge; UI Studio di PR #1159 (belum merge, menunggu tinjauan) | Server: migrasi 0165, API Counter, layanan Studio. UI: halaman Station cetak (`stores/[storeId]/station`), pratinjau routing, item tanpa station, perangkat terhubung, tanpa migrasi | Ada (DB: devices-stations, counter-stations, counter-api, print-spooler). UI: `tests/station-actions.test.ts`, `tests/print-stations-dom.test.ts` | Belum | Belum | Disetujui owner 8 Nov; layar mengikuti spesifikasi teks, belum dicocokkan dengan frame (asumsi A1 sampai A8 di rencana) | Belum |
 | KSR-03 | Pemasangan lokal, cetak per perangkat, multi printer | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-04 | Alarm tiket terlambat, Cetak semua yang terlambat, detak perangkat | Server di PR #1148 (migrasi 0166); UI belum | Server: detak, status printer, tiket terlambat, klaim manual. UI belum | Server: `tests/counter-heartbeat.test.ts` (25 tes, matriks izin) | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-05 | Suara pesanan baru khas Servana dan suara terlambat | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
@@ -19,7 +19,7 @@
 | KSR-09 | Struk dan tiket fleksibel: penanda utama, variabel buzzer | Kode dibuka (PR) | Struk: blok «Penanda utama», variabel `buzzer`, `station`, `date_long`, `order_no` wajib saat simpan, footer tanggal lengkap dan station; tiket: footer. Belum: pilihan penanda per tiket | Ada | Tidak perlu | Belum | Sebagian | Belum |
 | KSR-10 | Uji kesesuaian printer (pembersihan `print_routes` dan peran printer sudah di KSR-02) | Direncanakan | Belum | Belum | Belum | Belum | Tidak perlu | Belum |
 | KSR-11 | Login lebih dulu, pasang perangkat di dalam app, kode Studio dibuang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
-| KSR-12 | Reset kata sandi kasir oleh manajer atau owner di Studio, lewat tautan atur ulang | Server di PR (UI menunggu gerbang) | Server: `createStaffPasswordResetLink`, tanpa migrasi (PR KSR-12, belum merge) | Ada (`tests/staff.test.ts`, `tests/rate-limits.test.ts`) | Belum | Belum | Perlu frame | Belum |
+| KSR-12 | Reset kata sandi kasir oleh manajer atau owner di Studio, lewat tautan atur ulang | Server merge; UI Studio di PR #1159 (belum merge, menunggu tinjauan) | Server: `createStaffPasswordResetLink`, tanpa migrasi. UI: tombol «Kirim tautan atur ulang kata sandi» di kartu staf, tautan disalin (tanpa email atau WhatsApp otomatis) | Ada (`tests/staff.test.ts`, `tests/rate-limits.test.ts`; UI: `tests/staff-reset-link-action.test.ts`, `tests/print-stations-dom.test.ts`) | Belum | Belum | Frame «ROB STUDIO STAF (1)» menggambar kata sandi sementara; layar memakai tautan sesuai keputusan 16 | Belum |
 
 Gerbang kesiapan UI (`docs/prd/README.md`): alur persona, kasus tepi, panduan, rencana, dan ukuran keberhasilan ada di bagian di bawah dan di rencana; UI baru ditulis setelah papan ditinjau owner. Bagian server dan tes boleh lebih dulu. Persona kasir dan dapur belum ada, perlu dibuat sebagai simulasi.
 
@@ -80,10 +80,10 @@ Perangkat mati lalu hidup (tiket lama tidak banjir); dua perangkat satu station 
 3. KSR-04 server: detak perangkat, status printer, alarm 10 menit. Kode: `src/server/counter/heartbeat.ts`; `POST devices/heartbeat`, `GET print-jobs/late`, `late` pada `GET print-jobs`, klaim `manual` (`docs/COUNTER_API.md`). Migrasi 0166 menambah kolom di `ordering_devices` (tanpa drop). Tiket terlambat: tiket dapur pertama (bukan cetak ulang) berstatus antre atau gagal sejak 10 menit; klaim `manual:false` (spooler baru) ditolak dengan alasan `late`, klaim `manual:true` butuh `order.create` atau `order.kitchen`, tanpa field (aplikasi lama) tetap diklaim seperti sekarang. UI (alarm, warna, suara, Cetak semua) menyusul di PR layar.
 4. KSR-07 server: endpoint saklar channel di API Counter (izin dan audit). Dibuka sebagai PR dari cabang `claude/ksr-07-saklar-channel`.
 5. KSR-09: variabel `buzzer`, penanda utama di template, `order_no` wajib.
-6. Studio: Station cetak, pratinjau routing, jumlah perangkat terhubung (setelah gerbang UI).
+6. Studio: Station cetak, pratinjau routing, jumlah perangkat terhubung. Dikerjakan bersama butir 9 (UI) dalam satu PR besar atas permintaan owner, 8 Nov 2026 (rencana `docs/plans/2026-11-08-studio-kasir-ui.md`).
 7. Counter UI adaptif (KSR-01, 03, 05, 06, 07, 08) dalam PR kecil per layar, cangkang ikut brand.
 8. KSR-11 (server, lalu UI): login lebih dulu, pasang perangkat di dalam app oleh akun berizin; buang kode pasang Studio dan skrip `counter:register-device`.
-9. KSR-12: reset kata sandi kasir oleh manajer atau owner dari Studio. Server dan tes lebih dulu (tanpa migrasi, rencana `docs/plans/2026-11-08-ksr-12-reset-sandi.md`); layar Studio menunggu gerbang kesiapan UI.
+9. KSR-12: reset kata sandi kasir oleh manajer atau owner dari Studio. Server dan tes lebih dulu (tanpa migrasi, rencana `docs/plans/2026-11-08-ksr-12-reset-sandi.md`); layar Studio ada di PR yang sama dengan butir 6.
 10. KSR-10: uji kesesuaian printer di perangkat nyata. Pembuangan `print_routes`, `printers`, kode pasang Studio dan skrip `counter:register-device` sudah dikerjakan di KSR-02 (server).
 
 ## 8. Panduan station cetak (untuk desainer dan teks bantuan)
@@ -93,7 +93,7 @@ Station dibuat berdasarkan fungsi, bukan perangkat: Struk Kasir, Dapur Panas, Da
 - Asumsi PM yang belum dijawab eksplisit: "Tandai sudah ditangani" untuk tiket terlambat disertakan; alarm hanya di Studio dan Counter (tanpa WhatsApp); layar belakang T2 dirancang 1280x800 dan QRIS di layar pelanggan hanya desain sampai penyedia pembayaran disetujui.
 - Wawancara kasir dan dapur nyata sebelum desain final (owner tidak punya waktu; uji pasca-rilis sebagai pengaman). Pemeriksaan merek DJKI untuk «Servana Kasir» (tugas owner).
 
-Desain Servana Kasir disetujui owner 8 Nov 2026 (lembar «Counter», termasuk login dan pemasangan di app serta teks penugasan). Gerbang kesiapan UI: sisa halaman manual `docs/manual/` untuk Station cetak dan pemasangan perangkat, yang ditulis bersama PR UI-nya.
+Desain Servana Kasir disetujui owner 8 Nov 2026 (lembar «Counter», termasuk login dan pemasangan di app serta teks penugasan). Gerbang kesiapan UI: halaman manual `docs/manual/station-cetak.md` dan `docs/manual/reset-sandi-kasir.md` ada di PR Studio; sisa manual pemasangan perangkat ditulis bersama PR UI-nya (KSR-11).
 
 ## 10. Cara memperbarui
 Perbarui kartu dan `docs/ROADMAP.md` bersama setiap PR dibuka, digabung, atau keputusan berubah; cantumkan ID KSR di judul issue dan PR.
@@ -104,3 +104,4 @@ Perbarui kartu dan `docs/ROADMAP.md` bersama setiap PR dibuka, digabung, atau ke
 - 8 Nov 2026: dibuat dari diskusi PM ordering dengan owner (keputusan 1 sampai 25). Tanda «dari Kak Servi» (ROB-10 unit 5) dibatalkan di Counter.
 - 8 Nov 2026: KSR-02 (server) dibuka sebagai PR. Persetujuan owner atas migrasi (drop `printers`, `print_routes`, antrean cetak lama) 8 Nov 2026. Aturan «cabang tanpa penugasan» ditambahkan ke keputusan 6.
 - 8 Nov 2026: KSR-04 server (detak perangkat, status printer, tiket terlambat 10 menit) dibuka sebagai PR; UI belum.
+- 8 Nov 2026 (KSR-02 dan KSR-12, UI Studio): satu PR besar atas permintaan owner (menggantikan «PR kecil» untuk putaran ini). Halaman Station cetak (buat, ganti nama, nonaktifkan; penugasan per kategori dan per item; pratinjau routing; item tanpa station, tanpa tanda bagi cabang yang belum menugaskan apa pun; perangkat terhubung dengan station yang dipegang) dan tombol tautan atur ulang kata sandi di daftar staf (tautan disalin, 10 per jam). Tanpa migrasi. Rencana: `docs/plans/2026-11-08-studio-kasir-ui.md`.

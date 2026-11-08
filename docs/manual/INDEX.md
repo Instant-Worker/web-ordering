@@ -91,7 +91,7 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Perangkat kasir per cabang | Owner, Manajer toko | `/admin/m/<merchant>/stores/<storeId>/devices` | ada tapi belum diuji |
 | Form pesanan tambahan | Owner, Manajer toko | `/admin/m/<merchant>/forms` | ada tapi belum diuji |
 | Laporan penjualan | Owner, Manajer toko | `/admin/m/<merchant>/sales` | ada tapi belum diuji |
-| Laporan PB1 (dasar pajak belum dikonfirmasi), halaman: `ordering/laporan-pb1.md` | Owner, Manajer toko | `/admin/m/<merchant>/pb1` | ada tapi belum diuji |
+| Laporan PB1 (dasar mengikuti praktik umum, konfirmasi ke konsultan pajak), halaman: `ordering/laporan-pb1.md` | Owner, Manajer toko | `/admin/m/<merchant>/pb1` | ada tapi belum diuji |
 | Laba rugi | Owner, Manajer toko | `/admin/m/<merchant>/profit` | ada tapi belum diuji |
 | Biaya operasional | Owner, Manajer toko | `/admin/m/<merchant>/costs` | ada tapi belum diuji |
 | Shift kasir dan selisih kas | Owner, Manajer toko | `/admin/m/<merchant>/anomalies`, `/anomalies/<shiftId>` | ada tapi belum diuji |
