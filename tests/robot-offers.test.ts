@@ -3,7 +3,7 @@ import { getCartLineUnitPrice } from "@/lib/ordering/cart";
 import { offerLines, shownKey } from "@/lib/ordering/kak-servi-offer";
 import type { CartLine, SelectedModifierOption } from "@/types/ordering";
 import type { Catalog, CatalogDish } from "@/server/counter/catalog";
-import { bundleCandidates, cartSubtotal, chooseOffer, lineUnitPrice, complementCandidates, contextCandidates, enabledWays, offerText, OFFERS_PER_CONVERSATION, portionCandidates, questionCandidates, thresholdCandidates, togetherCandidates, upsizeCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
+import { bundleCandidates, cartSubtotal, chooseOffer, hasRepeatedPick, lineUnitPrice, complementCandidates, contextCandidates, enabledWays, offerText, OFFERS_PER_CONVERSATION, portionCandidates, questionCandidates, thresholdCandidates, togetherCandidates, upsizeCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
 
 const dish = (id: string, over: Partial<CatalogDish> = {}): CatalogDish =>
   ({ id, name: `Menu ${id}`, kind: "item", basePrice: 10_000, isActive: true, notSoldHere: false, trackStock: false, autoSoldOut: false, qtyOnHand: null, openPrice: null, channelPrices: new Map(), categoryIds: [], ...over }) as CatalogDish;
@@ -352,6 +352,13 @@ describe("line price: the server and the page use one rule (regression)", () => 
   it("prices an option taken more than once, and a nested one under it, as often as one unit takes it", () => {
     expect(both([sel("o1", 3_000, { quantity: 2 })])).toEqual([26_000, 26_000]);
     expect(both([sel("o1", 3_000, { quantity: 2 }), sel("o2", 2_000, { parentOptionIds: ["o1"], quantity: 3 })])).toEqual([38_000, 38_000]);
+  });
+
+  it("does not price a line that repeats an option at one place in the tree, so the sum and the path map cannot disagree", () => {
+    const repeated = { dishId: "d", options: [pick("o1"), pick("o1", [], 2)], quantity: 1 };
+    expect(hasRepeatedPick(repeated)).toBe(true);
+    expect(lineUnitPrice(menu, repeated, "web")).toBeNull();
+    expect(hasRepeatedPick({ dishId: "d", options: [pick("o1"), pick("o2", ["o1"]), pick("o2")], quantity: 1 })).toBe(false);
   });
 
   it("counts the nested options in the threshold subtotal and in the portion price", () => {
