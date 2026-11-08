@@ -45,7 +45,7 @@ describe("PB1 CSV (#1100)", () => {
 
   it("writes one row per line and a total, amounts as plain integer rupiah", () => {
     const rows = csv.split("\r\n");
-    expect(rows).toContain("Toko,Aturan pajak,Kode,Tarif (%),Dasar hitung,Cara hitung,Pesanan,Dasar pajak (Rp),Pajak (Rp)");
+    expect(rows).toContain("Toko,Aturan pajak,Kode,Tarif (%),Dasar hitung,Cara hitung,Pesanan (per aturan),Dasar pajak (Rp),Pajak (Rp)");
     expect(rows).toContain("Nostro Tebet,PB1,pb1,10,Setelah diskon,Ditambahkan ke total,12,1200000,120000");
     expect(rows).toContain("Jumlah,,,,,,14,1300000,127500");
   });
