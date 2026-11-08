@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
 import { findPlainLine, formatIdr, getCartLineUnitPrice, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sendTableRequest } from "@/lib/ordering/table-service";
-import { answerHeadcount, askOffer, declinesMore, offerLines, settleArm, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferAction, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
+import { answerHeadcount, askOffer, declinesMore, offerLines, settleArm, shownKey, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferAction, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
 import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
 import { askKakServi, type KakServiAnswer, type KakServiReply } from "@/lib/ordering/kak-servi-chat";
 import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
@@ -245,7 +245,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
       questionRef.current = true;
       return;
     }
-    setOffers((current) => ({ ...current, shown: [...current.shown, answer.dishId ?? answer.way] }));
+    setOffers((current) => ({ ...current, shown: [...current.shown, shownKey(answer.way, answer.dishId)] }));
   }
 
   // The guest pressed the card's button: only now does the cart change, and the choice is logged as accepted.

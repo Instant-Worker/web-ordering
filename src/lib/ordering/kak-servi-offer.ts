@@ -63,11 +63,20 @@ export type OfferAction =
   | { kind: "nudge" }
   | { kind: "question" };
 
-/** A cart line as the server needs it: the dish, the first-level options picked, how many. */
+/** A cart line as the server needs it: the dish, every option picked at any level with its parents and quantity, how many portions. */
 export interface OfferLine {
   dishId: string;
-  optionIds: string[];
+  options: { id: string; parents: string[]; qty: number }[];
   quantity: number;
+}
+
+/**
+ * What the cap of two remembers about an offer: the dish, or the way for a card with no dish. A change to a line already in the
+ * cart (size step, extra portions) is kept per way and dish, so one does not hide the other for the same menu.
+ */
+export function shownKey(way: string, dishId: string | null): string {
+  if (dishId && (way === "upsize" || way === "headcount")) return `${way}:${dishId}`;
+  return dishId ?? way;
 }
 
 /**
@@ -93,7 +102,7 @@ export async function settleArm(merchantSlug: string): Promise<"control" | "core
 export function offerLines(lines: readonly CartLine[]): OfferLine[] {
   return lines.map((line) => ({
     dishId: line.menuItemId,
-    optionIds: line.selectedModifierOptions.filter((option) => !option.parentOptionIds?.length).map((option) => option.modifierOptionId),
+    options: line.selectedModifierOptions.map((option) => ({ id: option.modifierOptionId, parents: option.parentOptionIds ?? [], qty: option.quantity ?? 1 })),
     quantity: line.quantity,
   }));
 }

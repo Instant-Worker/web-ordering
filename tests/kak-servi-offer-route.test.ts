@@ -50,9 +50,9 @@ describe("POST kak-servi/offer route (ROB-05a)", () => {
   });
 
   it("passes cart lines with a dish id, well-formed option ids and a quantity of 1 to 99, and drops the rest", async () => {
-    const lines = [{ dishId: ID, optionIds: [ID, "x", 7], quantity: 2, price: 1 }, { dishId: "x", optionIds: [], quantity: 1 }, { dishId: ID, optionIds: [], quantity: 0 }, { dishId: ID, optionIds: [], quantity: 1.5 }, { dishId: ID, optionIds: [], quantity: 100 }, "nope"];
+    const lines = [{ dishId: ID, options: [{ id: ID, parents: [ID, "x"], qty: 2 }, { id: "x", parents: [], qty: 1 }, { id: ID, qty: 0 }, 7], quantity: 2, price: 1 }, { dishId: "x", options: [], quantity: 1 }, { dishId: ID, options: [], quantity: 0 }, { dishId: ID, options: [], quantity: 1.5 }, { dishId: ID, options: [], quantity: 100 }, "nope"];
     await call({ op: "next", cartLines: lines });
-    expect(state.ask?.cartLines).toEqual([{ dishId: ID, optionIds: [ID], quantity: 2 }]);
+    expect(state.ask?.cartLines).toEqual([{ dishId: ID, options: [{ id: ID, parents: [ID], qty: 2 }], quantity: 2 }]);
     await call({ op: "next", cartLines: "nope" });
     expect(state.ask?.cartLines).toEqual([]);
   });

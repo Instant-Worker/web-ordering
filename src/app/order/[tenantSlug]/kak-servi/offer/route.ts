@@ -8,7 +8,7 @@ import { ENTRY_COOKIE } from "@/server/order/page-data";
 import { GuestOrderError, findEntry, findMerchant } from "@/server/order/place";
 import { CHAT_OFFER_WAYS } from "@/lib/ordering/kak-servi-offer";
 import { MAX_CART_DISHES, MAX_LINE_OPTIONS, answerHeadcount, offerForWeb, recordOfferEvent } from "@/server/robot/offer-service";
-import { MAX_LINE_QUANTITY, type CartLineInput } from "@/server/robot/offers";
+import { MAX_LINE_QUANTITY, type CartLineInput, type LineOption } from "@/server/robot/offers";
 import { resolveSession, SESSION_COOKIE, setSessionCookie } from "@/server/robot/web-session";
 import { captureServerError } from "@/server/telemetry/posthog";
 
@@ -22,14 +22,25 @@ const EVENTS = ["accepted", "declined", "not_fit"] as const;
 const problem = (status: number, code: string, message: string) => NextResponse.json({ error: { code, message } }, { status });
 const uuids = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && UUID.test(v)).slice(0, MAX_CART_DISHES) : []);
 
-/** Lines of the cart as sent: a dish id, the option ids picked, a quantity of 1 to 99. Anything else in a line is dropped. */
+/** The options picked on a line: an option id, the ids it was picked under (at most 6 deep), how many of it (1 to 99). Anything else is dropped. */
+function lineOptions(value: unknown): LineOption[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_LINE_OPTIONS).flatMap((option): LineOption[] => {
+    const raw = typeof option === "object" && option !== null ? (option as Record<string, unknown>) : {};
+    const id = typeof raw.id === "string" && UUID.test(raw.id) ? raw.id : null;
+    const qty = typeof raw.qty === "number" && Number.isInteger(raw.qty) && raw.qty >= 1 && raw.qty <= MAX_LINE_QUANTITY ? raw.qty : null;
+    return id && qty ? [{ id, parents: uuids(raw.parents).slice(0, 6), qty }] : [];
+  });
+}
+
+/** Lines of the cart as sent: a dish id, the options picked, a quantity of 1 to 99. Anything else in a line is dropped. */
 function cartLines(value: unknown): CartLineInput[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, MAX_CART_DISHES).flatMap((line): CartLineInput[] => {
     const raw = typeof line === "object" && line !== null ? (line as Record<string, unknown>) : {};
     const dishId = typeof raw.dishId === "string" && UUID.test(raw.dishId) ? raw.dishId : null;
     const quantity = typeof raw.quantity === "number" && Number.isInteger(raw.quantity) && raw.quantity >= 1 && raw.quantity <= MAX_LINE_QUANTITY ? raw.quantity : null;
-    return dishId && quantity ? [{ dishId, optionIds: uuids(raw.optionIds).slice(0, MAX_LINE_OPTIONS), quantity }] : [];
+    return dishId && quantity ? [{ dishId, options: lineOptions(raw.options), quantity }] : [];
   });
 }
 

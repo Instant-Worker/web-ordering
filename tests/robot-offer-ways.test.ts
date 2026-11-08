@@ -36,7 +36,7 @@ describe.skipIf(!testDatabaseUrl)("the new offer ways against PostgreSQL", () =>
   const kopi = () => a.dishes["Kopi Susu"]!.id;
   const nasi = () => a.dishes["Nasi Ayam Sambal Matah"]!.id;
   const matcha = () => a.dishes["Matcha Latte"]!.id;
-  const line = (dishId: string, optionIds: string[] = [], quantity = 1) => ({ dishId, optionIds, quantity });
+  const line = (dishId: string, optionIds: string[] = [], quantity = 1) => ({ dishId, options: optionIds.map((id) => ({ id, parents: [] as string[], qty: 1 })), quantity });
   const reg = () => line(kopi(), [a.sizeOptions.regular]);
   const ask = (m: Menu, over: Partial<Parameters<typeof offerForWeb>[1]> = {}) =>
     offerForWeb(db, { merchantId: m.merchantId, storeId: m.storeIds[0]!, channel: "dine_in", sessionId: randomUUID(), cartDishIds: [], cartLines: [], shown: [], stopped: false, notFit: [], lang: "id", now, ...over });
@@ -104,6 +104,26 @@ describe.skipIf(!testDatabaseUrl)("the new offer ways against PostgreSQL", () =>
       expect(await withLines([reg()], { sessionId: session })).not.toBeNull();
       expect(await withLines([reg()], { sessionId: session })).toBeNull();
       expect(await withLines([reg()], { sessionId: randomUUID(), shown: [matcha(), nasi()] })).toBeNull();
+    });
+
+    it("still proposes the portions of a dish after its size step was shown (regression)", async () => {
+      await active([], ["upsize", "headcount"]);
+      const session = randomUUID();
+      const lines = [reg()];
+      const step = await withLines(lines, { sessionId: session });
+      expect(step?.way).toBe("upsize");
+      const question = await withLines(lines, { sessionId: session });
+      expect(question?.action).toEqual({ kind: "question" });
+      const follow = await answerHeadcount(db, { merchantId: a.merchantId, storeId: a.storeIds[0]!, channel: "dine_in", sessionId: session, cartDishIds: [kopi()], cartLines: lines, shown: [], stopped: false, notFit: [], lang: "id", now, offerId: question!.offerId, people: 3 });
+      expect(follow).toMatchObject({ dishId: kopi(), way: "headcount", action: { kind: "portion", addQuantity: 2 } });
+    });
+
+    it("prices nested options and repeated options like the page does (regression)", async () => {
+      await active([], ["threshold"], undefined, { rupiah: "100000", reward: "gratis es teh" });
+      // Nasi 48.000 + Matcha 35.000 = 83.000; an option the catalog prices at 6.000, taken three times, adds 18.000 and passes the threshold.
+      const twice = { dishId: matcha(), options: [{ id: a.sizeOptions.large, parents: [] as string[], qty: 3 }], quantity: 1 };
+      expect(await withLines([line(nasi()), twice])).toBeNull();
+      expect((await withLines([line(nasi()), line(matcha())]))?.priceRupiah).toBe(17_000);
     });
 
     it("ignores lines and options of another merchant", async () => {

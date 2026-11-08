@@ -6,7 +6,7 @@ import type { DB } from "@/server/db/types";
 import { unsubscribeSecret } from "@/server/crm/unsubscribe-token";
 import { listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
 import { localClock, rangesContain } from "@/server/stores/hours";
-import type { OfferAction } from "@/lib/ordering/kak-servi-offer";
+import { shownKey, type OfferAction } from "@/lib/ordering/kak-servi-offer";
 import { assignArm, splitActive, waysForArm, type Arm } from "./arms";
 import {
   MAX_LINE_QUANTITY,
@@ -108,7 +108,7 @@ async function sessionHistory(db: Kysely<DB>, merchantId: string, storeId: strin
   const shownRows = rows.filter((r) => r.event === "shown");
   const isQuestion = (r: { way: string; dish_id: string | null }) => r.way === "headcount" && r.dish_id === null;
   return {
-    shown: [...new Set(shownRows.filter((r) => !isQuestion(r)).map((r) => r.dish_id ?? r.way))],
+    shown: [...new Set(shownRows.filter((r) => !isQuestion(r)).map((r) => shownKey(r.way, r.dish_id)))],
     questionAsked: shownRows.some(isQuestion),
     notFit: [...new Set(rows.filter((r) => r.event === "not_fit").map((r) => r.way as OfferWay))],
   };
@@ -214,7 +214,7 @@ async function prepare(db: Kysely<DB>, req: OfferRequest, skip: (history: { show
   const lines = (req.cartLines ?? [])
     .slice(0, MAX_CART_DISHES)
     .filter((line) => catalog.dishes.has(line.dishId))
-    .map((line) => ({ dishId: line.dishId, optionIds: line.optionIds.slice(0, MAX_LINE_OPTIONS), quantity: Math.min(Math.max(Math.trunc(line.quantity) || 1, 1), MAX_LINE_QUANTITY) }));
+    .map((line) => ({ dishId: line.dishId, options: line.options.slice(0, MAX_LINE_OPTIONS), quantity: Math.min(Math.max(Math.trunc(line.quantity) || 1, 1), MAX_LINE_QUANTITY) }));
   const cartDishIds = new Set([...new Set([...req.cartDishIds, ...lines.map((l) => l.dishId)])].slice(0, MAX_CART_DISHES).filter((id) => catalog.dishes.has(id)));
   return { subject, arm, settings, armWays, shown, questionAsked: history.questionAsked, catalog, lines, cartDishIds, timezone: store.timezone, excluded, rules, schedules };
 }

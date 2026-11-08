@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { getCartLineUnitPrice } from "@/lib/ordering/cart";
+import { offerLines, shownKey } from "@/lib/ordering/kak-servi-offer";
+import type { CartLine, SelectedModifierOption } from "@/types/ordering";
 import type { Catalog, CatalogDish } from "@/server/counter/catalog";
-import { cartSubtotal, chooseOffer, complementCandidates, contextCandidates, enabledWays, offerText, OFFERS_PER_CONVERSATION, portionCandidates, questionCandidates, thresholdCandidates, togetherCandidates, upsizeCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
+import { cartSubtotal, chooseOffer, lineUnitPrice, complementCandidates, contextCandidates, enabledWays, offerText, OFFERS_PER_CONVERSATION, portionCandidates, questionCandidates, thresholdCandidates, togetherCandidates, upsizeCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
 
 const dish = (id: string, over: Partial<CatalogDish> = {}): CatalogDish =>
   ({ id, name: `Menu ${id}`, kind: "item", basePrice: 10_000, isActive: true, notSoldHere: false, trackStock: false, autoSoldOut: false, qtyOnHand: null, openPrice: null, channelPrices: new Map(), categoryIds: [], ...over }) as CatalogDish;
@@ -162,7 +165,8 @@ function sizeMenu(over: { groupName?: string; minSelect?: number; maxSelect?: nu
     categories: [],
   } as unknown as Catalog;
 }
-const coffeeLine = (option: string, quantity = 1) => ({ dishId: "coffee", optionIds: [option], quantity });
+const pick = (id: string, parents: string[] = [], qty = 1) => ({ id, parents, qty });
+const coffeeLine = (option: string, quantity = 1) => ({ dishId: "coffee", options: [pick(option)], quantity });
 
 describe("upsizeCandidates (ROB-05c)", () => {
   it("offers the next step up with the difference per item from the catalog", () => {
@@ -182,8 +186,8 @@ describe("upsizeCandidates (ROB-05c)", () => {
     expect(upsizeCandidates(sizeMenu({ groupName: "Topping" }), [coffeeLine("o-reg")], "web")).toEqual([]);
     expect(upsizeCandidates(sizeMenu({ minSelect: 0 }), [coffeeLine("o-reg")], "web")).toEqual([]);
     expect(upsizeCandidates(sizeMenu({ maxSelect: 2 }), [coffeeLine("o-reg")], "web")).toEqual([]);
-    expect(upsizeCandidates(sizeMenu(), [{ dishId: "coffee", optionIds: [], quantity: 1 }], "web")).toEqual([]);
-    expect(upsizeCandidates(sizeMenu(), [{ dishId: "cake", optionIds: ["o-reg"], quantity: 1 }], "web")).toEqual([]);
+    expect(upsizeCandidates(sizeMenu(), [{ dishId: "coffee", options: [], quantity: 1 }], "web")).toEqual([]);
+    expect(upsizeCandidates(sizeMenu(), [{ dishId: "cake", options: [pick("o-reg")], quantity: 1 }], "web")).toEqual([]);
   });
 
   it("names a level group too, and skips a step with no higher price or one that cannot be sold", () => {
@@ -237,7 +241,7 @@ describe("chooseOffer with the new ways", () => {
     expect(chooseOffer(up(), base({ closed: true }))).toBeNull();
     expect(chooseOffer(up(), base({ page: "checkout" }))).toBeNull();
     // The step is shown once: the dish is then in the shown list.
-    expect(chooseOffer(up(), base({ shown: ["coffee"] }))).toBeNull();
+    expect(chooseOffer(up(), base({ shown: [shownKey("upsize", "coffee")] }))).toBeNull();
   });
 
   it("shows a threshold nudge once per conversation, with no dish", () => {
@@ -281,22 +285,22 @@ describe("thresholdCandidates (ROB-05d)", () => {
 describe("cartSubtotal", () => {
   it("prices the cart from the catalog: the dish, the first-level options picked, the quantity; unknown ids count for nothing", () => {
     const menu = sizeMenu();
-    expect(cartSubtotal(menu, [coffeeLine("o-lrg", 2), { dishId: "cake", optionIds: ["o-lrg"], quantity: 1 }, { dishId: "ghost", optionIds: [], quantity: 5 }, coffeeLine("ghost")], "web")).toBe(2 * 26_000 + 30_000 + 20_000);
+    expect(cartSubtotal(menu, [coffeeLine("o-lrg", 2), { dishId: "cake", options: [], quantity: 1 }, { dishId: "ghost", options: [], quantity: 5 }, coffeeLine("ghost")], "web")).toBe(2 * 26_000 + 30_000 + 20_000);
   });
 });
 
 describe("portionCandidates (ROB-05e)", () => {
   const menu = sizeMenu();
   it("proposes the portions the cart lacks on the newest line, priced from the catalog", () => {
-    expect(portionCandidates(menu, [{ dishId: "cake", optionIds: [], quantity: 1 }], 3, "web")[0]).toMatchObject({ dishId: "cake", way: "headcount", price: 60_000, detail: { kind: "portion", people: 3, addQuantity: 2 } });
+    expect(portionCandidates(menu, [{ dishId: "cake", options: [], quantity: 1 }], 3, "web")[0]).toMatchObject({ dishId: "cake", way: "headcount", price: 60_000, detail: { kind: "portion", people: 3, addQuantity: 2 } });
     expect(portionCandidates(menu, [coffeeLine("o-lrg")], 2, "web")[0]).toMatchObject({ price: 26_000, detail: { addQuantity: 1 } });
   });
   it("proposes nothing when each person already has a portion, and at most four more", () => {
     expect(portionCandidates(menu, [coffeeLine("o-reg", 2)], 2, "web")).toEqual([]);
     expect(portionCandidates(menu, [coffeeLine("o-reg", 2)], 1, "web")).toEqual([]);
     expect(portionCandidates(menu, [], 3, "web")).toEqual([]);
-    expect(portionCandidates(menu, [{ dishId: "cake", optionIds: [], quantity: 1 }], 5, "web")[0]?.detail).toMatchObject({ addQuantity: 4 });
-    expect(portionCandidates(menu, [{ dishId: "cake", optionIds: [], quantity: 98 }], 5, "web")).toEqual([]);
+    expect(portionCandidates(menu, [{ dishId: "cake", options: [], quantity: 1 }], 5, "web")[0]?.detail).toMatchObject({ addQuantity: 4 });
+    expect(portionCandidates(menu, [{ dishId: "cake", options: [], quantity: 98 }], 5, "web")).toEqual([]);
   });
   it("is offered through the hard rules: under the cap, a sellable dish already in the cart, and not for an excluded category", () => {
     const c = portionCandidates(menu, [coffeeLine("o-reg")], 3, "web");
@@ -331,5 +335,46 @@ describe("offerText for the new ways", () => {
 
   it("never says «toko» in any tone", () => {
     for (const tone of ["santai", "formal", "english"] as const) for (const offer of [upsize, nudge, portion, question]) expect(offerText(tone, offer).toLowerCase()).not.toContain("toko");
+  });
+});
+
+describe("line price: the server and the page use one rule (regression)", () => {
+  const optionOf = (id: string, priceDelta: number) => [id, { id, groupId: "g", childDishId: "x", priceDelta, isDefault: false, maxQty: 3, sortOrder: 0, overrides: [] }] as const;
+  const menu = { storeId: STORE, dishes: new Map([["d", dish("d", { basePrice: 20_000 })]]), groups: new Map(), options: new Map([optionOf("o1", 3_000), optionOf("o2", 2_000)]) } as unknown as Catalog;
+  const sel = (id: string, priceDeltaRupiah: number, extra: Partial<SelectedModifierOption> = {}): SelectedModifierOption => ({ modifierGroupId: "g", modifierGroupName: "G", modifierOptionId: id, modifierOptionName: id, priceDeltaRupiah, ...extra });
+  const cartLine = (selected: SelectedModifierOption[]): CartLine => ({ id: "l", tenantId: "t", menuSnapshotId: "m", menuItemId: "d", menuItemName: "D", basePriceRupiah: 20_000, quantity: 1, selectedModifierOptions: selected, note: "" });
+  const both = (selected: SelectedModifierOption[]) => [lineUnitPrice(menu, offerLines([cartLine(selected)])[0]! as never, "web"), getCartLineUnitPrice(cartLine(selected))];
+
+  it("prices a nested option: 20.000 + 3.000 + 2.000 = 25.000 on both sides", () => {
+    expect(both([sel("o1", 3_000), sel("o2", 2_000, { parentOptionIds: ["o1"] })])).toEqual([25_000, 25_000]);
+  });
+
+  it("prices an option taken more than once, and a nested one under it, as often as one unit takes it", () => {
+    expect(both([sel("o1", 3_000, { quantity: 2 })])).toEqual([26_000, 26_000]);
+    expect(both([sel("o1", 3_000, { quantity: 2 }), sel("o2", 2_000, { parentOptionIds: ["o1"], quantity: 3 })])).toEqual([38_000, 38_000]);
+  });
+
+  it("counts the nested options in the threshold subtotal and in the portion price", () => {
+    const line = offerLines([cartLine([sel("o1", 3_000), sel("o2", 2_000, { parentOptionIds: ["o1"] })])])[0]!;
+    expect(cartSubtotal(menu, [{ ...line, quantity: 2 }], "web")).toBe(50_000);
+    expect(portionCandidates(menu, [line], 2, "web")[0]?.price).toBe(25_000);
+  });
+});
+
+describe("a change to a line is remembered per way and dish (regression)", () => {
+  const menu = sizeMenu();
+  const open = (shown: string[]) => ctx({ catalog: menu, channel: "web", cartDishIds: new Set(["coffee"]), shown, enabledWays: new Set<OfferWay>(["upsize", "headcount"]) });
+  const portion = () => portionCandidates(menu, [coffeeLine("o-reg")], 3, "web");
+
+  it("lets the portions of a dish through after its size step was shown, and not the size step twice", () => {
+    const shown = [shownKey("upsize", "coffee")];
+    expect(chooseOffer(portion(), open(shown))).toMatchObject({ dishId: "coffee", detail: { kind: "portion" } });
+    expect(chooseOffer(upsizeCandidates(menu, [coffeeLine("o-reg")], "web"), open(shown))).toBeNull();
+    expect(chooseOffer(portion(), open([shownKey("headcount", "coffee")]))).toBeNull();
+  });
+
+  it("keeps the key of a plain dish and of a card with no dish as before", () => {
+    expect(shownKey("complement", "a")).toBe("a");
+    expect(shownKey("threshold", null)).toBe("threshold");
   });
 });
