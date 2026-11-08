@@ -4,7 +4,9 @@ import { cronAuthorized } from "@/server/crm-bridge/cron";
 import { configuredSender } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { getOrderInterpreter } from "@/server/ai/order-agent";
+import { refreshDueMenuBooks } from "@/server/order/wa/menu-book-store";
 import { pruneWaOrderMessages, runWaOrderQueue } from "@/server/order/wa/queue";
+import { getObjectStorage } from "@/server/storage/object-storage";
 import { captureServerError, isFlagEnabled, systemActor, trackServer } from "@/server/telemetry/posthog";
 
 const CRM_JOB = systemActor("crm");
@@ -41,6 +43,13 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "wa_order" } });
     errors.push(`wa_order: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+  }
+  // The daily menu book of each WhatsApp store (ROB-14): from 06:00 local time, drawn only when the menu changed.
+  try {
+    await refreshDueMenuBooks(db, getObjectStorage(), new Date());
+  } catch (error) {
+    captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "menu_book" } });
+    errors.push(`menu_book: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
   }
   if (!report) {
     return Response.json(crmOn ? { errors } : { skipped: "crm-background-jobs is off", errors }, { status: errors.length ? 500 : 200 });

@@ -1377,6 +1377,17 @@ export interface MenuBannerStores {
   store_id: string;
 }
 
+export interface MenuBooks {
+  checked_at: Generated<Timestamp>;
+  error: string | null;
+  fingerprint: Generated<string>;
+  merchant_id: string;
+  pages: Generated<Json>;
+  rendered_at: Timestamp | null;
+  status: string;
+  store_id: string;
+}
+
 export interface MenuBulkBatches {
   applied_at: Timestamp | null;
   applied_by: string | null;
@@ -2904,6 +2915,7 @@ export interface DB {
   memberships: Memberships;
   menu_banner_stores: MenuBannerStores;
   menu_banners: MenuBanners;
+  menu_books: MenuBooks;
   menu_bulk_batches: MenuBulkBatches;
   menu_schedules: MenuSchedules;
   menu_tags: MenuTags;

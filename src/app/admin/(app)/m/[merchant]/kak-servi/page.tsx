@@ -3,9 +3,11 @@ import { PermissionNotice } from "@/components/admin/PermissionNotice";
 import { formatPhone } from "@/server/crm/contact";
 import { getDb } from "@/server/db/client";
 import { getWaOrderSettings, listStaffContacts, orderLink, sharedNumber } from "@/server/order/wa/settings";
+import { listMenuBooks } from "@/server/order/wa/menu-book-store";
 import { getReadiness } from "@/server/order/wa/readiness";
 import { numberView } from "@/server/whatsapp/choose-sender";
 import { getMerchantNumber } from "@/server/whatsapp/merchant-number";
+import { MenuBookCard } from "./MenuBookCard";
 import { NumberCard } from "./NumberCard";
 import { ReadinessCard } from "./ReadinessCard";
 import { addWaStaffAction, removeWaStaffAction, saveWaOrderSettingsAction } from "./actions";
@@ -20,16 +22,18 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
   const { merchant: slug } = await params;
   const { access, wholeMerchant, reach } = await requireWaOrderAccess(slug);
   const db = getDb();
-  const [settings, allStores, phone, number, view, readiness] = await Promise.all([
+  const [settings, allStores, phone, number, view, readiness, books] = await Promise.all([
     getWaOrderSettings(db, access.merchantId),
     listStaffContacts(db, access.merchantId),
     sharedNumber(db, process.env),
     getMerchantNumber(db, access.merchantId),
     numberView(db, access.merchantId, new Date(), process.env),
     getReadiness(db, access.merchantId, slug, process.env),
+    listMenuBooks(db, access.merchantId),
   ]);
   // Staff limited to some branches see only those.
   const stores = reach ? allStores.filter((s) => reach.has(s.storeId)) : allStores;
+  const visibleBooks = reach ? books.filter((b) => reach.has(b.storeId)) : books;
 
   return (
     <>
@@ -38,6 +42,8 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
       <p className="admin-muted">Tamu menulis &quot;PESAN&quot; dan kode toko ke WhatsApp Servana, menyebut pesanannya, lalu membayar di kasir.</p>
 
       <ReadinessCard items={readiness} />
+
+      <MenuBookCard slug={slug} books={visibleBooks} canEdit={wholeMerchant} />
 
       <NumberCard slug={slug} number={number} sharedPhone={phone} fellBack={view.fellBack} canEdit={wholeMerchant} />
 

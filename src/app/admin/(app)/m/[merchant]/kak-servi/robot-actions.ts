@@ -7,6 +7,7 @@ import { BrandImageError } from "@/server/brand/images";
 import { getObjectStorage } from "@/server/storage/object-storage";
 import { getOrderInterpreter } from "@/server/ai/order-agent";
 import { getDb } from "@/server/db/client";
+import { refreshMenuBook } from "@/server/order/wa/menu-book-store";
 import { isUuid } from "@/server/menu/validation";
 import { deleteBundle, saveBundle } from "@/server/robot/bundles";
 import { parseCap, requestMoreQuota, saveStoreQuotas, type QuotaChannel } from "@/server/robot/quota";
@@ -132,4 +133,14 @@ export async function runTrialAction(slug: string, _prev: TrialState, formData: 
   }
   trackStaffAction("studio", "robot_trial_run", context);
   return { result, left: await trialsLeft(db, context.access.merchantId) };
+}
+
+/** Draws the menu book of one store now, even when nothing changed (ROB-14). */
+export async function buildMenuBookAction(slug: string, storeId: string): Promise<ActionState> {
+  return run("robot_menu_book_built", slug, "", async ({ access }) => {
+    if (!isUuid(storeId)) throw new RobotSettingsError("Cabang tidak ditemukan.");
+    const result = await refreshMenuBook(getDb(), getObjectStorage(), { merchantId: access.merchantId, storeId, force: true });
+    if (result.outcome === "skipped") throw new RobotSettingsError("Cabang ini belum punya cara pesan untuk tamu.");
+    if (result.outcome === "failed") throw new RobotSettingsError(result.error ?? "Buku menu gagal dibuat.");
+  });
 }
