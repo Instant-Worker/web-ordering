@@ -1,10 +1,12 @@
 /*
- * Counter's sounds, made with the Web Audio API so there are no audio files to license or load:
- * a choice of cheerful new-order chimes, and an alarm while the internet is down. What plays, and how
+ * Servana Kasir's sounds, made with the Web Audio API so there are no audio files to license or load:
+ * Servana's own new-order chime (the default) and a choice of cheerful others, a bell for a late kitchen
+ * ticket (KSR-05), and an alarm while the internet is down. What plays, and how
  * loud, is a setting of this device (kept in localStorage; it holds no customer data).
  */
 
 export const ORDER_SOUNDS = {
+  servana: "Servana",
   tring: "Tring kasir",
   "ding-dong": "Ding-dong",
   bebek: "Bebek",
@@ -21,6 +23,8 @@ export interface SoundSettings {
   orderSound: OrderSound;
   /** Ring when a guest calls a waiter or asks for the bill from the table; its own sound, not an order chime. */
   serviceEnabled: boolean;
+  /** Ring while a kitchen ticket is late (10 minutes unprinted, KSR-04), once a minute. */
+  lateEnabled: boolean;
   /** Sound an alarm while the internet is down. */
   offlineAlarm: boolean;
   /** 0 to 1. */
@@ -41,8 +45,9 @@ export interface SoundSettings {
 
 export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
   orderEnabled: true,
-  orderSound: "tring",
+  orderSound: "servana",
   serviceEnabled: true,
+  lateEnabled: true,
   offlineAlarm: true,
   volume: 0.8,
   autoPrintIncoming: true,
@@ -64,6 +69,7 @@ export function readSoundSettings(storage: Pick<Storage, "getItem"> | null): Sou
       orderEnabled: typeof raw.orderEnabled === "boolean" ? raw.orderEnabled : DEFAULT_SOUND_SETTINGS.orderEnabled,
       orderSound: isOrderSound(raw.orderSound) ? raw.orderSound : DEFAULT_SOUND_SETTINGS.orderSound,
       serviceEnabled: typeof raw.serviceEnabled === "boolean" ? raw.serviceEnabled : DEFAULT_SOUND_SETTINGS.serviceEnabled,
+      lateEnabled: typeof raw.lateEnabled === "boolean" ? raw.lateEnabled : DEFAULT_SOUND_SETTINGS.lateEnabled,
       offlineAlarm: typeof raw.offlineAlarm === "boolean" ? raw.offlineAlarm : DEFAULT_SOUND_SETTINGS.offlineAlarm,
       volume: typeof raw.volume === "number" && raw.volume >= 0 && raw.volume <= 1 ? raw.volume : DEFAULT_SOUND_SETTINGS.volume,
       autoPrintIncoming: typeof raw.autoPrintIncoming === "boolean" ? raw.autoPrintIncoming : DEFAULT_SOUND_SETTINGS.autoPrintIncoming,
@@ -97,10 +103,19 @@ interface Note {
   vibrato?: number;
 }
 
-/** Sounds that are not a choice of order chime: a table calling, and the internet alarm. */
-export type SystemSound = "service" | "offline";
+/** Sounds that are not a choice of order chime: a table calling, a late kitchen ticket, and the internet alarm. */
+export type SystemSound = "service" | "late" | "offline";
 
 const SCORES: Record<OrderSound | SystemSound, Note[]> = {
+  // Servana's own chime: two quick rising notes, then a held bell that opens a little (G, C, then E with its
+  // octave), like a plate set down at the pass. Higher and warmer than the marimba, so it is known at once.
+  servana: [
+    { at: 0, dur: 0.18, from: 783.99, wave: "triangle", gain: 0.7 },
+    { at: 0.1, dur: 0.22, from: 1046.5, wave: "triangle", gain: 0.75 },
+    { at: 0.22, dur: 0.9, from: 1318.5, wave: "sine", gain: 0.85 },
+    { at: 0.22, dur: 0.6, from: 2637, wave: "sine", gain: 0.12 },
+    { at: 0.22, dur: 0.9, from: 1568, wave: "sine", gain: 0.3 },
+  ],
   // Two bright bells, like a cash register.
   tring: [
     { at: 0, dur: 0.5, from: 1318.5, wave: "sine", gain: 0.9 },
@@ -140,6 +155,12 @@ const SCORES: Record<OrderSound | SystemSound, Note[]> = {
     { at, dur: 0.32, from: i === 2 ? 2349.3 : 2093, wave: "sine" as OscillatorType, gain: 0.8 },
     { at, dur: 0.18, from: i === 2 ? 4698.6 : 4186, wave: "sine" as OscillatorType, gain: 0.18 },
   ]),
+  // A ticket is late: three short pulses and a long one, low and urgent without being the internet alarm
+  // (that one falls; this one climbs and stops on a held note).
+  late: [
+    ...[0, 0.2, 0.4].map((at) => ({ at, dur: 0.14, from: 698.5, wave: "triangle" as OscillatorType, gain: 0.8, filter: 2000 })),
+    { at: 0.64, dur: 0.7, from: 932.3, wave: "triangle" as OscillatorType, gain: 0.85, filter: 2000 },
+  ],
   // Falling two-tone, three times: clearly not an order.
   offline: [0, 0.5, 1].flatMap((at) => [
     { at, dur: 0.22, from: 880, wave: "square" as OscillatorType, gain: 0.35, filter: 2400 },

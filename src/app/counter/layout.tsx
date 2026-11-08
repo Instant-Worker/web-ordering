@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./counter.css";
 
 export const metadata: Metadata = {
-  title: "Servana Counter",
+  title: "Servana Kasir",
   description: "Kasir Servana untuk toko: jual, bayar, meja, dan cetak.",
   robots: { index: false, follow: false },
 };

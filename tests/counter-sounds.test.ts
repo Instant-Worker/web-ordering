@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SOUND_SETTINGS, holdsIncoming, newIncomingOrders, newServiceRequests, readSoundSettings, writeSoundSettings } from "@/lib/counter/sounds";
+import { DEFAULT_SOUND_SETTINGS, ORDER_SOUNDS, holdsIncoming, newIncomingOrders, newServiceRequests, readSoundSettings, writeSoundSettings } from "@/lib/counter/sounds";
 
 function memory() {
   const map = new Map<string, string>();
@@ -10,7 +10,7 @@ describe("Counter sounds", () => {
   it("keeps the device's choice and falls back to the default for anything unreadable", () => {
     const storage = memory();
     expect(readSoundSettings(storage)).toEqual(DEFAULT_SOUND_SETTINGS);
-    const mine = { orderEnabled: false, orderSound: "bebek" as const, serviceEnabled: false, offlineAlarm: true, volume: 0.3, autoPrintIncoming: false, autoPrintSince: 0, boardCooking: false };
+    const mine = { orderEnabled: false, orderSound: "bebek" as const, serviceEnabled: false, lateEnabled: false, offlineAlarm: true, volume: 0.3, autoPrintIncoming: false, autoPrintSince: 0, boardCooking: false };
     writeSoundSettings(storage, mine);
     expect(readSoundSettings(storage)).toEqual(mine);
     storage.setItem("servana.counter.sounds", JSON.stringify({ orderSound: "terompet", volume: 7 }));
@@ -24,6 +24,19 @@ describe("Counter sounds", () => {
     expect(readSoundSettings(storage).boardCooking).toBe(false);
     storage.setItem("servana.counter.sounds", "{not json");
     expect(readSoundSettings(storage)).toEqual(DEFAULT_SOUND_SETTINGS);
+  });
+
+  it("opens with Servana's own chime, keeps a device's older choice, and rings for late tickets unless turned off (KSR-05)", () => {
+    expect(DEFAULT_SOUND_SETTINGS.orderSound).toBe("servana");
+    expect(ORDER_SOUNDS.servana).toBe("Servana");
+    const storage = memory();
+    // A device that already chose a chime keeps it; one saved before the late sound existed rings for late tickets.
+    storage.setItem("servana.counter.sounds", JSON.stringify({ orderSound: "marimba" }));
+    expect(readSoundSettings(storage)).toMatchObject({ orderSound: "marimba", lateEnabled: true });
+    storage.setItem("servana.counter.sounds", JSON.stringify({ lateEnabled: false }));
+    expect(readSoundSettings(storage)).toMatchObject({ orderSound: "servana", lateEnabled: false });
+    storage.setItem("servana.counter.sounds", JSON.stringify({ lateEnabled: "tidak" }));
+    expect(readSoundSettings(storage).lateEnabled).toBe(true);
   });
 
   it("chimes for new guest orders only, and not for what was open when the app started", () => {

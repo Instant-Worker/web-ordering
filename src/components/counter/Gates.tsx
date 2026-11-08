@@ -14,7 +14,7 @@ function Gate({ title, lead, children }: { title: string; lead: string; children
       <div className="c-gate-card">
         <div className="c-gate-mark">
           <IconMark />
-          Servana Counter
+          Servana Kasir
         </div>
         <h1>{title}</h1>
         <p>{lead}</p>

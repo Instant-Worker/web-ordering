@@ -1,18 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PRINTER_STATE_LABEL } from "@/lib/counter/late";
 import { nativeBridge } from "@/lib/printing/bridge";
 import { ORDER_SOUNDS, playSound, type OrderSound } from "@/lib/counter/sounds";
 import { useCounter } from "./CounterProvider";
 import { IconLogout } from "./icons";
+import { timeOf } from "./format";
 import { PrintCenter } from "./PrintCenter";
+import { useNow } from "./useNow";
 
 /**
  * The printers (problems, queue, status) and everything this device can be set to, in one place:
  * printing, sounds, the device and the cashier's account (sign out). Store-wide settings (menu, prices, printers) stay in Servana Studio.
  */
 export function SettingsScreen() {
-  const { snapshot, sounds, setSounds, hasShell, previewEnabled, setPreviewEnabled, signOut } = useCounter();
+  const { snapshot, sounds, setSounds, hasShell, previewEnabled, setPreviewEnabled, signOut, heartbeat, online } = useCounter();
+  const now = useNow(10_000);
   const [shellVersion, setShellVersion] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -53,7 +57,7 @@ export function SettingsScreen() {
               <input type="checkbox" checked={previewEnabled} onChange={(e) => setPreviewEnabled(e.target.checked)} />
               <span>
                 Printer layar
-                <small className="c-muted">Di browser Counter tidak bisa mencetak ke kertas. Printer layar menampilkan struk dan tiket di Printer, untuk latihan atau demo.</small>
+                <small className="c-muted">Di browser, Servana Kasir tidak bisa mencetak ke kertas. Printer layar menampilkan struk dan tiket di Printer, untuk latihan atau demo.</small>
               </span>
             </label>
           ) : null}
@@ -112,6 +116,16 @@ export function SettingsScreen() {
             Dengarkan bunyi panggilan meja
           </button>
           <label className="c-switch">
+            <input type="checkbox" checked={sounds.lateEnabled} onChange={(e) => setSounds({ ...sounds, lateEnabled: e.target.checked })} />
+            <span>
+              Bunyi saat tiket dapur terlambat
+              <small className="c-muted">Berbunyi sekali per menit selama ada tiket yang belum tercetak lebih dari 10 menit.</small>
+            </span>
+          </label>
+          <button type="button" className="c-btn c-btn-ghost" onClick={() => playSound("late", sounds.volume)}>
+            Dengarkan bunyi tiket terlambat
+          </button>
+          <label className="c-switch">
             <input type="checkbox" checked={sounds.offlineAlarm} onChange={(e) => setSounds({ ...sounds, offlineAlarm: e.target.checked })} />
             <span>Alarm saat internet mati</span>
           </label>
@@ -135,8 +149,29 @@ export function SettingsScreen() {
                 </dd>
               </div>
               <div>
+                <dt>Sambungan ke server</dt>
+                <dd data-testid="heartbeat-state">
+                  {!online
+                    ? "Internet mati"
+                    : !heartbeat
+                      ? "Mengirim kabar pertama…"
+                      : heartbeat.ok && now - heartbeat.at < 90_000
+                        ? `Terhubung, kabar terakhir ${timeOf(new Date(heartbeat.at).toISOString(), snapshot.store.timezone)}`
+                        : "Kabar belum sampai ke server. Studio menandai perangkat ini terputus."}
+                </dd>
+              </div>
+              {heartbeat?.printer ? (
+                <div>
+                  <dt>Printer</dt>
+                  <dd>
+                    {PRINTER_STATE_LABEL[heartbeat.printer.state]}
+                    {heartbeat.printer.detail ? ` · ${heartbeat.printer.detail}` : ""}
+                  </dd>
+                </div>
+              ) : null}
+              <div>
                 <dt>Aplikasi</dt>
-                <dd>{hasShell ? `Servana Counter untuk Android${shellVersion ? ` ${shellVersion}` : ""}` : "Browser"}</dd>
+                <dd>{hasShell ? `Servana Kasir untuk Android${shellVersion ? ` ${shellVersion}` : ""}` : "Browser"}</dd>
               </div>
             </dl>
             <p className="c-muted">Menu, harga, printer dan perangkat toko diatur di Servana Studio.</p>

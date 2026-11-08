@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CounterApiError, CounterClient, newUuid, staleCartMessage } from "@/lib/counter/api";
-import { brandPalette } from "@/lib/brand/palette";
+import { brandPalette, contrast } from "@/lib/brand/palette";
 import { brandVars, readBrand } from "@/lib/counter/brand";
 import { addLine, discountValue, indexMenu, orderItems, pickLabels, setQty, unitPrice, type CartLine } from "@/lib/counter/cart";
 import { methodRangeProblem, quickCash } from "@/lib/counter/cash";
@@ -230,6 +230,27 @@ describe("Counter brand", () => {
     const palette = brandPalette({ primary: "#f2c200", secondary: "#211c18", accent: "#d89245" });
     const vars = brandVars(readBrand({ name: "Kuning", palette }));
     expect(vars).toMatchObject({ "--c-brand": palette.primary, "--c-on-brand": palette.onPrimary, "--c-brand-text": palette.primaryText });
+  });
+
+  it("keeps a colour pair only while it reads (KSR-01): three extreme brands never leave a button unreadable", () => {
+    const luminous = brandPalette({ primary: "#fff200", secondary: "#211c18", accent: "#d89245" });
+    const dark = brandPalette({ primary: "#0b0b2a", secondary: "#211c18", accent: "#d89245" });
+    const mid = brandPalette({ primary: "#7a7a7a", secondary: "#211c18", accent: "#d89245" });
+    for (const palette of [luminous, dark, mid]) {
+      const vars = brandVars(readBrand({ palette }));
+      if (vars["--c-brand"]) {
+        expect(contrast(vars["--c-brand"], vars["--c-on-brand"])).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(vars["--c-brand-strong"], vars["--c-on-brand"])).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(vars["--c-brand-text"], "#ffffff")).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // A palette whose pair does not read is dropped, so the default pair stays; its text shade is darkened.
+    expect(brandVars(readBrand({ palette: { primary: "#f2c200", onPrimary: "#ffffff", primaryText: "#f2c200", accent: "#d89245" } }))).toEqual({ "--c-accent": "#d89245" });
+    const pale = brandVars(readBrand({ palette: { primary: "#f2c200", onPrimary: "#1b1a18", primaryText: "#f2c200", primaryStrong: "#2a2a10" } }));
+    expect(pale["--c-brand-strong"]).toBe("#f2c200");
+    expect(contrast(pale["--c-brand-text"], "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    // An accent too dark for the ink that sits on it is dropped.
+    expect(brandVars(readBrand({ palette: { accent: "#222222" } }))).toEqual({});
   });
 
   it("ignores anything that is not a plain colour or a safe image URL", () => {

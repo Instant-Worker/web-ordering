@@ -1,5 +1,5 @@
 /*
- * Servana Counter. Built for a cashier standing at a till: a landscape screen (Sunmi T2, tablets) with
+ * Servana Kasir (technical name: Counter). Built for a cashier standing at a till: a landscape screen (Sunmi T2, tablets) with
  * the menu and the cart side by side, and a handheld portrait screen with the cart as a sheet. Large
  * touch targets (48 px minimum), high contrast, the merchant's brand colours on the few elements that
  * carry them (--c-brand), and the shared motion tokens (docs/MOTION.md).
@@ -25,9 +25,13 @@
   --c-bad: #b42318;
   --c-bad-bg: #fdecea;
   --c-info-bg: #eaf1fd;
+  /* A kitchen ticket that is late (KSR-04): its own colour, apart from error red, and never a brand colour. */
+  --c-late: #8a1f6b;
+  --c-late-bg: #fbe9f5;
   --radius: 14px;
   --radius-sm: 10px;
-  --tap: 48px;
+  /* Touch targets are 56 px on both devices (KSR-01), for a thumb on a handheld and a finger on a till. */
+  --tap: 56px;
   --rail: 84px;
   --cart: 400px;
 
@@ -94,6 +98,8 @@
 .counter .c-btn-primary {
   background: var(--c-brand);
   color: var(--c-on-brand);
+  /* A very light brand would vanish on white; the ring is the brand's own text colour, faint. */
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c-on-brand) 30%, var(--c-brand));
 }
 
 .counter .c-btn-primary:not(:disabled):hover {
@@ -113,7 +119,7 @@
 
 .counter .c-btn-quiet {
   color: var(--c-ink-2);
-  min-height: 40px;
+  min-height: var(--tap);
   padding: 0 12px;
 }
 
@@ -595,7 +601,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 48px;
+  min-height: var(--tap);
   padding: 4px 4px 4px 12px;
   border: 1px solid var(--c-line);
   border-radius: 12px;
@@ -703,7 +709,7 @@
 
 .counter .c-chip {
   flex: none;
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 0 16px;
   border-radius: 22px;
   background: var(--c-surface);
@@ -768,7 +774,7 @@
   height: 100%;
   font-size: 30px;
   font-weight: 800;
-  color: color-mix(in srgb, var(--c-brand) 55%, white);
+  color: var(--c-brand-text);
 }
 
 .c-dish-name {
@@ -832,8 +838,8 @@
 }
 
 .c-dish-stepper button {
-  width: 40px;
-  height: 40px;
+  width: var(--tap);
+  height: var(--tap);
   border: 0;
   border-radius: 20px;
   background: transparent;
@@ -894,7 +900,7 @@
 }
 
 .counter .c-segment button {
-  min-height: 40px;
+  min-height: var(--tap);
   border-radius: 9px;
   font-weight: 700;
   color: var(--c-ink-2);
@@ -950,8 +956,8 @@
 .counter .c-stepper button {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 10px;
   background: var(--c-surface-2);
   font-weight: 800;
@@ -1029,8 +1035,11 @@
 .c-cart-empty {
   display: grid;
   place-items: center;
+  align-content: center;
+  flex: 1;
+  min-height: 0;
   gap: 8px;
-  padding: 48px 24px;
+  padding: 16px 24px;
   text-align: center;
   color: var(--c-ink-2);
 }
@@ -1115,7 +1124,7 @@
   .c-sheet-foot > .c-btn {
     flex: 1 1 0;
     min-width: max-content;
-    min-height: 48px;
+    min-height: var(--tap);
   }
 
   .c-sheet-foot > .c-btn-primary {
@@ -1705,8 +1714,8 @@ select.c-input {
 .counter .c-mini {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 10px;
   background: var(--c-surface-2);
   font-weight: 800;
@@ -1740,6 +1749,11 @@ select.c-input {
   gap: 8px;
 }
 
+/* The number takes a row of its own, so its label reads on one line. */
+.c-cart-customer .c-field:last-child {
+  grid-column: 1 / -1;
+}
+
 .c-cart-fields .c-field,
 .c-cart-fields .c-input {
   min-width: 0;
@@ -1747,11 +1761,14 @@ select.c-input {
 }
 
 .c-field-compact .c-input {
-  min-height: 44px;
+  min-height: var(--tap);
   font-size: 15px;
 }
 
 .counter .c-cart-line-name {
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
   text-align: left;
   color: var(--c-ink);
   font-size: 16px;
@@ -2269,7 +2286,7 @@ select.c-input {
 }
 
 .counter .c-link {
-  color: var(--c-brand);
+  color: var(--c-brand-text);
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -2398,7 +2415,7 @@ select.c-input {
 }
 
 .c-order-banner .c-live-dot {
-  color: var(--c-brand);
+  color: var(--c-brand-text);
   width: 10px;
   height: 10px;
   flex: none;
@@ -2455,7 +2472,7 @@ select.c-input {
 }
 
 .c-board-col h2 .c-live-dot {
-  color: var(--c-brand);
+  color: var(--c-brand-text);
   width: 10px;
   height: 10px;
 }
@@ -2645,8 +2662,8 @@ select.c-input {
 
 .counter .c-line-more {
   flex: none;
-  min-width: 48px;
-  min-height: 48px;
+  min-width: var(--tap);
+  min-height: var(--tap);
   font-size: 22px;
   font-weight: 800;
 }
@@ -2687,7 +2704,7 @@ select.c-input {
 }
 
 .counter .c-reason {
-  min-height: 48px;
+  min-height: var(--tap);
   padding: 0 16px;
   border-radius: 24px;
   background: var(--c-surface);
@@ -2785,7 +2802,7 @@ select.c-input {
 
 .c-qris-actions .c-btn {
   flex: 1 1 140px;
-  min-height: 48px;
+  min-height: var(--tap);
 }
 
 @media (max-width: 560px) {
@@ -2999,4 +3016,309 @@ select.c-input {
 
 .c-member .c-field-error:empty {
   display: none;
+}
+
+
+/* ------------------------------------------------------------------ Late kitchen tickets (KSR-04) */
+
+.c-late-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--c-late-bg);
+  color: var(--c-late);
+  border-bottom: 3px solid var(--c-late);
+  animation: motion-rise-in var(--motion-emphasis) var(--ease-enter);
+}
+
+.c-late-banner svg {
+  flex: none;
+}
+
+/* On the handheld the banner is a column: the words first, then a button as wide as the screen. */
+@media (max-width: 899px) {
+  .c-late-banner {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px 12px;
+  }
+
+  .c-late-banner .c-btn-late {
+    grid-column: 1 / -1;
+  }
+}
+
+.c-late-banner p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.c-late-banner strong {
+  display: block;
+  font-size: 17px;
+}
+
+.c-late-banner small {
+  display: block;
+  font-weight: 500;
+  color: var(--c-ink);
+}
+
+.counter .c-btn-late {
+  background: var(--c-late);
+  color: #fff;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.counter .c-btn-late:not(:disabled):hover {
+  background: color-mix(in srgb, var(--c-late) 80%, black);
+}
+
+.c-late-tag {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--c-late-bg);
+  color: var(--c-late);
+  font-weight: 700;
+}
+
+.c-row-main .c-late-tag {
+  color: var(--c-late);
+  font-size: 13px;
+}
+
+.c-row-late {
+  box-shadow: inset 4px 0 0 var(--c-late), inset 0 0 0 1px var(--c-line);
+}
+
+/* ------------------------------------------------------------------ Kelola: stock and store (KSR-06, KSR-07) */
+
+.c-manage {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.c-notice-inline {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
+  font-weight: 600;
+}
+
+.c-stock-row {
+  text-align: left;
+}
+
+.c-stock-qty {
+  min-width: 56px;
+  padding: 4px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--c-surface-2);
+  font-size: 22px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.c-stock-low {
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
+}
+
+.c-stock-out {
+  background: var(--c-bad-bg);
+  color: var(--c-bad);
+}
+
+.c-stock-now {
+  margin: 0;
+  font-size: 18px;
+}
+
+.c-stock-flag {
+  margin-left: 8px;
+  background: var(--c-bad-bg);
+  color: var(--c-bad);
+}
+
+.c-segment-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: row;
+}
+
+@media (min-width: 900px) {
+  .c-segment-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.c-chips-wrap {
+  flex-wrap: wrap;
+  padding: 0;
+  overflow: visible;
+}
+
+.c-stock-low-box summary {
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.c-store-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--c-ok);
+}
+
+.c-store-state-closed {
+  color: var(--c-warn);
+}
+
+.c-store-state-closed .c-live-dot {
+  animation: none;
+}
+
+.c-channel-row {
+  min-height: 72px;
+}
+
+/* A switch that says its state by position and by the words beside it, not by colour alone. */
+.counter .c-toggle {
+  position: relative;
+  flex: none;
+  width: 96px;
+  height: var(--tap);
+  border-radius: 28px;
+  background: var(--c-line);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.counter .c-toggle::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(31 27 23 / 35%);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.counter .c-toggle[aria-checked="true"] {
+  background: var(--c-ok);
+}
+
+.counter .c-toggle[aria-checked="true"]::after {
+  transform: translateX(40px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .counter .c-toggle,
+  .counter .c-toggle::after {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------------ Handheld cart (KSR-01) */
+
+/* The customer's fields and the totals sit in wrappers that disappear on a till, where nothing changes. */
+.c-cart-customer {
+  display: contents;
+}
+
+.c-cart-customer[hidden] {
+  display: none;
+}
+
+.c-cart-foot {
+  display: contents;
+}
+
+@media (max-width: 899px) {
+  /* The cart scrolls as one piece on a 640 px screen; the totals and the pay button stay in reach. */
+  .c-cart {
+    overflow-y: auto;
+  }
+
+  .c-cart-lines {
+    flex: none;
+    overflow: visible;
+  }
+
+  .c-cart-customer:not([hidden]) {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: 8px;
+  }
+
+  .c-cart-foot {
+    display: block;
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+    background: var(--c-surface);
+    box-shadow: 0 -8px 16px -8px rgb(31 27 23 / 18%);
+  }
+
+  /* The title and its close button stay on top while the rest scrolls: the head stops being a box of its own. */
+  .c-cart-head {
+    display: contents;
+  }
+
+  .c-cart-title {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 4px 16px;
+    background: var(--c-surface);
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .c-cart-head > .c-segment {
+    margin: 10px 16px 0;
+  }
+
+  .c-cart-fields {
+    padding: 10px 16px 12px;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .c-cart-foot .c-totals {
+    padding: 8px 16px;
+  }
+
+  .c-cart-foot .c-cart-actions {
+    padding-bottom: 8px;
+    gap: 6px 10px;
+  }
+
+  .c-cart-foot .c-totals .c-grand {
+    padding-top: 2px;
+  }
+
+  .c-cart-more {
+    justify-content: space-between;
+    align-self: end;
+  }
+}
+
+@media (min-width: 900px) {
+  .c-cart-more {
+    display: none;
+  }
 }

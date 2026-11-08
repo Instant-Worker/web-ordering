@@ -118,3 +118,11 @@ export const IconReceipt = (p: SVGProps<SVGSVGElement>) => (
     <path d="M9 8h6M9 12h6M9 16h3" />
   </Icon>
 );
+
+export const IconManage = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M4 9l1.5-5h13L20 9" />
+    <path d="M4 9v11h16V9" />
+    <path d="M4 9c0 1.7 1.3 3 2.7 3S9.3 10.7 9.3 9c0 1.7 1.3 3 2.7 3s2.7-1.3 2.7-3c0 1.7 1.3 3 2.7 3S20 10.7 20 9" />
+  </Icon>
+);

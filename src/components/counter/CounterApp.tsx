@@ -9,21 +9,24 @@ import { CounterProvider, useCounter } from "./CounterProvider";
 import { OpenShiftScreen, PairScreen, SignInScreen } from "./Gates";
 import { OrdersScreen } from "./OrdersScreen";
 import { PosScreen } from "./PosScreen";
+import { LateBanner } from "./LateBanner";
+import { ManageScreen } from "./ManageScreen";
 import { jobLabel } from "./PrintCenter";
 import { ShiftScreen } from "./ShiftScreen";
-import { IconAlert, IconCalendar, IconOrders, IconRefresh, IconSell, IconSettings, IconShift, IconWifiOff } from "./icons";
+import { IconAlert, IconCalendar, IconManage, IconOrders, IconRefresh, IconSell, IconSettings, IconShift, IconWifiOff } from "./icons";
 import { ReservationsScreen } from "./ReservationsScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import { ServiceRequests } from "./ServiceRequests";
 import { PULL_THRESHOLD, usePullToRefresh } from "./usePullToRefresh";
 
-type Tab = "sell" | "orders" | "reservations" | "shift" | "settings";
+type Tab = "sell" | "orders" | "reservations" | "shift" | "manage" | "settings";
 
 const TABS: { id: Tab; label: string; title: string; icon: ComponentType<SVGProps<SVGSVGElement>> }[] = [
   { id: "sell", label: "Jual", title: "Jual", icon: IconSell },
   { id: "orders", label: "Pesanan", title: "Pesanan", icon: IconOrders },
   { id: "reservations", label: "Reservasi", title: "Reservasi", icon: IconCalendar },
   { id: "shift", label: "Shift", title: "Shift", icon: IconShift },
+  { id: "manage", label: "Kelola", title: "Kelola toko", icon: IconManage },
   { id: "settings", label: "Pengaturan", title: "Pengaturan", icon: IconSettings },
 ];
 
@@ -43,7 +46,7 @@ function Root() {
     <div className="counter" style={brandVars(brand)}>
       {phase === "boot" ? (
         <div className="c-boot">
-          <ServingLoader scene="cloche" size="lg" label="Menyiapkan Servana Counter…" />
+          <ServingLoader scene="cloche" size="lg" label="Menyiapkan Servana Kasir…" />
         </div>
       ) : phase === "pair" ? (
         <PairScreen />
@@ -90,7 +93,9 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
   const hasReservations = Boolean(reservations && (reservations.enabled || reservations.today.length || reservations.upcoming.length));
   // Without order.create the server refuses every order, so a sell tab would only offer refusals (#688).
   const canSell = snapshot.cashier.permissions.includes("order.create");
-  const tabs = TABS.filter((t) => (hasReservations || t.id !== "reservations") && (canSell || t.id !== "sell"));
+  // Kelola holds store open/close and channels (`store.write`) and stock (`stock.manage`): shown to those who hold either.
+  const canManage = snapshot.cashier.permissions.some((p) => p === "store.write" || p === "stock.manage");
+  const tabs = TABS.filter((t) => (hasReservations || t.id !== "reservations") && (canSell || t.id !== "sell") && (canManage || t.id !== "manage"));
   const waiting = reservations?.today.filter((r) => r.status === "booked").length ?? 0;
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
   const urgent = alerts.filter((a) => a.kind !== "warning");
@@ -147,6 +152,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
           </div>
         </header>
         <ClosedTodayBanner closedToday={snapshot.closedToday} />
+        <LateBanner />
         {liveLost && socketDown ? (
           <div className="c-conn-banner" role="status">
             <span className="c-live-dot" aria-hidden="true" />
@@ -198,6 +204,7 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
           {current.id === "orders" ? <OrdersScreen /> : null}
           {current.id === "reservations" ? <ReservationsScreen /> : null}
           {current.id === "shift" ? <ShiftScreen /> : null}
+          {current.id === "manage" ? <ManageScreen /> : null}
           {current.id === "settings" ? <SettingsScreen /> : null}
         </main>
       </div>
@@ -214,7 +221,7 @@ function OfflineWall({ onRetry }: { onRetry: () => Promise<unknown> }) {
       <div className="c-offline-card">
         <IconWifiOff width={48} height={48} />
         <h2 id="offline-title">Internet mati</h2>
-        <p id="offline-body">Pesanan tidak bisa dikirim dan pesanan tamu tidak masuk. Periksa Wi-Fi atau data seluler. Servana Counter mencoba lagi setiap 5 detik.</p>
+        <p id="offline-body">Pesanan tidak bisa dikirim dan pesanan tamu tidak masuk. Periksa Wi-Fi atau data seluler. Servana Kasir mencoba lagi setiap 5 detik.</p>
         <button
           type="button"
           className="c-btn c-btn-primary c-btn-xl"
