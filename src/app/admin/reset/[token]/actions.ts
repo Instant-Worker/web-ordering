@@ -6,6 +6,7 @@ import { PASSWORD_MAX_LENGTH } from "@/server/auth/password";
 import { createSession } from "@/server/auth/service";
 import { requestMeta, setSessionCookie } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { consumeRate, rateAvailable } from "@/server/limits";
 import { PlatformError } from "@/server/platform/merchants";
 import { redeemPasswordReset } from "@/server/platform/people";
 import { trackServer } from "@/server/telemetry/posthog";
@@ -22,11 +23,17 @@ export async function resetPasswordAction(token: string, _state: ResetState, for
   if (password.length > PASSWORD_MAX_LENGTH) return { error: "Password terlalu panjang." };
   if (password !== confirm) return { error: "Kedua password belum sama." };
   const db = getDb();
+  const ipKey = (await requestMeta()).ip ?? "unknown";
+  // Only refused tries are counted, so working links never use up the budget.
+  if (!(await rateAvailable(db, "password_reset_ip", ipKey))) return { error: "Terlalu banyak percobaan dari jaringan ini. Coba lagi dalam 15 menit." };
   let result;
   try {
     result = await redeemPasswordReset(db, token, password);
   } catch (error) {
-    if (error instanceof PlatformError) return { error: error.message };
+    if (error instanceof PlatformError) {
+      await consumeRate(db, "password_reset_ip", ipKey);
+      return { error: error.message };
+    }
     throw error;
   }
   const session = await createSession(db, result.userId, await requestMeta());
