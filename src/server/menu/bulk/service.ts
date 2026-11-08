@@ -232,6 +232,7 @@ function computeRows(ops: readonly BulkRowOp[], state: State): PreviewRow[] {
       const current = state.order.get(categoryId) ?? [];
       if (!state.ownedCategories.has(categoryId)) issues.push(issue(op.rowRef, "position", "unknown_category", "Kategori tidak ditemukan."));
       else if (!current.includes(op.dishId)) issues.push(issue(op.rowRef, "position", "bad_value", "Item ini belum ada di kategori itu, jadi urutannya tidak bisa diubah."));
+      else if (patch.categoryIds !== undefined && !patch.categoryIds.includes(categoryId)) issues.push(issue(op.rowRef, "position", "bad_value", "Baris ini juga mengeluarkan item dari kategori itu, jadi urutannya tidak bisa diubah."));
       else add({ field: "position", before: { categoryId, index: current.indexOf(op.dishId) + 1 }, after: { categoryId, index: Math.min(index, current.length) } });
     }
     for (const key of ["sku", "plu"] as const) {
@@ -516,7 +517,7 @@ async function writeRow(
       .execute();
     if (next.isAvailable !== current.isAvailable) touched.set(store.storeId, [...(touched.get(store.storeId) ?? []), { channel: store.channel, isAvailable: next.isAvailable }]);
   }
-  for (const [storeId, changes] of touched) notices.set(storeId, [...(notices.get(storeId) ?? []), { dishName: dish.name, changes }]);
+  for (const [storeId, changes] of touched) notices.set(storeId, [...(notices.get(storeId) ?? []), { dishName: patch.name ?? dish.name, changes }]);
 }
 
 /** Puts the item at a 1-based place inside one category and numbers the whole category 0..n-1 again. */
