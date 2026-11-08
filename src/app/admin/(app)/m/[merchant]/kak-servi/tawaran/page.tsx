@@ -39,6 +39,7 @@ export default async function KakServiOffersPage({ params }: { params: Promise<{
     db.selectFrom("categories").select(["id", "name"]).where("merchant_id", "=", access.merchantId).orderBy("sort_order").orderBy("name").execute(),
   ]);
 
+  const currentSplit = splitKeyOf(settings.arms);
   return (
     <>
       {!wholeMerchant && <PermissionNotice label="Ubah pengaturan Kak Servi (perlu akses ke semua cabang)" />}
@@ -61,12 +62,17 @@ export default async function KakServiOffersPage({ params }: { params: Promise<{
             <legend>Pembuktian dengan pembagian acak</legend>
             {SPLITS.map((split) => (
               <label key={split.value} className="summary-switch">
-                <input type="radio" name="split" value={split.value} defaultChecked={splitKeyOf(settings.arms) === split.value} disabled={!wholeMerchant} />
+                <input type="radio" name="split" value={split.value} defaultChecked={currentSplit === split.value} disabled={!wholeMerchant} />
                 <span>
                   {split.label}. {split.hint}
                 </span>
               </label>
             ))}
+            {currentSplit === "custom" && (
+              <p role="status">
+                Kustom: pembanding {settings.arms.control}%, inti {settings.arms.core}%, penuh {settings.arms.full}%. Pembagian ini berlaku dan tidak berubah kecuali Anda memilih salah satu di atas lalu menyimpan.
+              </p>
+            )}
             <p className="admin-muted">
               Tiap tamu dibagi sekali dan tetap di kelompoknya pada kunjungan berikutnya. Tawaran inti hanya pelengkap, sering dipesan bareng, dan konteks jam. Pembagian tidak berlaku selama tingkat tawaran Mati.
             </p>
