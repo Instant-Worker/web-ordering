@@ -485,7 +485,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1098, 8 Nov 2026 |
-| Progres kode | Sebagian | Unit 2 dari 6 (migrasi 0160 `menu_bulk_batches`, jenis operasi, `parseBulkOps`, izin per kolom, batas ukuran) di PR pertama kode, belum merge; unit 3 sampai 6 menyusul satu per satu. Issue #1098. Rencana ada; bagian server jalan paralel dengan desain. Menu sudah punya impor CSV (hanya insert); mode tabel Fase 0 belum ada, hanya desainnya (koreksi dari rencana #1104). |
+| Progres kode | Sebagian | Unit 2 dari 6 (migrasi 0161 `menu_bulk_batches`, jenis operasi, `parseBulkOps`, izin per kolom, batas ukuran) di PR pertama kode, belum merge; unit 3 sampai 6 menyusul satu per satu. Issue #1098. Rencana ada; bagian server jalan paralel dengan desain. Menu sudah punya impor CSV (hanya insert); mode tabel Fase 0 belum ada, hanya desainnya (koreksi dari rencana #1104). |
 | Unit test | Sebagian | `tests/menu-bulk-ops.test.ts`, `tests/menu-bulk-migration.test.ts` (unit 2) |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
