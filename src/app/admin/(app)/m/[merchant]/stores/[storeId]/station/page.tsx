@@ -5,7 +5,7 @@ import { StoreTabs } from "@/components/admin/StoreTabs";
 import { AddStationForm, ConnectedDevices, RoutingResultView, StationList, ASSIGNMENT_NOTE, hasAssignments, type ConnectedDeviceView, type RoutingResult } from "@/components/admin/PrintStations";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
-import { listConnectedDevices } from "@/server/counter/heartbeat";
+import { lateTickets, listConnectedDevices } from "@/server/counter/heartbeat";
 import { getDb } from "@/server/db/client";
 import { getMenuOverview } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
@@ -47,13 +47,14 @@ export default async function PrintStationsPage({
   if (!store) notFound();
   const canManage = hasPermission(access, "device.manage");
   const now = new Date();
-  const [stationRows, menu, devices, connected, unassigned] = await Promise.all([
+  const [stationRows, menu, devices, connected, unassigned, late] = await Promise.all([
     listPrintStations(db, access.merchantId, access.membershipId, storeId),
     getMenuOverview(db, access.merchantId),
     listStoreDevices(db, access.merchantId, access.membershipId, storeId),
     // getStore above already checked that the store is this merchant's and visible to this account.
     listConnectedDevices(db, access.merchantId, storeId, now),
     dishesWithoutStation(db, access.merchantId, access.membershipId, storeId),
+    lateTickets(db, storeId, now),
   ]);
   const codeOf = new Map(devices.map((d) => [d.id, d.code]));
   const stationName = new Map(stationRows.map((s) => [s.id, s.name]));
@@ -156,7 +157,7 @@ export default async function PrintStationsPage({
           </span>
           <div>
             <h2 id="judul-pratinjau">Pratinjau routing</h2>
-            <p>Pilih satu menu untuk melihat station dan perangkat tujuannya, dan peringatan bila ada station yang belum punya perangkat.</p>
+            <p>Pilih satu menu untuk melihat station dan perangkat tujuannya. Tidak mengubah apa pun: hanya membaca penugasan dan status perangkat.</p>
           </div>
         </header>
         {previewable.length === 0 ? (
@@ -232,7 +233,7 @@ export default async function PrintStationsPage({
         </header>
         <ConnectedDevices
           devices={connectedViews}
-          counts={{ connectedDevices: connected.connectedDevices, readyPrinters: connected.readyPrinters, problemPrinters: connected.problemPrinters }}
+          counts={{ connectedDevices: connected.connectedDevices, readyPrinters: connected.readyPrinters, problemPrinters: connected.problemPrinters, lateTickets: late.count }}
         />
       </section>
     </>

@@ -23,7 +23,7 @@ Putaran ini dipercepat atas permintaan owner: satu PR besar menggantikan aturan 
 2. **A2.** Pratinjau routing memakai formulir GET (`?cek=<menu>`), bukan panel interaktif, supaya jalan tanpa JavaScript dan alamat hasilnya bisa dibagikan. Frame menggambar panel; perilakunya sama.
 3. **A3.** «Cetak uji» tidak ada di layar ini: pencetakan terjadi di perangkat, tombolnya ikut layar pemasangan di aplikasi (KSR-03). Teks bantu menyebut «tekan Cetak uji di aplikasi» hanya di manual.
 4. **A4.** Template awal per jenis usaha dan halaman «Panduan station printer» (tanda ?) belum dibuat. Pengganti: contoh nama di bawah kolom nama station dan halaman manual `docs/manual/station-cetak.md`.
-5. **A5.** Frame «ROB STUDIO STAF (1)» menggambar kata sandi sementara. Keputusan owner kemudian (PRD keputusan 16 dan 18) dan server KSR-12 memakai tautan atur ulang, jadi layar memakai tautan. Tidak ada tombol WhatsApp: tautan disalin dan dikirim sendiri (instruksi putaran ini).
+5. **A5 (diperbarui setelah PNG desainer, `servana-design/counter-studio/`).** Frame staf terbaru: tombol «Atur ulang kata sandi», dialog «Kirim tautan» (sekali pakai, 2 jam, dikirim ke email, pelaku tercatat, tautan tidak di log). Selisih yang dipertahankan: tautan **tidak dikirim lewat email**, karena pengirim email yang ada (`sendInviteEmail`) terikat ke baris undangan dan hash tokennya, bukan ke reset; menembak alamat nyata tidak aman tanpa mekanisme itu. Layar memakai tombol dan dialog (langkah sebaris) bertombol «Buat tautan», lalu tampilkan-dan-salin. Frame lama: Frame «ROB STUDIO STAF (1)» menggambar kata sandi sementara. Keputusan owner kemudian (PRD keputusan 16 dan 18) dan server KSR-12 memakai tautan atur ulang, jadi layar memakai tautan. Tidak ada tombol WhatsApp: tautan disalin dan dikirim sendiri (instruksi putaran ini).
 6. **A6.** Batas 10 tautan per jam ditulis di teks bantu sebagai angka tetap; bila `limits.ts` berubah, ubah `RESET_LINKS_PER_HOUR` bersamanya.
 7. **A7.** Penyimpangan per item ditampilkan sebagai daftar centang per kategori di dalam `<details>` tertutup. Untuk menu ratusan item ini cukup; pencarian item belum ada (catatan di Risiko).
 8. **A8.** Perangkat dianggap terhubung bila detak kurang dari 90 detik (nilai server, usulan KSR-04, belum diuji dengan layar mati).
@@ -107,3 +107,16 @@ Tanpa migrasi, env baru, atau langkah manual. Layar muncul setelah deploy; rollb
 ## Plan review
 
 Satu putaran: keputusan menaruh Perangkat terhubung di halaman Station (bukan di Perangkat) agar manajer melihat station, pemegangnya, dan status printer di satu tempat; halaman Perangkat tetap untuk menonaktifkan perangkat dan layar antrean.
+
+## Selisih dengan PNG desainer (`servana-design/counter-studio/`, dicatat 8 Nov 2026)
+
+Sudah disesuaikan: perangkat tampil dengan nama, kode (POS-01), dan ID lengkap; ringkasan memuat jumlah tiket terlambat; tombol staf «Atur ulang kata sandi» dengan langkah konfirmasi dan catatan «pelaku tercatat, tautan tidak di log»; «Tugaskan sekarang» pada item tanpa station di pratinjau; catatan «tidak mengubah apa pun» di pratinjau.
+
+Belum, dicatat untuk PR lanjutan:
+
+- Empat tab (Station, Penugasan, Pratinjau routing, Perangkat) dan kartu station dua kolom: halaman ini satu halaman dengan bagian berurutan. Penugasan ditampilkan sebagai centang kategori per station, bukan matriks kategori ke station.
+- Pencarian item di pratinjau (frame 4): pratinjau memakai daftar pilihan.
+- Frame 2 «Pakai template jenis usaha», tombol «Cetak uji» (frame 4, 5): Cetak uji terjadi di perangkat (KSR-03); template awal belum ada.
+- Frame 5: pengaturan «Alarm tiket terlambat» dan «Batas terlambat (menit)» (alarm adalah bagian UI KSR-04; batasnya masih tetap 10 menit di server) dan status «Tidak aktif» bagi perangkat yang dicabut.
+- Frame 6 (panduan di layar) dan 7 (format struk dan tiket), 8 (ubah nama dan kode perangkat): masuk KSR-09 dan KSR-03, bukan PR ini. Panduan sementara: teks bantu di halaman dan `docs/manual/station-cetak.md`.
+- Kartu station memuat deskripsi fungsi («Struk pelanggan dan laci kas»): tidak ada kolomnya di data.

@@ -7,7 +7,7 @@ Untuk: owner dan manajer dengan izin mengatur staf.
 ## Langkah
 
 1. Studio > **Staf**. Buka kartu staf yang lupa kata sandi.
-2. Ketuk **Kirim tautan atur ulang kata sandi** dan setujui konfirmasinya.
+2. Ketuk **Atur ulang kata sandi**, lalu **Buat tautan** pada pertanyaan yang muncul (**Batal** bila ragu).
 3. Ketuk **Salin** di bawah tulisan «Tautan atur ulang untuk …».
 4. Kirim tautan itu ke staf lewat WhatsApp atau serahkan langsung. **Servana tidak mengirimnya** lewat email atau WhatsApp.
 5. Staf membuka tautan dan membuat kata sandi baru. Sesudahnya staf keluar dari semua perangkat dan masuk lagi dengan kata sandi baru.

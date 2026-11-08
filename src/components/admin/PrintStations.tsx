@@ -202,7 +202,7 @@ export function RoutingResultView({ result, storeAssigns }: { result: RoutingRes
       {result.unassigned ? (
         <p>
           <strong>{result.dishName}</strong> belum masuk station mana pun. Item ini tercetak di tiket terpisah «TANPA STATION» di station Kasir, dan pesanan tidak
-          tertahan.
+          tertahan. <a href="#station">Tugaskan sekarang</a>
         </p>
       ) : (
         <p>
@@ -251,7 +251,7 @@ export function ConnectedDevices({
   counts,
 }: {
   devices: ConnectedDeviceView[];
-  counts: { connectedDevices: number; readyPrinters: number; problemPrinters: number };
+  counts: { connectedDevices: number; readyPrinters: number; problemPrinters: number; lateTickets?: number };
 }) {
   if (devices.length === 0) {
     return <p className="studio-empty">Belum ada perangkat yang terpasang. Pasang perangkat di aplikasi Servana Kasir, lalu pilih station yang dicetaknya.</p>;
@@ -261,15 +261,18 @@ export function ConnectedDevices({
       <p className="studio-connected-summary" role="status">
         {plural(counts.connectedDevices, "perangkat")} terhubung dari {plural(devices.length, "perangkat")} · {plural(counts.readyPrinters, "printer")} siap
         {counts.problemPrinters > 0 ? ` · ${plural(counts.problemPrinters, "printer")} bermasalah` : ""}
+        {counts.lateTickets ? ` · ${plural(counts.lateTickets, "tiket")} terlambat lebih dari 10 menit` : ""}
       </p>
       <ul className="studio-device-list">
         {devices.map((d) => (
           <li key={d.id} className="studio-device" data-status={d.connected ? "active" : "disabled"}>
             <div className="studio-device-head">
               <div>
-                <strong>{d.name}</strong>
+                <strong>
+                  {d.name} {d.code}
+                </strong>
                 <span className="studio-device-meta">
-                  {d.code}
+                  ID <code>{d.id}</code>
                   {d.appVersion ? ` · versi ${d.appVersion}` : ""}
                   {d.seen ? ` · ${d.seen}` : ""}
                 </span>

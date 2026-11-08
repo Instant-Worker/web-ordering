@@ -136,6 +136,8 @@ describe("connected devices", () => {
     const text = host.textContent!;
     expect(text).toContain("1 perangkat terhubung dari 2 perangkat");
     expect(text).toContain("Station: Kasir, Bar");
+    expect(text).toContain("ID a");
+    expect(text).toContain("POS-01");
     expect(text).toContain("belum memegang station");
     expect(text).toContain("Tidak terhubung");
     expect(text).toContain("Kertas habis");
@@ -145,7 +147,13 @@ describe("connected devices", () => {
 describe("staff reset link button", () => {
   const linkAction = vi.fn(async () => ({ saved: 1, link: { path: "/admin/reset/tok", email: "rina@contoh.com", expiresAt: "2026-11-08T12:00:00.000Z" } }));
   const render = (action: Parameters<typeof StaffResetLink>[0]["action"]) => show(createElement(StaffResetLink, { action, membershipId: "ms2", name: "Rina" }));
+  const ask = async () => {
+    await act(async () => {
+      (host.querySelector("button") as HTMLButtonElement).click();
+    });
+  };
   const press = async () => {
+    await ask();
     await act(async () => {
       host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
@@ -154,25 +162,26 @@ describe("staff reset link button", () => {
 
   beforeEach(() => linkAction.mockClear());
 
-  it("names the button and says the 10-per-hour allowance and that nothing is sent", () => {
+  it("names the button as in the design and says the 10-per-hour allowance and that nothing is sent", () => {
     render(linkAction);
-    expect(host.querySelector("button")?.textContent).toBe("Kirim tautan atur ulang kata sandi");
-    expect(host.querySelector("form")?.getAttribute("aria-label")).toBe("Tautan atur ulang kata sandi Rina");
+    expect(host.querySelector("button")?.textContent).toBe("Atur ulang kata sandi");
     expect(host.textContent).toContain("Servana tidak mengirim apa pun");
     expect(host.textContent).toContain("10 tautan per jam");
     expect(host.querySelector("button")?.getAttribute("aria-describedby")).toBeTruthy();
   });
 
-  it("does nothing when the manager declines the confirmation", async () => {
-    vi.stubGlobal("confirm", () => false);
+  it("asks first, and Batal makes no link", async () => {
     render(linkAction);
-    await press();
+    await ask();
+    expect(host.querySelector('[role="group"]')?.textContent).toContain("Atur ulang kata sandi Rina?");
+    expect(host.querySelector('[role="group"]')?.textContent).toContain("tautannya tidak disimpan di log");
+    const cancel = [...host.querySelectorAll("button")].find((b) => b.textContent === "Batal") as HTMLButtonElement;
+    await act(async () => cancel.click());
     expect(linkAction).not.toHaveBeenCalled();
-    expect(host.querySelector(".studio-invite-link")).toBeNull();
+    expect(host.querySelector('[role="group"]')).toBeNull();
   });
 
   it("shows the link once with a copy button, and no WhatsApp button", async () => {
-    vi.stubGlobal("confirm", () => true);
     render(linkAction);
     await press();
     expect(linkAction).toHaveBeenCalledTimes(1);
@@ -185,7 +194,6 @@ describe("staff reset link button", () => {
   });
 
   it("shows the refusal next to the button", async () => {
-    vi.stubGlobal("confirm", () => true);
     render(async () => ({ error: "Terlalu banyak link ganti password dalam satu jam. Coba lagi nanti." }));
     await press();
     expect(host.querySelector(".admin-error")?.textContent).toContain("Terlalu banyak link");

@@ -7470,3 +7470,21 @@ fieldset.studio-dish-tags {
 .studio-reset-link small {
   color: var(--studio-muted);
 }
+
+.studio-reset-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--studio-border-strong);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-sunken);
+}
+
+.studio-reset-confirm p {
+  margin: 0;
+}
+
+.studio-device-meta code {
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+}
