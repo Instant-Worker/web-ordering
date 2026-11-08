@@ -35,6 +35,8 @@ export interface Brand {
   version: number;
   /** False when the merchant has no brand row yet, so older colour settings still apply. */
   stored: boolean;
+  /** The theme template the brand was published with (U14); `kustom` with no overrides for a brand that never chose one. */
+  theme?: { key: string; templateVersion: number; overrides: unknown };
 }
 
 /** The columns `merchant_brand` and `brands` share; null where the main brand has no row yet. */
@@ -56,6 +58,9 @@ interface BrandRow {
   website_url: string | null;
   maps_url: string | null;
   version: number | null;
+  theme_key: string | null;
+  theme_template_version: number | null;
+  theme_overrides: unknown;
 }
 
 function toBrand(merchantId: string, merchantName: string, brandId: string | null, row: BrandRow): Brand {
@@ -85,6 +90,7 @@ function toBrand(merchantId: string, merchantName: string, brandId: string | nul
     mapsUrl: row.maps_url,
     version: row.version ?? 0,
     stored: row.version !== null,
+    theme: { key: row.theme_key ?? "kustom", templateVersion: row.theme_template_version ?? 1, overrides: row.theme_overrides ?? {} },
   };
 }
 
@@ -107,6 +113,9 @@ const brandColumns = [
   "b.website_url",
   "b.maps_url",
   "b.version",
+  "b.theme_key",
+  "b.theme_template_version",
+  "b.theme_overrides",
 ] as const;
 
 /**

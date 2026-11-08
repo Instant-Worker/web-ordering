@@ -277,7 +277,7 @@ p {
 
 .menu-header__cover {
   position: relative;
-  height: clamp(148px, 42vw, 196px);
+  height: var(--theme-cover-h, clamp(148px, 42vw, 196px));
   margin: 0 -16px;
   overflow: hidden;
   background: var(--brand-secondary, var(--tenant-primary-strong));
@@ -869,14 +869,20 @@ button.service-chip:active .service-chip__swap {
   font-weight: 700;
 }
 
+/* The --theme-* variables come from a brand's theme template (U14); each fallback is the look before templates. */
 .dish-list {
   margin-top: 4px;
   display: grid;
+  grid-template-columns: var(--theme-list-cols, none);
+  gap: var(--theme-gap, 0);
 }
 
 .dish-row {
   position: relative;
-  border-bottom: 1px solid #eee7e0;
+  padding: var(--theme-card-pad, 0);
+  border-bottom: var(--theme-row-rule, 1px solid #eee7e0);
+  border-radius: var(--theme-radius, 0);
+  box-shadow: var(--theme-card-shadow, none);
 }
 
 .dish-row:last-child {
@@ -887,7 +893,7 @@ button.service-chip:active .service-chip__swap {
   position: absolute;
   top: 14px;
   bottom: 14px;
-  left: -16px;
+  left: var(--theme-mark-left, -16px);
   width: 4px;
   content: "";
   border-radius: 0 4px 4px 0;
@@ -896,7 +902,7 @@ button.service-chip:active .service-chip__swap {
 
 .dish-row__open {
   width: 100%;
-  padding: 16px 0;
+  padding: var(--theme-row-pad, 16px 0);
   display: grid;
   grid-template-columns: 1fr;
   gap: 14px;
@@ -908,8 +914,15 @@ button.service-chip:active .service-chip__swap {
 }
 
 .dish-row--photo .dish-row__open {
-  grid-template-columns: 1fr 104px;
-  padding-bottom: 26px;
+  grid-template-columns: var(--theme-open-cols, 1fr 104px);
+  padding-bottom: var(--theme-row-pad-bottom, 26px);
+}
+
+.dish-row .preview-artwork--row {
+  width: var(--theme-photo-w, 104px);
+  height: var(--theme-photo-h, 104px);
+  order: var(--theme-photo-order, 0);
+  border-radius: var(--theme-photo-radius, 16px);
 }
 
 .dish-row__copy {
@@ -948,17 +961,18 @@ button.service-chip:active .service-chip__swap {
 }
 
 .dish-row__action {
-  position: absolute;
+  position: var(--theme-action-pos, absolute);
   right: 0;
   bottom: 14px;
 }
 
 .dish-row--photo .dish-row__action {
-  top: 98px;
+  top: var(--theme-action-top, 98px);
   bottom: auto;
-  width: 104px;
+  width: var(--theme-action-w, 104px);
+  padding: var(--theme-action-pad, 0);
   display: flex;
-  justify-content: center;
+  justify-content: var(--theme-action-justify, center);
 }
 
 /* Only the photo dims: dimmed text fell to 2.8:1 (#661). */
@@ -1031,7 +1045,7 @@ button.service-chip:active .service-chip__swap {
   justify-content: center;
   gap: 4px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--theme-button-radius, 12px);
   color: white;
   background: var(--tenant-primary);
   box-shadow: 0 6px 16px color-mix(in srgb, var(--tenant-primary) 30%, transparent);

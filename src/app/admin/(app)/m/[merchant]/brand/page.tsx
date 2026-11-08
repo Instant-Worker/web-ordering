@@ -1,7 +1,9 @@
 import { distinctStoreNames } from "@/lib/stores/names";
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { ImageIcon, Layers, Palette, Store, Trash2 } from "lucide-react";
+import { ImageIcon, Layers, LayoutTemplate, Palette, Store, Trash2 } from "lucide-react";
+import { ThemePanel } from "@/components/admin/ThemePanel";
+import { getThemeEditor } from "@/server/brand/theme";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { BrandForm } from "@/components/admin/BrandForm";
 import { BrandImageField } from "@/components/admin/BrandImageField";
@@ -13,7 +15,7 @@ import { getDb } from "@/server/db/client";
 import { getObjectStorage } from "@/server/storage/object-storage";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
-import { brandImageAction, createBrandAction, deleteBrandAction, saveBrandAction, storeBrandsAction, storeCoverAction } from "./actions";
+import { brandImageAction, createBrandAction, deleteBrandAction, saveBrandAction, storeBrandsAction, storeCoverAction, themeAction } from "./actions";
 import { PermissionNotice } from "@/components/admin/PermissionNotice";
 
 export const metadata = { title: "Brand · Servana Studio" };
@@ -53,6 +55,7 @@ export default async function BrandPage({
       </p>
     );
   }
+  const themeEditor = await getThemeEditor(db, { merchantId: access.merchantId, membershipId: access.membershipId }, brand.brandId);
   const editable = canBrand && !restricted;
   const uploads = getObjectStorage() !== null;
   const imageAction = brandImageAction.bind(null, slug);
@@ -218,6 +221,41 @@ export default async function BrandPage({
             version: brand.version,
           }}
         />
+      </section>
+
+      <section className="studio-section" aria-labelledby="judul-tema">
+        <header>
+          <span className="studio-icon-tile" aria-hidden="true">
+            <LayoutTemplate size={20} />
+          </span>
+          <div>
+            <h2 id="judul-tema">Template tampilan</h2>
+            <p>Susunan menu tamu. Warna dan font pilihan Anda tetap dipakai.</p>
+          </div>
+        </header>
+        {themeEditor && themeEditor.version > 0 ? (
+          <ThemePanel
+            key={`${brand.brandId}:${themeEditor.version}`}
+            action={themeAction.bind(null, slug)}
+            brandId={brand.brandId}
+            version={themeEditor.version}
+            live={themeEditor.live}
+            draft={themeEditor.draft}
+            canRevertUntil={themeEditor.canRevertUntil ? themeEditor.canRevertUntil.toISOString() : null}
+            updateAvailable={themeEditor.updateAvailable}
+            disabled={!editable}
+          />
+        ) : (
+          <p className="studio-notice">Simpan nama, warna dan font brand dulu. Setelah itu template bisa dipilih.</p>
+        )}
+        <h3 className="studio-theme__where">Berlaku di</h3>
+        <ul className="studio-theme__where-list">
+          <li>Servana Order: menu, keranjang dan status pesanan.</li>
+          <li>Studio: tombol, tautan dan tanda aktif mengikuti warna brand.</li>
+          <li>Layar dapur: permukaan gelap dari warna brand.</li>
+          <li>Servana Counter dan struk digital: warna brand.</li>
+          <li>Struk printer thermal tetap hitam-putih. Warna status (berhasil, peringatan, gagal) tidak mengikuti brand.</li>
+        </ul>
       </section>
 
       {several && (

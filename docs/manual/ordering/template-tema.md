@@ -1,33 +1,32 @@
-# Template tema (draf)
+# Template tampilan
 
-Draf untuk fitur ORD2-10 (#1099). Halaman Studio belum ada di `main`, jadi langkah di bawah belum bisa
-dijalankan. Tulis ulang dari layar sebenarnya sebelum masuk manual; nama tombol di sini mengikuti
-papan «ROB U14» dan bisa berubah.
+Fitur ORD2-10 (#1099). Halaman: Studio, **Brand**, bagian **Template tampilan**.
 
 ## Untuk apa
 
-Template tema memberi merchant baru titik awal tampilan: susunan kartu menu, kepadatan, sudut, font judul,
-dan saran tiga warna. Foto, menu, harga, label alergi, dan alur pesan tidak berubah oleh template.
+Template memberi titik awal susunan menu tamu: susunan kartu, kepadatan, sudut kartu, font judul, dan gaya kepala. Foto, menu, harga, label alergi, dan alur pesan tidak berubah. Warna dan font pilihan Anda tidak berubah kecuali Anda mencentang saran warna.
 
 ## Siapa yang boleh
 
-Owner dan staf dengan izin merek. Manajer toko tidak melihat halaman ini.
+Akun dengan izin mengubah brand. Akun yang hanya mengelola toko tertentu hanya melihat bagian ini.
 
 ## Langkah
 
-1. Buka **Merek** di Studio.
-2. Pilih jenis usaha: Kafe & kopi, Warung & rumah makan, Restoran, atau Kustom (tampilan yang ada sekarang).
-3. Tekan **Terapkan**. Dialog menampilkan tampilan sebelum dan sesudah. Bawaannya hanya susunan dan font;
-   centang saran warna bila mau ikut memakainya.
-4. Periksa pratinjau ponsel. Warna yang kurang terbaca ditandai «disesuaikan» dan ditampilkan sedikit
-   lebih gelap; warna yang Anda pilih tidak diubah.
-5. Tekan **Terbitkan**. Tamu baru melihat perubahan setelah ini. Draf tidak pernah terlihat tamu.
+1. Simpan dulu nama, warna, dan font brand di bagian **Nama, warna dan font**. Sebelum itu bagian template menampilkan catatan «Simpan nama, warna dan font brand dulu».
+2. Di **Template tampilan**, pilih Kustom (tampilan sekarang), Kafe, Warung, atau Restoran.
+3. Centang **Pakai juga saran warna template** hanya bila Anda mau memakai warna sarannya. Tanpa centang, warna Anda tidak disentuh.
+4. Lihat dua pratinjau: **Sekarang** dan **Sesudah diterapkan**. Teks di bawahnya menyebut apakah tampilan tamu akan berubah.
+5. Tekan **Terapkan ke draf**. Tamu belum melihat apa pun.
+6. Bila perlu, setel **Susunan kartu**, **Kepadatan**, **Gaya kepala**, dan **Sudut kartu**, lalu **Simpan draf**. Setelan ini memindahkan brand ke Kustom, dengan nilai awal dari template terakhir.
+7. Tekan **Terbitkan**. Tamu melihat perubahan setelah ini. **Buang draf** menghapus draf.
 
 ## Bila sesuatu tidak jalan
 
-- «Disesuaikan» pada sebuah warna: warna itu terlalu terang atau terlalu mendekati abu-abu untuk teks yang
-  terbaca. Pakai warna yang disarankan atau biarkan tampil disesuaikan.
-- Peringatan pada sebuah warna: tidak ada teks yang terbaca di atas warna itu. Warna tetap disimpan persis; tombol di halaman tamu memakai warna yang sedikit digeser. Tekan **Pakai warna ini** bila mau memakai warna yang disarankan.
-- «Sudah diubah orang lain»: muat ulang halaman, lalu terapkan lagi.
-- Salah terapkan: tekan **Kembalikan** dalam 30 hari.
-- Template punya versi baru: tombol **Perbarui** muncul. Tampilan toko tidak berubah sebelum Anda memilihnya.
+- Bagian **Warna yang sulit dibaca**: tidak ada teks yang terbaca di atas warna itu. Warna tetap disimpan persis; tombol di halaman tamu memakai warna yang sedikit digeser. Lihat dua contoh teks, lalu tekan **Pakai warna ini** bila mau memakai warna yang disarankan (masuk draf, bukan langsung ke brand).
+- «Muat ulang halaman lalu coba lagi»: brand diubah orang lain. Muat ulang, lalu ulangi.
+- Salah terbit: tekan **Kembalikan tampilan sebelumnya** (tersedia 30 hari). Tampilan lama masuk draf; terbitkan bila sudah sesuai.
+- **Perbarui template** muncul bila template punya versi baru. Tampilan toko tidak berubah sebelum Anda memperbarui dan menerbitkan.
+
+## Berlaku di mana
+
+Servana Order, Studio (tombol dan tanda aktif), layar dapur, Servana Counter, dan struk digital. Struk printer thermal tetap hitam-putih. Warna status (berhasil, peringatan, gagal) tidak mengikuti brand.

@@ -189,7 +189,7 @@ export const STUDIO_ACTIONS = [
   // promotions
   "promotion_created", "promotion_updated", "promotion_active_changed",
   // brand
-  "brand_saved", "brand_image_saved", "store_cover_saved", "brand_created", "brand_deleted", "store_brands_saved",
+  "brand_saved", "brand_image_saved", "store_cover_saved", "brand_created", "brand_deleted", "store_brands_saved", "brand_theme_changed",
   "receipt_template_saved", "receipt_image_uploaded",
   // staff and roles
   "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",

@@ -17,6 +17,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | --- | --- | --- | --- | --- |
 | merchant | merchant | The business that uses the platform, such as Nostro Cafe. Owns its menu, stores, staff and settings. | `merchants` | tenant, brand |
 | brand | brand | A name, logo, colours and font a merchant's stores wear. Every merchant has a main brand and may add more; each store wears one (ADR-049). Not the business itself. | `merchant_brand` (main), `brands`, `stores.brand_id` | theme |
+| theme template | template tampilan | A preset in code that sets the guest menu's structure (card layout, density, corners, heading font, header style) and may suggest colours. Applied to a brand as a draft, then published; it never replaces the brand's own colours (ADR-111). | `src/lib/brand/themes.ts`, `merchant_brand.theme_*` | brand, skin |
 | store | toko / cabang | One outlet of a merchant, with its own address, hours, tables, prices and stock. | `stores` | location, outlet |
 | staff user | staf | A person who signs in to Servana Studio or Servana Counter with email and password. | `users` | admin user |
 | membership | keanggotaan | A staff user's link to one merchant, with a role and optionally a limited set of stores. | `memberships`, `membership_stores` | |
