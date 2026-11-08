@@ -49,7 +49,7 @@ export async function lateTickets(db: Kysely<DB>, storeId: string, now: Date): P
   const cutoff = new Date(now.getTime() - LATE_TICKET_SEC * 1000);
   const rows = await db
     .selectFrom("print_jobs")
-    .select(["id", "created_at"])
+    .select(["id", "created_at", sql<string>`count(*) over ()`.as("total")])
     .where("store_id", "=", storeId)
     .where("type", "=", "kitchen_ticket")
     .where("is_reprint", "=", false)
@@ -58,16 +58,7 @@ export async function lateTickets(db: Kysely<DB>, storeId: string, now: Date): P
     .orderBy("created_at")
     .limit(100)
     .execute();
-  const total = await db
-    .selectFrom("print_jobs")
-    .select(sql<string>`count(*)`.as("n"))
-    .where("store_id", "=", storeId)
-    .where("type", "=", "kitchen_ticket")
-    .where("is_reprint", "=", false)
-    .where("status", "in", ["queued", "failed"])
-    .where("created_at", "<=", cutoff)
-    .executeTakeFirstOrThrow();
-  return { count: Number(total.n), jobIds: rows.map((r) => r.id), oldestCreatedAt: rows[0]?.created_at ?? null };
+  return { count: rows.length ? Number(rows[0].total) : 0, jobIds: rows.map((r) => r.id), oldestCreatedAt: rows[0]?.created_at ?? null };
 }
 
 export function isLateTicket(job: { type: string; isReprint: boolean; status: string; createdAt: Date }, now: Date): boolean {

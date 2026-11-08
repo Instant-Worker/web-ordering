@@ -959,8 +959,9 @@ export async function claimPrintJob(ctx: CounterContext, input: { jobId: string;
   if (job.status !== "queued" && job.status !== "failed") return { ...refuse(job.status), job: await jobView(ctx, job.id) };
   // A late ticket is never printed by itself when the printer comes back (KSR-04): staff ask for it.
   if (isLateTicket({ type: job.type, isReprint: job.is_reprint, status: job.status, createdAt: job.created_at }, ctx.now)) {
-    if (!input.manual) return { ...refuse("late"), job: await jobView(ctx, job.id) };
-    if (!ctx.actor.permissions.has("order.create") && !ctx.actor.permissions.has("order.kitchen")) {
+    // Only a client that says so (manual: false, the spooler) is refused; an older app sends no field and claims as before.
+    if (input.manual === false) return { ...refuse("late"), job: await jobView(ctx, job.id) };
+    if (input.manual === true && !ctx.actor.permissions.has("order.create") && !ctx.actor.permissions.has("order.kitchen")) {
       throw new CounterError("forbidden", "Akun ini tidak punya izin untuk tindakan ini.", { permission: "order.create" });
     }
   }

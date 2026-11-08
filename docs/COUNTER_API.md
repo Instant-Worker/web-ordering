@@ -97,7 +97,7 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST stock/counts` | `stock.count` | `{ id, dishId, countedQty, reason? }` | `stock.manage` |
 | `PATCH stock/:dishId` | `stock.settings` | `{ lowStockAt?, autoSoldOut? }` | `stock.manage` |
 | `POST print-jobs` | `print.document` | `{ kind: receipt\|bill\|table_qr\|shift_report\|table_checker, orderId?, tableSessionId?, tableId?, shiftId?, printerId?, reprint? }` | `table.manage` for `table_qr` |
-| `POST print-jobs/:id/claim` | `print.claim` | `{ manual? }` | A late kitchen ticket is not claimed by the spooler on its own: the answer is `{ claimed: false, reason: "late" }` and the ticket stays queued. `manual: true` (a person tapped Cetak or "Cetak semua yang terlambat") claims it and needs `order.create` or `order.kitchen`. |
+| `POST print-jobs/:id/claim` | `print.claim` | `{ manual? }` | The spooler sends `manual: false`: a late kitchen ticket is then not claimed and the answer is `{ claimed: false, reason: "late" }`, the ticket stays queued. `manual: true` (a person tapped Cetak or "Cetak semua yang terlambat") claims it and needs `order.create` or `order.kitchen`. Without the field (an older app) the claim works as before. |
 | `PATCH print-jobs/:id` | `print.status` | `{ attempt, outcome: printed\|failed\|uncertain, errorCode?, error? }` | |
 | `POST print-jobs/:id/resolve` | `print.resolve` | `{ outcome: printed\|reprint\|cancel\|move, printerId? }` | |
 | `PATCH store-config` | `store.update` | `{ isPaused?, pausedUntil?, receiptFooter? }` | `store.write` |

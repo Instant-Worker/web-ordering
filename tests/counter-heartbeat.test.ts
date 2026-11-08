@@ -212,12 +212,18 @@ describe.skipIf(!url)("Detak perangkat Servana Kasir (KSR-04)", () => {
       expect(fresh.body.data.find((j: { id: string }) => j.id === id).late).toBe(false);
     });
 
-    it("tidak dicetak otomatis: klaim biasa ditolak dengan alasan late, dan tiket tetap menunggu", async () => {
+    it("tidak dicetak otomatis: klaim manual:false ditolak dengan alasan late, dan tiket tetap menunggu", async () => {
       const id = await job(store.a, printer.a, after(0));
-      const r = await call("POST", `print-jobs/${id}/claim`, { body: {}, now: after(LATE_TICKET_SEC + 60) });
+      const r = await call("POST", `print-jobs/${id}/claim`, { body: { manual: false }, now: after(LATE_TICKET_SEC + 60) });
       expect(r.status).toBe(200);
       expect(r.body.data).toMatchObject({ claimed: false, reason: "late" });
       expect((await one<{ status: string }>("SELECT status FROM print_jobs WHERE id = $1", [id])).status).toBe("queued");
+    });
+
+    it("aplikasi lama tanpa field manual tetap bisa mengklaim tiket terlambat seperti sebelumnya", async () => {
+      const id = await job(store.a, printer.a, after(0));
+      const r = await call("POST", `print-jobs/${id}/claim`, { body: {}, now: after(LATE_TICKET_SEC + 60) });
+      expect(r.body.data.claimed).toBe(true);
     });
 
     it("tiket yang belum terlambat tetap diklaim seperti biasa", async () => {
