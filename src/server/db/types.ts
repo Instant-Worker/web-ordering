@@ -1716,6 +1716,7 @@ export interface Orders {
   table_id: string | null;
   table_session_id: string | null;
   test_expires_at: Timestamp | null;
+  via_robot: Generated<boolean>;
 }
 
 export interface OrderStatusHistory {
