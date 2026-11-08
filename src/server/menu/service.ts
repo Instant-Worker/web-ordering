@@ -607,8 +607,12 @@ export async function addDishesToCategory(db: Kysely<DB>, actor: Actor, category
   });
 }
 
-export async function updateDish(
-  db: Kysely<DB>,
+/**
+ * The item edit inside a transaction the caller owns: the editor, the undo and bulk edit (ORD2-09) all write
+ * through here, so there is one write path and one audit row shape.
+ */
+export async function updateDishIn(
+  trx: Transaction<DB>,
   actor: Actor,
   dishId: string,
   input: DishInput,
@@ -628,56 +632,65 @@ export async function updateDish(
     freeConfirmed?: boolean;
   },
 ): Promise<void> {
+  const before = await trx
+    .selectFrom("dishes")
+    .select(["name", "description", "name_en", "description_en", "kind", "base_price", "sku", "plu", "is_active"])
+    .where("merchant_id", "=", actor.merchantId)
+    .where("id", "=", dishId)
+    .where("deleted_at", "is", null)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!before) throw new MenuError("Item menu tidak ditemukan.");
+  if (beforeWrite) await beforeWrite(trx);
+  if (!canChangePrice && toNumber(before.base_price) !== input.basePrice) {
+    throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+  }
+  if (
+    freeConfirmed !== undefined &&
+    needsFreeConfirmation({ price: input.basePrice, canPrice: canChangePrice, confirmed: freeConfirmed, kind: input.kind, previousPrice: toNumber(before.base_price) })
+  ) {
+    throw new MenuError(FREE_CONFIRM_MESSAGE);
+  }
+  // The categories before the save go in the audit row too, so "Batalkan" can put them back.
+  const beforeCategories = await trx
+    .selectFrom("category_dishes as cd")
+    .innerJoin("categories as c", "c.id", "cd.category_id")
+    .select("cd.category_id")
+    .where("c.merchant_id", "=", actor.merchantId)
+    .where("cd.dish_id", "=", dishId)
+    .execute();
+  await trx
+    .updateTable("dishes")
+    .set({
+      name: input.name,
+      description: input.description,
+      // Undefined leaves the column alone, so a save without the English fields keeps them.
+      name_en: input.nameEn,
+      description_en: input.descriptionEn,
+      kind: input.kind,
+      base_price: input.basePrice,
+      sku: input.sku,
+      plu: input.plu,
+      is_active: input.isActive,
+      updated_at: new Date(),
+    })
+    .where("merchant_id", "=", actor.merchantId)
+    .where("id", "=", dishId)
+    .execute();
+  await replaceDishCategories(trx, actor.merchantId, dishId, input.kind === "item" ? categoryIds : []);
+  await audit(trx, actor, "dishes", dishId, { ...before, categoryIds: beforeCategories.map((row) => row.category_id) }, { ...input, categoryIds });
+}
+
+export async function updateDish(
+  db: Kysely<DB>,
+  actor: Actor,
+  dishId: string,
+  input: DishInput,
+  categoryIds: string[],
+  options: Parameters<typeof updateDishIn>[5],
+): Promise<void> {
   try {
-    await db.transaction().execute(async (trx) => {
-      const before = await trx
-        .selectFrom("dishes")
-        .select(["name", "description", "name_en", "description_en", "kind", "base_price", "sku", "plu", "is_active"])
-        .where("merchant_id", "=", actor.merchantId)
-        .where("id", "=", dishId)
-        .where("deleted_at", "is", null)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!before) throw new MenuError("Item menu tidak ditemukan.");
-      if (beforeWrite) await beforeWrite(trx);
-      if (!canChangePrice && toNumber(before.base_price) !== input.basePrice) {
-        throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
-      }
-      if (
-        freeConfirmed !== undefined &&
-        needsFreeConfirmation({ price: input.basePrice, canPrice: canChangePrice, confirmed: freeConfirmed, kind: input.kind, previousPrice: toNumber(before.base_price) })
-      ) {
-        throw new MenuError(FREE_CONFIRM_MESSAGE);
-      }
-      // The categories before the save go in the audit row too, so "Batalkan" can put them back.
-      const beforeCategories = await trx
-        .selectFrom("category_dishes as cd")
-        .innerJoin("categories as c", "c.id", "cd.category_id")
-        .select("cd.category_id")
-        .where("c.merchant_id", "=", actor.merchantId)
-        .where("cd.dish_id", "=", dishId)
-        .execute();
-      await trx
-        .updateTable("dishes")
-        .set({
-          name: input.name,
-          description: input.description,
-          // Undefined leaves the column alone, so a save without the English fields keeps them.
-          name_en: input.nameEn,
-          description_en: input.descriptionEn,
-          kind: input.kind,
-          base_price: input.basePrice,
-          sku: input.sku,
-          plu: input.plu,
-          is_active: input.isActive,
-          updated_at: new Date(),
-        })
-        .where("merchant_id", "=", actor.merchantId)
-        .where("id", "=", dishId)
-        .execute();
-      await replaceDishCategories(trx, actor.merchantId, dishId, input.kind === "item" ? categoryIds : []);
-      await audit(trx, actor, "dishes", dishId, { ...before, categoryIds: beforeCategories.map((row) => row.category_id) }, { ...input, categoryIds });
-    });
+    await db.transaction().execute((trx) => updateDishIn(trx, actor, dishId, input, categoryIds, options));
   } catch (error) {
     friendlyDbError(error);
   }

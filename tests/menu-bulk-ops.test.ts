@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BULK_MAX_CHANGES, BULK_MAX_ROWS } from "@/server/menu/bulk/limits";
-import { checkBulkPermissions, parseBulkOps, type BulkRowOp } from "@/server/menu/bulk/ops";
+import { canEditColumn, checkBulkPermissions, parseBulkOps, type BulkRowOp } from "@/server/menu/bulk/ops";
 
 const dishId = "11111111-1111-4111-8111-111111111111";
 const storeA = "22222222-2222-4222-8222-222222222222";
@@ -99,5 +99,15 @@ describe("checkBulkPermissions", () => {
     expect(checkBulkPermissions([{ rowRef: "1", dishId, dish: { name: "x" } }], limited).ok).toBe(false);
     expect(checkBulkPermissions(stock, limited).ok).toBe(true);
     expect(checkBulkPermissions([{ rowRef: "1", dishId, stores: [{ storeId: storeB, channel: "dine_in", price: 9000 }] }], limited).ok).toBe(false);
+  });
+
+  it("shares one answer with the table's editable flags (canEditColumn)", () => {
+    const stockOnly = { permissions: new Set(["menu.availability"]), storeScope: null };
+    expect(canEditColumn("isAvailable", stockOnly)).toBe(true);
+    expect(canEditColumn("basePrice", stockOnly)).toBe(false);
+    const limited = { permissions: all, storeScope: new Set([storeA]) };
+    expect(canEditColumn("storePrice", limited)).toBe(true);
+    expect(canEditColumn("basePrice", limited)).toBe(false);
+    expect(canEditColumn("name", limited)).toBe(false);
   });
 });
