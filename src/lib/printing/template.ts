@@ -19,7 +19,27 @@ export type TemplateBlock =
   | { id: string; type: "items"; size: "normal" | "tall"; showOptions: boolean; showNotes: boolean }
   | { id: string; type: "totals"; totalSize: "normal" | "tall" | "large" }
   | { id: string; type: "payments" }
+  | { id: string; type: "marker"; mark: MainMark }
   | { id: string; type: "qr"; data: string; size: "small" | "medium" | "large" };
+
+/** The "penanda utama" (ADR-110): what the guest or runner looks for first on the paper. */
+export type MainMark = "table" | "buzzer" | "queue";
+export const MAIN_MARKS: readonly MainMark[] = ["table", "buzzer", "queue"];
+
+/**
+ * The text of the main mark, printed large near the top. The chosen mark comes first; when it is empty
+ * (no pager, a takeaway order) the order Buzzer, Meja, Antrean decides. Null when none has a value; the
+ * order number prints anyway.
+ */
+export function mainMarkText(choice: MainMark, values: { buzzer?: string | null; table?: string | null; queue?: string | null }): string | null {
+  const text: Record<MainMark, string | null> = {
+    buzzer: values.buzzer ? `BUZZER ${values.buzzer}` : null,
+    table: values.table ? `MEJA ${values.table}` : null,
+    queue: values.queue ? `ANTREAN ${values.queue}` : null,
+  };
+  for (const mark of [choice, "buzzer", "table", "queue"] as const) if (text[mark]) return text[mark];
+  return null;
+}
 
 export type TemplateBlockType = TemplateBlock["type"];
 
@@ -54,7 +74,10 @@ export const TEMPLATE_VARIABLES: readonly TemplateVariable[] = [
   { key: "footer", label: "Catatan kaki struk (dari Brand atau toko)", group: "Toko", example: "Terima kasih sudah mampir!" },
   { key: "order_no", label: "Nomor pesanan", group: "Pesanan", example: "A001" },
   { key: "queue_number", label: "Nomor antrean", group: "Pesanan", example: "12" },
+  { key: "buzzer", label: "Nomor buzzer (kosong jika tidak ada)", group: "Pesanan", example: "7" },
+  { key: "station", label: "Nama station cetak (kosong jika belum ada)", group: "Pesanan", example: "Kasir" },
   { key: "datetime", label: "Tanggal dan jam", group: "Pesanan", example: "26/09/2026 13:05" },
+  { key: "date_long", label: "Tanggal lengkap dan jam", group: "Pesanan", example: "26 September 2026 13:05" },
   { key: "date", label: "Tanggal", group: "Pesanan", example: "26/09/2026" },
   { key: "time", label: "Jam", group: "Pesanan", example: "13:05" },
   { key: "channel", label: "Makan di tempat / bawa pulang", group: "Pesanan", example: "Bawa pulang" },
@@ -81,7 +104,7 @@ export const DEFAULT_RECEIPT_TEMPLATE: readonly TemplateBlock[] = [
   { id: "contact", type: "text", text: "{{store_address}}\n{{store_phone}}", align: "center", size: "normal", bold: false },
   { id: "rule-1", type: "divider", style: "dash" },
   { id: "order", type: "row", left: "No {{order_no}}", right: "{{datetime}}", size: "normal", bold: false },
-  { id: "queue", type: "text", text: "Antrean {{queue_number}}", align: "left", size: "tall", bold: true },
+  { id: "marker", type: "marker", mark: "queue" },
   { id: "channel", type: "text", text: "{{channel}}", align: "left", size: "normal", bold: false },
   { id: "people", type: "text", text: "Nama: {{customer_name}}\nKasir: {{cashier}}", align: "left", size: "normal", bold: false },
   { id: "rule-2", type: "divider", style: "dash" },
@@ -92,6 +115,7 @@ export const DEFAULT_RECEIPT_TEMPLATE: readonly TemplateBlock[] = [
   { id: "rule-4", type: "divider", style: "dash" },
   { id: "social", type: "text", text: "IG @{{instagram}}", align: "center", size: "normal", bold: false },
   { id: "footer", type: "text", text: "{{footer}}", align: "center", size: "normal", bold: false },
+  { id: "stamp", type: "text", text: "{{station}}\n{{date_long}}", align: "center", size: "small", bold: false },
 ];
 
 export class TemplateError extends Error {}
@@ -175,6 +199,8 @@ function parseBlock(b: Record<string, unknown>, id: string): TemplateBlock {
       return { id, type: "totals", totalSize: oneOf(b.totalSize, ["normal", "tall", "large"] as const, "tall") };
     case "payments":
       return { id, type: "payments" };
+    case "marker":
+      return { id, type: "marker", mark: oneOf(b.mark, MAIN_MARKS, "queue") };
     case "qr": {
       const data = checkText(b.data, "Isi QR", TEMPLATE_LIMITS.qr).trim();
       if (!data) throw new TemplateError("Isi tautan atau teks untuk kode QR, atau hapus bloknya.");
@@ -196,13 +222,21 @@ function checkRequired(blocks: readonly { type: string }[]) {
   }
 }
 
+/** The order number prints on every receipt and cannot be taken out (ADR-110). */
+export function usesOrderNo(blocks: readonly { type: string }[]): boolean {
+  return blocks.some((b) => {
+    const t = b as Partial<{ text: string; left: string; right: string }>;
+    return [t.text, t.left, t.right].some((text) => typeof text === "string" && variablesIn(text).includes("order_no"));
+  });
+}
+
 /**
  * Checks a template from outside (a Studio form, the database) and returns it in its stored shape.
  * Unknown fields are dropped and unknown choices fall back to their default; anything that would print
  * wrong (a missing items block, an unknown variable, text that is too long) is refused with a message
  * for the merchant.
  */
-export function parseTemplate(input: unknown): TemplateBlock[] {
+export function parseTemplate(input: unknown, opts: { requireOrderNo?: boolean } = {}): TemplateBlock[] {
   if (!Array.isArray(input)) throw new TemplateError("Template struk tidak terbaca. Muat ulang halaman lalu coba lagi.");
   if (input.length > TEMPLATE_LIMITS.blocks) throw new TemplateError(`Paling banyak ${TEMPLATE_LIMITS.blocks} blok dalam satu struk.`);
   const ids = new Set<string>();
@@ -215,6 +249,10 @@ export function parseTemplate(input: unknown): TemplateBlock[] {
     return parseBlock(b, id);
   });
   checkRequired(blocks);
+  // Only when saving: a template stored before this rule still loads, and the layout adds the number.
+  if (opts.requireOrderNo && !usesOrderNo(blocks)) {
+    throw new TemplateError("Struk harus memuat nomor pesanan. Tambahkan variabel {{order_no}} di satu teks atau baris.");
+  }
   return blocks;
 }
 

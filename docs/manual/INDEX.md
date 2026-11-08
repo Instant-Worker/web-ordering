@@ -98,7 +98,7 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Pembayaran: refund dan selisih | Owner | `/admin/m/<merchant>/payments` | ada tapi belum diuji |
 | Pajak dan biaya tambahan | Owner | `/admin/m/<merchant>/charges` | ada tapi belum diuji |
 | Brand: logo, warna, identitas | Owner | `/admin/m/<merchant>/brand` | ada tapi belum diuji |
-| Struk: template dan isi | Owner, Manajer toko | `/admin/m/<merchant>/receipt` | ada tapi belum diuji |
+| Struk: template dan isi (blok Penanda utama, variabel Buzzer, nomor pesanan wajib, footer tanggal lengkap) | Owner, Manajer toko | `/admin/m/<merchant>/receipt` | ada tapi belum diuji |
 | Staf, peran, dan izin | Owner | `/admin/m/<merchant>/staff`, `/staff/roles` | ada tapi belum diuji |
 | PIN kasir | Owner | `/admin/m/<merchant>/pin` | ada tapi belum diuji |
 | Pengaturan toko | Owner, Manajer toko | `/admin/m/<merchant>/settings` | ada tapi belum diuji |
