@@ -82,7 +82,9 @@ Perangkat mati lalu hidup (tiket lama tidak banjir); dua perangkat satu station 
 5. KSR-09: variabel `buzzer`, penanda utama di template, `order_no` wajib.
 6. Studio: Station cetak, pratinjau routing, jumlah perangkat terhubung (setelah gerbang UI).
 7. Counter UI adaptif (KSR-01, 03, 05, 06, 07, 08) dalam PR kecil per layar, cangkang ikut brand.
-8. KSR-10: uji kesesuaian printer di perangkat nyata, buang `print_routes` dan peran printer lama.
+8. KSR-11 (server, lalu UI): login lebih dulu, pasang perangkat di dalam app oleh akun berizin; buang kode pasang Studio dan skrip `counter:register-device`.
+9. KSR-12: reset kata sandi kasir oleh manajer atau owner dari Studio.
+10. KSR-10: uji kesesuaian printer di perangkat nyata, buang `print_routes` dan peran printer lama.
 
 ## 8. Panduan station cetak (untuk desainer dan teks bantuan)
 Station dibuat berdasarkan fungsi, bukan perangkat: Struk Kasir, Dapur Panas, Dapur Dingin, Bar, Pengambilan. Satu station boleh dipakai banyak perangkat; satu perangkat boleh memegang banyak station. Nama station harus terbaca kasir, bukan "Printer 2".

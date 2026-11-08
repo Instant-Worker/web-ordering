@@ -1268,7 +1268,7 @@ Launch at one Nostro store with instrumentation, staff playbook, and an incident
 
 ### ADR-110: Servana Kasir prints by station, and each device decides what it prints (owner, 8 Nov 2026, issue #1144)
 
-**Status:** accepted (owner, 2026-11-08). Amends ADR-022 and ADR-025 (printer roles and routes) and ADR-011 (the user-visible name). No migration in this entry; the migration comes with the server part (KSR-02) and needs the owner's approval card.
+**Status:** accepted (owner, 2026-11-08). Amends ADR-022 and ADR-025 (printer roles and routes), ADR-011 (the user-visible name), and ADR-010 and ADR-017 (device pairing). No migration in this entry; the migration comes with the server part (KSR-02) and needs the owner's approval card.
 
 - **Name.** The app people see is "Servana Kasir". The technical name stays Counter (`id.servana.counter`, `/api/counter`, `counter_*`). A trademark check (DJKI) is the owner's task.
 - **Station.** Studio gets a "Station cetak" page per store (Kasir, Dapur, Bar). An item goes to the stations of its category, with a per-item override, and may go to several stations. The assignment is read when the order is created. An item without a station is not lost: it prints on a separate "TANPA STATION" slip at the Kasir station, and the order card carries a small mark. Studio also flags such items, and shows a routing preview and how many devices are connected.
