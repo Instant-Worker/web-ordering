@@ -1,11 +1,13 @@
 /**
- * Keys Servana writes, all under `merchants/<id>/`: dish photos (`dishes/<dish>/<uuid>.webp`, plus
- * `<uuid>.still.webp` for the still frame of an animated photo), brand images (`brand/<uuid>.<ext>`),
- * store covers (`stores/<store>/<uuid>.<ext>`) and promo banners (`banners/<uuid>.webp`). Segments are plain `[A-Za-z0-9_-]` at any depth;
- * the only dot allowed before the extension is the `.still` suffix, so no segment can be `.` or `..`.
- * Extensions are matched in lowercase because every writer produces them in lowercase.
+ * Keys Servana writes: under `merchants/<id>/` (dish photos: `<uuid>.webp`, plus `<uuid>.still.webp`
+ * for the still frame of an animated photo; brand images `brand/<uuid>.<ext>`; store covers
+ * `stores/<store>/<uuid>.<ext>`; promo banners `banners/<uuid>.webp`), and the WhatsApp menu book
+ * under `menu-books/<merchant>/<store>/<fingerprint>-<n>.png` (ROB-14). Segments are plain
+ * `[A-Za-z0-9_-]` at any depth; the only dot allowed before the extension is the `.still` suffix, so
+ * no segment can be `.` or `..`. Extensions are matched in lowercase because every writer produces
+ * them in lowercase.
  */
-const MEDIA_KEY = /^merchants\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\/[A-Za-z0-9_-]+(?:\.still)?\.(webp|png|jpe?g|gif|avif|svg)$/;
+const MEDIA_KEY = /^(?:merchants|menu-books)\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\/[A-Za-z0-9_-]+(?:\.still)?\.(webp|png|jpe?g|gif|avif|svg)$/;
 
 export function isMediaKey(key: string): boolean {
   return MEDIA_KEY.test(key);

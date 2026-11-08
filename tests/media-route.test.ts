@@ -8,6 +8,8 @@ describe("media keys", () => {
     expect(isMediaKey("merchants/4e0d/stores/5f6a/cover-1.jpg")).toBe(true);
     // The still frame of an animated dish photo (src/server/menu/photos.ts), issue #64.
     expect(isMediaKey("merchants/4e0d0000-0000-4000-8000-000000000001/dishes/9a1b/2f3c-44.still.webp")).toBe(true);
+    // The WhatsApp menu book (ROB-14) is written outside `merchants/`, and the route serves it by key alone.
+    expect(isMediaKey("menu-books/4e0d/9a1b/89830291f8cb7569-1.png")).toBe(true);
   });
 
   it("refuses anything else", () => {
