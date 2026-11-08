@@ -7,8 +7,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import { crmDb } from "@/server/crm/db";
+import { ALWAYS_ON_SALE, orderSnapshot } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
+const { applyOrderSnapshot } = await import("@/server/crm/orders");
 const { handleOpenWaInbound } = await import("@/server/whatsapp/inbound/router");
 const { exactInterpreter } = await import("./exact-interpreter");
 const { runWaOrderQueue } = await import("@/server/order/wa/queue");
@@ -211,6 +214,18 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi in the WhatsApp order chat against 
       expect(await orderOf(number)).toMatchObject({ grand_total: "25000" });
     });
 
+    it("answers a YA to an offer from another draft version with the order-stays text, not 'belum paham', and changes nothing", async () => {
+      await robot();
+      const number = peer();
+      await toSummary(number, "1x Roti Bakar");
+      const offer = (await pending(number)) as { version: number };
+      await db.updateTable("wa_order_conversations").set({ pending_offer: JSON.stringify({ ...offer, version: offer.version + 1 }) }).where("peer", "=", number).execute();
+      expect(await talk(number, "YA")).toEqual(["Siap, Kak. Pesanan di atas tetap sama. Kalau sudah betul, balas *BENAR*."]);
+      expect(await pending(number)).toBeNull();
+      expect((await draftOf(number))!.shown_total).toBe("15000");
+      expect(await events(number)).toEqual(["complement:shown"]);
+    });
+
     it("lets BENAR confirm the summary above the offer unchanged, and the offer lapses", async () => {
       await robot();
       const number = peer();
@@ -372,6 +387,32 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi in the WhatsApp order chat against 
         expect((await orderOf(number))!.robot_arm).toBeNull();
         expect(await db.selectFrom("robot_arm_assignment").select("id").where("merchant_id", "=", MERCHANT).where("subject_hash", "=", subjectHash("wa", MERCHANT, number)!).execute()).toEqual([]);
       }
+    });
+  });
+
+  describe("favourites only for a number a code proved (ROB-05f)", () => {
+    /** A customer of this merchant whose two paid orders hold Nasi Goreng, with the number proven by a code or only typed. */
+    const regular = async (number: string, proven: boolean) => {
+      const menu = { merchantId: MERCHANT, storeIds: [STORE], dishes: { "Nasi Goreng": { id: dish["Nasi Goreng"]!, price: 25_000, categoryId: "" } }, sizeOptions: { regular: "", large: "" } } as Parameters<typeof orderSnapshot>[0];
+      for (const daysAgo of [20, 9]) {
+        const at = new Date(NOON.getTime() - daysAgo * 86_400_000);
+        await applyOrderSnapshot(crmDb(db), orderSnapshot(menu, { phone: number, lines: [{ dish: "Nasi Goreng" }], at }), at, { rewardOnSale: ALWAYS_ON_SALE });
+      }
+      if (proven) await db.updateTable("crm_identities").set({ verified_at: NOON }).where("merchant_id", "=", MERCHANT).where("kind", "=", "phone").where("value", "=", number).execute();
+    };
+
+    it("puts the favourite under the summary of a proven number, and nothing under a number only typed", async () => {
+      await robot({ level: "active", ways: ["favourite"] });
+      const proven = peer();
+      await regular(proven, true);
+      expect(await toSummary(proven, "1x Roti Bakar")).toContain("Kakak sering pesan Nasi Goreng (Rp25.000). Tambah lagi, Kak? Balas *YA* kalau mau, atau *TIDAK*.");
+      expect(await events(proven)).toEqual(["favourite:shown"]);
+      const [again] = await talk(proven, "YA");
+      expect(again).toContain("1x Nasi Goreng Rp25.000");
+      const typed = peer();
+      await regular(typed, false);
+      expect(await toSummary(typed, "1x Roti Bakar")).not.toContain("sering pesan");
+      expect(await log(typed)).toEqual([]);
     });
   });
 });

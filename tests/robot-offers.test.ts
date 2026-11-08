@@ -3,7 +3,7 @@ import { getCartLineUnitPrice } from "@/lib/ordering/cart";
 import { offerLines, shownKey } from "@/lib/ordering/kak-servi-offer";
 import type { CartLine, SelectedModifierOption } from "@/types/ordering";
 import type { Catalog, CatalogDish } from "@/server/counter/catalog";
-import { bundleCandidates, cartSubtotal, chooseOffer, hasRepeatedPick, lineUnitPrice, complementCandidates, contextCandidates, enabledWays, offerText, OFFERS_PER_CONVERSATION, portionCandidates, questionCandidates, thresholdCandidates, togetherCandidates, upsizeCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
+import { bundleCandidates, cartSubtotal, chooseOffer, hasRepeatedPick, lineUnitPrice, complementCandidates, contextCandidates, enabledWays, favouriteCandidates, newDishCandidates, offerText, waOfferText, OFFERS_PER_CONVERSATION, portionCandidates, questionCandidates, thresholdCandidates, togetherCandidates, upsizeCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
 
 const dish = (id: string, over: Partial<CatalogDish> = {}): CatalogDish =>
   ({ id, name: `Menu ${id}`, kind: "item", basePrice: 10_000, isActive: true, notSoldHere: false, trackStock: false, autoSoldOut: false, qtyOnHand: null, openPrice: null, channelPrices: new Map(), categoryIds: [], ...over }) as CatalogDish;
@@ -98,16 +98,15 @@ describe("enabledWays", () => {
   it("runs nothing at off, two ways at soft, three at active, less the switched-off and the not-fit ways", () => {
     expect([...enabledWays("off", [], [])]).toEqual([]);
     expect([...enabledWays("soft", [], [])]).toEqual(["complement", "together"]);
-    expect([...enabledWays("active", [], [])]).toEqual(["complement", "together", "context", "bundle", "upsize", "threshold", "headcount"]);
-    expect([...enabledWays("active", ["together", "bundle", "upsize", "threshold", "headcount"], ["context"])]).toEqual(["complement"]);
+    expect([...enabledWays("active", [], [])]).toEqual(["complement", "together", "context", "bundle", "upsize", "threshold", "headcount", "favourite", "newdish"]);
+    expect([...enabledWays("active", ["together", "bundle", "upsize", "threshold", "headcount", "favourite", "newdish"], ["context"])]).toEqual(["complement"]);
   });
-  it("runs bundle, upsize, threshold and headcount only at the active level, and never a way that is not built yet", () => {
-    for (const way of ["bundle", "upsize", "threshold", "headcount"] as const) {
+  it("runs bundle, upsize, threshold, headcount, favourite and newdish only at the active level", () => {
+    for (const way of ["bundle", "upsize", "threshold", "headcount", "favourite", "newdish"] as const) {
       expect(enabledWays("soft", [], []).has(way)).toBe(false);
       expect(enabledWays("active", [], []).has(way)).toBe(true);
       expect(enabledWays("active", [way], []).has(way)).toBe(false);
     }
-    for (const way of ["favourite"] as const) expect(enabledWays("active", [], []).has(way)).toBe(false);
   });
 });
 
@@ -309,6 +308,44 @@ describe("portionCandidates (ROB-05e)", () => {
     expect(chooseOffer(c, { ...open, shown: ["x", "y"] })).toBeNull();
     expect(chooseOffer(c, { ...open, excludedCategoryIds: new Set(["drink"]) })).toBeNull();
     expect(chooseOffer(c, { ...open, cartDishIds: new Set() })).toBeNull();
+  });
+});
+
+describe("favourite and newdish candidates and texts (ROB-05f)", () => {
+  it("ranks the guest's favourites ahead of the new dishes, and both after a package and a size step but ahead of what the store's orders show", () => {
+    const [f1, f2] = favouriteCandidates(["a", "b"]);
+    const [n1] = newDishCandidates(["c"]);
+    expect([f1, f2, n1].map((c) => [c.dishId, c.way])).toEqual([["a", "favourite"], ["b", "favourite"], ["c", "newdish"]]);
+    expect(f1!.rank).toBeLessThan(f2!.rank);
+    expect(f2!.rank).toBeLessThan(n1!.rank);
+    expect(f1!.rank).toBeGreaterThan(5_000);
+    expect(n1!.rank).toBeLessThan(togetherCandidates(["x"])[0]!.rank);
+    expect(favouriteCandidates([])).toEqual([]);
+  });
+
+  it("is offered like a dish: not when it is in the cart, shown before, sold out or not enabled", () => {
+    const on = ctx({ enabledWays: new Set<OfferWay>(["favourite", "newdish"]) });
+    expect(chooseOffer(favouriteCandidates(["a"]), on)).toEqual({ dishId: "a", way: "favourite", name: "Menu a", price: 10_000 });
+    expect(chooseOffer(newDishCandidates(["a"]), on)?.way).toBe("newdish");
+    expect(chooseOffer(favouriteCandidates(["a"]), { ...on, cartDishIds: new Set(["a"]) })).toBeNull();
+    expect(chooseOffer(favouriteCandidates(["a"]), { ...on, shown: ["a"] })).toBeNull();
+    expect(chooseOffer(favouriteCandidates(["a"]), { ...on, catalog: catalog([dish("a", { isActive: false })]) })).toBeNull();
+    expect(chooseOffer(favouriteCandidates(["a"]), { ...on, onSchedule: () => false })).toBeNull();
+    expect(chooseOffer(favouriteCandidates(["a"]), { ...on, enabledWays: new Set<OfferWay>(["newdish"]) })).toBeNull();
+    expect(chooseOffer(newDishCandidates(["a"]), { ...on, shown: ["x", "y"] })).toBeNull();
+  });
+
+  it("is a fixed template per tone with only the name and the price, and says nothing about taste, ingredients or how often", () => {
+    const fav = { way: "favourite", name: "Americano", price: 25_000 } as const;
+    const fresh = { way: "newdish", name: "Croissant", price: 27_000 } as const;
+    expect(offerText("santai", fav)).toBe("Kakak sering pesan Americano (Rp25.000). Tambah lagi, Kak? Kalau tidak, lanjut saja.");
+    expect(offerText("formal", fav)).toBe("Anda sering memesan Americano (Rp25.000). Apakah ingin menambahkannya? Jika tidak, abaikan saja.");
+    expect(offerText("english", fav)).toBe("You often order Americano (Rp25.000). Add it? If not, just carry on.");
+    expect(offerText("santai", fresh)).toBe("Ada menu baru: Croissant (Rp27.000). Mau coba, Kak? Kalau tidak, lanjut saja.");
+    expect(offerText("formal", fresh)).toBe("Menu baru: Croissant (Rp27.000). Apakah Anda ingin mencobanya? Jika tidak, abaikan saja.");
+    expect(offerText("english", fresh)).toBe("New on the menu: Croissant (Rp27.000). Want to try it? If not, just carry on.");
+    expect(waOfferText("santai", fav)).toBe("Kakak sering pesan Americano (Rp25.000). Tambah lagi, Kak? Balas *YA* kalau mau, atau *TIDAK*.");
+    expect(waOfferText("english", fresh)).toBe("New on the menu: Croissant (Rp27.000). Want to try it? Reply *YA* if you want it, or *TIDAK*.");
   });
 });
 

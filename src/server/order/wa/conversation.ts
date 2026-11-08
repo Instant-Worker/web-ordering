@@ -14,6 +14,7 @@ import { storeOrderingState } from "@/server/stores/availability";
 import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 import { menuPhrases, mentionsAllergyWord, refusalOf, screenGuestText } from "@/server/robot/guard";
 import { armForWa, offerForWa, recordOfferEvent } from "@/server/robot/offer-service";
+import { verifiedCustomerOfPhone } from "@/server/robot/guest-history";
 import { getRobotSettings } from "@/server/robot/settings";
 import { answerToOffer, applyWaOffer, cartLinesOf, pendingOfferOf, readPendingOffer, type WaPendingOffer } from "@/server/robot/wa-offers";
 import type { GuestItemInput } from "../place";
@@ -581,6 +582,8 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       cartLines: cartLinesOf(target.lines),
       lang: voice.tone === "english" ? "en" : "id",
       tone: voice.tone,
+      // The number's history is read only if a code proved it at some time; a message to our number proves nothing (ADR-091).
+      verifiedCustomer: () => verifiedCustomerOfPhone(db, merchantId, conv.peer),
       now,
     });
     const summary = outs.findLast((out) => out.key === "ringkasan");
@@ -598,7 +601,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     await patchConv(db, conv.id, { pending_offer: null }, now);
     const log = (event: "accepted" | "declined") => recordOfferEvent(db, { merchantId, storeId, sessionId: conv.peer, offerId: offer.offerId, event, via: "wa", now });
     if (draft?.status !== "awaiting_confirm" || draft.version !== offer.version) {
-      if (draft?.status === "awaiting_confirm") say("perintahasing");
+      if (draft?.status === "awaiting_confirm") say("tawarantolak");
       else await promptNext();
       return "offer_stale";
     }

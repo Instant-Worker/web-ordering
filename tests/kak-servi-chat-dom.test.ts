@@ -252,6 +252,32 @@ describe("Kak Servi chat", () => {
     expect(document.activeElement).toBe(chatInput());
   });
 
+  it("puts focus back in the input when a one-tap Tambah swaps the card's button for a stepper (#1113)", async () => {
+    await render(true);
+    await click(fab());
+    await type("es teh");
+    const add = host.querySelector<HTMLButtonElement>(".kak-servi__dish button")!;
+    add.focus();
+    await click(add);
+    expect(add.isConnected).toBe(false);
+    expect(document.activeElement).toBe(chatInput());
+  });
+
+  it("gives focus back to the card button after Escape from the item sheet, and to the floating button after the chat closes", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    const opener = host.querySelector<HTMLButtonElement>(".kak-servi__dish button")!;
+    opener.focus();
+    await click(opener);
+    await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await afterExit();
+    expect(document.activeElement).toBe(opener);
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await afterExit();
+    expect(document.activeElement).toBe(fab());
+  });
+
   it("offers another portion with different choices, which opens a fresh sheet", async () => {
     await render(true);
     await click(fab());
@@ -471,6 +497,19 @@ describe("Kak Servi chat", () => {
     await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
     await click(host.querySelector(".item-sheet__footer .primary-button"));
     expect(offerRequests).toHaveLength(1);
+  });
+
+  it("shows a favourite or new-dish offer as a plain dish card with the server's text, no reason line, and reports «tidak pas» by its own way (ROB-05f)", async () => {
+    const favourite = { ...serverOffer, way: "favourite", text: "Kakak sering pesan Es Teh Manis (Rp8.000). Tambah lagi, Kak? Kalau tidak, lanjut saja." };
+    await addSized(entry, favourite);
+    expect(host.textContent).toContain(favourite.text);
+    expect(host.querySelector(".kak-servi__offer .kak-servi__reason")).toBeNull();
+    await click(host.querySelector(".kak-servi__not-fit"));
+    await afterExit();
+    expect(offerEvents).toEqual([{ op: "event", offerId: serverOffer.offerId, event: "not_fit" }]);
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(offerRequests.at(-1)).toMatchObject({ notFit: ["favourite"] });
   });
 
   it("«Tawaran ini tidak pas» removes the card, says so, and stops offers of that kind", async () => {
