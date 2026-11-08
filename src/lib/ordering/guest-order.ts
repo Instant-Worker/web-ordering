@@ -1,5 +1,5 @@
 import type { CartLine, OrderQuote, PaymentChannel, PlacedOrder, ServiceMode } from "@/types/ordering";
-import { acceptedOffers, armAssignmentId } from "./offer-memory";
+import { acceptedOffers, armAssignmentId, usedKakServi } from "./offer-memory";
 import { optionTree } from "./customization";
 
 /*
@@ -144,6 +144,7 @@ export function sendOrder(
       formAnswers: input.formAnswers,
       offerImpressionIds: acceptedOffers(merchantSlug),
       robotArmAssignmentId: armAssignmentId(merchantSlug),
+      viaRobot: usedKakServi(merchantSlug) || undefined,
     },
     (json) => json.order as PlacedOrder,
   );

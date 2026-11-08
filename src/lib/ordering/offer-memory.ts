@@ -52,3 +52,22 @@ export function writeArm(slug: string, value: ArmMemory) {
 export function armAssignmentId(slug: string): string | undefined {
   return typeof window === "undefined" ? undefined : readArm(slug)?.assignmentId;
 }
+
+const chatKey = (slug: string) => `servana.${slug}.robot.chat`;
+
+/** The guest added something through Kak Servi's chat in this tab (ROB-10); the order is then labelled for staff. */
+export function markKakServiChat(slug: string) {
+  try {
+    window.sessionStorage.setItem(chatKey(slug), "1");
+  } catch {
+    // Without storage the order simply carries no label.
+  }
+}
+
+export function usedKakServi(slug: string): boolean {
+  try {
+    return typeof window !== "undefined" && window.sessionStorage.getItem(chatKey(slug)) === "1";
+  } catch {
+    return false;
+  }
+}
