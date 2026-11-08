@@ -1,8 +1,16 @@
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import type { MenuBookView } from "@/server/order/wa/menu-book-store";
-import { buildMenuBookAction } from "./robot-actions";
+import type { MenuBookChoices, MenuBookView } from "@/server/order/wa/menu-book-store";
+import type { MenuBookStyle } from "@/server/order/wa/menu-book";
+import { buildMenuBookAction, saveMenuBookStyleAction } from "./robot-actions";
 
 const KIND_LABEL = { cover: "Sampul", menu: "Menu", custom: "Pilihan", last: "Penutup" } as const;
+
+const STYLES: { value: MenuBookStyle; name: string; hint: string }[] = [
+  { value: "a", name: "Daftar bertitik", hint: "Tanpa foto. Paling ringan dan cepat dibaca. Bawaan." },
+  { value: "b", name: "Kartu foto besar", hint: "Dua kolom, foto di atas tiap menu." },
+  { value: "c", name: "Baris foto bulat", hint: "Foto kecil bulat di kiri, daftar rapat." },
+  { value: "d", name: "Unggulan + daftar", hint: "Satu menu unggulan berfoto lebar, lalu daftar." },
+];
 
 const when = (date: Date | null) => (date ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(date) : null);
 
@@ -14,7 +22,7 @@ function stateLine(book: MenuBookView): string {
 }
 
 /** The menu book guests get when they do not know what to order (ROB-14): one block per branch, with a button to make it now. */
-export function MenuBookCard({ slug, books, canEdit }: { slug: string; books: MenuBookView[]; canEdit: boolean }) {
+export function MenuBookCard({ slug, books, choices, canEdit }: { slug: string; books: MenuBookView[]; choices: MenuBookChoices; canEdit: boolean }) {
   return (
     <section className="crm-card crm-section crm-rise" aria-labelledby="wa-book">
       <h2 id="wa-book">Buku menu</h2>
@@ -41,6 +49,40 @@ export function MenuBookCard({ slug, books, canEdit }: { slug: string; books: Me
                 </li>
               ))}
             </ol>
+          )}
+          {canEdit && (
+            <ActionForm action={saveMenuBookStyleAction.bind(null, slug, book.storeId)} aria-label={`Gaya buku menu ${book.storeName}`}>
+              <fieldset className="menu-book-styles">
+                <legend>Gaya buku menu</legend>
+                <p className="admin-muted">Berlaku untuk cabang ini dan dipakai pada buku berikutnya. Menu tanpa foto memakai gambar bawaan sistem, tidak ada foto karangan.</p>
+                {STYLES.map((style) => (
+                  <label key={style.value} className="menu-book-style">
+                    <input type="radio" name="style" value={style.value} defaultChecked={book.style === style.value} />
+                    <span>
+                      <strong>{style.name}</strong>
+                      <span className="admin-muted">{style.hint}</span>
+                    </span>
+                  </label>
+                ))}
+                {choices.photoCount < choices.dishCount && (
+                  <p className="admin-muted" role="note">
+                    Baru {choices.photoCount} dari {choices.dishCount} menu punya foto. Menu tanpa foto memakai gambar bawaan.
+                  </p>
+                )}
+                <label>
+                  Menu unggulan (untuk gaya Unggulan + daftar)
+                  <select name="featuredDishId" defaultValue={book.featuredDishId ?? ""} disabled={choices.featured.length === 0}>
+                    <option value="">{choices.featured.length === 0 ? "Belum ada menu berfoto" : "Tanpa menu unggulan"}</option>
+                    {choices.featured.map((dish) => (
+                      <option key={dish.id} value={dish.id}>
+                        {dish.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </fieldset>
+              <SubmitButton>Simpan gaya</SubmitButton>
+            </ActionForm>
           )}
           {canEdit && (
             <ActionForm action={buildMenuBookAction.bind(null, slug, book.storeId)} aria-label={`Buat buku menu ${book.storeName} sekarang`}>

@@ -5,7 +5,8 @@ import type { ObjectStorage } from "@/server/storage/object-storage";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
-const { listMenuBooks, refreshDueMenuBooks, refreshMenuBook } = await import("@/server/order/wa/menu-book-store");
+const randomId = () => "00000000-0000-4000-8000-00000000dead";
+const { listMenuBooks, loadMenuBookChoices, refreshDueMenuBooks, refreshMenuBook, saveMenuBookSetting } = await import("@/server/order/wa/menu-book-store");
 
 /* The WhatsApp menu book of a store (ROB-14, #1169). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
 describe.skipIf(!testDatabaseUrl)("menu book against PostgreSQL", () => {
@@ -67,6 +68,38 @@ describe.skipIf(!testDatabaseUrl)("menu book against PostgreSQL", () => {
     expect((await refreshMenuBook(db, storage, { merchantId: a.merchantId, storeId: a.storeIds[1]! })).outcome).toBe("skipped");
     expect((await refreshMenuBook(db, storage, { merchantId: a.merchantId, storeId: b.storeIds[0]! })).outcome).toBe("skipped");
     expect((await rows(a)).length).toBe(1);
+  });
+
+  it("saves a branch's style, refuses what is not its own, and draws the book again in the new style", async () => {
+    const c = await seedMerchant(db, "book-style");
+    const storeId = c.storeIds[0]!;
+    await db.insertInto("store_channels").values({ store_id: storeId, channel: "takeaway", is_enabled: true, guest_ordering: true }).execute();
+    const dishId = c.dishes["Kopi Susu"]!.id;
+    const png = await (await import("sharp")).default({ create: { width: 40, height: 30, channels: 3, background: "#b07a4a" } }).png().toBuffer();
+    const photoStorage: ObjectStorage = { ...storage, read: async () => new Response(new Uint8Array(png), { headers: { "content-type": "image/png" } }), keyFromUrl: (url) => (url.startsWith("https://img.example.com/") ? url.slice(24) : null) };
+    await db.insertInto("dish_images").values({ dish_id: dishId, url: "https://img.example.com/dishes/kopi.png", is_primary: true }).execute();
+
+    expect((await listMenuBooks(db, c.merchantId))[0].style).toBe("a");
+    const choices = await loadMenuBookChoices(db, c.merchantId);
+    expect(choices.photoCount).toBe(1);
+    expect(choices.dishCount).toBeGreaterThan(1);
+    expect(choices.featured).toEqual([{ id: dishId, name: "Kopi Susu" }]);
+
+    expect((await saveMenuBookSetting(db, c.merchantId, storeId, { style: "z", featuredDishId: null })).ok).toBe(false);
+    expect((await saveMenuBookSetting(db, c.merchantId, a.storeIds[0]!, { style: "b", featuredDishId: null })).ok).toBe(false);
+    // A dish of another merchant, or one with no photo, cannot be the large dish.
+    expect((await saveMenuBookSetting(db, c.merchantId, storeId, { style: "d", featuredDishId: a.dishes["Kopi Susu"]!.id })).ok).toBe(false);
+    expect((await saveMenuBookSetting(db, c.merchantId, storeId, { style: "d", featuredDishId: c.dishes["Teh"]?.id ?? randomId() })).ok).toBe(false);
+
+    expect((await refreshMenuBook(db, photoStorage, { merchantId: c.merchantId, storeId })).outcome).toBe("rendered");
+    const first = (await db.selectFrom("menu_books").select("fingerprint").where("store_id", "=", storeId).executeTakeFirstOrThrow()).fingerprint;
+    expect((await saveMenuBookSetting(db, c.merchantId, storeId, { style: "d", featuredDishId: dishId })).ok).toBe(true);
+    expect(await listMenuBooks(db, c.merchantId)).toMatchObject([{ style: "d", featuredDishId: dishId }]);
+    expect((await refreshMenuBook(db, photoStorage, { merchantId: c.merchantId, storeId })).outcome).toBe("rendered");
+    expect((await db.selectFrom("menu_books").select("fingerprint").where("store_id", "=", storeId).executeTakeFirstOrThrow()).fingerprint).not.toBe(first);
+    // Style A again leaves no large dish behind.
+    await saveMenuBookSetting(db, c.merchantId, storeId, { style: "a", featuredDishId: dishId });
+    expect((await listMenuBooks(db, c.merchantId))[0]).toMatchObject({ style: "a", featuredDishId: null });
   });
 
   it("keeps the old pages and says why when storage is missing or breaks", async () => {

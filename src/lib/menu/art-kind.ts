@@ -4,7 +4,7 @@
  * The values are the names of the design files (`dish-<kind>.svg`) and of the database CHECK in migration 0143.
  */
 
-export const ART_KINDS = ["umum", "makanan", "minuman_panas", "minuman_dingin", "pastry", "paket"] as const;
+export const ART_KINDS = ["umum", "makanan", "minuman_panas", "minuman_dingin", "pastry", "paket", "burger", "dessert", "mangkuk", "snack"] as const;
 export type ArtKind = (typeof ART_KINDS)[number];
 
 const DEFAULT_ART_KIND: ArtKind = "umum";
@@ -17,6 +17,10 @@ export const ART_KIND_LABELS: Record<ArtKind, string> = {
   minuman_dingin: "Minuman dingin",
   pastry: "Kue dan roti",
   paket: "Paket",
+  burger: "Burger",
+  dessert: "Dessert",
+  mangkuk: "Mangkuk",
+  snack: "Camilan",
 };
 
 export function isArtKind(value: unknown): value is ArtKind {
@@ -50,6 +54,10 @@ export const OPTION_ART_BY_KIND: Record<ArtKind, OptionArtKind> = {
   minuman_panas: "ukuran",
   minuman_dingin: "ukuran",
   paket: "tambahan",
+  burger: "topping",
+  dessert: "topping",
+  mangkuk: "topping",
+  snack: "topping",
 };
 
 export function optionArtOf(kind: ArtKind | undefined): OptionArtKind {
