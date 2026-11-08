@@ -60,6 +60,7 @@ Kasir jam sibuk, kasir tenang, manajer toko, staf dapur, owner (hanya lewat Stud
 20. Layar pertama email dan kata sandi, lalu perangkat dipasang ke cabang di dalam aplikasi oleh akun berizin kelola perangkat (owner, 8 Nov 2026). **Kode pasang dari Studio dibuang** (owner: tidak berfungsi), termasuk tampilan kodenya di Studio dan skrip `counter:register-device`. Kasir tanpa izin di perangkat baru melihat "minta manajer". Perangkat tetap tercatat di Studio dan bisa dicabut. Perlu endpoint "pasang lewat login" dan tes keamanan; mengubah ADR-010 dan ADR-017.
 21. **Tidak ada perangkat aktif** (owner, 8 Nov 2026), jadi tabel dan kode lama dibuang tanpa jalur kompatibilitas dan tanpa migrasi data: `print_routes`, peran dan driver printer di server (`printers`), kolom kode pasang di `ordering_devices`, antrean job cetak lama, skrip `counter:register-device`, endpoint `devices/pair`, tampilan kode di Studio, beserta tes dan docs yang memakainya. Tabel pengganti (station, penugasan, perangkat dan station yang dipegangnya) dibuat di migrasi yang sama. Migrasi menghapus tabel, jadi tetap butuh kartu persetujuan owner di PR-nya (aturan: perubahan DB produksi).
 22. **Kapan penugasan berlaku** (owner setuju, 8 Nov 2026): perubahan penugasan item ke station berlaku untuk pesanan baru; pesanan dan tiket yang sudah dibuat, termasuk cetak ulang, tetap memakai station saat dibuat. Offline memakai salinan penugasan terakhir sampai sinkron. Pemasangan perangkat ke station berlaku seketika di perangkat itu. Halaman penugasan menampilkan teks "Perubahan berlaku untuk pesanan berikutnya".
+23. **Perangkat tercetak di footer** (owner, 8 Nov 2026): footer struk dan tiket memuat kode perangkat yang mencetak, supaya terlihat dicetak dari mana. Kode perangkat pendek dan terbaca (mis. POS-01), bukan UUID; ID lengkap tampil di profil perangkat (Counter dan Studio Perangkat). Kasir tercatat terpisah lewat «Dibuat oleh» dan nama kasir.
 
 ## 5. Ruang lingkup
 Termasuk: UI Counter V2 dan T-series; station cetak di Studio; pemasangan lokal; alarm dan suara; pembersihan kode lama; warna brand di cangkang Android (**[K]** web sudah membaca brand dari `sync/pull`, cangkang masih statis).
@@ -92,4 +93,4 @@ Desain Servana Kasir disetujui owner 8 Nov 2026 (lembar «Counter», termasuk lo
 Perbarui kartu dan `docs/ROADMAP.md` bersama setiap PR dibuka, digabung, atau keputusan berubah; cantumkan ID KSR di judul issue dan PR.
 
 ## 11. Riwayat
-- 8 Nov 2026: dibuat dari diskusi PM ordering dengan owner (keputusan 1 sampai 22). Tanda «dari Kak Servi» (ROB-10 unit 5) dibatalkan di Counter.
+- 8 Nov 2026: dibuat dari diskusi PM ordering dengan owner (keputusan 1 sampai 23). Tanda «dari Kak Servi» (ROB-10 unit 5) dibatalkan di Counter.
