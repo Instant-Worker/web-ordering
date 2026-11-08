@@ -202,8 +202,6 @@ export interface OrderView {
   channel: Channel;
   /** Where it came from: `console`, `qr_table`, `web`, `kiosk`… */
   source?: string;
-  /** Made through the Kak Servi chat (ROB-10); absent on older servers. */
-  viaKakServi?: boolean;
   /** Some item went on the "TANPA STATION" slip (ADR-110); the card carries a small mark. Absent on older servers. */
   noStation?: boolean;
   cancelReason?: string | null;

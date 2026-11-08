@@ -41,6 +41,11 @@ describe("synonyms of a dish (ROB-11)", () => {
   it("leaves a part without a synonym exactly as written", () => {
     expect(applySynonyms("Nasgor 2, Mie  Ayam!", [{ dishId: "d1", synonymNorm: "nasgor" }], menu)).toBe("nasi goreng 2, Mie  Ayam!");
   });
+  it("does not double a word when the guest wrote the whole name and the synonym starts it", () => {
+    const synonyms = [{ dishId: "d2", synonymNorm: "es teh" }];
+    expect(applySynonyms("es teh manis 2", synonyms, menu)).toBe("es teh manis 2");
+    expect(applySynonyms("es teh 2", synonyms, menu)).toBe("es teh manis 2");
+  });
   it("returns the text as written when there is nothing to swap", () => {
     expect(applySynonyms("Satu Kopi!", [], menu)).toBe("Satu Kopi!");
   });

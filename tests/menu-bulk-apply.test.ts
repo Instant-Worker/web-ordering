@@ -240,6 +240,21 @@ describe.skipIf(!testDatabaseUrl)("bulk menu edit, review and apply against Post
     expect(await notices()).toHaveLength(4);
   });
 
+  it("prints the new name when one row renames an item and turns it off", async () => {
+    await db.insertInto("store_settings").values({ store_id: tebet, print_sold_out: true }).onConflict((oc) => oc.column("store_id").doUpdateSet({ print_sold_out: true })).execute();
+    const dish = await make("Es Lama", 8000, [drinks]);
+    await apply([{ rowRef: "1", dishId: dish, dish: { name: "Es Baru" }, stores: [{ storeId: tebet, channel: "dine_in", isAvailable: false }] }]);
+    const names = (await db.selectFrom("print_jobs").select("document").where("store_id", "=", tebet).where("type", "=", "availability_notice").execute()).map((j) => (j.document as { dishName: string }).dishName);
+    expect(names).toContain("Es Baru");
+    expect(names).not.toContain("Es Lama");
+  });
+
+  it("marks a row wrong when it takes an item out of a category and also sets its place there", async () => {
+    const dish = await make("Roti", 5000, [drinks, food]);
+    const { preview } = await review([{ rowRef: "1", dishId: dish, dish: { categoryIds: [food], position: { categoryId: drinks, index: 1 } } }]);
+    expect(preview.rows[0].status).toBe("error");
+  });
+
   it("applies 500 rows within the time limit", async () => {
     const ids: string[] = [];
     for (let n = 0; n < 500; n++) ids.push(await make(`Banyak ${n}`, 1000 + n));
