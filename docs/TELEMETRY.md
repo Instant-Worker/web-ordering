@@ -251,6 +251,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `print.resolve` | `counter.print_job_resolved` |
 | `print.record` | `counter.offline_print_recorded` |
 | `store.update` | `counter.store_updated` |
+| `store.channel` | `counter.store_channel_changed` |
 | `dish.availability` | `counter.dish_availability_changed` |
 | `device.stations` | `counter.device_stations_saved` |
 | `day.close` | `counter.day_closed` |

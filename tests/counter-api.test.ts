@@ -777,6 +777,81 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(untracked.status).toBe(422);
   });
 
+  it("switches a channel on and off for a manager only, online only, audited and scoped to this store (KSR-07)", async () => {
+    const channelOf = async (store: string, channel: string) =>
+      (await db.selectFrom("store_channels").select("is_enabled").where("store_id", "=", store).where("channel", "=", channel).executeTakeFirstOrThrow()).is_enabled;
+    const put = (channel: string, body: unknown, session?: string | null) => call("PUT", `store-config/channels/${channel}`, { body, session });
+    // A second store of the merchant and a store of another merchant, both with a takeaway channel that must stay as it is.
+    const sibling = (await db.insertInto("stores").values({ merchant_id: MERCHANT, code: "KS7", name: "Nostro Cafe KSR-07" }).returning("id").executeTakeFirstOrThrow()).id;
+    const other = (await db.insertInto("merchants").values({ slug: "ksr07-lain", name: "Kopi KSR-07 Lain" }).returning("id").executeTakeFirstOrThrow()).id;
+    await db.insertInto("merchant_settings").values({ merchant_id: other }).execute();
+    const foreign = (await db.insertInto("stores").values({ merchant_id: other, code: "KS8", name: "Kopi Lain KSR-07" }).returning("id").executeTakeFirstOrThrow()).id;
+    await db.insertInto("store_channels").values([sibling, foreign].map((store_id) => ({ store_id, channel: "takeaway", payment_timing: "pay_per_order" }))).execute();
+    const auditRows = () =>
+      db.selectFrom("settings_audit_log").selectAll().where("table_name", "=", "store_channels").where("device_id", "is not", null).orderBy("created_at").execute();
+    const auditBefore = (await auditRows()).length;
+    const version = data(await call("GET", "store-config")).version;
+
+    // Permission matrix: the cashier has no store.write; no session at all is refused before the permission is read.
+    expect((await put("takeaway", { isEnabled: false })).status).toBe(403);
+    expect((await put("takeaway", { isEnabled: false }, null)).status).toBe(401);
+    expect(await channelOf(STORE, "takeaway")).toBe(true);
+    expect((await auditRows()).length).toBe(auditBefore);
+
+    // Bad input is refused at the boundary.
+    expect((await put("takeaway", {}, budi)).status).toBe(400);
+    expect((await put("takeaway", { isEnabled: "ya" }, budi)).status).toBe(400);
+    expect((await put("grabfood", { isEnabled: false }, budi)).status).toBe(400);
+    // A channel this store does not have.
+    expect((await put("delivery", { isEnabled: false }, budi)).status).toBe(422);
+
+    // The manager switches it off: the config answers it, the version moves, one audit row names who and which device.
+    const off = data(await put("takeaway", { isEnabled: false }, budi));
+    expect(off.channels.find((c: { channel: string }) => c.channel === "takeaway").isEnabled).toBe(false);
+    expect(off.version).toBeGreaterThan(version);
+    expect(await channelOf(STORE, "takeaway")).toBe(false);
+    // Guests of this store cannot order on it from the next order; the other channel is untouched.
+    const refused = await call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [plain("Rice", 1)] } });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(await channelOf(STORE, "dine_in")).toBe(true);
+    const rows = (await auditRows()).slice(auditBefore);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ merchant_id: MERCHANT, store_id: STORE, record_id: STORE, changed_by: user.budi.membershipId, changed_via: "console" });
+    expect(rows[0].old_value).toEqual({ channel: "takeaway", isEnabled: true });
+    expect(rows[0].new_value).toEqual({ channel: "takeaway", isEnabled: false });
+
+    // Saying the same thing again changes and records nothing.
+    const again = data(await put("takeaway", { isEnabled: false }, budi));
+    expect(again.version).toBe(off.version);
+    expect((await auditRows()).length).toBe(auditBefore + 1);
+
+    // Other stores, of this merchant or another, are never touched.
+    expect(await channelOf(sibling, "takeaway")).toBe(true);
+    expect(await channelOf(foreign, "takeaway")).toBe(true);
+
+    // Offline the device cannot switch a channel: the pushed command is rejected and nothing changes.
+    const pushed = data(
+      await call("POST", "sync/push", {
+        now: at("14:00:00"),
+        session: budi,
+        body: {
+          appVersion: "1.0.1",
+          commands: [
+            { commandId: randomUUID(), type: "store.channel", membershipId: user.budi.membershipId, deviceCreatedAt: "2026-09-26T13:55:00+07:00", payload: { channel: "takeaway", isEnabled: true } },
+          ],
+        },
+      }),
+    );
+    expect(pushed.results[0].status).toBe("rejected");
+    expect(await channelOf(STORE, "takeaway")).toBe(false);
+    // The offline stretch below counts its own rejects and runs; this probe leaves none behind.
+    await db.deleteFrom("device_sync_rejects").execute();
+    await db.deleteFrom("device_sync_runs").execute();
+
+    data(await put("takeaway", { isEnabled: true }, budi));
+    expect(await channelOf(STORE, "takeaway")).toBe(true);
+  });
+
   // ---------------------------------------------------------------- Store config and printing
 
   it("pauses online orders and marks a dish sold out, with an audit trail and a new config version", async () => {

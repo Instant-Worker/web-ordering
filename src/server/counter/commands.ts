@@ -45,7 +45,7 @@ import {
 import { PRINTER_ERROR_CODES } from "@/lib/printing/errors";
 import { addCashMovement, closeShift, openShift } from "./shifts";
 import { recordStockCount, recordStockMovement, updateStockSettings } from "./stock";
-import { setDeviceStations, setDishAvailability, updateStoreConfig } from "./store-config";
+import { COUNTER_CHANNELS, setDeviceStations, setDishAvailability, setStoreChannel, updateStoreConfig } from "./store-config";
 import { resolveServiceRequest } from "./service-requests";
 import { closeTableSession, moveTableSession, openTableSession, requestBill } from "./tables";
 import { markReservation } from "@/server/reservations/counter";
@@ -470,6 +470,12 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     table: "store_settings",
     recordId: () => undefined,
     run: updateStoreConfig,
+  }),
+  "store.channel": define(object({ channel: oneOf(COUNTER_CHANNELS), isEnabled: boolean }), {
+    onlineOnly: true,
+    table: "store_channels",
+    recordId: () => undefined,
+    run: setStoreChannel,
   }),
   "dish.availability": define(object({ dishId: uuid, isAvailable: boolean, channels: optional(array(oneOf(["dine_in", "takeaway", "delivery"] as const), { min: 1, max: 3 })) }), {
     table: "store_dish_prices",
