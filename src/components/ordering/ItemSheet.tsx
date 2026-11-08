@@ -62,7 +62,7 @@ export function ItemSheet({
   const room = dishRoom(cart.lines, item.id, limit, editLine?.id);
   const notesAllowed = entry.itemNotes !== false;
   const [quantity, setQuantity] = useState(editLine?.quantity ?? (start ? Math.max(1, Math.min(start.quantity, room)) : 1));
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => (notesAllowed && start?.note ? start.note : ""));
   // Picks by `groupKey`: a level-1 group's id, or the path of options above a deeper group (#364).
   // The sheet opens with what Studio marks "Langsung terpilih" already picked (#447).
   const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>(() => (editLine ? selectionsOfLine(editLine.selectedModifierOptions) : start ? startSelections(item.modifierGroups, start.options) : defaultSelections(item.modifierGroups)));

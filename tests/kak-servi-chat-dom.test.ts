@@ -842,8 +842,8 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
     vi.restoreAllMocks();
   });
 
-  async function open() {
-    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
+  async function open(shownEntry: OrderEntry = entry) {
+    const props = { tenant, menu, entry: shownEntry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
     await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean }) => ReactNode, { kakServi: true }))));
     await act(async () => void host.querySelector<HTMLButtonElement>(".kak-servi-fab")!.click());
   }
@@ -878,6 +878,36 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
     await type("jadi 5 es teh");
     expect(cart()).toContain("5 item");
     expect(lastKak()).toContain("jadi 5");
+  });
+
+  it("sets the plain line's quantity and gives it the new note, never adding on top (#1114 review)", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 2, unitPriceRupiah: 8000 }] }));
+    await open();
+    await type("2 es teh");
+    answer(reply({ actions: [{ type: "set", dishId: "plain", name: "Es Teh Manis", qty: 3, unitPriceRupiah: 8000, note: "tanpa es" }] }));
+    await type("es teh jadi 3 tanpa es");
+    expect(cart()).toContain("3 item");
+    expect(cart()).not.toContain("5 item");
+  });
+
+  it("leaves the note out when the store turned guest notes off (#1114 review)", async () => {
+    answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu", qty: 1, options: [], note: "tanpa gula" }] }));
+    await open({ ...entry, itemNotes: false });
+    await type("kopi susu tanpa gula");
+    const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+    await click(host.querySelector(".kak-servi__dish button"));
+    expect(host.querySelector(".item-sheet[role=dialog]")).not.toBeNull();
+    expect(host.querySelector(".item-sheet #item-note")).toBeNull();
+  });
+
+  it("sets the quantity of a noted line when the guest says a quantity with no note (#1114 review)", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 2, unitPriceRupiah: 8000, note: "tanpa es" }] }));
+    await open();
+    await type("2 es teh tanpa es");
+    expect(cart()).toContain("2 item");
+    answer(reply({ actions: [{ type: "set", dishId: "plain", name: "Es Teh Manis", qty: 3, unitPriceRupiah: 8000 }] }));
+    await type("es teh jadi 3");
+    expect(cart()).toContain("3 item");
   });
 
   it("removes the dish's one cart line by the server's remove action, with the name from the server", async () => {
@@ -932,6 +962,15 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
     await click(host.querySelector(".item-sheet__footer .primary-button"));
     expect(cart()).toContain("3 item");
     expect(lastKak()).toContain("Besar");
+  });
+
+  it("puts the guest's note on the cart line it adds and in the sheet's note field (#1114)", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 8000, note: "tanpa es" }, { type: "choose", dishId: "sized", name: "Kopi Susu", qty: 1, options: [], note: "tanpa gula" }] }));
+    await open();
+    await type("es teh tanpa es, kopi susu tanpa gula");
+    const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+    await click(host.querySelector(".kak-servi__dish button"));
+    expect((host.querySelector(".item-sheet #item-note") as HTMLTextAreaElement | HTMLInputElement).value).toBe("tanpa gula");
   });
 
   it("opens one card per set of choices the guest wrote, each with its own quantity; an option the page no longer has is left for the guest", async () => {

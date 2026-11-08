@@ -294,6 +294,9 @@ const id = {
   testModeOn: "Mode uji. Pesanan dari sini ditandai UJI di kasir, tidak dibayar, dan tidak masuk laporan, stok, atau poin dan stempel pelanggan.",
   testModeEnded: "Mode uji sudah berakhir. Buka lagi dari Studio untuk mencoba, atau keluar dari mode uji.",
   leaveTestMode: "Keluar dari mode uji",
+  /** Checkout when the branch has no way to take payment on (no gateway and no Tunai or EDC): said as it is, never a method the merchant switched off (#1133). */
+  noPaymentMethodTitle: "Belum ada metode bayar",
+  noPaymentMethodBody: "Cabang ini belum punya cara bayar yang aktif, jadi pesanan belum bisa dikirim dari sini. Silakan tanya staf.",
   checkoutOffTitle: "Pesan di kasir",
   checkoutOffBody: "Halaman ini belum bisa mengirim pesanan. Silakan pesan dan bayar langsung di kasir.",
   demoPayment: "Demo pembayaran",
@@ -1046,6 +1049,8 @@ const en: OrderingCopy = {
   testModeOn: "Test mode. Orders from here are marked UJI at the counter, are not paid, and stay out of reports, stock, and guest points or stamps.",
   testModeEnded: "Test mode has ended. Open it again from Studio to try, or leave test mode.",
   leaveTestMode: "Leave test mode",
+  noPaymentMethodTitle: "No payment method yet",
+  noPaymentMethodBody: "This branch has no payment method switched on, so an order can't be sent from here. Please ask the staff.",
   checkoutOffTitle: "Order at the counter",
   checkoutOffBody: "This page can't send orders yet. Please order and pay at the counter.",
   demoPayment: "Demo payment",

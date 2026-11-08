@@ -120,6 +120,23 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi web chat against PostgreSQL", () =>
     expect(await ask(read(withLarge(51)))).toMatchObject({ actions: [], overLimit: [{ name: "Kopi Susu", max: 50 }] });
   });
 
+  it("carries the guest's own note to the cart line or the choice sheet, a note keeping its own line (#1114)", async () => {
+    const kopi = dish(a, "Kopi Susu");
+    const croissant = dish(a, "Croissant");
+    const withNote = (dishId: string, qty: number, note: string | null) => ({ dishId, qty, note, options: [] });
+    const read = (...lines: ReturnType<typeof withNote>[]) => reads({ kind: "order", mode: "add", lines });
+    // A plain dish: the note rides on the add action, and "2 croissant, 1 croissant tanpa mentega" is two lines.
+    expect(await ask(read(withNote(croissant, 2, null), withNote(croissant, 1, "tanpa mentega")))).toMatchObject({
+      actions: [{ type: "add", qty: 2 }, { type: "add", qty: 1, note: "tanpa mentega" }],
+    });
+    const plain = (await ask(read(withNote(croissant, 2, null)))) as { actions: object[] };
+    expect(plain.actions[0]).not.toHaveProperty("note");
+    // A dish with choices: the note opens the sheet's note field, and the same dish with another note is another sheet.
+    expect(await ask(read(withNote(kopi, 1, "tanpa bawang"), withNote(kopi, 1, null)))).toMatchObject({
+      actions: [{ type: "choose", qty: 1, note: "tanpa bawang" }, { type: "choose", qty: 1 }],
+    });
+  });
+
   it("through the real order reader: \"3 kopi susu large\" reaches the choice sheet as 3 with the large size, and a size the guest did not write is not picked", async () => {
     const kopi = dish(a, "Kopi Susu");
     const answerWith = (input: unknown) => createModelInterpreter(async () => ({ content: [{ type: "tool_use", id: "t", name: "read_order", input }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } }) as never, "m");

@@ -91,9 +91,10 @@ function actionsFrom(reading: Interpretation, catalog: Catalog, channel: "dine_i
     return { kind: "reply", reply: actions.length ? "order" : "ask", actions, unmatched: reading.unmatched ?? [], unavailable: [], overLimit: [] };
   }
   const kind = reading.mode === "add" ? "add" : "set";
-  const quantities = new Map<string, number>();
+  // Plain dishes by dish and note: "2 kopi, 1 kopi tanpa gula" are two lines, as in the cart.
+  const quantities = new Map<string, { dishId: string; qty: number; note: string | null }>();
   // One sheet per dish and set of choices: "2 kopi large, 1 kopi large" is one sheet of 3, "2 kopi large, 1 kopi" two.
-  const choose = new Map<string, { dishId: string; qty: number; options: { optionId: string; qty: number }[] }>();
+  const choose = new Map<string, { dishId: string; qty: number; note: string | null; options: { optionId: string; qty: number }[] }>();
   const unavailable: string[] = [];
   const overLimit: { name: string; max: number }[] = [];
   for (const line of reading.lines) {
@@ -104,23 +105,24 @@ function actionsFrom(reading: Interpretation, catalog: Catalog, channel: "dine_i
     }
     if ((catalog.groupsByDish.get(dish.id) ?? []).length > 0 || line.options.length > 0) {
       const options = line.options.map((option) => ({ optionId: option.optionId, qty: option.qty })).sort((x, y) => x.optionId.localeCompare(y.optionId));
-      const key = `${dish.id}:${options.map((option) => `${option.optionId}x${option.qty}`).join(",")}`;
-      choose.set(key, { dishId: dish.id, options, qty: (choose.get(key)?.qty ?? 0) + line.qty });
+      const key = `${dish.id}:${options.map((option) => `${option.optionId}x${option.qty}`).join(",")}:${line.note ?? ""}`;
+      choose.set(key, { dishId: dish.id, options, note: line.note, qty: (choose.get(key)?.qty ?? 0) + line.qty });
       continue;
     }
     // The same dish named twice is one quantity, so "2 kopi dan 1 kopi" is 3 and never silently the last.
-    quantities.set(dish.id, (quantities.get(dish.id) ?? 0) + line.qty);
+    const plainKey = `${dish.id}:${line.note ?? ""}`;
+    quantities.set(plainKey, { dishId: dish.id, note: line.note, qty: (quantities.get(plainKey)?.qty ?? 0) + line.qty });
   }
   const actions: KakServiAction[] = [];
-  for (const { dishId, qty, options } of choose.values()) {
+  for (const { dishId, qty, options, note } of choose.values()) {
     const name = catalog.dishes.get(dishId)!.name;
     if (qty > GUEST_MAX_QTY) overLimit.push({ name, max: GUEST_MAX_QTY });
-    else actions.push({ type: "choose", dishId, name, qty, options });
+    else actions.push({ type: "choose", dishId, name, qty, options, ...(note ? { note } : {}) });
   }
-  for (const [dishId, qty] of quantities) {
+  for (const { dishId, qty, note } of quantities.values()) {
     const dish = catalog.dishes.get(dishId)!;
     if (qty > GUEST_MAX_QTY) overLimit.push({ name: dish.name, max: GUEST_MAX_QTY });
-    else actions.push({ type: kind, dishId, name: dish.name, qty, unitPriceRupiah: dishPrice(dish, channel) });
+    else actions.push({ type: kind, dishId, name: dish.name, qty, unitPriceRupiah: dishPrice(dish, channel), ...(note ? { note } : {}) });
   }
   const unmatched = reading.unmatched ?? [];
   return { kind: "reply", reply: actions.length ? "order" : "ask", actions, unmatched, unavailable, overLimit };
