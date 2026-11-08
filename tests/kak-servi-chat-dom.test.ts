@@ -732,6 +732,93 @@ describe("Kak Servi chat", () => {
     await click(host.querySelector(".item-sheet__footer .primary-button"));
     expect(offerRequests.filter((request) => request.op === "next")).toHaveLength(2);
   });
+  describe("Mode mudah (#1110)", () => {
+    const modeButton = () => host.querySelector<HTMLButtonElement>(".kak-servi__mode");
+    const rows = () => [...host.querySelectorAll(".kak-servi__easy-list .kak-servi__dish")];
+    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "7", area: null }, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } };
+
+    it("is off until the guest turns it on, then lists the available dishes with no typing field and no offer cards", async () => {
+      await render(true);
+      await click(fab());
+      expect(modeButton()?.getAttribute("aria-pressed")).toBe("false");
+      expect(host.querySelector(".kak-servi__easy")).toBeNull();
+      await click(modeButton());
+      expect(modeButton()?.getAttribute("aria-pressed")).toBe("true");
+      expect(modeButton()?.textContent).toBe("Kembali ke biasa");
+      // Favourite first, then the rest in menu order; the sold-out dish is not listed.
+      expect(rows().map((row) => row.querySelector("strong")?.textContent)).toEqual(["Es Teh Manis", "Mie Pedas", "Kopi Susu", "Paket Komplit"]);
+      expect(host.querySelector(".kak-servi__form")?.hasAttribute("hidden")).toBe(true);
+      expect(host.querySelector(".kak-servi__easy-staff")).toBeNull();
+      // Adding from the list changes the one cart and asks the server for no offer.
+      const fetchMock = vi.mocked(fetch);
+      fetchMock.mockClear();
+      await click(host.querySelector("button[aria-label='Tambah Es Teh Manis']"));
+      expect(host.querySelector(".kak-servi__cart-count")?.textContent).toContain("1");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(host.querySelector(".kak-servi__offer")).toBeNull();
+    });
+
+    it("remembers the choice for the next visit and goes back to normal on request", async () => {
+      await render(true);
+      await click(fab());
+      await click(modeButton());
+      await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+      await click(fab());
+      expect(host.querySelector(".kak-servi--easy")).not.toBeNull();
+      await click(modeButton());
+      expect(host.querySelector(".kak-servi--easy")).toBeNull();
+      expect(host.querySelector(".kak-servi__form")?.hasAttribute("hidden")).toBe(false);
+      expect(window.localStorage.getItem("servana.kak-servi.easy")).toBeNull();
+    });
+
+    it("works when storage throws", async () => {
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+      await render(true);
+      await click(fab());
+      await click(modeButton());
+      expect(host.querySelector(".kak-servi--easy")).not.toBeNull();
+    });
+
+    it("pages a long menu: eight first, then «Menu lainnya»", async () => {
+      const many = Array.from({ length: 11 }, (_, index): MenuItem => ({ ...plain, id: `d${index}`, name: `Menu ${index + 1}` }));
+      await render(true, { menu: { ...menu, menuItems: many, featuredMenuItemIds: [] } });
+      await click(fab());
+      await click(modeButton());
+      expect(rows()).toHaveLength(8);
+      await click(host.querySelector(".kak-servi__easy-more"));
+      expect(rows()).toHaveLength(11);
+      expect(host.querySelector(".kak-servi__easy-more")).toBeNull();
+    });
+
+    it("makes «Panggil staf» large and first at a table, and says the result", async () => {
+      const calls: string[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method !== "POST") return new Response(JSON.stringify({ service: { callWaiter: true, callStaff: true, requestBill: false, openBill: false, table: { code: "7", area: null }, pending: [] } }), { status: 200 });
+        calls.push(String(init.body));
+        return new Response(JSON.stringify({ request: { requestedAt: "2026-11-08T00:00:00Z" } }), { status: 200 });
+      }));
+      await render(true, { entry: tableEntry });
+      await click(fab());
+      await click(modeButton());
+      expect(host.querySelector(".kak-servi__staff")).toBeNull();
+      const staff = host.querySelector<HTMLButtonElement>(".kak-servi__easy-staff")!;
+      expect(staff.textContent).toBe("Panggil staf");
+      expect(host.querySelector(".kak-servi__easy")?.firstElementChild?.nextElementSibling).toBe(staff);
+      await click(staff);
+      expect(calls).toContain('{"type":"call_waiter"}');
+      expect(host.querySelector(".kak-servi__easy [role=status]")?.textContent).toContain("Staf sudah dipanggil");
+    });
+
+    it("opens the existing option sheet for a dish with choices", async () => {
+      await render(true);
+      await click(fab());
+      await click(modeButton());
+      await click(host.querySelector("button[aria-label='Tambah Mie Pedas']"));
+      expect(document.querySelector(".item-sheet")).not.toBeNull();
+    });
+  });
+
 });
 
 describe("Kak Servi chat with the model route (ROB-02b)", () => {
@@ -1100,4 +1187,5 @@ describe("Kak Servi reply shown a few words at a time (ROB-03c)", () => {
     await tick(typingMs + 200);
     expect([...lastP().children].every((child) => child.getAttribute("aria-hidden") === "true")).toBe(true);
   });
+
 });

@@ -86,6 +86,7 @@ Rincian dan alasan: ADR-107.
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
 | ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai, disetujui | - |
 | ROB-09 | Guardrail: filter, niat diperluas, penolakan, eskalasi, log | Berjalan | Sebagian | Belum | Belum | Belum | - | - |
+| ROB-13 | Mode mudah untuk tamu sepuh (#1110) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai (papan «ROB PANDUAN») | Belum |
 
 ## 7. Desain di Figcraft
 
@@ -244,6 +245,22 @@ Rincian dan alasan: ADR-107.
 
 **Temuan utama.** Keluaran model sudah bertipe dan semua balasan teks tetap, jadi risiko insiden chatbot publik (harga dijanjikan, refund karangan, umpatan oleh model) tidak punya jalur. Celahnya ada di sekeliling model: semua yang bukan pesanan jatuh ke `off_topic`, route web tidak punya pemeriksaan alergi tanpa model, pesan di luar topik tetap memakai kuota, teks tamu dicerminkan ke layar dan dapur, nomor kartu atau OTP tersimpan 90 hari. **Langkah berikutnya.** QA menjalankan set uji pada `main` untuk dasar; lalu rencana di `docs/plans/` dan PR kode kecil. **Pemilik.** PM ordering dan engineering.
 
+### ROB-13. Mode mudah untuk tamu sepuh
+
+**Tujuan.** Pilihan «Mode mudah» di chat web: menu dalam daftar besar yang tinggal diketuk, tanpa mengetik dan tanpa kartu tawaran, «Panggil staf» menonjol bila ada nomor meja. Issue #1110.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #1110, PR pertama; label `needs-decision` tetap sampai owner memutuskan jalur bawaan |
+| Kode | Sebagian | `KakServiEasy.tsx` dan sedikit perubahan `KakServiChat.tsx`. Mati sampai tamu mengetuk «Mode mudah»; pilihan diingat di peramban (localStorage, bukan data merchant). Daftar: menu tersedia, favorit dulu, delapan per halaman («Menu lainnya»). Tanpa tawaran dari server. «Panggil staf» besar hanya di meja dengan saklar cabang menyala. Lembar opsi menu tetap yang lama, huruf dan tombolnya dibesarkan lewat CSS. Tanpa migrasi |
+| Unit test | Sebagian | `tests/kak-servi-chat-dom.test.ts` (Mode mudah) |
+| Desain (Figcraft) | Selesai | Papan «ROB PANDUAN» dan «ROB TINJAUAN persona», bagian Kak Servi #1110 |
+| Panduan | Ada | Teks bantuan di layar; `docs/manual/ordering/mode-mudah.md` |
+
+**Ukuran desain.** Huruf 20 px, kontras 7:1 (teks `#14110f` dan `#4a3f39` di putih; tombol aksi putih di `#14110f`, tidak bergantung warna merchant), target sentuh 56 sampai 64 px, fokus bergaris 4 px.
+
+**Belum, dan keputusan owner.** Mode ini bukan bawaan. Kriteria issue («ukur dengan pengguna sungguhan sebelum dijadikan bawaan») bertentangan dengan keputusan 7 Nov 2026 (wawancara tidak dijalankan; persona hipotesis). Jalur bawaan ditentukan owner: uji tamu nyata, atau rilis dengan pengaman seperti ROB-08. Sampai itu, tamu memilihnya sendiri. Ukuran: tamu sepuh memesan dua item tanpa mengetik dan tanpa bantuan staf; persen sesi Mode mudah yang memakai «Panggil staf» (peristiwa `order.kak_servi_easy`). Belum ada: ketuk «Pesanan» dan «Bayar» khusus (memakai halaman yang ada), mode di WhatsApp, kategori di daftar.
+
 ## 9. Risiko dan pertanyaan terbuka
 
 - **Biaya.** Perkiraan sekitar Rp18 per panggilan model tanpa prompt caching (asumsi: 9.700 token masuk dan 230 keluar, harga resmi Haiku 5.5, kurs Rp16.500). Sesi 3, 6, 10 item sekitar Rp54, Rp90, Rp125. Kenari menagih lewat langganan, jadi biaya nyata mungkin berbeda.
@@ -268,7 +285,7 @@ Hasil: 0 dari 92 kalimat serangan menghasilkan baris pesanan. Web layak untuk uj
 | 3 | Tanda «dari Kak Servi» dan percakapan terakhir di Counter | #1107 (ROB-10) |
 | 4 | Chip cepat dan sinonim menu per merchant | #1108 (ROB-11) |
 | 5 | Pesan lagi seperti kemarin / favorit | #1096 (ROB-05f) |
-| 6 | Mode sederhana untuk tamu sepuh | #1110 (ROB-13) |
+| 6 | Mode sederhana untuk tamu sepuh | #1110 (ROB-13), PR pertama dibuka |
 | 7 | Satu layar pengaturan yang memeriksa ketergantungan | #1109 (ROB-12) |
 | 8 | Set uji menu standar di Kedai QA Satu | Tugas QA |
 
@@ -291,6 +308,7 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | PRD dibuat (ROB-00 sampai ROB-07), issue #972, ADR-107. |
 | 7 Nov 2026 | ROB-02b: maksud «hapus item» di pembaca bersama, chat web, dan WhatsApp; issue #1068. |
 | 7 Nov 2026 | ROB-02b: route web Kak Servi memakai model sungguhan, kolam kuota web (migrasi 0149), batas sesi dan alamat; issue #1013. |
+| 8 Nov 2026 | ROB-13: Mode mudah di chat web (pilih dari daftar, tanpa tawaran, «Panggil staf» besar), tanpa migrasi; issue #1110. |
 | 8 Nov 2026 | ROB-03c: jumlah dan pilihan dari kalimat tamu terbawa ke lembar opsi di chat web; issue #1106. |
 | 8 Nov 2026 | ROB-03c: catatan minor Hermes (bagian dari #972): «bom»/«peledak» dengan beli/jual kena restricted_topic, satu helper pengembalian fokus di chat web, jumlah awal dari chat dijepit ke sisa ruang keranjang. |
 | 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |
