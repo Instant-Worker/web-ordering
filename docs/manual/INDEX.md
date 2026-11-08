@@ -135,9 +135,10 @@ Diambil dari `docs/ROADMAP.md` fase 2 dan 3 ("belum mulai"); tidak ada halamanny
 - Laporan pajak PB1.
 - Kiosk self-order.
 - Layar dapur (KDS) dengan timer.
+- Template tema per jenis usaha: baru draf di `docs/manual/ordering/template-tema.md`, ditulis ulang saat UI terbit.
 
 ## Jumlah
 
 - ordering: 18 baris pesanan tamu + 15 baris Counter + 30 baris Studio = 63.
 - crm: 16 baris.
-- belum ada: 7.
+- belum ada: 8.

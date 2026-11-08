@@ -99,6 +99,12 @@ Cara mengukur tambahan: berapa kali layar harus dipasangkan ulang per minggu; la
 
 Perlu frame desain tambahan («menunggu desain»): indikator koneksi dan umur data, ajakan ketuk awal untuk suara, petunjuk layar tidak tidur, halaman kode layar dan daftar layar.
 
+## Catatan review untuk PR UI (Hermes, 8 Nov 2026)
+
+- `saveThresholds` (`src/server/kds/board.ts`) memakai `bumpStoreVersion` bila kolom batas menit ikut disinkronkan ke Counter; periksa di PR UI.
+- `advanceTicket` menolak tiket yang `kitchen_release_at`-nya di masa depan (jaga di sisi aksi, bukan hanya di daftar).
+- Migrasi `kds_screens` memakai nomor bebas berikutnya: baca ulang `origin/main` dan PR terbuka sebelum menulis (0163 diusulkan, tetapi 0164 sudah dipakai #1137).
+
 ## Units
 
 1. **Migrasi 0162 dan tipe**: `store_settings.kds_warn_min`, `kds_late_min` (rentang 1 sampai 240, berpasangan, warn < late); `src/server/db/types.ts` diperbarui sama dengan keluaran `npm run db:types`. Tes: `tests/kds-board-db.test.ts`.
