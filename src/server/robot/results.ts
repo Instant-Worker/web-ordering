@@ -16,7 +16,8 @@ import { decide, welchLift, type ArmFigures, type Lift, type Verdict } from "./r
  */
 
 export const PERIODS = [7, 30] as const;
-export type Period = (typeof PERIODS)[number];
+/** 7 or 30 days, or everything since the merchant's first assignment. */
+export type Period = (typeof PERIODS)[number] | "all";
 export const ARMS: readonly Arm[] = ["control", "core", "full"];
 
 export interface ArmResult extends ArmFigures {
@@ -35,7 +36,8 @@ export interface WayResult {
 
 export interface Results {
   days: Period;
-  since: Date;
+  /** Start of the window: the first assignment for "all", null when there is none yet. */
+  since: Date | null;
   arms: Record<Arm, ArmResult>;
   /** Lift of core and full over control; null while an arm has under two paid orders. */
   lifts: Record<"core" | "full", Lift | null>;
@@ -45,16 +47,39 @@ export interface Results {
   shownByArm: Record<"core" | "full", { shown: number; declined: number; notFit: number }>;
 }
 
+function emptyResults(days: Period): Results {
+  const arms = { control: blank("control"), core: blank("core"), full: blank("full") };
+  const none = { kind: "insufficient" as const, sentence: decide(arms.control, arms.core).sentence };
+  return { days, since: null, arms, lifts: { core: null, full: null }, verdicts: { core: none, full: none }, ways: [], shownByArm: { core: { shown: 0, declined: 0, notFit: 0 }, full: { shown: 0, declined: 0, notFit: 0 } } };
+}
+
 const blank = (arm: Arm): ArmResult => ({ arm, sessions: 0, orders: 0, cancelled: 0, n: 0, mean: 0, variance: 0 });
 
 export async function loadResults(db: Kysely<DB>, merchantId: string, days: Period, now = new Date()): Promise<Results> {
-  const since = new Date(now.getTime() - days * 86_400_000);
+  const first = days === "all" ? await db.selectFrom("robot_arm_assignment").select((eb) => eb.fn.min("assigned_at").as("first")).where("merchant_id", "=", merchantId).executeTakeFirst() : null;
+  const since = days === "all" ? (first?.first ? new Date(first.first) : null) : new Date(now.getTime() - days * 86_400_000);
+  if (!since) return emptyResults(days);
   const [sessions, orders, offers] = await Promise.all([
     db
       .selectFrom("robot_arm_assignment")
       .select(["arm", (eb) => eb.fn.countAll<string>().as("sessions")])
       .where("merchant_id", "=", merchantId)
-      .where("assigned_at", ">=", since)
+      // A guest is a session of the window when assigned in it or when an order in it came from the assignment, so a guest assigned earlier who orders now is not an order without a session.
+      .where((eb) =>
+        eb.or([
+          eb("assigned_at", ">=", since),
+          eb.exists(
+            eb
+              .selectFrom("orders as o")
+              .select("o.id")
+              .whereRef("o.robot_assignment_id", "=", "robot_arm_assignment.id")
+              .where("o.merchant_id", "=", merchantId)
+              .where("o.is_test", "=", false)
+              .where("o.placed_at", ">=", since)
+              .where("o.status", "not in", ["pending_payment", "expired"]),
+          ),
+        ]),
+      )
       .groupBy("arm")
       .execute(),
     db

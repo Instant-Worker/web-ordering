@@ -20,7 +20,7 @@ const share = (part: number, whole: number) => (whole > 0 ? `${((part / whole) *
 const perSession = (arm: ArmResult) => (arm.sessions > 0 ? (arm.orders / arm.sessions).toFixed(2).replace(".", ",") : DASH);
 
 function parsePeriod(raw: string | string[] | undefined): Period {
-  return PERIODS.find((p) => String(p) === raw) ?? 7;
+  return raw === "semua" ? "all" : (PERIODS.find((p) => String(p) === raw) ?? 7);
 }
 
 function LiftCard({ arm, control, lift, verdict }: { arm: ArmResult; control: ArmResult; lift: Lift | null; verdict: Verdict }) {
@@ -71,9 +71,9 @@ export default async function KakServiResultsPage({ params, searchParams }: { pa
   return (
     <>
       <nav className="crm-tabs" aria-label="Periode laporan">
-        {PERIODS.map((p) => (
-          <Link key={p} href={`${base}/hasil?hari=${p}`} aria-current={p === days ? "page" : undefined}>
-            {p} hari terakhir
+        {[...PERIODS, "all" as const].map((p) => (
+          <Link key={p} href={`${base}/hasil?hari=${p === "all" ? "semua" : p}`} aria-current={p === days ? "page" : undefined}>
+            {p === "all" ? "Sejak peluncuran" : `${p} hari terakhir`}
           </Link>
         ))}
       </nav>
@@ -81,7 +81,7 @@ export default async function KakServiResultsPage({ params, searchParams }: { pa
       {empty ? (
         <section className="crm-card crm-section crm-rise" aria-labelledby="robot-results">
           <h2 id="robot-results">Hasil</h2>
-          <p role="status">Belum ada data dalam {days} hari terakhir.</p>
+          <p role="status">Belum ada data {days === "all" ? "sejak peluncuran" : `dalam ${days} hari terakhir`}.</p>
           <p className="admin-muted">
             {unsplit ? (
               <>
@@ -98,7 +98,7 @@ export default async function KakServiResultsPage({ params, searchParams }: { pa
           <section className="crm-card crm-section crm-rise" aria-labelledby="robot-results">
             <h2 id="robot-results">Per kelompok</h2>
             <p className="admin-muted">
-              Sejak {results.since.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" })}. Tamu dihitung sekali, saat pertama dibagi. Pesanan uji tidak dihitung.
+              Sejak {results.since?.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" })}. Tamu dihitung sekali: yang dibagi pada periode ini atau yang memesan di dalamnya. Pesanan uji tidak dihitung.
               Nilai per pesanan memakai pesanan lunas yang tidak dibatalkan.
             </p>
             <div className="crm-table-scroll" role="region" aria-label="Hasil per kelompok, geser ke samping" tabIndex={0}>
@@ -133,14 +133,14 @@ export default async function KakServiResultsPage({ params, searchParams }: { pa
             </div>
             <p className="admin-muted">
               Aturan keputusan (R3): lanjut bila batas bawah rentang 95% kenaikan di atas Rp0 dan pesanan per sesi tidak turun lebih dari {MAX_CONVERSION_DROP_POINTS} poin dari pembanding. Tidak ada
-              kesimpulan sebelum tiap kelompok yang dibandingkan punya {MIN_ORDERS_PER_ARM} pesanan lunas. Rentang dihitung dengan selisih dua rata-rata cara Welch.
+              kesimpulan sebelum tiap kelompok yang dibandingkan punya {MIN_ORDERS_PER_ARM} pesanan lunas. Rentang dihitung dengan selisih dua rata-rata cara Welch. Inti dan penuh diuji terhadap satu pembanding yang sama tanpa koreksi banyak-uji, jadi satu «Terbukti» adalah sinyal untuk terus memantau, bukan vonis.
             </p>
           </section>
 
           <section className="crm-card crm-section crm-rise" aria-labelledby="robot-ways">
             <h2 id="robot-ways">Tingkat diterima per cara tawaran</h2>
             {results.ways.length === 0 ? (
-              <p className="admin-muted">Belum ada tawaran yang tampil dalam {days} hari terakhir.</p>
+              <p className="admin-muted">Belum ada tawaran yang tampil pada periode ini.</p>
             ) : (
               <div className="crm-table-scroll" role="region" aria-label="Tawaran per cara, geser ke samping" tabIndex={0}>
                 <table className="crm-table">

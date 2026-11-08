@@ -40,5 +40,5 @@ export async function stampOrderArm(trx: Transaction<DB>, input: { merchantId: s
   if (!input.assignmentId) return;
   const assignment = await trx.selectFrom("robot_arm_assignment").select("arm").where("merchant_id", "=", input.merchantId).where("id", "=", input.assignmentId).executeTakeFirst();
   if (!assignment) return;
-  await trx.updateTable("orders").set({ robot_arm: assignment.arm }).where("merchant_id", "=", input.merchantId).where("id", "=", input.orderId).execute();
+  await trx.updateTable("orders").set({ robot_arm: assignment.arm, robot_assignment_id: input.assignmentId }).where("merchant_id", "=", input.merchantId).where("id", "=", input.orderId).execute();
 }
