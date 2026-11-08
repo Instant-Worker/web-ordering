@@ -69,6 +69,7 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | `order.customization_selected` | `dish_id`, `group_id`, `option_id`, `selected`, `level` | A choice is ticked or unticked; `level` is 1 for the dish's own groups, 2 and deeper for groups under a picked option. |
 | `order.dish_add_blocked` | `dish_id`, `missing_group_count` | Add was pressed with a required choice missing. |
 | `order.kak_servi_sheet` | `dish_id`, `action` (`opened`, `closed`, `added`), `levels` | A dish with choices is opened from Kak Servi's chat, closed without adding, or added. Compared with the same path from the menu (ROB-03b). |
+| `order.kak_servi_easy` | `action` (`on`, `off`, `added`, `staff_called`) | Mode mudah di chat Kak Servi dihidupkan atau dimatikan, satu menu ditambah dari daftarnya, atau staf dipanggil. Dasar ukuran #1110: persen sesi Mode mudah yang memanggil staf, dan tamu yang menambah dua menu tanpa mengetik. |
 | `order.cart_item_added` | `dish_id`, `dish_name`, `quantity`, `unit_price_rupiah`, `customization_count`, `has_note`, `method` (`quick`, `sheet`) | A dish goes into the cart. The note itself is never sent. |
 | `order.cart_item_removed` | `dish_id`, `quantity`, `method` (`quick`, `cart`) | A line or one quick-added dish leaves the cart. |
 | `order.cart_quantity_changed` | `dish_id`, `from`, `to` | A line's quantity changes in the cart. |

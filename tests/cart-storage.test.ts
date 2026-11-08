@@ -57,7 +57,7 @@ describe("guest cart kept in the browser (#164)", () => {
     const one = { ...line("teh", 8000), selectedModifierOptions: [pick("es")] };
     const stored = serializeCart({ ...cart, lines: [two, one] }, null, NOW);
     const group = (id: string, min: number, max: number, ids: string[]) => ({
-      id: "g", name: "Tambahan", helperText: "", minSelections: min, maxSelections: max, modifierOptions: ids.map((o) => ({ id: o, name: o, priceDeltaRupiah: 1000 })),
+      id, name: "Tambahan", helperText: "", minSelections: min, maxSelections: max, modifierOptions: ids.map((o) => ({ id: o, name: o, priceDeltaRupiah: 1000 })),
     });
     // Studio lowered the group from "pilih 2" to "pilih 1": the two-pick line goes, the one-pick line stays.
     const lowered = menu("m", [{ ...item("nasi", 28000), modifierGroups: [group("g", 0, 1, ["telur", "kerupuk"])] }, { ...item("teh", 8000), modifierGroups: [group("g", 0, 1, ["es"])] }]);

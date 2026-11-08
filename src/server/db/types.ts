@@ -1053,6 +1053,15 @@ export interface DishImages {
   url: string;
 }
 
+export interface DishSynonyms {
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  id: Generated<string>;
+  merchant_id: string;
+  synonym: string;
+  synonym_norm: string;
+}
+
 export interface DishTags {
   dish_id: string;
   merchant_id: string;
@@ -1707,6 +1716,7 @@ export interface Orders {
   table_id: string | null;
   table_session_id: string | null;
   test_expires_at: Timestamp | null;
+  via_robot: Generated<boolean>;
 }
 
 export interface OrderStatusHistory {
@@ -2829,6 +2839,7 @@ export interface DB {
   device_sync_runs: DeviceSyncRuns;
   dining_tables: DiningTables;
   dish_images: DishImages;
+  dish_synonyms: DishSynonyms;
   dish_tags: DishTags;
   dishes: Dishes;
   effective_store_settings: EffectiveStoreSettings;

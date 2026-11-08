@@ -6,7 +6,7 @@ import type { Catalog } from "@/server/counter/catalog";
  * place must point at words the guest wrote. Matching is by word, tolerant of a typo, and deliberately small.
  */
 
-const PART_SPLIT = /[,;\n+&]|\b(?:dan|and|sama|plus|serta|lalu)\b/i;
+export const PART_SPLIT = /[,;\n+&]|\b(?:dan|and|sama|plus|serta|lalu)\b/i;
 const NUMBER_WORDS = new Set(["satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]);
 const FILLER = new Set(
   "pesan pesen mau minta tolong dong yaa kak kakak halo hai hello boleh bisa saya aku porsi buah gelas order please want would like thanks thank you makasih terima kasih dan and sama plus yang nya aja saja deh untuk buat with for the jangan tanpa pake pakai lagi juga ini itu atas nama".split(" "),

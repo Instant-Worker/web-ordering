@@ -136,7 +136,7 @@ describe.skipIf(!testDatabaseUrl)("self-order prize campaigns against PostgreSQL
     dishIds: new Set(Object.values(m.dishes).map((d) => d.id)),
     voucherProgramIds: new Set(voucherIds),
   });
-  const campaign = (m: Menu, patch: Partial<WinCampaignInput> = {}): WinCampaignInput => ({
+  const campaign = (_m: Menu, patch: Partial<WinCampaignInput> = {}): WinCampaignInput => ({
     name: "Langsung Menang",
     kind: "direct",
     startsAt: new Date(T0.getTime() - 86_400_000),
