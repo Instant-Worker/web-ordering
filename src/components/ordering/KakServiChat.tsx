@@ -170,20 +170,15 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     };
   }, []);
 
-  // A one-tap «Tambah» swaps the card's button for a stepper, so focus falls to BODY too (#1113). Same rule as below, keyed on the cart count.
-  useEffect(() => {
-    const active = document.activeElement;
-    if (!activeItem && (!active || active === document.body)) inputRef.current?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change in the cart count should refocus
-  }, [quantity]);
-
-  // Sending disables "Kirim" and adding a dish removes the card button that opened the sheet: focus falls to BODY.
-  // Give it back to the input only then, or when it is still on the form, so a guest who moved on is not pulled back and no keyboard opens unasked.
-  useEffect(() => {
+  // Sending disables "Kirim", adding a dish removes the card button that opened the sheet, and a one-tap «Tambah» swaps the card's button for a stepper (#1113): focus falls to BODY.
+  // Give it back to the input only then (or when it is still on the form) and only with the option sheet closed, so a guest who moved on is not pulled back and no keyboard opens unasked.
+  function restoreFocusAfterCartChange() {
     if (busy || activeItem) return;
     const active = document.activeElement;
     if (!active || active === document.body || active.closest(".kak-servi__form")) inputRef.current?.focus();
-  }, [busy, activeItem]);
+  }
+  // The helper only reads current state; busy, the option sheet and the cart count are the changes that move focus.
+  useEffect(restoreFocusAfterCartChange, [busy, activeItem, quantity]);
 
   useEffect(() => {
     const log = logRef.current;

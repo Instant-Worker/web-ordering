@@ -1053,6 +1053,15 @@ export interface DishImages {
   url: string;
 }
 
+export interface DishSynonyms {
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  id: Generated<string>;
+  merchant_id: string;
+  synonym: string;
+  synonym_norm: string;
+}
+
 export interface DishTags {
   dish_id: string;
   merchant_id: string;
@@ -1338,6 +1347,28 @@ export interface MenuBannerStores {
   banner_id: string;
   merchant_id: string;
   store_id: string;
+}
+
+export interface MenuBulkBatches {
+  applied_at: Timestamp | null;
+  applied_by: string | null;
+  applied_ops: Json | null;
+  change_count: Generated<number>;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  expires_at: Timestamp | null;
+  id: Generated<string>;
+  idempotency_key: string;
+  issues: Json | null;
+  merchant_id: string;
+  ops: Json;
+  preview_hash: string | null;
+  row_count: Generated<number>;
+  source: string;
+  status: string;
+  undoes_batch_id: string | null;
+  undone_at: Timestamp | null;
+  undone_by: string | null;
 }
 
 export interface MenuSchedules {
@@ -2461,6 +2492,8 @@ export interface StoreSettings {
   extra: Generated<Json>;
   guest_landing: string | null;
   is_paused: Generated<boolean>;
+  kds_late_min: number | null;
+  kds_warn_min: number | null;
   last_order_before_close_min: number | null;
   max_orders_per_slot: number | null;
   max_qty_per_item: number | null;
@@ -2806,6 +2839,7 @@ export interface DB {
   device_sync_runs: DeviceSyncRuns;
   dining_tables: DiningTables;
   dish_images: DishImages;
+  dish_synonyms: DishSynonyms;
   dish_tags: DishTags;
   dishes: Dishes;
   effective_store_settings: EffectiveStoreSettings;
@@ -2829,6 +2863,7 @@ export interface DB {
   memberships: Memberships;
   menu_banner_stores: MenuBannerStores;
   menu_banners: MenuBanners;
+  menu_bulk_batches: MenuBulkBatches;
   menu_schedules: MenuSchedules;
   menu_tags: MenuTags;
   merchant_brand: MerchantBrand;

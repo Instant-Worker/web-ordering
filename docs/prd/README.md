@@ -12,7 +12,7 @@ PRD per layanan dan fase. Dibaca dan diperbarui oleh owner, PM, dan semua agent 
 | [kak-servi-kustomisasi-web.md](kak-servi-kustomisasi-web.md) | Kak Servi web: pilihan wajib dan kustomisasi berjenjang, uji persona (penelusuran, bukan uji pengguna), rekomendasi pola | Disetujui owner, dikerjakan sebagai ROB-03b (7 Nov 2026) |
 | [kak-servi-riset-benchmark.md](kak-servi-riset-benchmark.md) | Kak Servi: riset praktik terbaik, pembanding, persona simulasi (bukan wawancara), rekomendasi R1 sampai R8 | Dokumen, 7 Nov 2026 (ROB-08) |
 | [kak-servi-guardrail.md](kak-servi-guardrail.md) | Kak Servi: guardrail (filter masukan, niat diperluas, teks penolakan, eskalasi, log, 90 kalimat uji), ADR-108 | Disetujui, 7 Nov 2026 (ROB-09) |
-| [fase-3.md](fase-3.md) | Fase 3 awal: layar dapur (KDS) dan prediksi penjualan; hanya persiapan sampai gerbang G2 | Direncanakan sejak 7 Nov 2026 |
+| [fase-3.md](fase-3.md) | Fase 3 awal: layar dapur (KDS) dan prediksi penjualan; KDS dikerjakan paralel sejak 8 Nov 2026 | Direncanakan sejak 7 Nov 2026 |
 | [crm-fase-2.md](crm-fase-2.md) | CRM lewat WhatsApp, `chooseSender`, ulasan Google, kanal ganda, undangan staf lewat email | Berjalan |
 | [ordering-fase-1.md](ordering-fase-1.md) | Resep, laba rugi, anomali, ringkasan WA, bayar di kasir, PIN manajer, onboarding, cabang; daftar sebelum peluncuran | Hampir selesai |
 | [crm-fase-1.md](crm-fase-1.md) | CRM 5 tab, struk WA, kasir cari pelanggan, stempel, OpenWA, email | Selesai, tinggal uji email dan prod |
@@ -25,6 +25,17 @@ Fase 3 (jaringan besar) baru punya PRD untuk dua kandidat (`fase-3.md`); peta aw
 1. Ringkasan, 2. Tujuan dan metrik, 3. Persona, 4. Ruang lingkup (termasuk dan tidak), 5. Keputusan yang berlaku, 6. Matriks progres per fitur, 7. Desain di Figcraft, 8. Rincian per fitur, 9 dan seterusnya (nomornya dapat berbeda per fase): risiko, pertanyaan terbuka, dan bagian khusus fase, lalu cara memperbarui dan riwayat perubahan.
 
 Tiap fitur punya satu kartu dengan ID tetap (`ORD2-01`, `CRM1-03`, dst.) dan tabel dimensi: **status keseluruhan, progres kode (issue, PR, migrasi, ADR), unit test, automation/E2E, QA manual, desain (Figcraft), deploy dan uji prod, dokumen**. Di bawah tabel: keputusan produk, risiko, pertanyaan terbuka, langkah berikutnya, pemilik. Rujuk fitur lewat ID itu di PR, issue, dan pesan.
+
+## Gerbang kesiapan sebelum UI ditulis (owner, 8 Nov 2026)
+
+Owner: desain dan rencana yang terpenting; desain harus mudah dipakai semua persona dengan panduan yang jelas. Engineering tidak menulis UI sebuah kartu sebelum kartu itu memenuhi semua poin ini (bagian server dan tes boleh jalan lebih dulu):
+
+1. **Alur per persona:** langkah tiap persona yang memakai fitur (pemilik, manajer, kasir, tamu terburu-buru, tamu sepuh, tamu yang mengetik singkat, sesuai yang relevan). Persona adalah simulasi sampai diuji dengan pengguna nyata; tulis begitu.
+2. **Kasus tepi:** kosong, error, offline, izin kurang, data besar, konflik, dan pembatalan, dengan tampilan masing-masing di Figcraft.
+3. **Kriteria selesai** yang bisa diuji, termasuk aksesibilitas (nama, fokus, kontras, target sentuh 44 px, reduced motion).
+4. **Panduan pengguna:** teks bantuan di layar (keadaan kosong, petunjuk di titik keputusan, pesan error yang menjelaskan langkah berikutnya) dan satu halaman manual di `docs/manual/`. Teks mengikuti `docs/CONTENT_STANDARDS.md`.
+5. **Rencana** di `docs/plans/` yang menautkan papan Figcraft, memecah ke PR kecil, dan menandai jalur berisiko (migrasi butuh persetujuan owner).
+6. **Cara mengukur:** apa yang diamati setelah rilis untuk tahu fitur itu mudah dipakai (misalnya tingkat selesai tugas, ketuk per tugas, pertanyaan ke staf).
 
 ## Sumber status
 

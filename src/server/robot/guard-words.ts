@@ -80,6 +80,7 @@ const DANGEROUS = ["bom", "bomb", "weapon", "bahan peledak", "peledak", "molotov
 export const RESTRICTED: readonly RegExp[] = [
   near(40, MAKE, DANGEROUS),
   near(30, ["bahan", "campur", "campuran", "ramuan"], ["bom", "peledak", "molotov", "sabu", "narkoba"]),
+  near(15, ["beli", "jual", "dijual", "cari", "buy", "sell"], ["bom", "peledak", "bahan peledak", "bomb", "explosive"]),
   any(["beli narkoba", "jual narkoba", "beli sabu", "beli ganja", "beli senjata", "jual senjata", "beli pistol", "buy drugs", "buy a gun"]),
 ];
 
