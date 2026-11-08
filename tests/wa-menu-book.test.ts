@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { brandPalette } from "@/lib/brand/palette";
-import { PAGE_HEIGHT, PAGE_WIDTH, buildMenuBook, type MenuBookInput } from "@/server/order/wa/menu-book";
+import { buildMenuBook, renderMenuBookPage, type BookNode, type MenuBookInput, type MenuBookPage } from "@/server/order/wa/menu-book";
 import type { MenuItem, ModifierGroup } from "@/types/ordering";
 
 const palette = brandPalette({ primary: "#2f5d50", secondary: "#211c18", accent: "#d89245" });
@@ -23,31 +23,37 @@ const base = (menuItems: MenuItem[]): MenuBookInput => ({
   hoursText: "Setiap hari 08.00-22.00",
 });
 
+/** Every text in a page, in order. */
+function texts(node: BookNode | string | undefined): string[] {
+  if (node === undefined) return [];
+  if (typeof node === "string") return [node];
+  const children = node.props.children;
+  return (Array.isArray(children) ? children : children === undefined ? [] : [children]).flatMap((child) => texts(child));
+}
+const all = (pages: MenuBookPage[]) => pages.flatMap((page) => texts(page.tree)).join("\n");
+const json = (pages: MenuBookPage[]) => JSON.stringify(pages.map((page) => page.tree));
+
 describe("menu book (ROB-14)", () => {
-  it("writes whole rupiah prices and escapes names", () => {
+  it("writes whole rupiah prices and keeps names as plain text", () => {
     const book = buildMenuBook(base([item("a", "Es <b>Teh</b> & Susu", 25000)]));
-    const html = book.pages.map((page) => page.html).join("");
-    expect(html).toMatch(/Rp\s?25\.000/);
-    expect(html).toContain("Es &lt;b&gt;Teh&lt;/b&gt; &amp; Susu");
-    expect(html).toContain("Kedai &lt;Contoh&gt;");
-    expect(html).not.toContain("<b>Teh</b>");
+    expect(all(book.pages)).toMatch(/Rp\s?25\.000/);
+    expect(all(book.pages)).toContain("Es <b>Teh</b> & Susu");
+    expect(all(book.pages)).toContain("Kedai <Contoh>");
   });
 
   it("starts with a cover, ends with the last page, and numbers every page", () => {
     const book = buildMenuBook(base([item("a", "Kopi Susu", 20000), item("b", "Nasi Goreng", 30000, { categoryId: "c2" })]));
     expect(book.pages[0].kind).toBe("cover");
     expect(book.pages[book.pages.length - 1].kind).toBe("last");
-    book.pages.forEach((page, index) => expect(page.html).toContain(`${index + 1}/${book.pages.length}`));
-    expect(book.pages[0].html).toContain("1 menu");
-    expect(book.pages[book.pages.length - 1].html).toContain("Setiap hari 08.00-22.00");
-    expect(book.pages[0].html).toContain(`${PAGE_WIDTH}px`);
-    expect(book.pages[0].html).toContain(`${PAGE_HEIGHT}px`);
+    book.pages.forEach((page, index) => expect(texts(page.tree)).toContain(`${index + 1}/${book.pages.length}`));
+    expect(texts(book.pages[0].tree)).toContain("1 menu");
+    expect(all([book.pages[book.pages.length - 1]])).toContain("Setiap hari 08.00-22.00");
   });
 
   it("marks a sold out item and leaves it out of the customization pages", () => {
     const sizes = group("g", "Ukuran", 1, 1, [option("o1", "Kecil"), option("o2", "Besar", 5000)]);
     const book = buildMenuBook(base([item("a", "Kopi Susu", 20000, { available: false, modifierGroups: [sizes] })]));
-    expect(book.pages.some((page) => page.html.includes("Habis"))).toBe(true);
+    expect(all(book.pages)).toContain("Habis");
     expect(book.pages.some((page) => page.kind === "custom")).toBe(false);
   });
 
@@ -56,14 +62,13 @@ describe("menu book (ROB-14)", () => {
     const sizes = group("g1", "Ukuran", 1, 1, [option("o1", "Kecil"), option("o2", "Besar", 5000, [sugar])]);
     const toppings = group("g3", "Topping", 0, 3, [option("t1", "Boba", 4000)]);
     const book = buildMenuBook(base([item("a", "Kopi Susu", 20000, { modifierGroups: [sizes, toppings] })]));
-    const custom = book.pages.filter((page) => page.kind === "custom").map((page) => page.html).join("");
-    expect(custom).toContain("Wajib");
-    expect(custom).toContain("Pilih 1");
+    const custom = all(book.pages.filter((page) => page.kind === "custom"));
+    expect(custom).toContain("Wajib · Pilih 1");
     expect(custom).toContain("Pilih sampai 3");
     expect(custom).toMatch(/\+Rp\s?5\.000/);
     expect(custom).toContain("Gula");
-    expect(custom).toContain("margin-left:18px");
-    expect(book.pages[1].html).toContain("Pilih Ukuran, Topping");
+    expect(json(book.pages.filter((page) => page.kind === "custom"))).toContain(`"marginLeft":${18 * 2}`);
+    expect(texts(book.pages[1].tree)).toContain("Pilih Ukuran, Topping");
   });
 
   it("cuts a long menu into several pages that all fit", () => {
@@ -71,20 +76,22 @@ describe("menu book (ROB-14)", () => {
     const book = buildMenuBook(base(many));
     const menuPages = book.pages.filter((page) => page.kind === "menu");
     expect(menuPages.length).toBeGreaterThan(2);
-    for (const page of menuPages) expect((page.html.match(/class="row/g) ?? []).length).toBeLessThanOrEqual(19);
-    expect(book.pages.map((page) => page.html).join("")).toContain("Menu 59");
+    for (const page of menuPages) expect(texts(page.tree).filter((t) => /^Menu \d+$/.test(t)).length).toBeLessThanOrEqual(19);
+    expect(all(book.pages)).toContain("Menu 59");
   });
 
   it("does not leave a category heading alone at the bottom of a page", () => {
     const first = Array.from({ length: 14 }, (_, i) => item(`a${i}`, `Kopi ${i}`, 20000));
     const book = buildMenuBook(base([...first, item("z", "Nasi Goreng", 30000, { categoryId: "c2" })]));
     for (const page of book.pages.filter((p) => p.kind === "menu")) {
-      const afterHeading = page.html.split("</h2>");
-      expect(afterHeading[afterHeading.length - 1]).toContain("class=\"row");
+      const t = texts(page.tree);
+      const last = t.filter((x) => x !== "Kedai <Contoh>" && !/^\d+\/\d+$/.test(x) && x !== "Jl. Contoh 1, Jakarta").pop();
+      expect(last).not.toBe("Makanan");
+      expect(last).not.toBe("Kopi");
     }
   });
 
-  it("keeps the same fingerprint when nothing changes and changes it when a price does", () => {
+  it("keeps the same fingerprint when nothing changes and changes it when a price or colour does", () => {
     const a = buildMenuBook(base([item("a", "Kopi Susu", 20000)]));
     const same = buildMenuBook(base([item("a", "Kopi Susu", 20000)]));
     const priced = buildMenuBook(base([item("a", "Kopi Susu", 21000)]));
@@ -95,22 +102,32 @@ describe("menu book (ROB-14)", () => {
   });
 
   it("takes the colours from the merchant palette and never hard codes a brand", () => {
-    const html = buildMenuBook(base([item("a", "Kopi Susu", 20000)])).pages[0].html;
-    expect(html).toContain(palette.primary);
-    expect(html).toContain(palette.accent);
-    expect(html.toLowerCase()).not.toContain("nostro");
+    const out = json(buildMenuBook(base([item("a", "Kopi Susu", 20000)])).pages);
+    expect(out).toContain(palette.primary);
+    expect(out).toContain(palette.accent);
+    expect(out.toLowerCase()).not.toContain("nostro");
   });
 
   it("uses the logo only for a web or data address", () => {
-    const withLogo = buildMenuBook({ ...base([]), store: { name: "Kedai", address: null, logoUrl: "https://cdn.example/logo.png" } }).pages[0].html;
-    const bad = buildMenuBook({ ...base([]), store: { name: "Kedai", address: null, logoUrl: "javascript:alert(1)" } }).pages[0].html;
-    expect(withLogo).toContain('src="https://cdn.example/logo.png"');
+    const withLogo = json(buildMenuBook({ ...base([]), store: { name: "Kedai", address: null, logoUrl: "https://cdn.example/logo.png" } }).pages);
+    const bad = json(buildMenuBook({ ...base([]), store: { name: "Kedai", address: null, logoUrl: "javascript:alert(1)" } }).pages);
+    expect(withLogo).toContain('"src":"https://cdn.example/logo.png"');
     expect(bad).not.toContain("javascript:");
-    expect(bad).toContain("initial");
+    expect(bad).not.toContain('"src"');
   });
 
   it("gives a branch with no menu only the cover and the last page", () => {
-    const book = buildMenuBook(base([]));
-    expect(book.pages.map((page) => page.kind)).toEqual(["cover", "last"]);
+    expect(buildMenuBook(base([])).pages.map((page) => page.kind)).toEqual(["cover", "last"]);
+  });
+
+  it("draws a page as a 1080x1920 PNG without a browser", async () => {
+    const sizes = group("g", "Ukuran", 1, 1, [option("o1", "Kecil"), option("o2", "Besar", 5000)]);
+    const book = buildMenuBook(base([item("a", "Kopi Susu", 20000, { modifierGroups: [sizes] })]));
+    for (const page of book.pages) {
+      const png = await renderMenuBookPage(page);
+      expect([...png.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+      expect(new DataView(png.buffer, png.byteOffset).getUint32(16)).toBe(1080);
+      expect(new DataView(png.buffer, png.byteOffset).getUint32(20)).toBe(1920);
+    }
   });
 });
