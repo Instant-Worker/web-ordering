@@ -21,7 +21,7 @@ import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { attachNewOrderApproval, authorize, type Authorization } from "./approvals";
 import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
-import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
+import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type KitchenContext, type StoreRuntime } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
 import { recordCustomerNumberEvent, recordMemberVoucherEvent } from "./member-events";
 import { businessDateAt } from "./time";
@@ -1141,7 +1141,7 @@ export async function deleteTestOrderAtCounter(ctx: CounterContext, input: { ord
   return { orderId: input.orderId, deleted: true };
 }
 
-export async function setOrderStatus(ctx: CounterContext, orderId: string, from: string, to: string, note: string | null) {
+export async function setOrderStatus(ctx: KitchenContext, orderId: string, from: string, to: string, note: string | null) {
   if (from === to) return;
   const updated = await ctx.db
     .updateTable("orders")

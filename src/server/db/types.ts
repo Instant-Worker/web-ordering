@@ -2482,6 +2482,8 @@ export interface StoreSettings {
   extra: Generated<Json>;
   guest_landing: string | null;
   is_paused: Generated<boolean>;
+  kds_late_min: number | null;
+  kds_warn_min: number | null;
   last_order_before_close_min: number | null;
   max_orders_per_slot: number | null;
   max_qty_per_item: number | null;
