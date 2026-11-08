@@ -455,9 +455,9 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       const only = (found: { id: string; note: string }[]) => (found.length === 1 ? found[0] : undefined);
       const plain = action.type === "set" ? plainOf((line) => line.note === note)[0] ?? plainOf((line) => !line.note)[0] ?? only(plainOf(() => true)) : undefined;
       if (plain) {
-        // A new note replaces the old one; no note leaves the line's own words alone.
-        if (note && plain.note !== note) now.updateLineNote(plain.id, note);
+        // Quantity first: a new note can merge the line into a twin, which would leave no line to set. No note leaves the line's own words alone.
         now.updateLineQuantity(plain.id, action.qty);
+        if (note && plain.note !== note) now.updateLineNote(plain.id, note);
       }
       else now.addCartLine({ tenantId: tenant.id, menuSnapshotId: menu.id, menuItemId: item.id, menuItemName: item.name, basePriceRupiah: item.priceRupiah, quantity: action.qty, selectedModifierOptions: [], note });
       done.push(action.type === "set" ? text.setSummary(item.name, action.qty) : text.addedSummary(`${action.qty}× ${item.name} · ${formatIdr(action.unitPriceRupiah * action.qty)}`));
