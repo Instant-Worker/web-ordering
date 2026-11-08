@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const state = vi.hoisted(() => ({ ask: undefined as Record<string, unknown> | undefined, event: undefined as Record<string, unknown> | undefined, allowed: true, known: true }));
+const state = vi.hoisted(() => ({ ask: undefined as Record<string, unknown> | undefined, event: undefined as Record<string, unknown> | undefined, answer: undefined as Record<string, unknown> | undefined, allowed: true, known: true }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
 vi.mock("@/server/limits", () => ({ consumeRate: async () => state.allowed }));
@@ -14,6 +14,11 @@ vi.mock("@/server/order/place", () => ({
 }));
 vi.mock("@/server/robot/offer-service", () => ({
   MAX_CART_DISHES: 50,
+  MAX_LINE_OPTIONS: 20,
+  answerHeadcount: async (_db: unknown, input: Record<string, unknown>) => {
+    state.answer = input;
+    return null;
+  },
   offerForWeb: async (_db: unknown, input: Record<string, unknown>) => {
     state.ask = input;
     return null;
@@ -32,16 +37,34 @@ const call = (body: unknown) =>
 describe("POST kak-servi/offer route (ROB-05a)", () => {
   beforeEach(() => {
     process.env.DATABASE_URL = "postgres://unused";
-    state.ask = state.event = undefined;
+    state.ask = state.event = state.answer = undefined;
     state.allowed = true;
     state.known = true;
   });
 
   it("takes the branch from the guest's link and passes only well-formed ids and known ways, the engine decides the rest", async () => {
-    const response = await call({ op: "next", merchantId: "other", storeId: "other", cartDishIds: [ID, "x", 5], shown: [ID], stopped: true, notFit: ["context", "upsize"], lang: "en" });
+    const response = await call({ op: "next", merchantId: "other", storeId: "other", cartDishIds: [ID, "x", 5], shown: [ID], stopped: true, notFit: ["context", "favourite", "upsize"], lang: "en" });
     expect(await response.json()).toEqual({ offer: null });
-    expect(state.ask).toMatchObject({ merchantId: "m1", storeId: "s1", cartDishIds: [ID], shown: [ID], stopped: true, notFit: ["context"], lang: "en" });
+    expect(state.ask).toMatchObject({ merchantId: "m1", storeId: "s1", cartDishIds: [ID], shown: [ID], stopped: true, notFit: ["context", "upsize"], lang: "en" });
     expect(response.headers.get("set-cookie")).toMatch(/kak_servi_session=.*HttpOnly/i);
+  });
+
+  it("passes cart lines with a dish id, well-formed option ids and a quantity of 1 to 99, and drops the rest", async () => {
+    const lines = [{ dishId: ID, optionIds: [ID, "x", 7], quantity: 2, price: 1 }, { dishId: "x", optionIds: [], quantity: 1 }, { dishId: ID, optionIds: [], quantity: 0 }, { dishId: ID, optionIds: [], quantity: 1.5 }, { dishId: ID, optionIds: [], quantity: 100 }, "nope"];
+    await call({ op: "next", cartLines: lines });
+    expect(state.ask?.cartLines).toEqual([{ dishId: ID, optionIds: [ID], quantity: 2 }]);
+    await call({ op: "next", cartLines: "nope" });
+    expect(state.ask?.cartLines).toEqual([]);
+  });
+
+  it("answers the headcount question only with an offer id and a number of people from 1 to 5", async () => {
+    for (const body of [{ op: "headcount", people: 2 }, { op: "headcount", offerId: ID }, { op: "headcount", offerId: ID, people: 0 }, { op: "headcount", offerId: ID, people: 6 }, { op: "headcount", offerId: ID, people: "2" }]) {
+      expect((await call(body)).status).toBe(400);
+    }
+    expect(state.answer).toBeUndefined();
+    const response = await call({ op: "headcount", offerId: ID, people: 5, cartDishIds: [ID], stopped: false });
+    expect(await response.json()).toEqual({ offer: null });
+    expect(state.answer).toMatchObject({ merchantId: "m1", storeId: "s1", offerId: ID, people: 5, cartDishIds: [ID] });
   });
 
   it("logs an event only with a valid offer id and a known event", async () => {
