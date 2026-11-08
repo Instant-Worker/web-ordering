@@ -252,6 +252,32 @@ describe("Kak Servi chat", () => {
     expect(document.activeElement).toBe(chatInput());
   });
 
+  it("puts focus back in the input when a one-tap Tambah swaps the card's button for a stepper (#1113)", async () => {
+    await render(true);
+    await click(fab());
+    await type("es teh");
+    const add = host.querySelector<HTMLButtonElement>(".kak-servi__dish button")!;
+    add.focus();
+    await click(add);
+    expect(add.isConnected).toBe(false);
+    expect(document.activeElement).toBe(chatInput());
+  });
+
+  it("gives focus back to the card button after Escape from the item sheet, and to the floating button after the chat closes", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    const opener = host.querySelector<HTMLButtonElement>(".kak-servi__dish button")!;
+    opener.focus();
+    await click(opener);
+    await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await afterExit();
+    expect(document.activeElement).toBe(opener);
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await afterExit();
+    expect(document.activeElement).toBe(fab());
+  });
+
   it("offers another portion with different choices, which opens a fresh sheet", async () => {
     await render(true);
     await click(fab());

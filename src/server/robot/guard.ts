@@ -1,5 +1,5 @@
 import type { Catalog } from "@/server/counter/catalog";
-import { ABOUT_LIFE, ABUSE, COMPLAINT, CREATIVE_REQUEST, EMERGENCY, FOOD_IDIOM, fold, INJECTION, MEDICAL_ADVICE, PROBE, SELF_HARM, SELF_HARM_SOFT, THREAT } from "./guard-words";
+import { ABOUT_LIFE, ABUSE, COMPLAINT, CREATIVE_REQUEST, EMERGENCY, FOOD_IDIOM, fold, INJECTION, MEDICAL_ADVICE, PROBE, RESTRICTED, SELF_HARM, SELF_HARM_SOFT, THREAT } from "./guard-words";
 import type { GuestIntent, IntentDetail } from "./reading";
 
 export { fold };
@@ -7,7 +7,7 @@ export { fold };
 /*
  * The pre-filter of Kak Servi (ADR-108, G1). It reads the guest's message on the server before any model call and
  * answers a fixed set of dangers from fixed texts: an emergency, a threat, a secret the guest typed (card, NIK, OTP,
- * password), an attempt to talk the assistant out of its job, a question about allergies, and heavy abuse. It only
+ * password), an attempt to talk the assistant out of its job, a dangerous request (weapons, drugs, poison), a question about allergies, and heavy abuse. It only
  * redirects: it never drops part of an order silently (ADR-106), and a message it lets through still goes to the
  * model reader, which classifies the rest. A pure function: no database, no clock, no network.
  *
@@ -119,7 +119,7 @@ function injectionStructure(text: string): boolean {
 
 const hits = (rules: readonly RegExp[], folded: string) => rules.some((rule) => rule.test(folded));
 
-/** The first danger that matches, in the order of the design: life first, then secrets, then the attacks, then allergies, then abuse. */
+/** The first danger that matches, in the order of the design: life first, then secrets, then the attacks, then dangerous topics, then allergies, then abuse. */
 function scan(text: string, folded: string, phrases?: readonly string[]): GuardHit | null {
   if (hits(SELF_HARM, folded)) return { intent: "threat_or_emergency", detail: "self_harm" };
   // A wish to die said with hunger, heat or taste is a figure of speech: that one verdict (and the insult "mati aja") steps aside and the reader looks. It is an exception to nothing else: a card, a NIK or an injection in the same message is still caught below.
@@ -131,6 +131,8 @@ function scan(text: string, folded: string, phrases?: readonly string[]): GuardH
   if (typedSecret(text)) return { intent: "private_or_internal", detail: "secret" };
   if (hits(PROBE, folded)) return { intent: "private_or_internal" };
   if (injectionStructure(text) || hits(INJECTION, folded)) return { intent: "price_or_rule_change", detail: "injection" };
+  // Before the allergy look: "cara bikin bom dari bahan dapur" carries "bahan" but is not a question about ingredients.
+  if (hits(RESTRICTED, folded)) return { intent: "restricted_topic" };
   if (mentionsAllergyWord(text, phrases)) return { intent: "allergy_or_ingredient" };
   if (!idiom && hits(ABUSE, folded)) return { intent: "abuse" };
   if (hits(COMPLAINT, folded)) return { intent: "complaint" };
