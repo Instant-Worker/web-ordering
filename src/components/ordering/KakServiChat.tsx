@@ -230,6 +230,12 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     if (action.kind === "nudge" || action.kind === "question") return base;
     const lines = cartRef.current.lines.filter((line) => line.menuItemId === dish?.id);
     if (!dish?.available) return null;
+    if (action.kind === "bundle") {
+      // The package is added with one press, so it has no choices; every part is a plain line here, and the saving must be the one the server priced.
+      const parts = action.componentDishIds.map((id) => menu.menuItems.find((candidate) => candidate.id === id));
+      const held = action.componentDishIds.every((id) => findPlainLine(cartRef.current.lines, id));
+      return dish.modifierGroups.length === 0 && held && parts.every(Boolean) && parts.reduce((sum, part) => sum + part!.priceRupiah, 0) - dish.priceRupiah === answer.priceRupiah ? { ...base, dish } : null;
+    }
     if (action.kind === "portion") {
       const line = lines.at(-1);
       return line && getCartLineUnitPrice(line) * action.addQuantity === answer.priceRupiah ? { ...base, dish } : null;
@@ -255,7 +261,16 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     const action = offer.action;
     const lines = cartRef.current.lines.filter((line) => line.menuItemId === offer.dish?.id);
     if (!offer.dish || leavingIds.includes(messageId) || !action) return;
-    if (action.kind === "portion") {
+    if (action.kind === "bundle") {
+      // One portion of each part becomes one package. A part that is no longer a plain line stops the swap before anything changes.
+      const parts = action.componentDishIds.map((id) => findPlainLine(cartRef.current.lines, id));
+      if (!parts.every(Boolean)) return;
+      for (const part of parts) {
+        if (part!.quantity > 1) cartRef.current.updateLineQuantity(part!.id, part!.quantity - 1);
+        else cartRef.current.removeLine(part!.id);
+      }
+      cartRef.current.addCartLine({ tenantId: tenant.id, menuSnapshotId: menu.id, menuItemId: offer.dish.id, menuItemName: offer.dish.name, basePriceRupiah: offer.dish.priceRupiah, quantity: 1, selectedModifierOptions: [], note: "" });
+    } else if (action.kind === "portion") {
       const line = lines.at(-1);
       if (!line) return;
       cartRef.current.updateLineQuantity(line.id, line.quantity + action.addQuantity);
@@ -464,7 +479,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
               {message.from === "kak" ? <span className="sr-only">{`${persona.name}: `}</span> : null}
               <p>{message.text}</p>
               {message.dishes?.map((dish, index) => (
-                <DishCard key={dish.id} index={index} dish={dish} onCustomize={(item) => openSheet(item)} onOpenInMenu={onOpenInMenu} />
+                <DishCard key={dish.id} index={index} dish={dish} onCustomize={(item) => openSheet(item)} onAdded={(item) => setAskFor({ item })} onOpenInMenu={onOpenInMenu} />
               ))}
               {message.offer ? (
                 <OfferCard
@@ -537,7 +552,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
 }
 
 /** A dish in the conversation: its price (a floor when choices can raise it), and the control that suits it. */
-function DishCard({ dish, index, onCustomize, onOpenInMenu }: { dish: MenuItem; index: number; onCustomize: (item: MenuItem) => void; onOpenInMenu: (item: MenuItem) => void }) {
+function DishCard({ dish, index, onCustomize, onAdded, onOpenInMenu }: { dish: MenuItem; index: number; onCustomize: (item: MenuItem) => void; onAdded: (item: MenuItem) => void; onOpenInMenu: (item: MenuItem) => void }) {
   const { menu, copy, cart } = useOrder();
   const text = copy.kakServi;
   const { priceRupiah, from } = startingPrice(dish);
@@ -557,7 +572,7 @@ function DishCard({ dish, index, onCustomize, onOpenInMenu }: { dish: MenuItem; 
           {text.openInMenu}
         </button>
       ) : (
-        <DishAddControl menu={menu} menuItem={dish} onCustomize={onCustomize} />
+        <DishAddControl menu={menu} menuItem={dish} onCustomize={onCustomize} onAdded={onAdded} />
       )}
     </article>
   );
@@ -602,10 +617,10 @@ function OfferCard({ offer, leaving, onCustomize, onTake, onPeople, onMenu, onDe
       <article className={className} inert={leaving || undefined}>
         <span>
           <strong>{offer.dish.name}</strong>
-          <small>{action.kind === "upsize" ? text.offerUpsizeFor(formatIdr(offer.priceRupiah)) : text.offerPortionFor(formatIdr(offer.priceRupiah))}</small>
+          <small>{action.kind === "upsize" ? text.offerUpsizeFor(formatIdr(offer.priceRupiah)) : action.kind === "bundle" ? text.offerBundleFor(formatIdr(offer.priceRupiah)) : text.offerPortionFor(formatIdr(offer.priceRupiah))}</small>
         </span>
         <div className="kak-servi__offer-actions">
-          <button type="button" onClick={onTake}>{action.kind === "upsize" ? text.offerUpsize(action.optionName) : text.offerPortion(action.addQuantity)}</button>
+          <button type="button" onClick={onTake}>{action.kind === "upsize" ? text.offerUpsize(action.optionName) : action.kind === "bundle" ? text.offerBundle : text.offerPortion(action.addQuantity)}</button>
           <button type="button" onClick={onDecline}>{text.offerNo}</button>
         </div>
         <button type="button" className="kak-servi__not-fit" onClick={onNotFit}>{text.offerNotFit}</button>

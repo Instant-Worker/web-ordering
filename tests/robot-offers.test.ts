@@ -3,7 +3,7 @@ import { getCartLineUnitPrice } from "@/lib/ordering/cart";
 import { offerLines, shownKey } from "@/lib/ordering/kak-servi-offer";
 import type { CartLine, SelectedModifierOption } from "@/types/ordering";
 import type { Catalog, CatalogDish } from "@/server/counter/catalog";
-import { cartSubtotal, chooseOffer, lineUnitPrice, complementCandidates, contextCandidates, enabledWays, offerText, OFFERS_PER_CONVERSATION, portionCandidates, questionCandidates, thresholdCandidates, togetherCandidates, upsizeCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
+import { bundleCandidates, cartSubtotal, chooseOffer, lineUnitPrice, complementCandidates, contextCandidates, enabledWays, offerText, OFFERS_PER_CONVERSATION, portionCandidates, questionCandidates, thresholdCandidates, togetherCandidates, upsizeCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
 
 const dish = (id: string, over: Partial<CatalogDish> = {}): CatalogDish =>
   ({ id, name: `Menu ${id}`, kind: "item", basePrice: 10_000, isActive: true, notSoldHere: false, trackStock: false, autoSoldOut: false, qtyOnHand: null, openPrice: null, channelPrices: new Map(), categoryIds: [], ...over }) as CatalogDish;
@@ -98,16 +98,16 @@ describe("enabledWays", () => {
   it("runs nothing at off, two ways at soft, three at active, less the switched-off and the not-fit ways", () => {
     expect([...enabledWays("off", [], [])]).toEqual([]);
     expect([...enabledWays("soft", [], [])]).toEqual(["complement", "together"]);
-    expect([...enabledWays("active", [], [])]).toEqual(["complement", "together", "context", "upsize", "threshold", "headcount"]);
-    expect([...enabledWays("active", ["together", "upsize", "threshold", "headcount"], ["context"])]).toEqual(["complement"]);
+    expect([...enabledWays("active", [], [])]).toEqual(["complement", "together", "context", "bundle", "upsize", "threshold", "headcount"]);
+    expect([...enabledWays("active", ["together", "bundle", "upsize", "threshold", "headcount"], ["context"])]).toEqual(["complement"]);
   });
-  it("runs upsize, threshold and headcount only at the active level, and never a way that is not built yet", () => {
-    for (const way of ["upsize", "threshold", "headcount"] as const) {
+  it("runs bundle, upsize, threshold and headcount only at the active level, and never a way that is not built yet", () => {
+    for (const way of ["bundle", "upsize", "threshold", "headcount"] as const) {
       expect(enabledWays("soft", [], []).has(way)).toBe(false);
       expect(enabledWays("active", [], []).has(way)).toBe(true);
       expect(enabledWays("active", [way], []).has(way)).toBe(false);
     }
-    for (const way of ["bundle", "favourite"] as const) expect(enabledWays("active", [], []).has(way)).toBe(false);
+    for (const way of ["favourite"] as const) expect(enabledWays("active", [], []).has(way)).toBe(false);
   });
 });
 
@@ -376,5 +376,63 @@ describe("a change to a line is remembered per way and dish (regression)", () =>
   it("keeps the key of a plain dish and of a card with no dish as before", () => {
     expect(shownKey("complement", "a")).toBe("a");
     expect(shownKey("threshold", null)).toBe("threshold");
+  });
+});
+
+/* ROB-05b: the merchant's package. */
+describe("bundleCandidates (ROB-05b)", () => {
+  const menu = (over: { bundlePrice?: number; bundleGroups?: boolean; web?: { price: number | null; isAvailable: boolean } } = {}) => {
+    const bundle = dish("pkg", { name: "Paket Kopi Roti", basePrice: over.bundlePrice ?? 40_000, ...(over.web ? { channelPrices: new Map([["web", over.web]]) } : {}) });
+    const dishes = new Map([bundle, dish("kopi", { name: "Kopi", basePrice: 25_000 }), dish("roti", { name: "Roti", basePrice: 20_000 }), dish("teh", { name: "Teh", basePrice: 10_000, kind: "modifier" })].map((d) => [d.id, d] as const));
+    return { dishes, groupsByDish: new Map(over.bundleGroups ? [["pkg", [{ id: "g" }]]] : []) } as unknown as Pick<Catalog, "dishes" | "groupsByDish">;
+  };
+  const bundles = [{ bundleDishId: "pkg", componentDishIds: ["kopi", "roti"] }];
+  const plain = (dishId: string, quantity = 1) => ({ dishId, options: [], quantity });
+
+  it("offers the package when the cart holds every part as a plain line, with the saving read from the catalog", () => {
+    expect(bundleCandidates(bundles, menu(), [plain("kopi"), plain("roti", 2)], "web")).toEqual([
+      { dishId: "pkg", way: "bundle", rank: 4_000, price: 5_000, detail: { kind: "bundle", componentDishIds: ["kopi", "roti"], componentNames: ["Kopi", "Roti"] } },
+    ]);
+  });
+
+  it("offers nothing when a part is missing or has a choice picked, when the package saves nothing, or when the package has choices of its own", () => {
+    expect(bundleCandidates(bundles, menu(), [plain("kopi")], "web")).toEqual([]);
+    expect(bundleCandidates(bundles, menu(), [plain("kopi"), { dishId: "roti", options: [pick("o1")], quantity: 1 }], "web")).toEqual([]);
+    expect(bundleCandidates(bundles, menu({ bundlePrice: 45_000 }), [plain("kopi"), plain("roti")], "web")).toEqual([]);
+    expect(bundleCandidates(bundles, menu({ bundlePrice: 50_000 }), [plain("kopi"), plain("roti")], "web")).toEqual([]);
+    expect(bundleCandidates(bundles, menu({ bundleGroups: true }), [plain("kopi"), plain("roti")], "web")).toEqual([]);
+  });
+
+  it("prices on the guest's channel, and drops a package whose parts the menu does not know or are not items", () => {
+    expect(bundleCandidates(bundles, menu({ web: { price: 42_000, isAvailable: true } }), [plain("kopi"), plain("roti")], "web")[0]?.price).toBe(3_000);
+    expect(bundleCandidates([{ bundleDishId: "pkg", componentDishIds: ["kopi", "gone"] }], menu(), [plain("kopi")], "web")).toEqual([]);
+    expect(bundleCandidates([{ bundleDishId: "pkg", componentDishIds: ["kopi", "teh"] }], menu(), [plain("kopi"), plain("teh")], "web")).toEqual([]);
+  });
+
+  it("puts the package with the biggest saving first", () => {
+    const m = menu();
+    m.dishes.set("pkg2", dish("pkg2", { basePrice: 20_000 }));
+    const out = bundleCandidates([{ bundleDishId: "pkg", componentDishIds: ["kopi", "roti"] }, { bundleDishId: "pkg2", componentDishIds: ["kopi", "roti"] }], m, [plain("kopi"), plain("roti")], "web");
+    expect(out.map((c) => [c.dishId, c.price, c.rank])).toEqual([["pkg2", 25_000, 4_000], ["pkg", 5_000, 4_001]]);
+  });
+
+  it("is chosen like a dish: not when the package is already in the cart or shown, in an excluded category, or when the way is off", () => {
+    const m = menu();
+    const candidates = bundleCandidates(bundles, m, [plain("kopi"), plain("roti")], "web");
+    const base = { catalog: m as unknown as Catalog, enabledWays: new Set<OfferWay>(["bundle"]), cartDishIds: new Set(["kopi", "roti"]) };
+    expect(chooseOffer(candidates, ctx(base))).toMatchObject({ dishId: "pkg", way: "bundle", price: 5_000, detail: { kind: "bundle" } });
+    expect(chooseOffer(candidates, ctx({ ...base, cartDishIds: new Set(["kopi", "roti", "pkg"]) }))).toBeNull();
+    expect(chooseOffer(candidates, ctx({ ...base, shown: ["pkg"] }))).toBeNull();
+    expect(chooseOffer(candidates, ctx({ ...base, enabledWays: new Set<OfferWay>(["complement"]) }))).toBeNull();
+    m.dishes.get("pkg")!.categoryIds = ["snack"];
+    expect(chooseOffer(candidates, ctx({ ...base, excludedCategoryIds: new Set(["snack"]) }))).toBeNull();
+  });
+
+  it("says the saving and the parts in each tone, with only the names and the figure from the database", () => {
+    const offer = { name: "Paket Kopi Roti", price: 5_000, detail: { kind: "bundle" as const, componentDishIds: ["a", "b", "c"], componentNames: ["Kopi", "Roti", "Teh"] } };
+    expect(offerText("santai", offer)).toBe("Ganti Kopi, Roti dan Teh jadi Paket Kopi Roti, Kak? Hemat Rp5.000. Kalau tidak, lanjut saja.");
+    expect(offerText("formal", offer)).toContain("mengganti Kopi, Roti dan Teh dengan Paket Kopi Roti");
+    expect(offerText("english", offer)).toBe("Swap Kopi, Roti and Teh for Paket Kopi Roti? You save Rp5.000. If not, just carry on.");
+    for (const tone of ["santai", "formal", "english"] as const) expect(offerText(tone, offer)).not.toMatch(/\btoko\b/i);
   });
 });

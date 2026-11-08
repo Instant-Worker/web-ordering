@@ -4,6 +4,7 @@ import { getDb } from "@/server/db/client";
 import { splitKeyOf, type SplitKey } from "@/server/robot/arms";
 import { BUILT_WAYS, getExcludedCategoryIds, getRobotSettings, type OfferLevel } from "@/server/robot/settings";
 import { requireWaOrderAccess } from "../access";
+import { BundlesSection } from "./BundlesSection";
 import { saveOfferRulesAction } from "../robot-actions";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export const metadata = { title: "Kak Servi · Aturan tawaran · Servana Studio"
 const LEVELS: { value: OfferLevel; label: string; hint: string }[] = [
   { value: "off", label: "Mati", hint: "Kak Servi tidak menawarkan apa pun." },
   { value: "soft", label: "Halus", hint: "Menawarkan pelengkap dari aturan pasangan menu dan menu yang sering dipesan bareng." },
-  { value: "active", label: "Aktif", hint: "Menambah menu yang sering dipesan pada jam dan jenis pesanan itu, ajakan naik ukuran, dorongan ke ambang, dan pertanyaan jumlah orang. Tetap paling banyak satu tawaran per giliran dan dua per percakapan." },
+  { value: "active", label: "Aktif", hint: "Menambah menu yang sering dipesan pada jam dan jenis pesanan itu, paket hemat, ajakan naik ukuran, dorongan ke ambang, dan pertanyaan jumlah orang. Tetap paling banyak satu tawaran per giliran dan dua per percakapan." },
 ];
 
 /** The ways with their own switch. A way runs only when the level above allows it and its box is ticked. */
@@ -20,6 +21,7 @@ const WAYS: { value: (typeof BUILT_WAYS)[number]; label: string; hint: string }[
   { value: "complement", label: "Pelengkap setelah menu utama", hint: "Dari aturan pasangan menu di Saran tambahan." },
   { value: "together", label: "Sering dipesan bareng", hint: "Dari pesanan lunas di semua cabang dalam 180 hari terakhir." },
   { value: "context", label: "Konteks jam dan jenis pesanan", hint: "Menu yang sering dipesan di cabang ini pada jam dan jenis pesanan yang sama (90 hari terakhir)." },
+  { value: "bundle", label: "Paket hemat", hint: "Untuk paket yang Anda buat di bagian Paket hemat di bawah: menawarkan paket bila keranjang sudah berisi semua itemnya dan harga paket lebih murah. Hanya di tingkat Aktif." },
   { value: "upsize", label: "Naik ukuran atau tingkat", hint: "Untuk menu di keranjang yang punya grup pilihan wajib bernama ukuran, size, porsi, tingkat, atau level: menawarkan satu tingkat di atasnya dengan selisih harga dari menu. Hanya di tingkat Aktif." },
   { value: "threshold", label: "Dorongan ke ambang", hint: "Hanya muncul bila ambang dan hadiah di bawah sudah diisi. Hanya di tingkat Aktif." },
   { value: "headcount", label: "Tanya jumlah orang", hint: "Satu pertanyaan «Untuk berapa orang?» sekali per percakapan. Jawabannya hanya mengusulkan tambahan porsi; keranjang tidak berubah tanpa persetujuan tamu. Hanya di tingkat Aktif." },
@@ -120,6 +122,7 @@ export default async function KakServiOffersPage({ params }: { params: Promise<{
           )}
         </ActionForm>
       </section>
+      <BundlesSection slug={slug} merchantId={access.merchantId} canEdit={wholeMerchant} />
     </>
   );
 }
