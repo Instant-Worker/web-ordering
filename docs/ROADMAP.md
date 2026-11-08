@@ -202,6 +202,7 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 - **Kak Servi paket hemat (ROB-05b):** issue #1086, migrasi 0156, 8 Nov 2026. Merchant menyusun paket (satu item menu dan 2 sampai 4 item yang diganti) di tab Aturan tawaran; Kak Servi menawarkannya bila keranjang sudah berisi semua item itu dan harga paket lebih murah, hanya tingkat Aktif dan lengan penuh. Rencana: `docs/plans/2026-11-08-1086-kak-servi-paket-hemat.md`.
 - **Kak Servi web, jumlah dan pilihan terbawa (ROB-03c):** issue #1106, 8 Nov 2026, tanpa migrasi. "nasi goreng 3 pedas" membuka lembar opsi dengan jumlah 3 dan Pedas terpilih; kartu: `docs/prd/servana-robot.md`.
 - **Sinonim menu Kak Servi (ROB-11):** issue #1108, 8 Nov 2026, migrasi 0159 `dish_synonyms` (menunggu persetujuan owner). Server mengganti sinonim dengan nama menu sebelum pembaca; isian Studio, chip cepat terlaris dan desain Figcraft menunggu; kartu: `docs/prd/servana-robot.md`.
+- **Kak Servi, catatan minor Hermes (ROB-03c):** bagian dari #972, 8 Nov 2026, tanpa migrasi. «jual bom gak di sini?» kena restricted_topic, pengembalian fokus chat satu helper, jumlah awal dari chat dijepit ke sisa ruang keranjang; kartu: `docs/prd/servana-robot.md`.
 - **Kak Servi di WhatsApp (ROB-05g):** issue #1091, migrasi 0157, 8 Nov 2026. Nama Karakter di sapaan dan satu tawaran di bawah ringkasan pesanan (dibalas YA atau TIDAK; BENAR, GANTI, TAMBAH, STAF tidak berubah), mesin dan aturan yang sama dengan web, nomor WhatsApp ikut pembagian acak. Mati sampai merchant mencentang «Di WhatsApp» di tab Aturan tawaran. Rencana: `docs/plans/2026-11-08-1091-kak-servi-tawaran-whatsapp.md`.
 - **Balasan Kak Servi bertahap (ROB-03c):** issue #1102, 8 Nov 2026, tanpa migrasi. Chat web menampilkan balasan sekitar 30 karakter per detik per kata (token `replyReveal`, papan «ROB gerak chat»), kartu setelah teks selesai, scroll halus yang tidak menarik tamu yang menggulir ke atas; reduced motion tampil langsung. Server dan WhatsApp tidak berubah.
 - **Kak Servi favorit dan menu baru (ROB-05f):** issue #1096, migrasi 0158, 8 Nov 2026. Dua cara tawaran yang membaca riwayat pesanan tamu, hanya untuk tamu yang nomornya sudah dibuktikan dengan kode (sesi anggota terverifikasi di web, nomor terverifikasi di WhatsApp), tingkat Aktif dan lengan penuh, saklar sendiri yang mati sampai dicentang. Rencana: `docs/plans/2026-11-08-1096-kak-servi-favorit-menu-baru.md`.
@@ -251,6 +252,8 @@ Setiap item mulai dengan `/team-plan` dan issue sendiri.
 ## 8. Fase 3: jaringan besar (belum mulai)
 
 **Tujuan:** membuka pasar 100+ outlet. **Gerbang G2:** Fase 2 terbukti dipakai, misalnya order WA masuk Counter tanpa diketik ulang dan settlement tercocokkan.
+
+**Keputusan owner 8 Nov 2026 (#1120):** jangan menunggu Nostro; semua jalur jalan paralel, termasuk KDS. G2 tidak lagi menahan kode Fase 3; ia tinggal ukuran keberhasilan. KDS dikerjakan di #1119 (desain sudah ada di Figcraft). Prediksi penjualan tetap bergantung pada data pesanan sungguhan, jadi baru bisa dibuktikan setelah data masuk.
 
 | ID PRD | Fitur                                                       | Prioritas PRD   | Ketergantungan                                            |
 | ------ | ----------------------------------------------------------- | --------------- | --------------------------------------------------------- |
