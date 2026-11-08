@@ -777,7 +777,7 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
   });
 
   it("does not guess among several lines of one dish: it says so and removes none", async () => {
-    answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu" }] }));
+    answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu", qty: 1, options: [] }] }));
     await open();
     await type("kopi susu");
     const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
@@ -793,8 +793,35 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
     expect(lastKak()).toContain("Kopi Susu ada lebih dari satu di keranjang");
   });
 
+  it("opens the choice sheet with the quantity and the option the guest wrote, and adds exactly that (#1106)", async () => {
+    answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu", qty: 3, options: [{ optionId: "big", qty: 1 }] }] }));
+    await open();
+    await type("kopi susu besar 3");
+    expect(cart()).toContain("Keranjang masih kosong");
+    const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+    await click(host.querySelector(".kak-servi__dish button"));
+    expect(host.querySelector(".item-sheet .quantity-control span")?.textContent).toBe("3");
+    // "Besar" is picked, not the store's default "Reguler".
+    expect((host.querySelector(".item-sheet[role=dialog] input[type=radio]:checked") as HTMLInputElement).closest("label")?.textContent).toContain("Besar");
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(cart()).toContain("3 item");
+    expect(lastKak()).toContain("Besar");
+  });
+
+  it("opens one card per set of choices the guest wrote, each with its own quantity; an option the page no longer has is left for the guest", async () => {
+    answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu", qty: 2, options: [{ optionId: "big", qty: 1 }] }, { type: "choose", dishId: "sized", name: "Kopi Susu", qty: 1, options: [{ optionId: "gone-option", qty: 1 }] }] }));
+    await open();
+    await type("2 kopi susu besar, 1 kopi susu");
+    const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+    const cards = [...host.querySelectorAll(".kak-servi__dish")];
+    expect(cards).toHaveLength(2);
+    await click(cards[1]!.querySelector("button"));
+    expect(host.querySelector(".item-sheet .quantity-control span")?.textContent).toBe("1");
+    expect((host.querySelector(".item-sheet[role=dialog] input[type=radio]:checked") as HTMLInputElement).closest("label")?.textContent).toContain("Reguler");
+  });
+
   it("opens a card for a dish with choices and adds nothing; the partial order then asks about the rest", async () => {
-    answer(reply({ actions: [{ type: "choose", dishId: "picky", name: "Mie Pedas" }, { type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 8000 }], unmatched: ["donat"] }));
+    answer(reply({ actions: [{ type: "choose", dishId: "picky", name: "Mie Pedas", qty: 1, options: [] }, { type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 8000 }], unmatched: ["donat"] }));
     await open();
     await type("mie pedas, es teh, donat");
     expect(cart()).toContain("1 item");

@@ -96,13 +96,37 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi web chat against PostgreSQL", () =>
       kind: "reply",
       reply: "order",
       actions: [
-        { type: "choose", dishId: dish(a, "Kopi Susu"), name: "Kopi Susu" },
+        { type: "choose", dishId: dish(a, "Kopi Susu"), name: "Kopi Susu", qty: 2, options: [] },
         { type: "add", dishId: dish(a, "Croissant"), name: "Croissant", qty: 3, unitPriceRupiah: 31000 },
       ],
       unmatched: ["boba"],
       unavailable: [],
       overLimit: [],
     });
+  });
+
+  it("carries the quantity and the options the guest wrote to the choice sheet (#1106)", async () => {
+    const kopi = dish(a, "Kopi Susu");
+    const large = a.sizeOptions.large;
+    const withLarge = (qty: number, optionQty = 1) => ({ dishId: kopi, qty, note: null, options: [{ optionId: large, qty: optionQty, options: [] }] });
+    const read = (...lines: ReturnType<typeof withLarge>[]) => reads({ kind: "order", mode: "add", lines });
+    expect(await ask(read(withLarge(3)))).toMatchObject({ actions: [{ type: "choose", dishId: kopi, name: "Kopi Susu", qty: 3, options: [{ optionId: large, qty: 1 }] }] });
+    // The same dish and the same choices named twice is one sheet with the sum; different choices stay two sheets.
+    expect(await ask(read(withLarge(2), withLarge(1)))).toMatchObject({ actions: [{ type: "choose", qty: 3, options: [{ optionId: large }] }] });
+    const split = await ask(read(withLarge(2), { dishId: kopi, qty: 1, note: null, options: [] }));
+    expect(split).toMatchObject({ actions: [{ type: "choose", qty: 2, options: [{ optionId: large }] }, { type: "choose", qty: 1, options: [] }] });
+    // An exact quantity stays exact; above the per-dish limit it is told, not trimmed or opened.
+    expect(await ask(read(withLarge(50)))).toMatchObject({ actions: [{ type: "choose", qty: 50 }] });
+    expect(await ask(read(withLarge(51)))).toMatchObject({ actions: [], overLimit: [{ name: "Kopi Susu", max: 50 }] });
+  });
+
+  it("through the real order reader: \"3 kopi susu large\" reaches the choice sheet as 3 with the large size, and a size the guest did not write is not picked", async () => {
+    const kopi = dish(a, "Kopi Susu");
+    const answerWith = (input: unknown) => createModelInterpreter(async () => ({ content: [{ type: "tool_use", id: "t", name: "read_order", input }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } }) as never, "m");
+    const said = await ask(answerWith({ language: "id", intent: "order", items: [{ dishId: kopi, qty: 3, quote: "kopi susu", options: [{ optionId: a.sizeOptions.large, quote: "large" }] }] }), { text: "3 kopi susu large" });
+    expect(said).toMatchObject({ actions: [{ type: "choose", dishId: kopi, qty: 3, options: [{ optionId: a.sizeOptions.large, qty: 1 }] }], unmatched: [] });
+    const unsaid = await ask(answerWith({ language: "id", intent: "order", items: [{ dishId: kopi, qty: 3, quote: "kopi susu", options: [{ optionId: a.sizeOptions.large, quote: "kopi susu" }] }] }), { text: "3 kopi susu" });
+    expect(unsaid).toMatchObject({ actions: [{ type: "choose", qty: 3, options: [] }] });
   });
 
   it("uses the price of the guest's channel, and sets the quantity when the guest named the whole amount", async () => {
@@ -190,7 +214,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi web chat against PostgreSQL", () =>
     expect(result).toMatchObject({
       reply: "order",
       actions: [
-        { type: "choose", name: "Kopi Susu" },
+        { type: "choose", name: "Kopi Susu", qty: 1, options: [] },
         { type: "add", name: "Croissant", qty: 2 },
       ],
       unmatched: ["donat"],
