@@ -67,7 +67,7 @@ export function KakServiButton({ onOpenInMenu, split = false }: { onOpenInMenu?:
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
 function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
-  const { tenant, menu, cart, copy, locale, addCartLine, updateLineQuantity, updateLineChoices } = useOrder();
+  const { tenant, menu, cart, copy, locale, addCartLine, updateLineQuantity, updateLineChoices, removeLine } = useOrder();
   const text = copy.kakServi;
   // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026), and only where the branch's call-waiter switch is on.
   const canCallStaff = useCanCallStaff();
@@ -109,10 +109,10 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   const inputRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef(close);
   // The cart as it is when the answer arrives, not as it was when the guest sent the message.
-  const cartRef = useRef({ lines: cart.lines, addCartLine, updateLineQuantity });
+  const cartRef = useRef({ lines: cart.lines, addCartLine, updateLineQuantity, removeLine });
   useEffect(() => {
     closeRef.current = close;
-    cartRef.current = { lines: cart.lines, addCartLine, updateLineQuantity };
+    cartRef.current = { lines: cart.lines, addCartLine, updateLineQuantity, removeLine };
     offersRef.current = offers;
   });
 
@@ -339,11 +339,24 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   // The model's answer applied to the one cart. The server named each dish and price from the database menu; a dish the
   // page's menu no longer shows at that price is not added (the page is older than the menu), and a dish with choices
   // becomes a card that opens the customization sheet, so nothing is picked for the guest.
-  function apply(answer: Extract<KakServiAnswer, { kind: "reply" }>): { done: string[]; pick: MenuItem[]; stale: boolean } {
+  function apply(answer: Extract<KakServiAnswer, { kind: "reply" }>): { done: string[]; pick: MenuItem[]; stale: boolean; notInCart: string[]; several: string[] } {
     const done: string[] = [];
     const pick: MenuItem[] = [];
+    const notInCart: string[] = [];
+    const several: string[] = [];
     let stale = false;
     for (const action of answer.actions) {
+      if (action.type === "remove") {
+        // The server named the dish; the cart is here. One line goes; none, or several lines with different choices, is said and left alone.
+        const lines = cartRef.current.lines.filter((line) => line.menuItemId === action.dishId);
+        if (lines.length === 0) notInCart.push(action.name);
+        else if (lines.length > 1) several.push(action.name);
+        else {
+          cartRef.current.removeLine(lines[0]!.id);
+          done.push(text.removedSummary(action.name));
+        }
+        continue;
+      }
       const item = menu.menuItems.find((candidate) => candidate.id === action.dishId);
       if (!item?.available) { stale = true; continue; }
       if (action.type === "choose" || item.modifierGroups.length > 0) { pick.push(item); continue; }
@@ -354,7 +367,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
       else now.addCartLine({ tenantId: tenant.id, menuSnapshotId: menu.id, menuItemId: item.id, menuItemName: item.name, basePriceRupiah: item.priceRupiah, quantity: action.qty, selectedModifierOptions: [], note: "" });
       done.push(action.type === "set" ? text.setSummary(item.name, action.qty) : text.addedSummary(`${action.qty}× ${item.name} · ${formatIdr(action.unitPriceRupiah * action.qty)}`));
     }
-    return { done, pick, stale };
+    return { done, pick, stale, notInCart, several };
   }
 
   function answerText(answer: Extract<KakServiAnswer, { kind: "reply" }>, applied: ReturnType<typeof apply>): string {
@@ -381,6 +394,8 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
     const parts = [
       ...applied.done,
       applied.pick.length ? text.replyChoose(applied.pick.map((item) => item.name).join(", ")) : "",
+      applied.notInCart.length ? text.replyNotInCart(applied.notInCart.join(", ")) : "",
+      applied.several.length ? text.replySeveralInCart(applied.several.join(", ")) : "",
       answer.unavailable.length ? text.replyUnavailable(answer.unavailable.join(", ")) : "",
       ...answer.overLimit.map((over) => text.replyOverLimit(over.name, over.max)),
       applied.stale ? text.replyStale : "",

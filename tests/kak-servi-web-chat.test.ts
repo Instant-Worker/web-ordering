@@ -130,6 +130,32 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi web chat against PostgreSQL", () =>
     expect(await ask(reads({ kind: "unclear", unmatched: ["boba"] }))).toMatchObject({ reply: "unclear", unmatched: ["boba"] });
   });
 
+  it("turns a removal into remove actions by the menu's name, also for a dish that sold out since it was added, and never for a dish off the menu", async () => {
+    await db.insertInto("store_dish_prices").values({ dish_id: dish(a, "Kentang Goreng"), store_id: a.storeIds[1]!, channel: "takeaway", price: null, is_available: false }).execute();
+    const result = await ask(reads({ kind: "remove", dishIds: [dish(a, "Kentang Goreng"), dish(a, "Croissant"), dish(b, "Croissant")], unmatched: ["boba"] }), { storeId: a.storeIds[1]! });
+    expect(result).toEqual({
+      kind: "reply",
+      reply: "order",
+      actions: [
+        { type: "remove", dishId: dish(a, "Kentang Goreng"), name: "Kentang Goreng" },
+        { type: "remove", dishId: dish(a, "Croissant"), name: "Croissant" },
+      ],
+      unmatched: ["boba"],
+      unavailable: [],
+      overLimit: [],
+    });
+    expect(await ask(reads({ kind: "remove", dishIds: [dish(b, "Croissant")] }))).toMatchObject({ reply: "ask", actions: [] });
+  });
+
+  it("through the real order reader: \"hapus\" removes the clear dish, asks about the vague one, and a number makes it a question", async () => {
+    const croissant = dish(a, "Croissant");
+    const answerWith = (input: unknown) => createModelInterpreter(async () => ({ content: [{ type: "tool_use", id: "t", name: "read_order", input }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } }) as never, "m");
+    const clear = await ask(answerWith({ language: "id", intent: "remove_from_order", items: [{ dishId: croissant, quote: "croissant" }] }), { text: "hapus croissant", sessionId: crypto.randomUUID() });
+    expect(clear).toEqual({ kind: "reply", reply: "order", actions: [{ type: "remove", dishId: croissant, name: "Croissant" }], unmatched: [], unavailable: [], overLimit: [] });
+    const partial = await ask(answerWith({ language: "id", intent: "remove_from_order", items: [{ dishId: croissant, qty: 1, quote: "croissant" }] }), { text: "kurangi 1 croissant", sessionId: crypto.randomUUID() });
+    expect(partial).toMatchObject({ reply: "unclear", actions: [] });
+  });
+
   it("through the real order reader: a partial order adds the clear dish and asks about the rest, never guessing a size", async () => {
     const croissant = dish(a, "Croissant");
     const kopi = dish(a, "Kopi Susu");

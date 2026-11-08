@@ -59,6 +59,12 @@ describe("POST kak-servi route (ROB-02b, ADR-107)", () => {
     expect(cookie).toContain("Path=/order/nostro-cafe");
   });
 
+  it("passes a remove action through as the typed answer", async () => {
+    state.outcome = { kind: "reply", reply: "order", actions: [{ type: "remove", dishId: "d1", name: "Es Teh Manis" }], unmatched: [], unavailable: [], overLimit: [] };
+    const response = await call({ text: "hapus es teh" });
+    expect((await response.json()).actions).toEqual([{ type: "remove", dishId: "d1", name: "Es Teh Manis" }]);
+  });
+
   it("keeps the session of a valid cookie and replaces one that is not a UUID", async () => {
     state.cookie = "0a1b2c3d-0000-4000-8000-00000000aaaa";
     const kept = await call({ text: "halo" });

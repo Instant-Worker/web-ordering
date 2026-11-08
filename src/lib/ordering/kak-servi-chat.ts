@@ -10,7 +10,9 @@ export type KakServiAction =
   /** Make the dish's plain cart line this many (the guest named the whole quantity). */
   | { type: "set"; dishId: string; name: string; qty: number; unitPriceRupiah: number }
   /** The dish has choices (or the guest named one): the customization sheet opens; nothing is guessed. */
-  | { type: "choose"; dishId: string; name: string };
+  | { type: "choose"; dishId: string; name: string }
+  /** Take the dish's whole line out of the cart (the guest said "hapus"). The browser checks its own cart: nothing in it, or several lines of the dish, is asked about and not guessed. */
+  | { type: "remove"; dishId: string; name: string };
 
 export type KakServiReply =
   | "order"

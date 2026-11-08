@@ -666,6 +666,10 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       await answerIntent(reading.intent, reading.detail);
       return `intent_${reading.intent}`;
     }
+    if (reading.kind === "remove") {
+      note.reading = { remove: reading.dishIds.length, ...(reading.unmatched?.length ? { unmatched: reading.unmatched.length } : {}) };
+      return removeItems(reading);
+    }
     note.reading = reading.kind === "order" ? { lines: reading.lines.length, mode: reading.mode, ...(reading.unmatched?.length ? { unmatched: reading.unmatched.length } : {}) } : { unclear: true };
     if (reading.kind === "unclear") {
       const streak = conv.unclearStreak + 1;
@@ -745,6 +749,43 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       say("tidakdikenal", { names: reading.unmatched, partial: true });
       await patchConv(db, conv.id, { awaiting: "add" }, now);
     }
+    return result;
+  }
+
+  /**
+   * "hapus es teh": the dish's whole line leaves the draft and the summary is said again, with its BENAR/GANTI/TAMBAH/STAF words.
+   * Nothing is guessed: a dish that is not in the draft, or has several lines in it (different choices), is named and left as it is;
+   * what the reader could not place is asked about. A draft emptied is dropped.
+   */
+  async function removeItems(reading: Extract<Interpretation, { kind: "remove" }>): Promise<string> {
+    const catalog = await catalogOnce();
+    const nameOf = (dishId: string) => catalog.dishes.get(dishId)?.name ?? dishId;
+    const editable = draft && (draft.status === "collecting" || draft.status === "awaiting_confirm") && draft.lines.length > 0 ? draft : null;
+    const missing: string[] = [];
+    const several: string[] = [];
+    const taken = new Set<string>();
+    for (const dishId of reading.dishIds) {
+      const count = editable ? editable.lines.filter((line) => line.dishId === dishId).length : 0;
+      if (count === 0) missing.push(nameOf(dishId));
+      else if (count > 1) several.push(nameOf(dishId));
+      else taken.add(dishId);
+    }
+    let result = "remove_nothing";
+    if (editable && taken.size > 0) {
+      const rest = editable.lines.filter((line) => !taken.has(line.dishId));
+      if (rest.length === 0) {
+        await discardWaDraft(db, editable, now);
+        await patchConv(db, conv.id, { awaiting: null, pending_text: null, unclear_streak: 0 }, now);
+        say("hapuskosong");
+        result = "remove_emptied";
+      } else {
+        result = await summarise(await applyWaLines(db, editable, rest, now));
+        if (result !== "summary") return result;
+      }
+    }
+    if (missing.length) say("hapustidakada", { names: missing });
+    if (several.length) say("hapusbanyak", { names: several });
+    if (reading.unmatched?.length) say("hapustidakjelas", { names: reading.unmatched });
     return result;
   }
 
