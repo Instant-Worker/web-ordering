@@ -491,19 +491,23 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | QA manual | Belum | - |
 | Desain (Figcraft) | Sebagian | «Alur inti» / 3.4 Mode tabel (jaringan besar) |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Sebagian | ROADMAP bagian 7 |
+| Dokumen | Sebagian | ROADMAP bagian 7; rencana lapisan data `docs/plans/2026-11-08-1098-edit-menu-massal.md` (issue #1098) |
 
 **Keputusan dan aturan produk**
 
 - Perubahan AI jadi draf yang diperiksa owner.
+- Temuan audit kode 8 Nov 2026: mode tabel Fase 0 hanya desain (ORD0-04); `menu/page.tsx` berupa daftar kartu, dan impor CSV (`csv-draft.ts`, `import.ts`) hanya membuat item baru, tidak mengubah yang ada. Mode tabel dan sunting massal dibangun dari nol.
+- Rencana lapisan data (belum kode): draf perubahan dengan pratinjau diff dan hash, terapkan dan undo idempoten, tempel TSV/CSV dengan galat per baris, kolom nama, harga dasar, harga per cabang dan kanal (integer rupiah), ketersediaan, aktif, kategori dan urutan. Draf AI tidak pernah diterapkan oleh AI dan tidak memuat harga. Migrasi `0159` (tabel baru). UI menunggu papan Figcraft.
 
 **Risiko**
 
 - Fokus bisa tertarik ke enterprise; 484 dari 1000 persona simulasi punya 1 sampai 5 outlet.
+- Mengubah ketersediaan banyak item sekaligus bisa mengantre banyak pemberitahuan cetak di Counter (`queueAvailabilityNotices`).
 
 **Pertanyaan terbuka**
 
 - Urutan terhadap ulasan dan PB1 setelah wawancara G1.
+- Enam pertanyaan untuk owner dan PM ada di rencana (kolom tingkat merchant bagi staf terbatas cabang, pemberitahuan cetak, undo sebagian, baris galat, harga di draf AI, harga pilihan kustomisasi).
 
 **Langkah berikutnya**
 
