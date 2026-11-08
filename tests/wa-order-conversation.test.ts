@@ -177,7 +177,7 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
     await runWaOrderQueue(db, queue, new Date(at.getTime() + 6_000));
     return capture.sent.slice(before).filter((m) => m.to === number).map((m) => m.body);
   };
-  const jobs = (number: string) => db.selectFrom("wa_order_messages as m").innerJoin("wa_order_conversations as c", "c.id", "m.conversation_id").select(["m.direction", "m.status", "m.template_key", "m.attempts"]).where("c.peer", "=", number).orderBy("m.created_at").orderBy("m.direction").execute();
+  const jobs = (number: string) => db.selectFrom("wa_order_messages as m").innerJoin("wa_order_conversations as c", "c.id", "m.conversation_id").select(["m.direction", "m.status", "m.template_key", "m.attempts"]).where("c.peer", "=", number).orderBy("m.created_at").orderBy("m.direction").orderBy("m.seq").execute();
   const waOrders = (number: string) => db.selectFrom("orders").selectAll().where("source", "=", "whatsapp").where("customer_phone", "=", number).orderBy("placed_at").execute();
   const live = async (number: string) => (await waOrders(number)).filter((o) => o.status !== "cancelled");
   const conv = (number: string) => db.selectFrom("wa_order_conversations").selectAll().where("peer", "=", number).executeTakeFirstOrThrow();
