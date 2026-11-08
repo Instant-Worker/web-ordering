@@ -232,9 +232,11 @@ export function buildMenuBook(input: MenuBookInput): MenuBook {
   return { pages, fingerprint };
 }
 
+/** Read from the project folder (the standalone build copies them there, see `outputFileTracingIncludes` in next.config.ts). */
+const FONT_DIR = ["src", "server", "order", "wa", "fonts"];
 const FONT_FILES = [
-  { weight: 400 as const, url: new URL("./fonts/figtree-latin-400-normal.woff", import.meta.url) },
-  { weight: 700 as const, url: new URL("./fonts/figtree-latin-700-normal.woff", import.meta.url) },
+  { weight: 400 as const, name: "figtree-latin-400-normal.woff" },
+  { weight: 700 as const, name: "figtree-latin-700-normal.woff" },
 ];
 
 let fonts: Promise<{ name: string; data: Buffer; weight: 400 | 700 }[]> | null = null;
@@ -242,7 +244,8 @@ let fonts: Promise<{ name: string; data: Buffer; weight: 400 | 700 }[]> | null =
 /** Draws one page as a 1080x1920 PNG. The fonts ship with the code; nothing is fetched. */
 export async function renderMenuBookPage(page: MenuBookPage): Promise<Uint8Array> {
   const { readFile } = await import("node:fs/promises");
-  fonts ??= Promise.all(FONT_FILES.map(async (file) => ({ name: "Figtree", data: await readFile(file.url), weight: file.weight })));
+  const { join } = await import("node:path");
+  fonts ??= Promise.all(FONT_FILES.map(async (file) => ({ name: "Figtree", data: await readFile(join(process.cwd(), ...FONT_DIR, file.name)), weight: file.weight })));
   const { ImageResponse } = await import("next/og");
   const response = new ImageResponse(page.tree as unknown as React.ReactElement, { width: u(PAGE_WIDTH), height: u(PAGE_HEIGHT), fonts: await fonts });
   return new Uint8Array(await response.arrayBuffer());

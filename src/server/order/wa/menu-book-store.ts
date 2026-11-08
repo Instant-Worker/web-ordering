@@ -46,7 +46,14 @@ export async function refreshMenuBook(
     .executeTakeFirst();
   if (!store) return { outcome: "skipped" };
   const channels = guestLinkChannels(
-    await db.selectFrom("store_channels").select(["channel", "dine_in_mode"]).where("store_id", "=", storeId).where("is_enabled", "=", true).where("guest_ordering", "=", true).execute(),
+    await db.selectFrom("store_channels as c")
+      .innerJoin("stores as s", "s.id", "c.store_id")
+      .select(["c.channel", "c.dine_in_mode"])
+      .where("s.merchant_id", "=", merchantId)
+      .where("c.store_id", "=", storeId)
+      .where("c.is_enabled", "=", true)
+      .where("c.guest_ordering", "=", true)
+      .execute(),
   );
   if (channels.length === 0) return { outcome: "skipped" };
 
@@ -90,8 +97,10 @@ export async function refreshMenuBook(
       .onConflict((oc) => oc.columns(["merchant_id", "store_id"]).doUpdateSet({ fingerprint: book.fingerprint, pages: JSON.stringify(pages), status: "ok", error: null, rendered_at: now, checked_at: now }))
       .execute();
     // The old pictures go only after the row points at the new ones; a failed delete leaves a stray file, never a broken book.
-    const fresh = new Set(pages.map((page) => page.key));
-    for (const old of (previous?.pages as StoredPage[] | undefined) ?? []) if (!fresh.has(old.key)) await storage.delete(old.key).catch(() => undefined);
+    // Read the row again: a refresh that ran at the same time may have swapped in pages of its own, and those must stay.
+    const current = await db.selectFrom("menu_books").select("pages").where("merchant_id", "=", merchantId).where("store_id", "=", storeId).executeTakeFirst();
+    const keep = new Set([...pages, ...((current?.pages as StoredPage[] | undefined) ?? [])].map((page) => page.key));
+    for (const old of (previous?.pages as StoredPage[] | undefined) ?? []) if (!keep.has(old.key)) await storage.delete(old.key).catch(() => undefined);
     return { outcome: "rendered" };
   } catch (error) {
     return await fail(reason(error));
