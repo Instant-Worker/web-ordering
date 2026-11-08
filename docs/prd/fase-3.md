@@ -19,9 +19,9 @@ Fase 3 membuka pasar 100+ outlet. Gerbang G2: Fase 2 terbukti dipakai, yaitu Nos
 ### FASE3-01: Layar dapur (KDS) dengan timer (P3, PRD P2)
 
 | Dimensi | Status |
-| Kode, unit, E2E, QA, prod | Sebagian: PR pertama (rencana, migrasi 0162 batas menit per cabang, `src/server/kds/board.ts`, tes) menunggu persetujuan owner atas migrasi. UI, E2E, QA, prod belum. Rencana: `docs/plans/2026-11-08-1119-layar-dapur-kds.md` |
 | --- | --- |
 | Status keseluruhan | Dimulai (issue #1119, 8 Nov 2026) |
+| Kode, unit, E2E, QA, prod | Sebagian: PR pertama (rencana, migrasi 0162 batas menit per cabang, `src/server/kds/board.ts`, tes) menunggu persetujuan owner atas migrasi. UI, E2E, QA, prod belum. Rencana: `docs/plans/2026-11-08-1119-layar-dapur-kds.md` |
 | Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 4 frame «ROB KDS», asumsi tablet landscape 1280x800; stasiun ditandai ASUMSI; batas menit usulan untuk diuji. Tautan lihat: `servana-design/fase-berikutnya/README.md` |
 
 - **Masalah:** kini dapur menerima tiket cetak dan status per item dari Counter. Dapur ramai butuh layar yang menunjukkan antrean, umur pesanan, dan item yang terlambat.
