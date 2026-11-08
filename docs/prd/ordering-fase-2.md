@@ -484,8 +484,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Prioritas P1, belum direncanakan |
-| Progres kode | Belum | Belum ada issue atau rencana. Menu sudah punya impor CSV dan mode tabel (Fase 0). |
+| Status keseluruhan | Dimulai | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1098, 8 Nov 2026 |
+| Progres kode | Belum | Issue #1098. Engineering menulis rencana; bagian server jalan paralel dengan desain. Menu sudah punya impor CSV dan mode tabel (Fase 0). |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -507,7 +507,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Buat issue dan `/team-plan` saat giliran.
+- Desain papan di Figcraft (thread Desain) dan `/team-plan` engineering, paralel (8 Nov 2026).
 
 **Pemilik.** PM ordering.
 
@@ -517,8 +517,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | P1, belum direncanakan |
-| Progres kode | Belum | Brand per merchant lewat `--brand-*` sudah ada. |
+| Status keseluruhan | Dimulai | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1099, 8 Nov 2026 |
+| Progres kode | Belum | Issue #1099. Brand per merchant lewat `--brand-*` sudah ada; engineering mengaudit dan menulis rencana. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -536,7 +536,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Rencana dan desain saat giliran.
+- Desain papan di Figcraft dan `/team-plan` engineering, paralel (8 Nov 2026).
 
 **Pemilik.** PM ordering; desainer.
 
@@ -546,8 +546,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | P1, belum direncanakan |
-| Progres kode | Belum | Pajak sudah dihitung per aturan (Fase 0). |
+| Status keseluruhan | Dimulai | Prioritas 3 (owner, 7 Nov 2026); issue #1100: cek dasar pajak dulu |
+| Progres kode | Belum | Pajak sudah dihitung per aturan (Fase 0). Dasar hitung dipilih merchant per aturan (`subtotal`, `after_discount`, `running_total`; `order-pricing.ts`), jadi mesin siap; yang menunggu adalah keputusan dasar pajak. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -565,7 +565,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Putuskan dasar pajak dengan owner/akuntan, lalu rencana.
+- Owner/konsultan pajak mengonfirmasi dasar PB1 setelah diskon voucher (ASUMSI sekarang: setelah diskon, sesuai contoh di halaman Biaya); baru sesudah itu rencana laporan.
 
 **Pemilik.** PM ordering.
 
