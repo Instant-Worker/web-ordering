@@ -34,14 +34,14 @@ Premis issue diperiksa terhadap kode (G2). Hasilnya:
 
 ## Desain (Figcraft)
 
-Papan «Alur inti» / 3.4 Mode tabel (jaringan besar) sudah ada sebagian di Figcraft (https://figcraft.instantserver.dev/); thread Desain membuat papan lengkapnya paralel. UI tabel, mode kartu untuk HP, layar pratinjau dan layar tempel menunggu papan itu dan tidak ada di rencana ini. Bagian "Antarmuka data untuk UI" di bawah adalah satu-satunya kontrak yang dipakai UI.
+Desain selesai 8 Nov 2026: papan «ROB U1» (9 frame) di FigCraft «Refactor UI Order» dan ringkasannya di `/mnt/project-files/servana-design/fase-berikutnya/README.md`; melanjutkan papan «Alur inti» / 3.4 Mode tabel. Frame: sel diubah langsung, ubah harga massal, tempel dari spreadsheet (status siap, perlu dicek, salah, dilewati), tinjau perubahan, draf AI, keadaan (konflik, sebagian gagal, hanya baca, filter kosong, keluar dengan perubahan), HP (mode pilih, sheet ubah harga, tinjau). Rencana ini diselaraskan dengan papan itu (lihat Keputusan PM, pembaruan dari desain). UI tetap di PR terpisah; bagian «Antarmuka data untuk UI» adalah kontrak yang dipakai UI.
 
 ## Keputusan rancangan
 
-1. **Draf dulu, selalu.** Setiap sunting massal, dari tabel, tempel, CSV atau AI, menjadi *draf perubahan* (`menu_bulk_batches`, status `draft`). Server menghitung diff terhadap data saat itu. Menerapkan draf adalah langkah terpisah yang meminta hash pratinjau terakhir; hash beda berarti data berubah sejak pratinjau dan server menolak serta mengirim pratinjau baru.
-2. **AI tidak pernah menerapkan.** Draf berasal dari `source = 'ai'` hanya boleh dibuat, tidak diterapkan, oleh kode di `src/server/ai`. Tes penjaga memindai `src/server/ai` agar tidak mengimpor fungsi terap. Draf AI juga ditolak bila memuat harga (ADR onboarding: AI tidak menebak harga) dan nama yang cocok `UNVERIFIED_CLAIMS`. Draf AI hanya boleh memuat nama, kategori dan urutan.
-3. **Hanya item yang sudah ada.** Sunting massal tidak membuat dan tidak menghapus item. Baris yang tidak cocok diberi galat "Item tidak ditemukan" dan penunjuk ke Impor menu. Membuat item tetap di Impor menu.
-4. **Satu transaksi, semua atau tidak sama sekali.** Penerapan satu transaksi database; satu galat tak terduga membatalkan semuanya. Baris bermasalah yang sudah terdeteksi saat pratinjau (galat per baris) tidak masuk transaksi: owner memperbaikinya atau menandainya "lewati" sebelum terapkan.
+1. **Tidak ada yang tersimpan sebelum «Tinjau perubahan».** Sel yang diubah, pilihan baris dan hasil tempel hidup di browser. Baru saat «Tinjau perubahan» browser mengirim operasi dan server menghitung pratinjau diff **tanpa menyimpan apa pun** (`previewBulk`, tanpa baris database). «Terapkan» mengirim operasi yang sama dengan hash pratinjau; hash hanya menjaga bahwa yang diterapkan sama dengan yang ditinjau. Batch ditulis saat terapkan, langsung berstatus `applied`.
+2. **Draf AI terpisah dari Simpan biasa, dan AI tidak pernah menerapkan.** Hanya saran AI yang disimpan sebagai draf (`menu_bulk_batches`, `source = 'ai'`, `status = 'draft'`, berlabel «saran AI», kedaluwarsa 7 hari). Kode di `src/server/ai` boleh membuat saran, tidak boleh menerapkan; tes penjaga memindai `src/server/ai` agar tidak mengimpor fungsi terap. Owner membuka saran di layar tinjau yang sama dan menerapkannya lewat `applyBulk` yang sama (dengan `suggestionId`). Saran AI hanya boleh menyentuh ketersediaan dan kategori, tidak menghapus, dan ditolak bila memuat harga, nama atau urutan (desain: harga/ketersediaan/kategori; ADR onboarding: AI tidak menebak harga; harga di saran AI menunggu keputusan PM, lihat pertanyaan baru).
+3. **Hanya item yang sudah ada.** Sunting massal tidak membuat dan tidak menghapus item. Baris yang tidak cocok berstatus «dilewati» ("Item tidak ditemukan", dengan penunjuk ke Impor menu), tidak pernah dibuat baru, dan tidak menghalangi baris lain. Membuat item tetap di Impor menu.
+4. **Terapkan per baris, bukan semua atau tidak sama sekali (diselaraskan dengan frame «sebagian gagal»).** Setiap baris diterapkan dalam savepoint di satu transaksi. Baris yang konflik (nilai sekarang beda dari yang ditinjau) tidak ditulis dan dilaporkan dengan siapa dan kapan mengubahnya; baris lain tetap tertulis. Galat database tak terduga membatalkan seluruh transaksi. Baris berstatus «salah» tidak pernah ikut; baris «dilewati» (item tidak ditemukan) tidak pernah dibuat; baris «perlu dicek» ikut hanya setelah owner mengonfirmasinya.
 5. **Batch menyimpan sendiri nilai lama dan baru** (`applied_ops`), sehingga undo tidak bergantung pada pembacaan `settings_audit_log`.
 
 ### Kolom yang boleh disunting
@@ -70,7 +70,7 @@ Semua di `src/server/menu/bulk/`. Bentuk di bawah adalah kontrak; nama final bol
 
 ```ts
 type BulkSource = "table" | "paste" | "csv" | "ai";
-type BulkStatus = "draft" | "applied" | "discarded" | "undone";
+type BulkStatus = "draft" | "applied" | "discarded" | "undone";   // "draft" hanya untuk saran AI
 
 interface DishPatch {
   name?: string;
@@ -92,38 +92,52 @@ interface BulkRowOp {
   dish?: DishPatch;
   stores?: StorePatch[];
   freeConfirmed?: string[];      // "dish" atau "<storeId>:<channel>" yang Rp0-nya dikonfirmasi
+  checkConfirmed?: boolean;      // owner mengonfirmasi baris «perlu dicek»
 }
+/** Status baris di papan ROB U1. */
+type RowStatus = "ready" | "check" | "error" | "skipped";   // siap, perlu dicek, salah, dilewati
 interface RowIssue {
   rowRef: string;
   column: string | null;
   code: "not_found" | "ambiguous_name" | "bad_value" | "price_uncertain" | "free_unconfirmed"
-      | "unknown_category" | "unknown_store" | "no_permission" | "duplicate_row" | "stale";
-  severity: "error" | "warning";
+      | "unknown_category" | "unknown_store" | "no_permission" | "duplicate_row" | "stale" | "price_unchanged";
   message: string;               // Indonesia, siap tampil
+  /** Hanya untuk "stale": siapa dan kapan terakhir mengubah (dari settings_audit_log). */
+  conflict?: { by: string | null; at: string };
 }
 interface BulkPreview {
-  draftId: string;
   hash: string;                  // dikirim kembali saat terapkan
-  rows: { rowRef: string; dishId: string; dishName: string;
-          changes: { field: string; storeId?: string; channel?: string; before: unknown; after: unknown }[];
+  rows: { rowRef: string; dishId: string | null; dishName: string | null;
+          status: RowStatus;     // error tidak pernah ikut; skipped tidak pernah dibuat baru; check ikut setelah dikonfirmasi
+          changes: { field: string; storeId?: string; channel?: string; before: unknown; after: unknown }[];   // before = «tadinya»
           issues: RowIssue[] }[];
-  summary: { rows: number; changes: number; skipped: number; byField: Record<string, number> };
-  expiresAt: string;
+  summary: { total: number; ready: number; check: number; error: number; skipped: number; changes: number; byField: Record<string, number> };
+}
+/** Ubah harga massal (bilah massal). Semua hitungan integer; persen dalam basis poin (1050 = 10,5%). */
+interface PriceRule {
+  mode: "percent_up" | "percent_down" | "set";
+  value: number;                 // basis poin, atau rupiah untuk "set"
+  round?: { to: 100 | 500 | 1000; direction: "nearest" | "up" | "down" };
+  target: { kind: "base" } | { kind: "store"; storeId: string; channel: string };
 }
 ```
 
 Fungsi (semua menerima `db`, `actor`, dan set izin; tipis, tanpa UI):
 
-- `listMenuTable(db, actor, { storeId? })` mengembalikan `MenuTableRow[]` (id, nama, `nameEn`, `basePrice`, `isActive`, kategori, posisi, harga dan `isAvailable` per cabang dan kanal yang boleh dilihat anggota). Sumber tabel dan sumber salin ke spreadsheet. Ekspor teks lewat `guardFormula` (`src/server/csv/formula.ts`).
-- `parsePaste(db, actor, { text, mapping? })` mengembalikan `{ mapping, rows: BulkRowOp[], issues: RowIssue[] }`; hanya membaca, tidak menyimpan.
-- `createBulkDraft(db, actor, { source, ops, idempotencyKey })` mengembalikan `BulkPreview`.
-- `previewBulkDraft(db, actor, draftId)` menghitung ulang diff terhadap data saat ini.
-- `applyBulkDraft(db, actor, { draftId, previewHash, skipRows?, idempotencyKey })` mengembalikan `{ batchId, rows, changes, alreadyApplied }`.
-- `discardBulkDraft(db, actor, draftId)`.
+- `listMenuTable(db, actor, { storeId? })` mengembalikan `{ rows: MenuTableRow[], editable: Record<field, boolean> }`. Baris: id, nama, `nameEn`, `basePrice`, `isActive`, kategori, posisi, harga dan `isAvailable` per cabang dan kanal yang boleh dilihat anggota. `editable` per kolom dihitung dari izin (`menu.write`, `menu.price`, `menu.availability`) dan batas cabang, supaya UI bisa menampilkan hanya-baca. Satu sumber untuk mode Kartu (HP) dan Tabel (jaringan). Ekspor teks lewat `guardFormula` (`src/server/csv/formula.ts`).
+- `parsePaste(db, actor, { text, mapping? })` mengembalikan `{ mapping, ops: BulkRowOp[], rows: status awal per baris, issues }`; hanya membaca, tidak menyimpan. Menjawab layar «cocokkan kolom dan baris».
+- Pembuat operasi untuk bilah massal (murni, tanpa tulis): `buildPriceRuleOps(db, actor, { dishIds, rule })` dengan `previewPriceRule(rule, prices)` untuk «contoh hasil»; `buildSoldOutOps(...)` («Tandai habis», semua kanal aktif satu cabang); `buildMoveCategoryOps(...)` («Pindah kategori»); `buildCopyToStoreOps(db, actor, { fromStoreId, toStoreId, dishIds, fields })` («Salin ke cabang»; kanal yang tidak aktif di cabang tujuan berstatus «dilewati»).
+- `previewBulk(db, actor, { source, ops })` mengembalikan `BulkPreview`. Tanpa penyimpanan (keputusan 1).
+- `applyBulk(db, actor, { source, ops, previewHash, skipRows?, idempotencyKey, suggestionId? })` mengembalikan `{ batchId, applied: n, conflicts: RowIssue[], skipped: n, alreadyApplied }`.
+- Saran AI (terpisah dari Simpan biasa): `createAiSuggestion(db, actor, { ops })` (dipanggil kode AI; hanya menyimpan draf), `listAiSuggestions`, `openAiSuggestion(db, actor, id)` (pratinjau terhitung ulang), `discardAiSuggestion`. Terapkan lewat `applyBulk` dengan `suggestionId`.
 - `undoBulkBatch(db, actor, { batchId, idempotencyKey })` mengembalikan `{ undoneRows, skippedRows: RowIssue[] }`.
 - `listBulkBatches(db, actor, { limit, cursor })` untuk riwayat.
 
-Server action (tipis, `C4`) di `src/app/admin/(app)/m/[merchant]/menu/bulk/actions.ts` memakai `run()`: `createBulkDraftAction`, `applyBulkDraftAction`, `discardBulkDraftAction`, `undoBulkBatchAction`. Aksi hanya ada setelah UI siap dipasang; dibangun di PR terakhir.
+Server action (tipis, `C4`) di `src/app/admin/(app)/m/[merchant]/menu/bulk/actions.ts` memakai `run()`: `previewBulkAction`, `applyBulkAction`, `discardAiSuggestionAction`, `undoBulkBatchAction`. Aksi hanya ada setelah UI siap dipasang; dibangun di PR terakhir.
+
+### Ubah harga massal
+
+`PriceRule` dihitung dengan bilangan bulat saja (tanpa `Number` pecahan): `baru = harga + bulatkan_setengah_ke_atas(harga x basisPoin / 10000)` untuk naik, mirip untuk turun. Pembulatan ke 100, 500 atau 1.000 (terdekat, atas, bawah). Hasil dijepit 0 sampai `PRICE_MAX_RUPIAH`; hasil 0 butuh konfirmasi Rp0; hasil sama dengan harga lama tidak menghasilkan perubahan (`price_unchanged`, «dilewati»). Aturan pada harga cabang hanya menyentuh baris yang sudah punya harga cabang sendiri; baris yang ikut harga dasar berstatus «dilewati» (aturan tidak diam-diam membuat harga cabang baru).
 
 ### Tempel dari spreadsheet
 
@@ -131,7 +145,7 @@ Server action (tipis, `C4`) di `src/app/admin/(app)/m/[merchant]/menu/bulk/actio
 - **Kunci baris:** kolom `id` (uuid dari salinan `listMenuTable`) atau kolom nama. Pencocokan nama tidak peka huruf dan hanya di item menu `kind = 'item'` yang belum dihapus. Nama ganda memberi galat `ambiguous_name`, tidak menebak.
 - **Pemetaan kolom:** server menebak lewat sinonim judul (seperti `HEADERS` di `csv-draft.ts`, ditambah "tersedia", "aktif", "urutan", "kategori"; kolom harga per cabang memakai judul "Harga <nama cabang> <kanal>" yang dihasilkan `listMenuTable`) dan mengembalikan `mapping` agar UI bisa menampilkannya dan owner mengoreksi. Kolom tidak dikenal dilewati dengan peringatan, tidak dibuang diam-diam.
 - **Nilai:** harga lewat `parseCsvPrice` lalu `PRICE_MAX_RUPIAH`; angka 1 sampai 999 diberi `price_uncertain` dan harus dikonfirmasi per baris (aturan `flagUncertainPrices`, "25" bisa Rp25 atau Rp25.000). Rp0 butuh `freeConfirmed`. Ketersediaan: "ya/tidak/tersedia/habis/1/0/true/false". Sel kosong berarti tidak diubah, kecuali kolom `storePrice` yang isinya "-" atau "ikut dasar" berarti `null`.
-- **Galat per baris:** satu `RowIssue` per masalah dengan nomor baris sheet asli (judul = baris 1). Baris galat tidak membatalkan baris lain; apakah draf boleh diterapkan dengan baris galat diatur di keputusan 4.
+- **Status per baris** (papan ROB U1): «siap» (tanpa masalah), «perlu dicek» (peringatan seperti `price_uncertain` atau Rp0 belum dikonfirmasi; ikut hanya setelah owner mengonfirmasi), «salah» (nilai tidak valid, izin kurang, nama ganda; tidak pernah ikut), «dilewati» (item tidak ditemukan; tidak pernah dibuat baru). Setiap masalah satu `RowIssue` dengan nomor baris sheet asli (judul = baris 1). Satu baris bermasalah tidak membatalkan baris lain.
 - **Tidak ada formula:** teks yang dimulai `= + - @` dibaca sebagai teks biasa (nama), tidak pernah dievaluasi; ekspor tetap lewat `guardFormula`.
 
 ### Batas ukuran
@@ -141,21 +155,20 @@ Konstanta di `src/server/menu/bulk/limits.ts` (ASUMSI sampai ukuran menu Nostro 
 | Batas | Nilai |
 | --- | --- |
 | Teks tempel | 256 KB |
-| Baris per draf | 500 |
-| Perubahan (baris x kolom) per draf | 3.000 |
+| Baris per tinjau | 500 |
+| Perubahan (baris x kolom) per tinjau | 3.000 |
 | Kolom per tempel | 40 |
 | Panjang satu sel | 500 karakter |
-| Draf terbuka per merchant | 20 |
-| Umur draf | 7 hari (`expires_at`) |
+| Saran AI terbuka per merchant | 20 |
+| Umur saran AI | 7 hari (`expires_at`) |
 
 Dicek di server sebelum parsing penuh; lewat batas berarti galat jelas ("Terlalu panjang. Maksimal 500 baris sekali tempel. Pecah jadi beberapa tempel."), bukan dipotong diam-diam.
 
 ### Idempotensi dan konkurensi
 
-- Pembuatan draf: `unique (merchant_id, idempotency_key)`; kunci yang sama mengembalikan draf yang sama, tanpa draf kedua.
-- Terapkan: perpindahan status `draft` ke `applied` lewat `UPDATE ... WHERE id = $1 AND status = 'draft' RETURNING` di dalam transaksi yang sama dengan penulisan; pemanggilan kedua mengembalikan hasil pertama dengan `alreadyApplied: true` tanpa menulis ulang.
+- Terapkan: `unique (merchant_id, idempotency_key)` pada baris batch yang ditulis saat terapkan; kunci yang sama mengembalikan hasil pertama dengan `alreadyApplied: true` tanpa menulis ulang. Saran AI: perpindahan status `draft` ke `applied` lewat `UPDATE ... WHERE id = $1 AND status = 'draft' RETURNING` di transaksi yang sama, sehingga satu saran hanya diterapkan sekali.
 - Undo memakai pola yang sama (`undoes_batch_id` unik per batch asal).
-- Saat terapkan: kunci baris `dishes` dengan `FOR UPDATE` berurutan menurut id (menghindari kebuntuan, `40P01` sudah dipetakan di `friendlyDbError`), hitung ulang diff, bandingkan dengan hash pratinjau, dan bandingkan nilai lama tiap perubahan dengan `expected` yang disimpan di draf. Beda berarti galat `stale` untuk baris itu dan penerapan ditolak dengan pratinjau baru.
+- Saat terapkan: kunci baris `dishes` dengan `FOR UPDATE` berurutan menurut id (menghindari kebuntuan, `40P01` sudah dipetakan di `friendlyDbError`). Tiap baris dalam savepoint: bandingkan nilai lama tiap perubahan dengan `expected` yang dikirim dari pratinjau; beda berarti baris itu `stale` (konflik) dan tidak ditulis, dengan `conflict.by`/`conflict.at` dari baris `settings_audit_log` terbaru item itu. Baris lain tetap tertulis (frame «sebagian gagal»). Hash pratinjau hanya memastikan operasi yang diterapkan sama dengan yang ditinjau.
 
 ### Undo dan riwayat
 
@@ -165,32 +178,32 @@ Dicek di server sebelum parsing penuh; lewat batas berarti galat jelas ("Terlalu
 
 ### Migrasi `menu_bulk_batches` (nomor diambil saat PR migrasi dibuka)
 
-Satu tabel baru, kosong, tanpa mengubah tabel yang ada (D9). Kolom: `id uuid pk`, `merchant_id uuid not null references merchants`, `created_by uuid` (anggota; null untuk admin platform), `source` (check `table/paste/csv/ai/undo`), `status` (check `draft/applied/discarded/undone`), `idempotency_key text not null`, `ops jsonb not null` (array), `issues jsonb`, `preview_hash text`, `applied_ops jsonb` (perubahan dengan nilai lama dan baru), `row_count int`, `change_count int`, `undoes_batch_id uuid references menu_bulk_batches`, `created_at`, `expires_at`, `applied_at`, `applied_by`, `undone_at`, `undone_by`. Indeks: `unique (merchant_id, idempotency_key)`, `unique (undoes_batch_id) where not null`, `(merchant_id, created_at desc)`. Check: `status = 'applied'` mensyaratkan `applied_at` dan `applied_ops` terisi. Tidak menyentuh `settings_audit_log` (tabel yang ditulis terus; lihat catatan `0049`). Berjalan saat start (ADR-031); tidak ada perubahan DB produksi manual. Setelahnya `npm run db:types`.
+Satu tabel baru, kosong, tanpa mengubah tabel yang ada (D9). Kolom: `id uuid pk`, `merchant_id uuid not null references merchants`, `created_by uuid` (anggota; null untuk admin platform), `source` (check `table/paste/csv/ai/undo`), `status` (check `draft/applied/discarded/undone`; `draft` hanya untuk saran AI, batch manusia ditulis saat terapkan sebagai `applied`), `idempotency_key text not null`, `ops jsonb not null` (array), `issues jsonb`, `preview_hash text`, `applied_ops jsonb` (perubahan dengan nilai lama dan baru), `row_count int`, `change_count int`, `undoes_batch_id uuid references menu_bulk_batches`, `created_at`, `expires_at`, `applied_at`, `applied_by`, `undone_at`, `undone_by`. Indeks: `unique (merchant_id, idempotency_key)`, `unique (undoes_batch_id) where not null`, `(merchant_id, created_at desc)`. Check: `status = 'applied'` mensyaratkan `applied_at` dan `applied_ops` terisi. Tidak menyentuh `settings_audit_log` (tabel yang ditulis terus; lihat catatan `0049`). Berjalan saat start (ADR-031); tidak ada perubahan DB produksi manual. Setelahnya `npm run db:types`.
 
 ### Audit, telemetri
 
-- Audit: seperti di atas. Isi draf (nama, harga) hanya ada di `ops`/`applied_ops`; tidak ada rahasia atau data tamu.
-- Telemetri (pola `menu/actions.ts`): `StudioAction` baru `menu_bulk_draft_created`, `menu_bulk_applied`, `menu_bulk_discarded`, `menu_bulk_undone` lewat `run()`, dan satu peristiwa server `studio.menu_bulk_applied` `{ merchant_id, source, row_count, change_count, field_count, store_count }` di `src/lib/telemetry/events.ts` (tanpa nama atau harga). Ditolak karena izin atau input memakai `trackStaffActionDenied`/`Rejected` yang ada.
+- Audit: seperti di atas. Isi operasi (nama, harga) hanya ada di `ops`/`applied_ops`; tidak ada rahasia atau data tamu.
+- Telemetri (pola `menu/actions.ts`): `StudioAction` baru `menu_bulk_previewed`, `menu_bulk_applied`, `menu_ai_suggestion_discarded`, `menu_bulk_undone` lewat `run()`, dan satu peristiwa server `studio.menu_bulk_applied` `{ merchant_id, source, row_count, change_count, field_count, store_count }` di `src/lib/telemetry/events.ts` (tanpa nama atau harga). Ditolak karena izin atau input memakai `trackStaffActionDenied`/`Rejected` yang ada.
 
 ## Units
 
 Setiap unit satu PR yang menuju `main`, berurutan (tidak bertumpuk, `git.md` P4), masing-masing di bawah sekitar 1.000 baris selain `types.ts`.
 
 1. **Rencana ini** (PR dokumen: rencana, kartu ORD2-09, satu baris ROADMAP). Tidak ada kode.
-2. **Migrasi dan jenis operasi.** `db/migrations/<nomor berikutnya>_menu_bulk_batches.sql`, `src/server/db/types.ts` (`npm run db:types`), `src/server/menu/bulk/ops.ts` (tipe di atas, parser `parseBulkOps` bergaya `draft.ts`, `limits.ts`, aturan izin per kolom). Tes: `tests/menu-bulk-ops.test.ts` (nilai buruk, pecahan, negatif, di atas batas, id merchant lain, kolom di luar izin, `source: ai` dengan harga) dan `tests/menu-bulk-migration.test.ts` (kendala tabel, unik kunci idempotensi, check status).
-3. **Pembaca tabel dan tempel.** `bulk/table.ts` (`listMenuTable`, skop cabang) dan `bulk/paste.ts` (TSV/CSV, pemetaan kolom, `RowIssue`); ekspor `detectDelimiter` dengan prioritas tab. Tes: `tests/menu-bulk-paste.test.ts` (TSV dari Sheets, `;` dari Excel Indonesia, sel berkutip, baris kosong, "25", "Rp 25.000,-", nama ganda, nomor baris asli, formula di sel), `tests/menu-bulk-table.test.ts` (database: anggota terbatas cabang tidak melihat cabang lain; merchant lain tidak terbaca).
-4. **Draf, diff, terapkan.** `bulk/service.ts`: `createBulkDraft`, `previewBulkDraft`, `applyBulkDraft`, `discardBulkDraft`; pecah `updateDish` jadi `updateDishIn`. Tes (database, T3): `tests/menu-bulk-apply.test.ts`: diff sesuai data; hash beda ditolak; nilai lama beda (`stale`); izin per kolom saat buat dan saat terapkan; anggota terbatas cabang ditolak untuk kolom merchant dan untuk cabang lain; Rp0 tanpa konfirmasi; atomik (satu baris gagal, tidak ada yang tertulis); terapkan dua kali (satu hasil, satu set baris audit); dua terapkan serentak; dua draf dengan kunci sama; 500 baris selesai dalam batas waktu tes; urutan dirapatkan; `updateDish` lama tetap lulus `menu-service.test.ts`.
-5. **Undo, riwayat, AI.** `bulk/undo.ts`, `listBulkBatches`, `describeHistoryRow` untuk `menu_bulk_edit`. Tes: `tests/menu-bulk-undo.test.ts` (balik penuh; baris yang berubah lagi dilewati; undo ganda; undo balik; `undoLastDishChange` membaca baris batch), tes penjaga `tests/menu-bulk-ai-guard.test.ts` yang memindai `src/server/ai` agar tidak mengimpor `applyBulkDraft` dan sudah pernah gagal (T4).
-6. **Server action, izin Studio, telemetri.** `menu/bulk/actions.ts`, entri `StudioAction` dan peristiwa baru. Tes: `tests/menu-bulk-actions.test.ts` (tanpa izin: pesan dan `action_denied`; galat input: `action_rejected`; sukses: `trackStaffAction` dan `revalidatePath`). Aksi baru dipasang oleh PR UI sesudah papan Figcraft selesai.
+2. **Migrasi dan jenis operasi.** `db/migrations/<nomor berikutnya>_menu_bulk_batches.sql`, `src/server/db/types.ts` (`npm run db:types`), `src/server/menu/bulk/ops.ts` (tipe di atas termasuk `RowStatus`, parser `parseBulkOps` bergaya `draft.ts`, `limits.ts`, aturan izin per kolom). Tes: `tests/menu-bulk-ops.test.ts` (nilai buruk, pecahan, negatif, di atas batas, id merchant lain, kolom di luar izin, `source: ai` dengan harga) dan `tests/menu-bulk-migration.test.ts` (kendala tabel, unik kunci idempotensi, check status).
+3. **Pembaca tabel dan tempel.** `bulk/table.ts` (`listMenuTable`, skop cabang) dan `bulk/paste.ts` (TSV/CSV, pemetaan kolom, `RowIssue`, status baris), `bulk/price-rule.ts` (`PriceRule`, `previewPriceRule`, pembuat operasi bilah massal); ekspor `detectDelimiter` dengan prioritas tab. Tes: `tests/menu-bulk-paste.test.ts` (TSV dari Sheets, `;` dari Excel Indonesia, sel berkutip, baris kosong, "25", "Rp 25.000,-", nama ganda, nomor baris asli, formula di sel), `tests/menu-bulk-table.test.ts` (database: anggota terbatas cabang tidak melihat cabang lain; merchant lain tidak terbaca). Tes tambahan: `tests/menu-bulk-price-rule.test.ts` (persen naik/turun, pembulatan 100/500/1000, setengah ke atas, tanpa pecahan, jepit 0 dan batas atas, hasil sama dilewati, harga cabang yang ikut dasar dilewati, `salin ke cabang` dengan kanal tidak aktif).
+4. **Tinjau dan terapkan.** `bulk/service.ts`: `previewBulk` (tanpa tulis), `applyBulk` (savepoint per baris); pecah `updateDish` jadi `updateDishIn`. Tes (database, T3): `tests/menu-bulk-apply.test.ts`: diff sesuai data; hash beda ditolak; nilai lama beda (`stale`); izin per kolom saat buat dan saat terapkan; anggota terbatas cabang ditolak untuk kolom merchant dan untuk cabang lain; Rp0 tanpa konfirmasi; atomik (satu baris gagal, tidak ada yang tertulis); terapkan dua kali (satu hasil, satu set baris audit); dua terapkan serentak; dua draf dengan kunci sama; 500 baris selesai dalam batas waktu tes; urutan dirapatkan; `updateDish` lama tetap lulus `menu-service.test.ts`. Tambahan dari desain: konflik melaporkan siapa dan kapan (`conflict`); sebagian gagal menulis baris lain; `previewBulk` terbukti tidak menulis apa pun (hitung baris tabel sebelum dan sesudah).
+5. **Undo, riwayat, saran AI.** `bulk/undo.ts`, `listBulkBatches`, `describeHistoryRow` untuk `menu_bulk_edit`. Tes: `tests/menu-bulk-undo.test.ts` (balik penuh; baris yang berubah lagi dilewati; undo ganda; undo balik; `undoLastDishChange` membaca baris batch), tes penjaga `tests/menu-bulk-ai-guard.test.ts` yang memindai `src/server/ai` agar tidak mengimpor `applyBulkDraft` dan sudah pernah gagal (T4). `createAiSuggestion` dan kawan-kawannya: hanya ketersediaan dan kategori, tolak harga/nama/urutan/hapus, kedaluwarsa 7 hari, terapkan hanya lewat `applyBulk`.
+6. **Server action, izin Studio, telemetri.** `menu/bulk/actions.ts` (`previewBulkAction`, `applyBulkAction`, `discardAiSuggestionAction`, `undoBulkBatchAction`), entri `StudioAction` dan peristiwa baru. Tes: `tests/menu-bulk-actions.test.ts` (tanpa izin: pesan dan `action_denied`; galat input: `action_rejected`; sukses: `trackStaffAction` dan `revalidatePath`). Aksi baru dipasang oleh PR UI sesudah papan Figcraft selesai.
 
 Di luar rencana ini: PR UI (tabel, mode kartu HP, pratinjau, tempel, riwayat), menunggu desain; pembuat draf AI (ROB/menu) tidak termasuk (Keputusan PM 5).
 
 ## Asumsi
 
 - Batas ukuran (500 baris, 3.000 perubahan, 256 KB) adalah tebakan; ukuran menu Nostro dan merchant lain belum dicek. Dikonfirmasi lewat hitungan item per merchant di database (hanya baca) sebelum unit 2.
-- Penerapan 500 baris dalam satu transaksi dengan perulangan per baris (seperti `importMenuDraft`, 300 item) cukup cepat. Diukur di unit 4; bila lambat, tulis dalam kelompok kueri.
-- Draf yang kedaluwarsa tidak dihapus di versi pertama (barisnya kecil). Pembersihan bisa menyusul lewat tick yang ada.
-- Satu draf berisi satu sumber; tempel dan tabel sama-sama `BulkRowOp[]`.
+- Penerapan 500 baris dalam satu transaksi dengan savepoint per baris dan perulangan per baris (seperti `importMenuDraft`, 300 item) cukup cepat. Diukur di unit 4; bila lambat, tulis dalam kelompok kueri.
+- Saran AI yang kedaluwarsa tidak dihapus di versi pertama (barisnya kecil). Pembersihan bisa menyusul lewat tick yang ada.
+- Tempel, tabel dan bilah massal sama-sama menghasilkan `BulkRowOp[]`; satu tinjau berisi satu sumber.
 - Pencocokan baris tempel lewat nama cukup untuk merchant yang namanya unik; yang punya nama ganda memakai kolom `id`.
 
 ## Keputusan PM (8 Nov 2026)
@@ -199,19 +212,48 @@ Tiga pertama dari PM ordering; tiga terakhir diputuskan engineering dengan prakt
 
 1. **Kolom tingkat merchant hanya untuk staf tanpa batas cabang.** Nama, harga dasar, kategori, aktif dan urutan: draf yang memuatnya dibuat dan diterapkan hanya oleh anggota yang `accessibleStoreIds` mengembalikan `null`. Staf terbatas cabang tetap boleh mengubah harga per cabang dan kanal serta ketersediaan di cabangnya sendiri. Editor satu item tidak diubah.
 2. **Ketersediaan lebih dari 10 item per cabang mengirim satu ringkasan ke Counter.** Sampai 10 item per cabang dalam satu batch, pemberitahuan per item seperti editor satu item (`queueAvailabilityNotices`). Di atas 10, batch mengantre satu pemberitahuan ringkasan per cabang (jumlah item habis dan jumlah tersedia lagi, nama cabang, nama pengubah), bukan satu per item. Dokumen cetak ringkasan butuh jenis baru di `queueAvailabilityNotices`/`printing.ts` (hari ini hanya `availability_notice` dengan satu `dishName`). Unit 4 memeriksa apakah Counter Android mencetak jenis baru tanpa rilis; bila perlu rilis, ringkasan dicetak memakai jenis yang ada dengan `dishName` berisi "N item" sampai Counter dirilis. Ini ASUMSI untuk dicek.
-3. **Undo sebagian.** Baris yang sudah berubah lagi dilewati, sisanya dibalik, dan hasilnya melaporkan jumlah yang dibalik dan jumlah yang dilewati beserta `RowIssue` `stale` per baris. Undo tanpa satu pun baris yang bisa dibalik tidak membuat batch dan mengembalikan galat.
-4. **Baris galat saat terapkan (praktik terbaik).** Server menolak terapkan selama ada baris berstatus galat yang belum ditandai lewati. Owner memperbaiki barisnya atau memberi `skipRows` secara eksplisit; tidak ada lewati otomatis. Pratinjau menampilkan jumlah baris yang dilewati. Peringatan (bukan galat) tidak menghalangi.
-5. **Harga di draf AI (praktik terbaik).** Versi pertama: draf AI tidak pernah memuat harga, ditolak oleh parser. Harga hanya masuk lewat tabel atau tempel yang diketik atau ditempel manusia. Mengubah ini butuh keputusan baru dan ADR, bukan kelonggaran di kode.
+3. **Undo sebagian.** Baris yang sudah berubah lagi dilewati, sisanya dibalik, dan hasilnya melaporkan jumlah yang dibalik dan jumlah yang dilewati beserta `RowIssue` `stale` per baris. Undo tanpa satu pun baris yang bisa dibalik tidak membuat batch dan mengembalikan galat. Tidak berubah oleh desain; frame «sebagian gagal» untuk terapkan memakai prinsip yang sama.
+4. **Baris galat saat terapkan (praktik terbaik; diganti oleh desain).** Versi awal: terapkan ditolak sampai baris galat ditandai lewati. Diganti 8 Nov 2026 mengikuti papan ROB U1: baris «salah» tidak pernah ikut dan tidak menghalangi; jumlahnya tampil di tinjau; «perlu dicek» ikut hanya setelah dikonfirmasi.
+5. **Harga di saran AI (praktik terbaik; menunggu PM).** Saran AI tidak memuat harga di versi pertama; parser menolaknya. Desain menyebut harga, jadi ditanyakan lagi di «Pertanyaan baru untuk PM». Mengubah ini butuh keputusan baru dan ADR.
 6. **Harga pilihan kustomisasi (`price_delta`) dan "tidak dijual di cabang" (praktik terbaik).** Di luar versi pertama. Alasannya: pilihan bisa dipakai bersama banyak item (grup bersama) sehingga satu sel tabel mengubah banyak item, dan itu butuh desain sendiri. Dicatat sebagai kandidat lanjutan, bukan dikerjakan di U1.
+
+
+### Pembaruan dari desain ROB U1 (8 Nov 2026)
+
+Papan «ROB U1» (`/mnt/project-files/servana-design/fase-berikutnya/README.md`) dibaca dan rencana diselaraskan. Perbedaan dari versi rencana sebelumnya:
+
+| Topik | Rencana sebelumnya | Sekarang (mengikuti desain) |
+| --- | --- | --- |
+| Kapan ada draf tersimpan | Setiap tinjau membuat baris draf | Tinjau tidak menyimpan apa pun (`previewBulk`). Baris draf hanya untuk saran AI. «Terapkan» menulis batch langsung `applied`. |
+| Draf AI vs Simpan biasa | Satu jalur draf untuk semua sumber | Dua jalur: Simpan biasa (browser ke `previewBulk` lalu `applyBulk`) dan saran AI berlabel «saran AI», kedaluwarsa 7 hari, diterapkan lewat `applyBulk` oleh manusia. |
+| Isi saran AI | Nama, kategori, urutan; tanpa harga | Ketersediaan dan kategori; tanpa menghapus; ditolak bila memuat harga, nama atau urutan. Desain menyebut «harga/ketersediaan/kategori»: harga ditahan sampai PM menjawab (pertanyaan baru 1). |
+| Item tidak ditemukan | Galat yang harus ditandai lewati | Status «dilewati», tidak pernah dibuat baru, tidak menghalangi. |
+| Baris galat | Terapkan ditolak sampai ditandai lewati eksplisit (Keputusan PM 4) | Baris «salah» tidak pernah ikut dan tidak menghalangi; jumlahnya tampil di tinjau. Keputusan PM 4 diganti. «Perlu dicek» ikut hanya setelah dikonfirmasi per baris. |
+| Konflik | Satu baris konflik menolak seluruh terapkan | Per baris dengan savepoint: baris konflik tidak ditulis dan melaporkan siapa dan kapan; baris lain tertulis (frame «sebagian gagal»). Hash pratinjau hanya menjaga isi operasi. Ini mengubah keputusan rancangan 4 lama («semua atau tidak sama sekali»). |
+| Status baris | `severity` error/warning | `RowStatus`: siap, perlu dicek, salah, dilewati (empat status papan). |
+| Bilah massal | Tidak ada | `PriceRule` (naik/turun persen dalam basis poin, tetapkan, pembulatan 100/500/1.000, contoh hasil), «Tandai habis», «Pindah kategori», «Salin ke cabang» sebagai pembuat operasi murni. |
+| Hanya baca | Tidak dirinci | `listMenuTable` mengembalikan `editable` per kolom dari izin dan batas cabang; UI menampilkan hanya-baca. Mode Tabel di HP hanya baca adalah urusan UI. |
+| Dua mode | Tidak dirinci | Kartu dan Tabel memakai `listMenuTable` dan `applyBulk` yang sama. |
+
+Keputusan PM 1 sampai 3 (kolom merchant, ringkasan Counter, undo sebagian) tidak berubah oleh desain.
+
+### Pertanyaan baru untuk PM (dari desain)
+
+1. **Harga di saran AI.** Desain menulis «harga/ketersediaan/kategori»; ADR onboarding menyatakan AI tidak menebak harga. Rencana menahan harga sampai dijawab. Bila boleh: hanya harga yang diturunkan dari aturan yang diketik owner (misalnya «naik 5%») dan tetap lewat tinjau. Perlu keputusan dan ADR.
+2. **«Kode kasir» di kolom tabel.** Papan 3.4 punya kolom Kode kasir. Rencana belum memuat SKU/PLU (indeks unik `dishes_sku_uq`, `dishes_plu_uq`). Bila yang dimaksud SKU atau PLU: tambah sebagai kolom `menu.write` dengan status «salah» untuk kode ganda (`parseCode` dan pemetaan galat unik sudah ada). Mana yang dimaksud?
+3. **Staf dengan `menu.availability` saja** (peran Manajer toko). Desain menulis hanya baca bila tanpa `menu.write`. Rencana mengizinkan kolom ketersediaan bagi pemegang `menu.availability` dan harga bagi pemegang `menu.price`. Ikut desain (semua hanya baca tanpa `menu.write`) atau izin per kolom?
+4. **Konflik sebagian.** Desain menampilkan «sebagian gagal», jadi terapkan sebagian dipakai (mengganti «semua atau tidak sama sekali»). Konfirmasi bahwa menulis baris yang tidak konflik, bukan menolak semua, memang yang diinginkan.
+5. **Aturan harga pada harga cabang.** Baris yang ikut harga dasar dilewati (tidak dibuatkan harga cabang baru). Bila owner mengharapkan aturan «turun 10% di cabang X» membuat harga cabang dari harga dasar, itu keputusan produk baru.
 
 ## Definition of Done
 
-- [ ] Sunting massal untuk nama, harga dasar, harga per cabang dan kanal, ketersediaan, aktif, kategori dan urutan, dengan diff dan pratinjau di server sebelum terapkan.
+- [ ] Sunting massal untuk nama, harga dasar, harga per cabang dan kanal, ketersediaan, aktif, kategori dan urutan, dengan diff dan pratinjau di server sebelum terapkan; pratinjau tidak menulis apa pun (tidak ada yang tersimpan sebelum «Tinjau perubahan»).
 - [ ] Setiap kueri berskop `merchant_id` (dan `store_id`); tes membuktikan merchant lain dan cabang di luar batas anggota tidak terbaca dan tidak tertulis.
 - [ ] Harga integer rupiah dalam batas; Rp0 dan harga di bawah Rp1.000 tidak lolos tanpa konfirmasi.
-- [ ] Draf AI tidak bisa diterapkan oleh kode AI dan tidak memuat harga.
-- [ ] Terapkan dan undo idempoten; dua pemanggilan menulis sekali.
-- [ ] Tempel TSV/CSV memberi galat per baris dengan nomor baris asli; tidak ada pemotongan diam-diam.
+- [ ] Saran AI terpisah dari Simpan biasa: tidak bisa diterapkan oleh kode AI, hanya ketersediaan dan kategori, tanpa harga, kedaluwarsa 7 hari.
+- [ ] Terapkan dan undo idempoten; dua pemanggilan menulis sekali. Konflik dilaporkan dengan siapa dan kapan, baris lain tetap tertulis.
+- [ ] Tempel TSV/CSV memberi status per baris (siap, perlu dicek, salah, dilewati) dengan nomor baris asli; baris salah tidak pernah ikut dan tidak ada pemotongan diam-diam.
+- [ ] Ubah harga massal (persen, tetapkan, pembulatan) dihitung dengan bilangan bulat dan menampilkan contoh hasil.
 - [ ] Audit per item tetap terbaca di Riwayat item; ada satu baris `menu_bulk_edit` per batch.
 - [ ] Telemetri tanpa nama atau harga.
 - [ ] Migrasi tabel kosong, maju saja, `db:types` dijalankan; `npm run check` lulus; semua tes di Units ada dan gagal tanpa perubahannya.
@@ -244,7 +286,7 @@ Tiga pertama dari PM ordering; tiga terakhir diputuskan engineering dengan prakt
 
 Satu putaran sesuai `/team-plan`.
 
-- **Coherence.** Unit 2 sampai 6 menutup semua butir Definition of Done: kolom dan batas (2), tempel dan tabel (3), diff, terapkan, idempotensi dan izin (4), undo, riwayat dan penjaga AI (5), aksi dan telemetri (6). Diubah: penjaga AI dipindah dari unit 4 ke unit 5 supaya satu PR memuat fungsi terap dan tes yang memindainya tidak terpisah dari fungsi undo.
+- **Coherence.** Unit 2 sampai 6 menutup semua butir Definition of Done: kolom dan batas (2), tempel dan tabel (3), diff, terapkan, idempotensi dan izin (4), undo, riwayat dan penjaga AI (5), aksi dan telemetri (6). Diubah: penjaga AI dipindah dari unit 4 ke unit 5 supaya satu PR memuat fungsi terap dan tes yang memindainya tidak terpisah dari fungsi undo. Pembaruan 8 Nov: unit 3 sampai 6 menyesuaikan dengan pratinjau tanpa simpan, saran AI terpisah, terapkan per baris dan pembuat operasi bilah massal.
 - **Feasibility.** `updateDish` membuka transaksinya sendiri (`service.ts:610`), jadi tidak bisa dipanggil dalam transaksi batch; unit 4 memecahnya jadi `updateDishIn` dan `updateDish` memanggilnya. Itu satu-satunya perubahan pada kode yang ada; `menu-service.test.ts` menjaganya. `parseCsvPrice` dan `parseCsvRows` sudah diekspor; `detectDelimiter` belum (diekspor di unit 3). Temuan baru: `detectDelimiter` tidak mengutamakan tab, jadi tempel satu kolom bisa salah dibaca; dimasukkan ke unit 3 dengan tesnya.
 - **Rules.** Tidak ada migrasi yang diubah (D2). `merchant_id` selalu dari `Actor` (D1). Rupiah integer (D3). Idempotensi pada buat, terapkan, undo (D5). `src/server/db` dan `db/migrations` adalah jalur berisiko, jadi owner perlu menyetujui PR migrasi; T3 dipenuhi oleh tes jalur gagal di unit 2, 4 dan 5. `src/server/ai` hanya dijaga, tidak diubah. Temuan: izin harus dicek dua kali (saat buat dan saat terapkan) karena penerap bisa orang lain; ditambahkan.
 - **Risk.** Satu temuan keras: premis "mode tabel dasar sudah ada" salah; kartu ORD2-09 dikoreksi. Dua risiko produk (pemberitahuan cetak, staf terbatas cabang) sudah diputuskan PM pada 8 Nov 2026 dan masuk Keputusan PM.
