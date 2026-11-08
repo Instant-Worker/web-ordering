@@ -279,6 +279,8 @@ export interface MenuSnapshot {
   menuItems: MenuItem[];
   /** Dishes the store wants shown first. Set by the merchant, never inferred. */
   featuredMenuItemIds: string[];
+  /** Dishes this branch really sold most in the last 30 days, best first (ROB-11); empty or absent without enough paid orders. Feeds Kak Servi's quick chips only. */
+  topSellerItemIds?: string[];
   pairingRules: PairingRule[];
   /** Labels on at least one dish of this menu, in the merchant's order. Absent on the fixture menu. */
   tags?: MenuTag[];

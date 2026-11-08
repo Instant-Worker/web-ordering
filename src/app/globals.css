@@ -4626,7 +4626,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .kak-servi__dish small { color: var(--tenant-muted-ink, #6b5d55); }
 .kak-servi__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .kak-servi__actions button, .kak-servi__menu-link { min-height: 44px; padding: 0 14px; border: 1px solid rgb(20 17 15 / 18%); border-radius: 999px; background: white; font-weight: 700; cursor: pointer; }
-.kak-servi__chips { padding: 0 16px 8px; display: flex; gap: 8px; }
+.kak-servi__chips { padding: 0 16px 8px; display: flex; flex-wrap: wrap; gap: 8px; }
 .kak-servi__chips button { min-height: 44px; padding: 0 14px; border: 1px solid rgb(20 17 15 / 18%); border-radius: 999px; background: white; font-weight: 700; cursor: pointer; }
 .kak-servi__cart { margin: 0 16px 8px; padding: 10px 12px; display: grid; gap: 8px; border-radius: 14px; background: rgb(20 17 15 / 5%); }
 .kak-servi__cart > span { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
