@@ -4,7 +4,7 @@ import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader
 import { useEffect, useMemo, useState } from "react";
 import { actionName, boardAction, boardColumn, earlierDay, LATE_AFTER_MIN, orderRef, waitedMinutes, type BoardColumn } from "@/lib/counter/board";
 import { useCounter } from "./CounterProvider";
-import { OrderSheet, ViaKakServiTag, type OrderRow } from "./OrdersScreen";
+import { OrderSheet, type OrderRow } from "./OrdersScreen";
 import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
 import { CHANNEL_LABEL, paymentTag, rupiah } from "./format";
@@ -132,7 +132,7 @@ export function OrderBoard() {
                       <button type="button" className="c-order-card-open" onClick={() => {
                           setPaying(false);
                           setOpenId(row.id);
-                        }} aria-label={`${row.isTest ? "Pesanan uji, " : ""}${row.viaKakServi ? "Dari Kak Servi, " : ""}${where}, ${orderRef(row.orderNo, day)}. Buka detail`}>
+                        }} aria-label={`${row.isTest ? "Pesanan uji, " : ""}${where}, ${orderRef(row.orderNo, day)}. Buka detail`}>
                         <span className="c-order-card-top">
                           <strong>
                             {row.isTest ? <span className="c-test-tag">UJI</span> : null}
@@ -141,7 +141,6 @@ export function OrderBoard() {
                           <span>{late ? `${minutes} mnt · lewat target` : waitLabel(minutes, column.id === "ready")}</span>
                         </span>
                         <span className="c-order-card-meta">
-                          <ViaKakServiTag order={row} />
                           {row.orderNo}
                           {day ? <span className="c-order-day">{day}</span> : null}
                           {row.customerName ? ` · ${row.customerName}` : ""}

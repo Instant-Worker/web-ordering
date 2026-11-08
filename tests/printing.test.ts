@@ -273,27 +273,6 @@ describe("layout", () => {
     expect(renderText(layoutDocument(older, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).toContain("BAWA PULANG");
   });
 
-  it("says on a kitchen ticket that the order came from Kak Servi, and prints nothing extra otherwise (ROB-10)", () => {
-    const base: KitchenTicketDocument = {
-      kind: "kitchen_ticket",
-      station: "Dapur",
-      reprint: false,
-      orderNo: "A010",
-      queueNumber: null,
-      channel: "takeaway",
-      tableCode: null,
-      customerName: null,
-      placedAt: "2026-09-26T06:05:00.000Z",
-      orderNote: null,
-      items: [{ qty: 1, name: "Nasi Goreng Nostro", note: null, options: [] }],
-    };
-    const opts = { paperWidthMm: 58 as const, timeZone: "Asia/Jakarta" };
-    const marked = layoutDocument({ ...base, viaKakServi: true }, opts);
-    expect(renderText(marked, 58)).toContain("DARI KAK SERVI");
-    expect(marked.find((b) => b.type === "text" && b.text === "DARI KAK SERVI")).toMatchObject({ bold: true });
-    expect(renderText(layoutDocument(base, opts), 58)).not.toContain("KAK SERVI");
-  });
-
   it("prints the order mode and the guest's answers with the order details on a receipt", () => {
     const doc: ReceiptDocument = { ...receipt, modeName: "Room Service", formAnswers: [{ label: "Nomor kamar", value: "1205" }] };
     const text = renderText(layoutDocument(doc, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);

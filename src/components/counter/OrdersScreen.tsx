@@ -25,15 +25,6 @@ import { formatPercent } from "@/lib/counter/percent";
 
 /* Orders at this store: the open ones (earlier days included) or everything today, with payment and reprints. */
 
-/** "Dari Kak Servi" (ROB-10): text, not colour alone; the hint says what it means in plain words. */
-export function ViaKakServiTag({ order }: { order: { viaKakServi?: boolean } }) {
-  return order.viaKakServi ? (
-    <span className="c-via-tag" title="Tamu memesan lewat chat Kak Servi.">
-      Dari Kak Servi
-    </span>
-  ) : null;
-}
-
 export interface OrderRow {
   id: string;
   orderNo: string;
@@ -54,8 +45,6 @@ export interface OrderRow {
   scheduledAt: string | null;
   /** A test order from Studio's "Coba" (ADR-058). */
   isTest?: boolean;
-  /** Made through the Kak Servi chat (ROB-10); absent on older servers. */
-  viaKakServi?: boolean;
   /** The order's business day and the store's current one, as YYYY-MM-DD. */
   businessDate?: string;
   today?: string;
@@ -191,7 +180,6 @@ function OrderList() {
                 <span className="c-row-main">
                   <strong>
                     {row.isTest ? <span className="c-test-tag">UJI</span> : null}
-                    <ViaKakServiTag order={row} />
                     {row.orderNo}
                     {row.scheduledAt ? null : <EarlierDay row={row} />}
                     {row.tableCode ? ` · Meja ${row.tableCode}` : ""}
@@ -458,7 +446,6 @@ export function OrderSheet({
           <div className="c-row-tags">
             <PaymentTag order={order} />
             <StatusTag map={ORDER_STATUS} value={order.status} />
-            <ViaKakServiTag order={order} />
           </div>
           <GuestAnswers answers={order.formAnswers} />
           {order.scheduledAt ? (
