@@ -22,7 +22,7 @@ Lembar «Counter» di file «Refactor UI Order», 42 frame: `{{FIG:Counter}}`. S
 
 ## Keputusan
 
-Lihat `docs/prd/servana-kasir.md` bagian 4 (keputusan 1 sampai 21) dan ADR-110.
+Lihat `docs/prd/servana-kasir.md` bagian 4 (keputusan 1 sampai 25) dan ADR-110.
 
 ## Units
 
@@ -34,7 +34,8 @@ Lihat `docs/prd/servana-kasir.md` bagian 4 (keputusan 1 sampai 21) dan ADR-110.
 6. Studio: Station cetak, pratinjau routing, perangkat terhubung.
 7. Counter UI per layar (V2 dan T2), cangkang ikut brand, layar pelanggan T2, stok, toko.
 8. KSR-11 (server, lalu UI): login lebih dulu, pasang perangkat di dalam app oleh akun berizin; buang kode pasang Studio dan skrip `counter:register-device`; tes keamanan (izin, pembatasan percobaan, audit).
-9. KSR-10 (pembersihan, satu PR dengan migrasi station): hapus `print_routes`, peran dan driver printer di server, kolom kode pasang, `devices/pair`, skrip `counter:register-device`, tampilan kode di Studio, tes dan docs lama. Tidak ada perangkat aktif, jadi tanpa migrasi data. Menghapus tabel: kartu owner wajib. KSR-10 juga memuat: uji kesesuaian printer di perangkat nyata, buang `print_routes` dan peran printer lama.
+9. KSR-12: reset kata sandi kasir oleh manajer atau owner dari Studio (tautan atur ulang, memperluas mekanisme admin platform).
+10. KSR-10 (pembersihan, satu PR dengan migrasi station): hapus `print_routes`, peran dan driver printer di server, kolom kode pasang, `devices/pair`, skrip `counter:register-device`, tampilan kode di Studio, tes dan docs lama. Tidak ada perangkat aktif, jadi tanpa migrasi data. Menghapus tabel: kartu owner wajib. KSR-10 juga memuat: uji kesesuaian printer di perangkat nyata, buang `print_routes` dan peran printer lama.
 
 ## Definition of Done
 
