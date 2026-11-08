@@ -489,7 +489,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | Sebagian | «Alur inti» / 3.4 Mode tabel (jaringan besar) |
+| Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 9 frame «ROB U1 edit massal» (6 desktop, 3 HP), melanjutkan «Alur inti» 3.4. Tautan lihat tidak ditulis di repo (token), lihat `servana-design/fase-berikutnya/README.md` |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Sebagian | ROADMAP bagian 7 |
 
@@ -523,7 +523,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | Belum | Belum ada papan; buat langsung di Figcraft. |
+| Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 7 frame «ROB U14 tema»; jenis usaha di frame: Kafe, Warung, Restoran (tahap 1), usulan berikutnya Roti dan kue, Kedai minuman, Jajanan, Bar. Tautan lihat: `servana-design/fase-berikutnya/README.md` |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Sebagian | ROADMAP bagian 7 |
 

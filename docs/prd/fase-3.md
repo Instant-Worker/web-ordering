@@ -21,7 +21,7 @@ Fase 3 membuka pasar 100+ outlet. Gerbang G2: Fase 2 terbukti dipakai, yaitu Nos
 | --- | --- |
 | Status keseluruhan | Belum |
 | Kode, unit, E2E, QA, prod | Belum |
-| Desain (Figcraft) | Belum; halaman «Servana Fase 2» atau halaman baru, ditentukan Desain |
+| Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 4 frame «ROB KDS», asumsi tablet landscape 1280x800; stasiun ditandai ASUMSI; batas menit usulan untuk diuji. Tautan lihat: `servana-design/fase-berikutnya/README.md` |
 
 - **Masalah:** kini dapur menerima tiket cetak dan status per item dari Counter. Dapur ramai butuh layar yang menunjukkan antrean, umur pesanan, dan item yang terlambat.
 - **Sudah ada:** status dapur per item di Counter, WebSocket, tiket dapur.
