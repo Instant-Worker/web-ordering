@@ -69,7 +69,7 @@ Semua persona di bawah adalah simulasi sampai diuji dengan staf dapur sungguhan.
 **5. Pecahan PR**
 
 1. PR ini: rencana, migrasi 0162, `src/server/kds/board.ts`, pelebaran tipe konteks dapur, tes. Tanpa UI.
-2. PR UI: halaman Studio, entri menu «Dapur», aksi server, kode layar dan migrasi 0163 `kds_screens` (kartu persetujuan owner), wake lock, layar penuh, suara, manual, tes DOM, kontras, dan pembersihan pewaktu. Dimulai setelah desain mengonfirmasi bahwa papan memenuhi gerbang (butir 2 dan 3).
+2. PR UI (#1119, dikerjakan): halaman Studio «Dapur» dan halaman `/kds` untuk tablet, kode layar lewat `ordering_devices` (tanpa migrasi baru), wake lock, layar penuh, suara, manual, tes DOM, kontras, dan pembersihan pewaktu.
 3. Bila Nostro menjawab: stasiun, atau perangkat dapur khusus.
 
 Jalur berisiko: `db/migrations` (persetujuan owner di badan PR), `src/server/counter` (hanya tipe).
@@ -83,11 +83,11 @@ Tablet dapur dibiarkan menyala berhari-hari. Semua poin ini masuk PR UI kecuali 
 1. **Layar tidak tidur:** Screen Wake Lock API (`navigator.wakeLock.request("screen")`); kunci diminta lagi saat `visibilitychange` menjadi `visible` (peramban melepasnya saat tab tersembunyi). Bila tidak didukung atau ditolak: petunjuk di layar untuk menyetel tablet agar tidak tidur (tampilan: «menunggu desain»).
 2. **Layar penuh:** tombol masuk dan keluar layar penuh (Fullscreen API); bila tidak didukung, tombol tidak tampil.
 3. **Sambung ulang dan umur data:** polling dengan backoff, penunjuk koneksi (tersambung, mencoba lagi, putus) dan teks «Data terakhir: N detik lalu» yang selalu terlihat; saat putus, tombol aksi terkunci (kasus tepi di atas). Indikator: «menunggu desain».
-4. **Pulih setelah muat ulang atau restart tablet tanpa login ulang manual.** Mekanisme yang diusulkan (server, perlu migrasi 0163 `kds_screens`, kartu persetujuan owner di PR UI):
-   - Manajer dengan `store.write` membuat «kode layar» di Studio untuk satu cabang. Kode sekali pakai, 8 karakter, berlaku 15 menit, disimpan sebagai hash.
-   - Tablet membuka halaman pasangan, memasukkan kode sekali, dan server memberi cookie `httpOnly`, `Secure`, `SameSite=Lax` berisi token acak yang hanya disimpan sebagai hash di `kds_screens` (`merchant_id`, `store_id`, `token_hash`, `name`, `last_seen_at`, `revoked_at`). Token berlaku 30 hari dan diperpanjang tiap dipakai. Reload dan restart tablet tetap masuk selama cookie ada.
+4. **Pulih setelah muat ulang atau restart tablet tanpa login ulang manual (dibangun tanpa migrasi).** Layar adalah baris `ordering_devices` bertipe `kitchen_display` (tipe itu sudah ada di CHECK sejak 0001), memakai kolom pairing, hash token, status, dan `last_seen_at` yang sama dengan perangkat Counter. Keputusan ini menggantikan usulan tabel `kds_screens` (0163):
+   - Staf dengan `device.manage` membuat layar di Studio untuk satu cabang (kode `DAPUR-n`). Kode pasang 8 karakter, sekali pakai, berlaku 24 jam (`PAIRING_TTL_MS` Counter).
+   - Tablet membuka `/kds`, memasukkan kode sekali lewat `POST /api/kds/pair` (rute biasa, karena aksi server tak boleh di luar admin; dibatasi `pairing_ip`, 15 menit seperti Counter), dan server memberi cookie `kds_screen` (`httpOnly`, `Secure`, `SameSite=Lax`, path `/`, 90 hari (dibaca `/kds` dan `/api/kds`)) berisi token acak yang hanya disimpan sebagai hash. Token tidak kedaluwarsa di server; masa hidupnya ditentukan pencabutan.
    - Otorisasi per cabang: token hanya membuka papan satu cabang itu dan hanya dua hal, membaca antrean dapur dan memajukan tiket; tidak membuka Studio, laporan, atau cabang lain. Pelaku di catatan audit: nama layar, bukan anggota.
-   - Pencabutan: manajer mencabut layar dari daftar «Layar dapur» (mengisi `revoked_at`); setiap permintaan memeriksa token, jadi pencabutan berlaku saat itu juga. Mencabut atau menonaktifkan akun tidak memengaruhi layar, karena layar bukan akun.
+   - Pencabutan: staf mencabut layar dari daftar «Layar dapur» (status Nonaktif, atau Pasang ulang yang menghapus hash token); setiap permintaan memeriksa token, jadi pencabutan berlaku saat itu juga. Mencabut atau menonaktifkan akun tidak memengaruhi layar, karena layar bukan akun.
    - Alternatif yang ditolak: masuk dengan akun Dapur biasa dan sesi panjang. Lebih sederhana, tetapi sesi bocor ke seluruh Studio dan berhenti pada kedaluwarsa sesi. ASUMSI: tampilan «menunggu desain» (halaman kode layar, daftar layar).
    - Akibat pada bagian Keputusan di atas: jalur layar-dengan-kode ini menggantikan «dapur memakai akun peran Dapur» untuk tablet; akun Dapur tetap bisa membuka halaman yang sama dari peramban. `advanceTicket` perlu pelaku non-anggota (catatan audit memakai nama layar); ditangani di PR UI.
 5. **Tahan berhari-hari:** satu pewaktu pembaruan dan satu pewaktu jam untuk seluruh papan (bukan per tiket), keduanya dibersihkan saat komponen dilepas; tidak ada daftar yang tumbuh tanpa batas (tiket yang hilang dari respons dibuang); respons dibatasi 500 item. Tes unit: pewaktu dibersihkan saat dilepas, tidak ada pewaktu ganda setelah banyak sambung ulang, kunci layar dilepas saat dilepas (fake timers).
@@ -103,7 +103,9 @@ Perlu frame desain tambahan («menunggu desain»): indikator koneksi dan umur da
 
 - `saveThresholds` (`src/server/kds/board.ts`) memakai `bumpStoreVersion` bila kolom batas menit ikut disinkronkan ke Counter; periksa di PR UI.
 - `advanceTicket` menolak tiket yang `kitchen_release_at`-nya di masa depan (jaga di sisi aksi, bukan hanya di daftar).
-- Migrasi `kds_screens` memakai nomor bebas berikutnya: baca ulang `origin/main` dan PR terbuka sebelum menulis (0163 diusulkan, tetapi 0164 sudah dipakai #1137).
+- `saveThresholds`: kolom `kds_warn_min` dan `kds_late_min` tidak disinkronkan ke Counter (Counter tidak membacanya), jadi `bumpStoreVersion` tidak dipanggil. Bila Counter kelak membacanya, panggil di transaksi yang sama.
+- `advanceTicket` menolak tiket yang `kitchen_release_at`-nya di masa depan (dikerjakan, dengan tes DB).
+- Tidak ada migrasi baru di PR UI, jadi tidak ada kartu persetujuan owner tambahan; 0162 sudah di main.
 
 ## Units
 

@@ -98,7 +98,7 @@ export async function resetDevicePairing(
     .updateTable("ordering_devices")
     .set({ pairing_code: pairingCode, pairing_expires_at: expiresAt, device_token_hash: null, status: "pending" })
     .where("id", "=", input.deviceId)
-    .where("type", "=", "console")
+    .where("type", "in", ["console", "kitchen_display"])
     .where("store_id", "in", db.selectFrom("stores").select("id").where("merchant_id", "=", input.merchantId))
     .executeTakeFirst();
   if (Number(updated.numUpdatedRows) === 0) throw new CounterError("not_found", "Perangkat tidak ditemukan.");

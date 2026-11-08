@@ -11,7 +11,7 @@ describe("Studio navigation groups (#188)", () => {
   it("puts an owner's sections in the five approved groups, in order, without Mulai", () => {
     const groups = studioNavGroups(BASE, every, { summary: true });
     expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-      ["Hari ini", ["Ringkasan", "Ringkasan WA", "Pesanan", "Pelanggan", "Reservasi", "Tutup sementara"]],
+      ["Hari ini", ["Ringkasan", "Ringkasan WA", "Pesanan", "Dapur", "Pelanggan", "Reservasi", "Tutup sementara"]],
       ["Menu", ["Menu", "Stok", "Banner", "Promo", "Saran tambahan"]],
       ["Cabang", ["Cabang", "Meja & QR", "Form pesanan"]],
       ["Uang", ["Laporan", "Rekonsiliasi", "Laba rugi", "Biaya operasional", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
@@ -76,7 +76,7 @@ describe("Studio navigation groups (#188)", () => {
   it("puts Refund menunggu under Hari ini with its count, only for payment.config and only while refunds wait (#366)", () => {
     const today = (can: (code: string) => boolean, pendingRefunds?: number) => studioNavGroups(BASE, can, { pendingRefunds }).find((g) => g.id === "today");
     const owner = today(every, 3)!;
-    expect(owner.items.map((i) => i.label)).toEqual(["Ringkasan", "Pesanan", "Pelanggan", "Reservasi", "Tutup sementara", "Refund menunggu"]);
+    expect(owner.items.map((i) => i.label)).toEqual(["Ringkasan", "Pesanan", "Dapur", "Pelanggan", "Reservasi", "Tutup sementara", "Refund menunggu"]);
     expect(owner.items.at(-1)).toMatchObject({ href: `${BASE}/payments#judul-refund`, icon: "refunds", badge: 3 });
     // The group carries the total, for the phone's tab bar button.
     expect(owner.badge).toBe(3);
@@ -123,5 +123,12 @@ describe("merchant layout nav wiring (review of #280)", () => {
     expect(layout).toMatch(/const groups = studioNavFor\(base, access, \{ summary, pendingRefunds \}\);/);
     expect(layout).not.toMatch(/studioNavGroups/);
     expect(layout).not.toMatch(/"stock\.manage"/);
+  });
+
+  it("lists Dapur for kitchen and cashier permissions only", () => {
+    const labels = (...codes: string[]) => studioNavGroups(BASE, only(...codes)).flatMap((g) => g.items.map((i) => i.label));
+    expect(labels("order.kitchen")).toEqual(["Dapur"]);
+    expect(labels("payment.take")).toEqual(["Dapur"]);
+    expect(labels("menu.read")).not.toContain("Dapur");
   });
 });

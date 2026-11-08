@@ -1156,7 +1156,7 @@ export async function setOrderStatus(ctx: KitchenContext, orderId: string, from:
   if (Number(updated.numUpdatedRows) > 0) {
     await ctx.db
       .insertInto("order_status_history")
-      .values({ order_id: orderId, from_status: from, to_status: to, actor_type: "staff", actor_id: ctx.actor.membershipId, note, created_at: ctx.at })
+      .values({ order_id: orderId, from_status: from, to_status: to, actor_type: ctx.actor.membershipId ? "staff" : "system", actor_id: ctx.actor.membershipId ?? (ctx.actor.screenId ? `kds:${ctx.actor.screenId}` : null), note, created_at: ctx.at })
       .execute();
     // A voucher or points still held for the order (one paid online first) are given back with it (ADR-035).
     if (to === "cancelled") await releaseOrderLoyalty(ctx.db, ctx.device.merchantId, orderId, ctx.at);
