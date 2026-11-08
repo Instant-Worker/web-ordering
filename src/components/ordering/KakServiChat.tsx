@@ -17,6 +17,8 @@ import type { CartLine, MenuItem, SelectedModifierOption } from "@/types/orderin
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { ItemSheet } from "./ItemSheet";
 import { useExit } from "./motion";
+import { quickChipItems } from "@/lib/ordering/quick-chips";
+import { markKakServiChat } from "@/lib/ordering/offer-memory";
 import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { DishAddControl } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
@@ -139,6 +141,13 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     }
   }, [cart.lines, messages, tenant.slug]);
   const quantity = getCartQuantity(cart.lines);
+  const quickChips = useMemo(() => quickChipItems(menu), [menu]);
+  // Anything added while the chat is open came through it; the order then carries a label for staff (ROB-10).
+  const quantityBefore = useRef(quantity);
+  useEffect(() => {
+    if (quantity > quantityBefore.current) markKakServiChat(tenant.slug);
+    quantityBefore.current = quantity;
+  }, [quantity, tenant.slug]);
   const favorites = useMemo(
     () => menu.featuredMenuItemIds.map((id) => menu.menuItems.find((item) => item.id === id)).filter((item): item is MenuItem => Boolean(item?.available)),
     [menu],
@@ -594,10 +603,13 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
           ) : null}
         </div>
 
-        <div className="kak-servi__chips">
+        <div className="kak-servi__chips" role="group" aria-label={text.quickChips}>
           {favorites.length ? (
             <button type="button" style={{ "--i": 0 } as CSSProperties} onClick={() => reply(text.favorites, favorites.slice(0, 3), text.favoritesReply)}>{text.favorites}</button>
           ) : null}
+          {quickChips.map((item, index) => (
+            <button key={item.id} type="button" style={{ "--i": index + 1 } as CSSProperties} onClick={() => reply(item.name, [item], text.quickChipReply(item.name))}>{item.name}</button>
+          ))}
         </div>
 
         <section className="kak-servi__cart" aria-label={text.cart}>

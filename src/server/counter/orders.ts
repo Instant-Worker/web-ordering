@@ -1236,6 +1236,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       "o.buzzer_number",
       "o.channel",
       "o.source",
+      "o.via_robot",
       "o.status",
       "o.payment_status",
       "o.is_test",
@@ -1361,6 +1362,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     buzzerNumber: order.buzzer_number,
     channel: order.channel,
     source: order.source,
+    /** Made through Kak Servi's chat (ROB-10); an addition to the contract, so an older Counter ignores it. */
+    viaKakServi: order.via_robot,
     status: order.status,
     paymentStatus: order.payment_status,
     table: order.table_id ? { id: order.table_id, code: order.table_code } : null,
@@ -1475,6 +1478,7 @@ export async function listOrders(
       "o.buzzer_number",
       "o.channel",
       "o.source",
+      "o.via_robot",
       "o.status",
       "o.payment_status",
       "t.code as table_code",
@@ -1523,6 +1527,7 @@ function orderRow(row: {
   buzzer_number: number | null;
   channel: string;
   source: string;
+  via_robot: boolean;
   status: string;
   payment_status: string;
   table_code: string | null;
@@ -1542,6 +1547,7 @@ function orderRow(row: {
     buzzerNumber: row.buzzer_number,
     channel: row.channel,
     source: row.source,
+    viaKakServi: row.via_robot,
     status: row.status,
     paymentStatus: row.payment_status,
     tableCode: row.table_code,
