@@ -23,6 +23,11 @@ const photos = photoOrigin();
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // The menu book fonts are read from disk at run time (ROB-14); the file tracer cannot see a path built with process.cwd().
+  outputFileTracingIncludes: {
+    "/api/internal/crm/tick": ["./src/server/order/wa/fonts/*.woff"],
+    "/admin/m/\\[merchant\\]/kak-servi": ["./src/server/order/wa/fonts/*.woff"],
+  },
   images: {
     remotePatterns: photos ? [photos] : [],
     // Local development serves photos from a bucket on localhost, which Next refuses by default.
