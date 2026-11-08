@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
-import { findPlainLine, formatIdr, getCartLineUnitPrice, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { exceedsMaxQty, findPlainLine, formatIdr, getCartLineUnitPrice, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sendTableRequest } from "@/lib/ordering/table-service";
 import { answerHeadcount, askOffer, declinesMore, offerLines, settleArm, shownKey, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferAction, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
 import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
@@ -69,7 +69,7 @@ export function KakServiButton({ persona, onOpenInMenu, split = false }: { perso
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
 function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPersona; onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
-  const { tenant, menu, cart, copy, locale, addCartLine, updateLineQuantity, updateLineChoices, removeLine } = useOrder();
+  const { tenant, menu, entry, cart, copy, locale, addCartLine, updateLineQuantity, updateLineChoices, removeLine } = useOrder();
   const text = copy.kakServi;
   // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026), and only where the branch's call-waiter switch is on.
   const canCallStaff = useCanCallStaff();
@@ -265,11 +265,15 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       // One portion of each part becomes one package. A part that is no longer a plain line stops the swap before anything changes.
       const parts = action.componentDishIds.map((id) => findPlainLine(cartRef.current.lines, id));
       if (!parts.every(Boolean)) return;
+      const pack = { tenantId: tenant.id, menuSnapshotId: menu.id, menuItemId: offer.dish.id, menuItemName: offer.dish.name, basePriceRupiah: offer.dish.priceRupiah, quantity: 1, selectedModifierOptions: [], note: "" };
+      // The store's maximum per dish (#216) can refuse the package: the add then tells the guest why, and no part is taken out.
+      const refused = exceedsMaxQty(cartRef.current.lines, pack, entry.maxQtyPerItem);
+      cartRef.current.addCartLine(pack);
+      if (refused) return;
       for (const part of parts) {
         if (part!.quantity > 1) cartRef.current.updateLineQuantity(part!.id, part!.quantity - 1);
         else cartRef.current.removeLine(part!.id);
       }
-      cartRef.current.addCartLine({ tenantId: tenant.id, menuSnapshotId: menu.id, menuItemId: offer.dish.id, menuItemName: offer.dish.name, basePriceRupiah: offer.dish.priceRupiah, quantity: 1, selectedModifierOptions: [], note: "" });
     } else if (action.kind === "portion") {
       const line = lines.at(-1);
       if (!line) return;

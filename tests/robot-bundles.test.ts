@@ -20,7 +20,7 @@ describe.skipIf(!testDatabaseUrl)("paket hemat against PostgreSQL", () => {
   const nasi = () => a.dishes["Nasi Ayam Sambal Matah"]!.id; // Rp48.000
   const matcha = () => a.dishes["Matcha Latte"]!.id; // Rp35.000
   const croissant = () => a.dishes["Croissant"]!.id;
-  const plain = (dishId: string, quantity = 1) => ({ dishId, options: [] as { id: string; parents: string[]; qty: number }[], quantity });
+  const plain = (dishId: string, quantity = 1) => ({ dishId, options: [] as { id: string; parents: string[]; qty: number }[], quantity, noted: false });
   const ask = (lines: ReturnType<typeof plain>[], over: Partial<Parameters<typeof offerForWeb>[1]> = {}) =>
     offerForWeb(db, { merchantId: a.merchantId, storeId: a.storeIds[0]!, channel: "dine_in", sessionId: randomUUID(), cartDishIds: lines.map((l) => l.dishId), cartLines: lines, shown: [], stopped: false, notFit: [], lang: "id", now, ...over });
   /** Only the package runs unless a test says otherwise, so the headcount question does not stand in for "nothing". */
@@ -105,7 +105,8 @@ describe.skipIf(!testDatabaseUrl)("paket hemat against PostgreSQL", () => {
 
     it("waits for every part, a part with a choice picked leaves it out, and a package already in the cart is not offered again", async () => {
       expect(await ask([plain(nasi())])).toBeNull();
-      expect(await ask([plain(nasi()), { dishId: matcha(), options: [{ id: a.sizeOptions.large, parents: [], qty: 1 }], quantity: 1 }])).toBeNull();
+      expect(await ask([plain(nasi()), { dishId: matcha(), options: [{ id: a.sizeOptions.large, parents: [], qty: 1 }], quantity: 1, noted: false }])).toBeNull();
+      expect(await ask([plain(nasi()), { ...plain(matcha()), noted: true }])).toBeNull();
       expect(await ask([plain(nasi()), plain(matcha()), plain(pkg)])).toBeNull();
       expect(await ask([plain(nasi()), plain(matcha())], { cartLines: [] })).toBeNull();
     });

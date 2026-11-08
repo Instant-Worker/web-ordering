@@ -394,7 +394,7 @@ describe("bundleCandidates (ROB-05b)", () => {
     return { dishes, groupsByDish: new Map(over.bundleGroups ? [["pkg", [{ id: "g" }]]] : []) } as unknown as Pick<Catalog, "dishes" | "groupsByDish">;
   };
   const bundles = [{ bundleDishId: "pkg", componentDishIds: ["kopi", "roti"] }];
-  const plain = (dishId: string, quantity = 1) => ({ dishId, options: [], quantity });
+  const plain = (dishId: string, quantity = 1) => ({ dishId, options: [], quantity, noted: false });
 
   it("offers the package when the cart holds every part as a plain line, with the saving read from the catalog", () => {
     expect(bundleCandidates(bundles, menu(), [plain("kopi"), plain("roti", 2)], "web")).toEqual([
@@ -408,6 +408,11 @@ describe("bundleCandidates (ROB-05b)", () => {
     expect(bundleCandidates(bundles, menu({ bundlePrice: 45_000 }), [plain("kopi"), plain("roti")], "web")).toEqual([]);
     expect(bundleCandidates(bundles, menu({ bundlePrice: 50_000 }), [plain("kopi"), plain("roti")], "web")).toEqual([]);
     expect(bundleCandidates(bundles, menu({ bundleGroups: true }), [plain("kopi"), plain("roti")], "web")).toEqual([]);
+  });
+
+  it("does not count a line with a note, or one the page did not vouch for, as a plain part (the page swaps only plain lines)", () => {
+    expect(bundleCandidates(bundles, menu(), [plain("kopi"), { ...plain("roti"), noted: true }], "web")).toEqual([]);
+    expect(bundleCandidates(bundles, menu(), [plain("kopi"), { dishId: "roti", options: [], quantity: 1 }], "web")).toEqual([]);
   });
 
   it("prices on the guest's channel, and drops a package whose parts the menu does not know or are not items", () => {
