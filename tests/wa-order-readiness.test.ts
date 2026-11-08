@@ -11,7 +11,7 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
   let db: Kysely<DB>;
   let a: Menu;
   let b: Menu;
-  const state = async (m: Menu, slug: string) => Object.fromEntries((await getReadiness(db, m.merchantId, slug)).map((i) => [i.key, i.done]));
+  const state = async (m: Menu, slug: string) => Object.fromEntries((await getReadiness(db, m.merchantId, slug, process.env)).map((i) => [i.key, i.done]));
 
   beforeAll(async () => {
     db = await freshDatabase();
@@ -25,7 +25,7 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
   });
 
   it("lists the four items of R-WA-18 in order, each with a place in Studio to fix it", async () => {
-    const items = await getReadiness(db, a.merchantId, "wa-ready-a");
+    const items = await getReadiness(db, a.merchantId, "wa-ready-a", process.env);
     expect(items.find((i) => i.key === "number")!.href).toBe("/admin/m/wa-ready-a/kak-servi#wa-settings");
     expect(items.map((i) => i.key)).toEqual(["number", "payment", "stores", "menu"]);
     for (const item of items) expect(item.href).toMatch(/^\/admin\/m\/wa-ready-a\//);
@@ -68,7 +68,7 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
   });
 
   it("number is done only with a prefix, the order switch on and a connected Servana number", async () => {
-    const detail = async () => (await getReadiness(db, a.merchantId, "wa-ready-a")).find((i) => i.key === "number")!;
+    const detail = async () => (await getReadiness(db, a.merchantId, "wa-ready-a", process.env)).find((i) => i.key === "number")!;
     expect((await detail()).done).toBe(false);
     await db.insertInto("wa_order_settings").values({ merchant_id: a.merchantId, enabled: false, code_prefix: "RDYA" }).execute();
     expect((await detail()).done).toBe(false); // no shared number yet
@@ -81,7 +81,7 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
 
   it("number: the merchant's own active number counts first; a number that is not active falls back to Servana's path", async () => {
     const c = await seedMerchant(db, "wa-ready-c");
-    const num = async () => (await getReadiness(db, c.merchantId, "wa-ready-c")).find((i) => i.key === "number")!;
+    const num = async () => (await getReadiness(db, c.merchantId, "wa-ready-c", process.env)).find((i) => i.key === "number")!;
     await db.insertInto("merchant_wa_numbers").values({ merchant_id: c.merchantId, mode: "own", status: "awaiting_scan", phone: "+6283300000001" }).execute();
     await db.insertInto("wa_order_settings").values({ merchant_id: c.merchantId, enabled: true }).execute();
     // No prefix, own number not active: not ready.
@@ -100,7 +100,7 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
 
   it("number: active on paper but with no live channel does not count; the prefix and Servana's number are the fallback", async () => {
     const e = await seedMerchant(db, "wa-ready-e");
-    const num = async () => (await getReadiness(db, e.merchantId, "wa-ready-e")).find((i) => i.key === "number")!;
+    const num = async () => (await getReadiness(db, e.merchantId, "wa-ready-e", process.env)).find((i) => i.key === "number")!;
     await db.insertInto("merchant_wa_numbers").values({ merchant_id: e.merchantId, mode: "own", status: "active", phone: "+6283400000001" }).execute();
     await db.insertInto("wa_order_settings").values({ merchant_id: e.merchantId, enabled: true }).execute();
     // Active, no channel, no prefix: not ready.
@@ -143,7 +143,7 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
     const d = await seedMerchant(db, "wa-ready-d");
     await db.insertInto("wa_order_settings").values({ merchant_id: d.merchantId, enabled: true, code_prefix: "RDYD" }).execute();
     await db.deleteFrom("whatsapp_channels").where("merchant_id", "is", null).execute();
-    const num = async () => (await getReadiness(db, d.merchantId, "wa-ready-d")).find((i) => i.key === "number")!;
+    const num = async () => (await getReadiness(db, d.merchantId, "wa-ready-d", process.env)).find((i) => i.key === "number")!;
     vi.stubEnv("WHATSAPP_SENDER_NUMBER", "+6287897747283");
     try {
       expect((await num()).done).toBe(false); // OpenWA not configured: nothing is claimed

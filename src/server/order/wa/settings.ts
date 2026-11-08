@@ -147,7 +147,7 @@ export async function removeStaffContact(db: Kysely<DB>, merchantId: string, sto
  * `WHATSAPP_SENDER_NUMBER` stands for it, as it already does for the activation link (#1158). It counts only
  * while OpenWA is configured and the shared row is not marked down.
  */
-export async function sharedNumber(db: Kysely<DB>, env: Record<string, string | undefined> = process.env): Promise<string | null> {
+export async function sharedNumber(db: Kysely<DB>, env: Record<string, string | undefined>): Promise<string | null> {
   const row = await db.selectFrom("whatsapp_channels").select(["phone", "state"]).where("merchant_id", "is", null).orderBy("created_at", "desc").executeTakeFirst();
   if (row && row.state !== "connected") return null;
   if (row?.phone) return row.phone;
