@@ -91,7 +91,7 @@ async function readRow(db: Kysely<DB> | Transaction<DB>, merchantId: string, bra
   return db.selectFrom("brands").selectAll().where("id", "=", brandId).where("merchant_id", "=", merchantId).executeTakeFirst();
 }
 
-/** The editor's state. A main brand never saved has no row, so it reads as the default `kustom` at version 0. */
+/** The editor's state, or null when the brand has no row (a main brand never saved); the caller treats null as not editable yet. */
 export async function getThemeEditor(db: Kysely<DB>, actor: Actor, brandId: string | null, now = new Date()): Promise<ThemeEditorState | null> {
   const row = await readRow(db, actor.merchantId, brandId);
   if (!row) return null;
