@@ -23,7 +23,7 @@ import {
   saveTemplate,
   validateTemplate,
 } from "@/server/crm/messaging";
-import { computeAffinities, getRecommendations, identifySession, recordBehavior, recordOfferOutcome, saveOfferRule } from "@/server/crm/recommendations";
+import { computeAffinities, getRecommendations, identifySession, recordBehavior, recordOfferOutcome, saveOfferRule, topSellingDishIds } from "@/server/crm/recommendations";
 import { issueMemberToken, redeemMemberToken } from "@/server/crm/members";
 import { runCrmMaintenance } from "@/server/crm/maintenance";
 import { crmOverview } from "@/server/crm/reports";
@@ -717,6 +717,88 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: "081355500002", lines: [{ dish: "Kopi Susu" }, { dish: "Croissant", qty: 2 }], at: new Date(at(31).getTime() + 10 * 60_000) }), at(31), { rewardOnSale: ALWAYS_ON_SALE });
       const impression = await c.selectFrom("crm_offer_impressions").select(["outcome", "added_revenue"]).where("id", "=", croissant.impressionId).executeTakeFirstOrThrow();
       expect(impression).toEqual({ outcome: "purchased", added_revenue: "54000" });
+    });
+
+    it("ranks the best sellers of the last days by quantity, by store, without orders that never happened (ORD2-18a)", async () => {
+      const merchant = await seedMerchant(db, "terlaris");
+      const c = crmDb(db);
+      const d = merchant.dishes;
+      const now = at(60);
+      const day = (n: number) => new Date(now.getTime() - n * 86_400_000);
+      const sell = async (i: number, dish: string, when: Date, extra: { qty?: number; status?: string; storeIndex?: number } = {}) =>
+        applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `0813666${String(i).padStart(4, "0")}`, lines: [{ dish, qty: extra.qty ?? 1 }], at: when, status: extra.status, storeIndex: extra.storeIndex }), when, { rewardOnSale: ALWAYS_ON_SALE });
+      await sell(1, "Croissant", day(2), { qty: 3 });
+      await sell(2, "Kopi Susu", day(3), { qty: 2 });
+      await sell(3, "Es Teh Lemon", day(4), { qty: 2 });
+      await sell(4, "Kentang Goreng", day(5), { qty: 9, status: "cancelled" });
+      await sell(5, "Rice Bowl Beef Teriyaki", day(40), { qty: 9 });
+      await sell(6, "Americano", day(6), { qty: 1, storeIndex: 1 });
+      // Two dishes tied on quantity come out in dish-id order, every time.
+      const tied = [d["Kopi Susu"].id, d["Es Teh Lemon"].id].sort();
+      expect(await topSellingDishIds(c, merchant.merchantId, { limit: 4, now })).toEqual([d.Croissant.id, ...tied, d.Americano.id]);
+      // A longer window brings the old sale in; a store keeps only its own.
+      expect((await topSellingDishIds(c, merchant.merchantId, { days: 90, limit: 1, now }))[0]).toBe(d["Rice Bowl Beef Teriyaki"].id);
+      expect(await topSellingDishIds(c, merchant.merchantId, { storeId: merchant.storeIds[1], limit: 4, now })).toEqual([d.Americano.id]);
+      expect(await topSellingDishIds(c, merchant.merchantId, { limit: 0, now })).toEqual([]);
+    });
+
+    it("credits an accepted offer to the order it was sent with, for a guest with no number (ORD2-18b-2)", async () => {
+      const merchant = await seedMerchant(db, "atribusi-tawaran");
+      const c = crmDb(db);
+      const d = merchant.dishes;
+      const catalog = Object.entries(d).map(([name, dish]) => ({ id: dish.id, name, price: dish.price, categoryIds: [dish.categoryId], imageUrl: null, available: true }));
+      const cart = [{ dishId: d["Kopi Susu"].id, qty: 1, lineTotal: 28000, optionIds: [] }];
+      // The store's best seller is what is offered when nothing else applies.
+      for (let k = 0; k < 3; k++) await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08135559000${k}`, lines: [{ dish: "Croissant" }], at: at(35 + k) }), at(35 + k), { rewardOnSale: ALWAYS_ON_SALE });
+      const [offer] = await getRecommendations(c, { merchantId: merchant.merchantId, storeId: merchant.storeIds[0], source: "web", placement: "cart", catalog, cart, limit: 1, now: at(40) });
+      await recordOfferOutcome(c, merchant.merchantId, offer.impressionId, "accepted", at(40));
+      const snapshot = orderSnapshot(merchant, { phone: null, lines: [{ dish: "Kopi Susu" }, { dish: Object.keys(d).find((name) => d[name].id === offer.dishId)! }], at: new Date(at(40).getTime() + 10 * 60_000) });
+      // The link the order route writes when the order is placed with the offer's id.
+      await c.updateTable("crm_offer_impressions").set({ source_order_id: snapshot.orderId }).where("id", "=", offer.impressionId).execute();
+      await applyOrderSnapshot(c, snapshot, at(40), { rewardOnSale: ALWAYS_ON_SALE });
+      const row = await c.selectFrom("crm_offer_impressions").select(["outcome", "added_revenue"]).where("id", "=", offer.impressionId).executeTakeFirstOrThrow();
+      expect(row.outcome).toBe("purchased");
+      expect(Number(row.added_revenue)).toBeGreaterThan(0);
+    });
+
+    it("credits one sale once when a numbered guest has a linked offer and another shown offer for the same dish", async () => {
+      const merchant = await seedMerchant(db, "atribusi-ganda");
+      const c = crmDb(db);
+      const d = merchant.dishes;
+      const catalog = Object.entries(d).map(([name, dish]) => ({ id: dish.id, name, price: dish.price, categoryIds: [dish.categoryId], imageUrl: null, available: true }));
+      const cart = [{ dishId: d["Kopi Susu"].id, qty: 1, lineTotal: 28000, optionIds: [] }];
+      for (let k = 0; k < 3; k++) await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08135558000${k}`, lines: [{ dish: "Croissant" }], at: at(35 + k) }), at(35 + k), { rewardOnSale: ALWAYS_ON_SALE });
+      const guest = (await identifyCustomer(c, merchant.merchantId, { phone: "081355580009" }, at(39)))!.customerId;
+      const ask = (placement: "cart" | "dish") => getRecommendations(c, { merchantId: merchant.merchantId, storeId: merchant.storeIds[0], source: "web", placement, catalog, cart, customerId: guest, limit: 1, now: at(40) });
+      const [first] = await ask("cart");
+      const [second] = await ask("dish");
+      expect(second.impressionId).not.toBe(first.impressionId);
+      expect(second.dishId).toBe(first.dishId);
+      await recordOfferOutcome(c, merchant.merchantId, first.impressionId, "accepted", at(40));
+      const name = Object.keys(d).find((n) => d[n].id === first.dishId)!;
+      const snapshot = orderSnapshot(merchant, { phone: "081355580009", lines: [{ dish: "Kopi Susu" }, { dish: name }], at: new Date(at(40).getTime() + 10 * 60_000) });
+      await c.updateTable("crm_offer_impressions").set({ source_order_id: snapshot.orderId }).where("id", "=", first.impressionId).execute();
+      await applyOrderSnapshot(c, snapshot, at(40), { rewardOnSale: ALWAYS_ON_SALE });
+      const rows = await c.selectFrom("crm_offer_impressions").select(["outcome", "added_revenue"]).where("customer_id", "=", guest).execute();
+      expect(rows.filter((r) => r.outcome === "purchased")).toHaveLength(1);
+    });
+
+    it("counts no new impression for a dish this visit already counted, and returns it without an id (#1050)", async () => {
+      const merchant = await seedMerchant(db, "tayang-sekali");
+      const c = crmDb(db);
+      const d = merchant.dishes;
+      const catalog = Object.entries(d).map(([name, dish]) => ({ id: dish.id, name, price: dish.price, categoryIds: [dish.categoryId], imageUrl: null, available: true }));
+      const cart = [{ dishId: d["Kopi Susu"].id, qty: 1, lineTotal: 28000, optionIds: [] }];
+      for (let k = 0; k < 2; k++) await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08135559100${k}`, lines: [{ dish: "Croissant" }, { dish: "Banana Bread" }], at: at(30 + k) }), at(30 + k), { rewardOnSale: ALWAYS_ON_SALE });
+      const ask = (countedDishIds: string[]) => getRecommendations(c, { merchantId: merchant.merchantId, storeId: merchant.storeIds[0], source: "web", placement: "dish", catalog, cart, limit: 6, countedDishIds, now: at(40) });
+      const first = await ask([]);
+      expect(first.length).toBeGreaterThan(1);
+      expect(first.every((offer) => offer.impressionId)).toBe(true);
+      const second = await ask([first[0].dishId]);
+      expect(second.find((offer) => offer.dishId === first[0].dishId)?.impressionId).toBeNull();
+      expect(second.filter((offer) => offer.dishId !== first[0].dishId).every((offer) => offer.impressionId)).toBe(true);
+      const rows = await c.selectFrom("crm_offer_impressions").select("id").where("merchant_id", "=", merchant.merchantId).where("dish_id", "=", first[0].dishId).execute();
+      expect(rows).toHaveLength(1);
     });
 
     it("rejects rules that point at dishes outside the merchant's menu", async () => {

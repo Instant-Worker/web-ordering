@@ -23,6 +23,7 @@ import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
 import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
 import { readSavedProgram } from "@/server/crm/program";
 import { stampRewardOnSale } from "@/server/crm-bridge";
+import { linkAcceptedOffers, stampOrderArm } from "./offer-link";
 import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, VOUCHER_HELD_MESSAGE, type VoucherContext } from "@/server/crm/vouchers";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
@@ -169,6 +170,10 @@ export interface GuestOrderInput {
   expectedGrandTotal: number;
   /** A CRM voucher code to redeem, from the loyalty sheet or typed (ADR-035). Needs a guest session. */
   voucherCode: string | null;
+  /** Add-on offers the guest took (ids of `crm_offer_impressions`); the sale is credited to them once the order completes. */
+  offerImpressionIds?: string[];
+  /** The guest's assignment in Kak Servi's random split (ROB-06a); the order is stamped with its arm. */
+  robotArmAssignmentId?: string | null;
   /** How the guest will pay an order paid online first; ignored for counter and open-bill orders. */
   paymentChannel: PaymentChannel | null;
   /** Answers to the channel's or order mode's form, by field id; checked against the template when placed. */
@@ -295,6 +300,8 @@ function optionalVoucherCode(value: unknown): string | null {
   return code;
 }
 
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function parseGuestOrderInput(body: unknown): GuestOrderInput {
   const { raw, channel, items, storeId, tableId, modeId } = parseCart(body);
   return {
@@ -309,6 +316,8 @@ export function parseGuestOrderInput(body: unknown): GuestOrderInput {
     notes: optionalText(raw.notes, "notes", GUEST_LIMITS.orderNote),
     expectedGrandTotal: parse(int({ min: 0 }), raw.expectedGrandTotal, "expectedGrandTotal"),
     voucherCode: optionalVoucherCode(raw.voucherCode),
+    offerImpressionIds: Array.isArray(raw.offerImpressionIds) ? raw.offerImpressionIds.filter((id): id is string => typeof id === "string" && UUID_SHAPE.test(id)).slice(0, 5) : [],
+    robotArmAssignmentId: typeof raw.robotArmAssignmentId === "string" && UUID_SHAPE.test(raw.robotArmAssignmentId) ? raw.robotArmAssignmentId : null,
     paymentChannel: optionalPaymentChannel(raw.paymentChannel),
     formAnswers: answerInput(raw.formAnswers),
     scheduledFor: optionalInstant(raw.scheduledFor),
@@ -1630,6 +1639,9 @@ async function placeNewGuestOrder(
         )
         .execute();
       await insertCharges(trx, orderId, totals.charges);
+      // The add-on offers this guest took at this store: the order that follows is where their sale is credited.
+      if (!test) await linkAcceptedOffers(trx, { merchantId: merchant.id, storeId, orderId, impressionIds: input.offerImpressionIds ?? [] });
+      if (!test) await stampOrderArm(trx, { merchantId: merchant.id, orderId, assignmentId: input.robotArmAssignmentId });
       // Locks and recounts the promos' uses, so guests checking out together cannot overrun a quota.
       // The phone is the one the order is saved under, as the promos were priced for.
       // A test order uses up no promo quota (ADR-058).

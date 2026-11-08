@@ -19,6 +19,14 @@ export interface CounterContext {
   orderBaseUrl: string | null;
 }
 
+/** What the kitchen commands use. Studio's kitchen screen (KDS) has no device, so it passes just these. */
+export interface KitchenContext {
+  db: Kysely<DB>;
+  at: Date;
+  device: Pick<CounterDevice, "storeId" | "merchantId">;
+  actor: Pick<CounterActor, "membershipId" | "permissions">;
+}
+
 export interface StoreRuntime {
   timezone: string;
   businessDayCutoff: string;

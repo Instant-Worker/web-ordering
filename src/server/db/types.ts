@@ -1340,6 +1340,28 @@ export interface MenuBannerStores {
   store_id: string;
 }
 
+export interface MenuBulkBatches {
+  applied_at: Timestamp | null;
+  applied_by: string | null;
+  applied_ops: Json | null;
+  change_count: Generated<number>;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  expires_at: Timestamp | null;
+  id: Generated<string>;
+  idempotency_key: string;
+  issues: Json | null;
+  merchant_id: string;
+  ops: Json;
+  preview_hash: string | null;
+  row_count: Generated<number>;
+  source: string;
+  status: string;
+  undoes_batch_id: string | null;
+  undone_at: Timestamp | null;
+  undone_by: string | null;
+}
+
 export interface MenuSchedules {
   always_on: Generated<boolean>;
   category_id: string | null;
@@ -1670,6 +1692,8 @@ export interface Orders {
   payment_status: Generated<string>;
   placed_at: Generated<Timestamp>;
   queue_number: string | null;
+  robot_arm: string | null;
+  robot_assignment_id: string | null;
   rounding_amount: Generated<Int8>;
   rounding_mode: string;
   scheduled_at: Timestamp | null;
@@ -2092,15 +2116,38 @@ export interface Reservations {
   table_id: string | null;
 }
 
+export interface RobotArmAssignment {
+  arm: string;
+  assigned_at: Generated<Timestamp>;
+  channel: string;
+  id: Generated<string>;
+  merchant_id: string;
+  subject_hash: string;
+}
+
+export interface RobotBundleItems {
+  bundle_id: string;
+  dish_id: string;
+}
+
+export interface RobotBundles {
+  bundle_dish_id: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+}
+
 export interface RobotOfferExcludedCategories {
   category_id: string;
   merchant_id: string;
 }
 
 export interface RobotOfferLog {
+  answer: number | null;
+  arm: string | null;
   channel: string;
   created_at: Generated<Timestamp>;
-  dish_id: string;
+  dish_id: string | null;
   event: string;
   id: Generated<string>;
   merchant_id: string;
@@ -2130,12 +2177,20 @@ export interface RobotQuotaStore {
 }
 
 export interface RobotSettings {
+  arm_control_pct: Generated<number>;
+  arm_core_pct: Generated<number>;
+  arm_full_pct: Generated<number>;
+  avatar_key: string | null;
+  avatar_url: string | null;
   created_at: Generated<Timestamp>;
   display_name: Generated<string>;
   merchant_id: string;
   offer_level: Generated<string>;
   offer_ways_off: Generated<string[]>;
+  threshold_reward: string | null;
+  threshold_rupiah: number | null;
   updated_at: Generated<Timestamp>;
+  wa_enabled: Generated<boolean>;
 }
 
 export interface RobotStoreSettings {
@@ -2427,6 +2482,8 @@ export interface StoreSettings {
   extra: Generated<Json>;
   guest_landing: string | null;
   is_paused: Generated<boolean>;
+  kds_late_min: number | null;
+  kds_warn_min: number | null;
   last_order_before_close_min: number | null;
   max_orders_per_slot: number | null;
   max_qty_per_item: number | null;
@@ -2585,6 +2642,7 @@ export interface WaOrderConversations {
   needs_staff_since: Timestamp | null;
   order_channel: string | null;
   peer: string;
+  pending_offer: Json | null;
   pending_text: string | null;
   staff_notified_at: Timestamp | null;
   store_id: string | null;
@@ -2794,6 +2852,7 @@ export interface DB {
   memberships: Memberships;
   menu_banner_stores: MenuBannerStores;
   menu_banners: MenuBanners;
+  menu_bulk_batches: MenuBulkBatches;
   menu_schedules: MenuSchedules;
   menu_tags: MenuTags;
   merchant_brand: MerchantBrand;
@@ -2844,6 +2903,9 @@ export interface DB {
   refund_items: RefundItems;
   refunds: Refunds;
   reservations: Reservations;
+  robot_arm_assignment: RobotArmAssignment;
+  robot_bundle_items: RobotBundleItems;
+  robot_bundles: RobotBundles;
   robot_offer_excluded_categories: RobotOfferExcludedCategories;
   robot_offer_log: RobotOfferLog;
   robot_quota_requests: RobotQuotaRequests;

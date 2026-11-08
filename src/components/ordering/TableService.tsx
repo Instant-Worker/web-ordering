@@ -107,14 +107,14 @@ export function useCanCallStaff(): boolean {
     let current = true;
     void readTableService(tenant.slug).then((result) => {
       if (!current) return;
-      if (result.ok) setLive(result.value.callWaiter);
+      if (result.ok) setLive(result.value.callStaff);
       else if (result.code !== "network" && result.code !== "rate_limited") setLive(false);
     });
     return () => {
       current = false;
     };
   }, [atTable, tenant.slug]);
-  return atTable && (live ?? Boolean(entry.tableService?.callWaiter));
+  return atTable && (live ?? Boolean(entry.tableService?.callStaff));
 }
 
 function useClock() {

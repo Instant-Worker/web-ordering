@@ -9,8 +9,13 @@ export type KakServiAction =
   | { type: "add"; dishId: string; name: string; qty: number; unitPriceRupiah: number }
   /** Make the dish's plain cart line this many (the guest named the whole quantity). */
   | { type: "set"; dishId: string; name: string; qty: number; unitPriceRupiah: number }
-  /** The dish has choices (or the guest named one): the customization sheet opens; nothing is guessed. */
-  | { type: "choose"; dishId: string; name: string };
+  /**
+   * The dish has choices (or the guest named one): the customization sheet opens; nothing is guessed. It opens with the
+   * quantity the guest wrote and the options they named (ids of the menu, checked by the server), so a typed "3 pedas" is not lost (#1106).
+   */
+  | { type: "choose"; dishId: string; name: string; qty: number; options: { optionId: string; qty: number }[] }
+  /** Take the dish's whole line out of the cart (the guest said "hapus"). The browser checks its own cart: nothing in it, or several lines of the dish, is asked about and not guessed. */
+  | { type: "remove"; dishId: string; name: string };
 
 export type KakServiReply =
   | "order"

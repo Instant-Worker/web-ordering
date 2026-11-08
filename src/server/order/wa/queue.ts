@@ -41,8 +41,8 @@ export interface ClaimInput {
  * Whether a message belongs to the order conversation, and if so stores it for the work queue. `PESAN` starts
  * one (when some merchant has the feature on); STAF is read for anyone who has a conversation; BENAR, GANTI,
  * TAMBAH and BATAL only while the guest has an open draft or an unpaid order (K5); other text only while a
- * question is open, a draft or an unpaid order stands, or staff have the conversation. Anything else is not
- * ours and goes on to the CRM keywords. Nothing is answered here.
+ * question is open, a draft or an unpaid order stands, or staff have the conversation. YA is ours only while Kak Servi's
+ * offer waits under an open draft (ROB-05g). Anything else is not ours and goes on to the CRM keywords. Nothing is answered here.
  */
 export async function claimInbound(trx: Transaction<DB>, input: ClaimInput): Promise<{ merchantId: string | null; conversationId: string } | null> {
   const { channelId, peer, text, cls, now } = input;
@@ -81,7 +81,15 @@ export async function claimInbound(trx: Transaction<DB>, input: ClaimInput): Pro
       // A conversation that has begun (a question asked, or how the order is taken chosen) goes on for as long as a draft does.
       const asking = (conv.awaiting !== null || conv.pending_text !== null || conv.order_channel !== null) && now.getTime() - conv.last_inbound_at.getTime() < WA_DRAFT_TTL_MS;
       // A bare number is the answer to our own open question; otherwise it belongs to the CRM's open list.
-      claimed = cls.kind === "number" ? asking && conv.awaiting !== null : command ? Boolean(open || unpaid) : Boolean(open || unpaid || asking || conv.agent_state === "needs_staff");
+      // YA is the CRM's consent word; it is ours only while Kak Servi's offer waits under an open draft's summary (ROB-05g).
+      const yes = cls.kind === "keyword" && cls.id === "yes";
+      claimed = yes
+        ? Boolean(open && conv.pending_offer)
+        : cls.kind === "number"
+          ? asking && conv.awaiting !== null
+          : command
+            ? Boolean(open || unpaid)
+            : Boolean(open || unpaid || asking || conv.agent_state === "needs_staff");
     }
   }
   if (!claimed) return null;

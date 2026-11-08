@@ -1,3 +1,4 @@
+
 import { requirePermission } from "./auth";
 import type { Catalog } from "./catalog";
 import type { CounterContext } from "./context";

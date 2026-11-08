@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Search, ShoppingBag, X } from "lucide-react";
+import { channelOf } from "@/lib/ordering/guest-order";
 import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
+import { offerKey, readOffers, writeOffers } from "@/lib/ordering/offer-memory";
 import { motionDuration, prefersReducedMotion } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import { filterByTag, tagName } from "@/lib/ordering/tags";
@@ -12,6 +14,7 @@ import type { GuestBanner, MenuCategory, MenuItem, MenuSnapshot } from "@/types/
 import { BannerCarousel } from "./BannerCarousel";
 import { DishPrice } from "./DishPrice";
 import { ItemSheet } from "./ItemSheet";
+import { DEFAULT_PERSONA, type KakServiPersona } from "@/lib/ordering/kak-servi-persona";
 import { KakServiButton } from "./KakServiChat";
 import { DishTagList, TagFilter } from "./DishTags";
 import { AnimatedRupiah, useExit } from "./motion";
@@ -30,7 +33,8 @@ export function MenuExperience({
   banners = [],
   reservationHref = null,
   kakServi = false,
-}: { banners?: GuestBanner[]; reservationHref?: string | null; kakServi?: boolean } = {}) {
+  persona = DEFAULT_PERSONA,
+}: { banners?: GuestBanner[]; reservationHref?: string | null; kakServi?: boolean | "split"; persona?: KakServiPersona } = {}) {
   const router = useMotionRouter();
   const { tenant, menu, cart, copy, locale, lastAddedMenuItemId, orderingBlock } = useOrder();
   const [search, setSearch] = useState("");
@@ -57,6 +61,16 @@ export function MenuExperience({
     () => (menu ? menu.featuredMenuItemIds.map((id) => menu.menuItems.find((menuItem) => menuItem.id === id)).filter((menuItem): menuItem is MenuItem => Boolean(menuItem?.available)) : []),
     [menu],
   );
+
+  // With dishes in the cart the row is the server's picks for this order; without, or when it has none, the store's featured dishes.
+  const picks = useCartPicks();
+  const row = useMemo(() => {
+    const picked = picks.flatMap((pick) => {
+      const menuItem = menu?.menuItems.find((candidate) => candidate.id === pick.dishId);
+      return menuItem?.available ? [{ menuItem, reason: copy.offerReasons[pick.recoSource] }] : [];
+    });
+    return picked.length ? { heading: copy.recommendedForOrder, items: picked } : { heading: copy.recommended, items: featured.map((menuItem) => ({ menuItem, reason: null as string | null })) };
+  }, [picks, menu, featured, copy]);
 
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const searchResults = useMemo(() => {
@@ -172,16 +186,17 @@ export function MenuExperience({
               {activeTag ? copy.tags.results(sections.reduce((count, section) => count + section.items.length, 0), tagName(activeTag, locale)) : ""}
             </p>
           ) : null}
-          {featured.length && !activeTag ? (
+          {row.items.length && !activeTag ? (
             <section className="featured-section" aria-labelledby="featured-heading">
               <div className="featured-section__heading">
-                <h2 id="featured-heading">{copy.recommended}</h2>
+                <h2 id="featured-heading">{row.heading}</h2>
               </div>
               <div className="featured-rail">
-                {featured.map((menuItem, index) => (
+                {row.items.map(({ menuItem, reason }, index) => (
                   <article className="featured-card" key={menuItem.id} style={{ "--i": index } as CSSProperties}>
-                    <button className="featured-card__open" type="button" onClick={() => openFeatured(menuItem)} aria-label={copy.openDish(menuItem.name)}>
+                    <button className="featured-card__open" type="button" onClick={() => openFeatured(menuItem)} aria-label={reason ? `${copy.openDish(menuItem.name)}. ${reason}` : copy.openDish(menuItem.name)}>
                       <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation illustrativeLabel={copy.illustrative} sampleLabel={copy.sampleImage} priority={index < 2} />
+                      {reason ? <span className="featured-card__badge">{reason}</span> : null}
                       <span className="featured-card__copy">
                         <strong>{menuItem.name}</strong>
                         <DishPrice menuItem={menuItem} />
@@ -227,7 +242,7 @@ export function MenuExperience({
         </div>
       ) : null}
 
-      {kakServi && !orderingBlock ? <KakServiButton onOpenInMenu={setActiveItem} /> : null}
+      {kakServi && !orderingBlock ? <KakServiButton persona={persona} onOpenInMenu={setActiveItem} split={kakServi === "split"} /> : null}
 
       {activeItem ? (
         <ItemSheet key={activeItem.id} menu={menu} item={activeItem} playAnimation onClose={() => setActiveItem(null)} />
@@ -352,4 +367,70 @@ function PairingNudge({ menu, onOpen }: { menu: MenuSnapshot; onOpen: (menuItem:
       </button>
     </aside>
   );
+}
+
+type Pick = { dishId: string; recoSource: "rule" | "habit" | "pairing" | "popular"; impressionId: string | null };
+
+/**
+ * The server's picks for the dishes in the cart (up to 6); none while the cart is empty or the request fails.
+ * Each dish is counted as shown once per visit (the tab remembers its impression), and the id is reported as accepted
+ * when that dish goes into the cart, so the sale is credited to the row like a cart offer (ORD2-18, #1050).
+ */
+function useCartPicks(): Pick[] {
+  const { tenant, cart } = useOrder();
+  const [picks, setPicks] = useState<Pick[]>([]);
+  const onScreen = useRef<Pick[]>([]);
+  useEffect(() => {
+    onScreen.current = picks;
+  }, [picks]);
+  const lines = useMemo(
+    () => cart.lines.map((line) => ({ dishId: line.menuItemId, qty: line.quantity, optionIds: line.selectedModifierOptions.map((o) => o.modifierOptionId) })),
+    [cart.lines],
+  );
+  const dishKey = useMemo(() => [...new Set(lines.map((line) => line.dishId))].sort().join(","), [lines]);
+  // Quantities too: a rule's minimum cart total can be met, or lost, by quantity alone. The picks are asked again (the
+  // impressions are not counted again), and the row only changes if the answer does.
+  const cartKey = useMemo(() => lines.map((line) => `${line.dishId}:${line.qty}`).sort().join(","), [lines]);
+  const channel = cart.serviceMode ? channelOf[cart.serviceMode] : undefined;
+  const url = `/order/${tenant.slug}/suggestions`;
+  const PICKED = offerKey(tenant.slug, "picked");
+  const ACCEPTED = offerKey(tenant.slug, "accepted");
+
+  // A dish of the row that is now in the cart: report it before the new picks replace the row.
+  useEffect(() => {
+    const inCart = new Set(dishKey.split(",").filter(Boolean));
+    for (const pick of onScreen.current) {
+      if (!pick.impressionId || !inCart.has(pick.dishId)) continue;
+      const done = readOffers(ACCEPTED);
+      if (done.includes(pick.impressionId)) continue;
+      writeOffers(ACCEPTED, [...done, pick.impressionId].slice(-5));
+      void fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ impressionId: pick.impressionId, outcome: "accepted" }) }).catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dishKey]);
+
+  useEffect(() => {
+    if (!dishKey) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      const counted = new Map(readOffers(PICKED).map((entry) => [entry.slice(0, entry.indexOf(":")), entry.slice(entry.indexOf(":") + 1)]));
+      fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ placement: "dish", lines, channel, counted: [...counted.keys()] }) })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data: { offers?: Pick[] } | null) => {
+          if (!live) return;
+          const offers = (data?.offers ?? []).map((offer) => ({ ...offer, impressionId: offer.impressionId ?? counted.get(offer.dishId) ?? null }));
+          for (const offer of offers) if (offer.impressionId && !counted.has(offer.dishId)) counted.set(offer.dishId, offer.impressionId);
+          writeOffers(PICKED, [...counted].map(([dishId, impressionId]) => `${dishId}:${impressionId}`));
+          setPicks((before) => (before.length === offers.length && before.every((pick, i) => pick.dishId === offers[i].dishId && pick.recoSource === offers[i].recoSource && pick.impressionId === offers[i].impressionId) ? before : offers));
+        })
+        .catch(() => live && setPicks([]));
+    }, 400);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cartKey, channel, tenant.slug]);
+  // Picks of an emptied cart are not shown.
+  return dishKey ? picks : [];
 }

@@ -66,7 +66,7 @@ describe("processDishPhoto", () => {
     expect((await sharp(result.body).metadata()).format).toBe("webp");
   });
 
-  it("leaves a low-contrast photo's brightness alone instead of stretching it (#939)", async () => {
+  it("leaves a low-contrast photo's brightness alone instead of stretching it (#939, #1117)", async () => {
     const w = 1200;
     const h = 900;
     const raw = Buffer.alloc(w * h * 3);
@@ -82,6 +82,74 @@ describe("processDishPhoto", () => {
     const result = await processDishPhoto(flat, { tidy: true });
     const [r] = (await sharp(Buffer.from(result.body)).stats()).channels;
     expect(r!.min).toBeGreaterThan(150);
+  });
+
+  it("does not stretch a noisy low-contrast photo (#939, #1117)", async () => {
+    // QA photo: std ~4/12/7 around 206/183/154. A few outlier pixels widen min..max past 40 although the photo is flat.
+    const w = 1200;
+    const h = 900;
+    const raw = Buffer.alloc(w * h * 3);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32 - 0.5) * 2;
+    const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    for (let i = 0; i < w * h; i++) {
+      const outlier = i % 5000 === 0 ? -80 : 0;
+      raw[i * 3] = clamp(206 + rnd() * 6 + outlier);
+      raw[i * 3 + 1] = clamp(183 + rnd() * 18 + outlier);
+      raw[i * 3 + 2] = clamp(154 + rnd() * 10 + outlier);
+    }
+    const input = await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+    const before = (await sharp(input).stats()).channels;
+    const result = await processDishPhoto(input, { tidy: true });
+    const after = (await sharp(Buffer.from(result.body)).stats()).channels;
+    for (let c = 0; c < 3; c++) {
+      expect(after[c]!.stdev).toBeLessThan(before[c]!.stdev * 2 + 3);
+      expect(after[c]!.mean).toBeGreaterThan(before[c]!.mean - 15);
+    }
+  });
+
+  /** A smooth pattern around `mean` with brightness swinging by `amp`, so its standard deviation is about amp / 2. */
+  async function pattern(mean: number, amp: number): Promise<Buffer> {
+    const w = 1200;
+    const h = 900;
+    const raw = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const v = mean + amp * Math.sin(x / 90) * Math.cos(y / 70);
+        const i = (y * w + x) * 3;
+        raw[i] = Math.min(255, v + 10);
+        raw[i + 1] = v;
+        raw[i + 2] = v - 20;
+      }
+    }
+    return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+  }
+  /** A left-to-right ramp from `low` to `high`, a plain photo that uses most but not all of the scale. */
+  async function ramp(low: number, high: number): Promise<Buffer> {
+    const w = 1200;
+    const h = 900;
+    const raw = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) raw.fill(Math.round(low + ((high - low) * x) / w), (y * w + x) * 3, (y * w + x) * 3 + 3);
+    }
+    return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+  }
+  const luma = async (image: Uint8Array | Buffer) => (await sharp(Buffer.from(image)).greyscale().stats()).channels[0]!;
+
+  it("keeps a hazy bright photo's brightness although its spread passes a standard deviation of 20 (#939, #1117)", async () => {
+    const input = await pattern(200, 45);
+    const before = await luma(input);
+    expect(before.stdev).toBeGreaterThan(20);
+    const after = await luma((await processDishPhoto(input, { tidy: true })).body);
+    expect(after.mean).toBeGreaterThan(before.mean - 15);
+    expect(after.stdev).toBeLessThan(before.stdev * 1.5);
+  });
+
+  it("still stretches a photo whose brightness spans most of the scale", async () => {
+    const input = await ramp(10, 245);
+    const before = await luma(input);
+    const after = await luma((await processDishPhoto(input, { tidy: true })).body);
+    expect(after.stdev).toBeGreaterThan(before.stdev * 1.05);
   });
 
   it("straightens a photo by its camera orientation before cropping", async () => {

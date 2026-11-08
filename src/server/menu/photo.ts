@@ -99,13 +99,28 @@ export async function processDishPhoto(input: Uint8Array, options: { tidy: boole
   }
 }
 
-/** Brightness range below which stretching only amplifies noise or flattens the photo to grey (#939). */
-const MIN_STRETCH_RANGE = 40;
+/**
+ * Narrowest brightness span (1st to 99th percentile, 0-255) that "tidy" will stretch (#939). The stretch maps that span onto
+ * the whole scale, so a narrower one is pulled hard: a hazy bright photo (mean 210, standard deviation 23) came out at mean 121
+ * with 2.5 times the contrast. A span of 150 stretches by at most about 1.7 times. Percentiles, not min..max or standard
+ * deviation: a few outlier pixels widen the first, and texture on a hazy photo raises the second.
+ */
+const MIN_STRETCH_SPAN = 150;
 
-/** True when the photo's brightness spans enough of the scale for "tidy" to stretch it safely. */
+/** True when the photo's brightness already spans enough of the scale for "tidy" to stretch it gently. */
 async function canStretch(image: Buffer): Promise<boolean> {
-  const [luma] = (await sharp(image).greyscale().stats()).channels;
-  return !!luma && luma.max - luma.min >= MIN_STRETCH_RANGE;
+  const { data } = await sharp(image).greyscale().resize(256, 256, { fit: "inside" }).raw().toBuffer({ resolveWithObject: true });
+  const histogram = new Array<number>(256).fill(0);
+  for (const value of data) histogram[value]!++;
+  const percentile = (share: number) => {
+    let seen = 0;
+    for (let value = 0; value < 256; value++) {
+      seen += histogram[value]!;
+      if (seen >= data.length * share) return value;
+    }
+    return 255;
+  };
+  return percentile(0.99) - percentile(0.01) >= MIN_STRETCH_SPAN;
 }
 
 async function processAnimation(input: Uint8Array, pages: number, framePixels: number, options: { tidy: boolean }): Promise<ProcessedPhoto> {

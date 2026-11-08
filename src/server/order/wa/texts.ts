@@ -25,6 +25,8 @@ export interface TextVars {
   branch: string;
   /** What the guest is called; empty until asked. */
   name?: string | null;
+  /** The assistant's name from Studio's Karakter tab, set only while the merchant has Kak Servi on in WhatsApp (ROB-05g): the greeting then introduces it. */
+  assistant?: string;
   /** The merchant's public menu page. */
   menuUrl?: string;
   /** The branch's phone, if it has one. */
@@ -94,7 +96,12 @@ export type TextKey =
   | "keluhan"
   | "bahasalain"
   | "tidakdikenal"
-  | "jumlahbesar";
+  | "hapustidakada"
+  | "hapusbanyak"
+  | "hapustidakjelas"
+  | "hapuskosong"
+  | "jumlahbesar"
+  | "tawarantolak";
 
 const lines = (...parts: (string | false | null | undefined)[]) => parts.filter((p): p is string => typeof p === "string").join("\n");
 const hon = (tone: Tone, name?: string | null) => (tone === "santai" ? (name ? `Kak ${name}` : "Kak") : tone === "formal" ? (name ? `Bapak/Ibu ${name}` : "Bapak/Ibu") : (name ?? ""));
@@ -110,9 +117,9 @@ const menuOrder = (tone: Tone, v: TextVars) => (v.menuUrl ? (tone === "english" 
 type Maker = (v: TextVars) => string;
 const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
   sapa: {
-    santai: (v) => `Halo Kak! Mau pesan dari ${v.branch} ya. Diambil sendiri atau makan di tempat?`,
-    formal: (v) => `Selamat datang di ${v.branch}. Pesanan akan diambil sendiri atau makan di tempat?`,
-    english: (v) => `Hi! Ordering from ${v.branch}. Pickup or dine-in?`,
+    santai: (v) => (v.assistant ? `Halo Kak! Aku ${v.assistant}, asisten AI ${v.branch}. Mau pesan ya? Diambil sendiri atau makan di tempat?` : `Halo Kak! Mau pesan dari ${v.branch} ya. Diambil sendiri atau makan di tempat?`),
+    formal: (v) => (v.assistant ? `Selamat datang di ${v.branch}. Saya ${v.assistant}, asisten AI yang membantu pesanan Anda. Pesanan akan diambil sendiri atau makan di tempat?` : `Selamat datang di ${v.branch}. Pesanan akan diambil sendiri atau makan di tempat?`),
+    english: (v) => (v.assistant ? `Hi! I am ${v.assistant}, the AI assistant for ${v.branch}. Pickup or dine-in?` : `Hi! Ordering from ${v.branch}. Pickup or dine-in?`),
   },
   nama: {
     santai: () => "Atas nama siapa, Kak?",
@@ -307,6 +314,35 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
     santai: (v) => (v.partial ? `Yang ini belum masuk ke pesanan di atas, Kak: ${quoted(v.names)}. Aku tidak menemukannya di menu. Tulis nama menunya untuk menambah, balas *BENAR* kalau lanjut tanpa itu, atau *GANTI* untuk mulai ulang.` : `Maaf Kak, aku belum menemukan ${quoted(v.names)} di menu. Tulis nama menunya sesuai menu ya, atau balas *STAF*.`),
     formal: (v) => (v.partial ? `Bagian ini belum masuk ke pesanan di atas: ${quoted(v.names)}. Kami tidak menemukannya di menu. Silakan tulis nama menunya untuk menambah, balas *BENAR* untuk melanjutkan tanpa itu, atau *GANTI* untuk mengulang.` : `Mohon maaf, kami belum menemukan ${quoted(v.names)} di menu. Silakan tulis nama menunya sesuai menu, atau balas *STAF*.`),
     english: (v) => (v.partial ? `This is not in the order above: ${quoted(v.names)}. I could not find it on the menu. Write the menu name to add it, reply *BENAR* or *CONFIRM* to go on without it, or *GANTI* or *CHANGE* to start over.` : `Sorry, I could not find ${quoted(v.names)} on the menu. Please write the name as on the menu, or reply *STAF* or *STAFF*.`),
+  },
+  // Taking an item out (ROB-02b, Kak Servi). Wording follows the design board's chat sentences (Servana Fase 2):
+  // "Maaf Kak, …", "Tulis nama menunya sesuai menu ya", and the board's word for it, "hapus" ("Ganti atau hapus
+  // dari keranjang"). The confirm words stay BENAR, GANTI, TAMBAH, BATAL, STAF.
+  hapustidakada: {
+    santai: (v) => `Maaf Kak, ${quoted(v.names)} belum ada di pesanan yang sedang Kakak susun, jadi belum ada yang dihapus. Tulis nama menunya sesuai menu ya, atau balas *STAF*.`,
+    formal: (v) => `Mohon maaf, ${quoted(v.names)} belum ada di pesanan yang sedang Anda susun, sehingga belum ada yang dihapus. Silakan tulis nama menunya sesuai menu, atau balas *STAF*.`,
+    english: (v) => `Sorry, ${quoted(v.names)} is not in the order you are building, so nothing was removed. Please write the name as on the menu, or reply *STAF* or *STAFF*.`,
+  },
+  hapusbanyak: {
+    santai: (v) => `Maaf Kak, ${quoted(v.names)} ada lebih dari satu di pesanan Kakak dengan pilihan berbeda, jadi belum ada yang dihapus. Tulis yang mau dihapus beserta pilihannya ya, atau balas *GANTI* untuk menyusun ulang pesanannya.`,
+    formal: (v) => `Mohon maaf, ${quoted(v.names)} ada lebih dari satu di pesanan dengan pilihan berbeda, sehingga belum ada yang dihapus. Silakan tulis yang ingin dihapus beserta pilihannya, atau balas *GANTI* untuk menyusun ulang pesanan.`,
+    english: (v) => `Sorry, ${quoted(v.names)} appears more than once in your order with different choices, so nothing was removed. Please write the one you mean with its choice, or reply *GANTI* or *CHANGE* to write the order again.`,
+  },
+  hapustidakjelas: {
+    santai: (v) => `Maaf Kak, aku belum yakin menu mana yang Kakak maksud: ${quoted(v.names)}. Tulis nama menunya sesuai menu ya, supaya yang dihapus tepat.`,
+    formal: (v) => `Mohon maaf, kami belum yakin menu mana yang dimaksud: ${quoted(v.names)}. Silakan tulis nama menunya sesuai menu agar yang dihapus tepat.`,
+    english: (v) => `Sorry, I am not sure which item you mean: ${quoted(v.names)}. Please write the name as on the menu so the right one is removed.`,
+  },
+  hapuskosong: {
+    santai: () => "Semua item sudah dihapus, Kak, jadi pesanannya kosong. Mau pesan lagi? Tulis saja pesanannya.",
+    formal: () => "Seluruh item sudah dihapus sehingga pesanan kosong. Jika ingin memesan lagi, silakan tulis pesanan Anda.",
+    english: () => "Everything was removed, so the order is empty. To order again, just write your order.",
+  },
+  // The guest said no to Kak Servi's offer (ROB-05g). Engineering text until the board writes it. The summary above is still the one BENAR confirms.
+  tawarantolak: {
+    santai: () => "Siap, Kak. Pesanan di atas tetap sama. Kalau sudah betul, balas *BENAR*.",
+    formal: () => "Baik. Pesanan di atas tidak berubah. Jika sudah sesuai, balas *BENAR*.",
+    english: () => "Okay. The order above stays as it is. If it is right, reply *BENAR* or *CONFIRM*.",
   },
   jumlahbesar: {
     santai: (v) => `Pesan lewat chat maksimal ${v.max} per menu, Kak. Untuk jumlah lebih banyak, staf ${v.branch} yang bantu. Mohon tunggu sebentar ya.`,

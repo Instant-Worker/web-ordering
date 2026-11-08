@@ -72,7 +72,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
 | ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-08 | Order WhatsApp, bagian e: nomor WhatsApp per merchant dan daftar siap-pakai | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
-| ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
+| ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-11 | Laporan pajak PB1 (B10) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-13 | Nomor buzzer (13a: saklar, checkout, validasi, Studio; 13b: layar antrean, batas per pesanan, penanda Studio) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Sebagian | Belum |
@@ -484,30 +484,35 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Prioritas P1, belum direncanakan |
-| Progres kode | Belum | Belum ada issue atau rencana. Menu sudah punya impor CSV dan mode tabel (Fase 0). |
-| Unit test | Belum | - |
+| Status keseluruhan | Berjalan | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1098, 8 Nov 2026 |
+| Progres kode | Sebagian | Unit 2 dari 6 (migrasi 0160 `menu_bulk_batches`, jenis operasi, `parseBulkOps`, izin per kolom, batas ukuran) di PR pertama kode, belum merge; unit 3 sampai 6 menyusul satu per satu. Issue #1098. Rencana ada; bagian server jalan paralel dengan desain. Menu sudah punya impor CSV (hanya insert); mode tabel Fase 0 belum ada, hanya desainnya (koreksi dari rencana #1104). |
+| Unit test | Sebagian | `tests/menu-bulk-ops.test.ts`, `tests/menu-bulk-migration.test.ts` (unit 2) |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | Sebagian | «Alur inti» / 3.4 Mode tabel (jaringan besar) |
+| Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 9 frame «ROB U1 edit massal» (6 desktop, 3 HP), melanjutkan «Alur inti» 3.4. Tautan lihat tidak ditulis di repo (token), lihat `servana-design/fase-berikutnya/README.md` |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Sebagian | ROADMAP bagian 7 |
+| Dokumen | Sebagian | ROADMAP bagian 7; rencana lapisan data `docs/plans/2026-11-08-1098-edit-menu-massal.md` (issue #1098) |
 
 **Keputusan dan aturan produk**
 
 - Perubahan AI jadi draf yang diperiksa owner.
+- Temuan audit kode 8 Nov 2026: mode tabel Fase 0 hanya desain (ORD0-04); `menu/page.tsx` berupa daftar kartu, dan impor CSV (`csv-draft.ts`, `import.ts`) hanya membuat item baru, tidak mengubah yang ada. Mode tabel dan sunting massal dibangun dari nol.
+- Rencana lapisan data (belum kode): draf perubahan dengan pratinjau diff dan hash, terapkan dan undo idempoten, tempel TSV/CSV dengan galat per baris, kolom nama, harga dasar, harga per cabang dan kanal (integer rupiah), ketersediaan, aktif, kategori, urutan dan kode kasir (SKU/PLU). Tinjau tidak menyimpan apa pun; hanya saran AI yang disimpan sebagai draf (berlabel, kedaluwarsa 7 hari), tidak pernah diterapkan oleh AI, tanpa harga (harga hanya lewat aturan harga yang diketik pemilik). Migrasi tabel baru (nomor diambil PR migrasi pertama). Desain «ROB U1» (9 frame) selesai 8 Nov 2026 dan rencana diselaraskan dengannya; UI di PR terpisah.
 
 **Risiko**
 
 - Fokus bisa tertarik ke enterprise; 484 dari 1000 persona simulasi punya 1 sampai 5 outlet.
+- Mengubah ketersediaan banyak item sekaligus bisa mengantre banyak pemberitahuan cetak di Counter (`queueAvailabilityNotices`).
 
 **Pertanyaan terbuka**
 
 - Urutan terhadap ulasan dan PB1 setelah wawancara G1.
+- Keputusan PM 8 Nov 2026 sudah masuk rencana: kolom tingkat merchant hanya untuk staf tanpa batas cabang, satu ringkasan Counter untuk ketersediaan lebih dari 10 item per cabang, undo sebagian. Tersisa untuk dicek: apakah Counter Android mencetak jenis ringkasan baru tanpa rilis.
 
 **Langkah berikutnya**
 
-- Buat issue dan `/team-plan` saat giliran.
+- Desain papan di Figcraft (thread Desain) dan `/team-plan` engineering, paralel (8 Nov 2026).
+- Diputuskan PM atas delegasi owner (praktik terbaik, 8 Nov 2026): kolom tingkat merchant hanya untuk staf tanpa batas cabang; sunting lebih dari 10 item per cabang mengirim satu ringkasan ke Counter, bukan satu per item; undo sebagian melewati baris yang sudah berubah dan melaporkannya; batas 500 baris, 3.000 perubahan, 256 KB tetap ASUMSI sampai diuji. Migrasi tetap butuh persetujuan owner di PR-nya.
 
 **Pemilik.** PM ordering.
 
@@ -517,26 +522,38 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | P1, belum direncanakan |
-| Progres kode | Belum | Brand per merchant lewat `--brand-*` sudah ada. |
-| Unit test | Belum | - |
+| Status keseluruhan | Dimulai | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1099, 8 Nov 2026 |
+| Progres kode | Sebagian | Issue #1099. Unit 2 (registri template, `validateTheme`, penyelesai tiga lapis, `suggestPassingColor`) di `src/lib/brand/themes.ts`, belum dipakai halaman mana pun; PR terbuka, tanpa migrasi, tanpa UI. Unit 1 (satu penyelesai), 3 (migrasi 0159) dan seterusnya belum. Angka tiap template sudah dari desain (ROB U14, 8 Nov 2026) dan ada di kode dan tes. |
+| Unit test | Sebagian | `tests/theme-contrast.test.ts`: kontras AA tiap template dan warna ekstrem, jalan jatuh, saran, urutan lapisan |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | Belum | Belum ada papan; buat langsung di Figcraft. |
+| Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 7 frame «ROB U14 tema»; jenis usaha di frame: Kafe, Warung, Restoran (tahap 1), usulan berikutnya Roti dan kue, Kedai minuman, Jajanan, Bar. Tautan lihat: `servana-design/fase-berikutnya/README.md` |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Sebagian | ROADMAP bagian 7 |
+| Dokumen | Sebagian | ROADMAP bagian 7. Rencana engineering: `docs/plans/2026-11-08-1099-template-tema.md` (audit `--brand-*`, model data, kontras, draf; PR rencana, tanpa kode) |
 
 **Keputusan dan aturan produk**
 
 - Hanya foto asli milik merchant; AI tidak membuat foto makanan.
+- Template awal: Kafe & kopi, Warung & rumah makan, Restoran, plus Kustom (PM, owner mendelegasikan ke praktik terbaik, 8 Nov 2026; papan Figcraft ROB U14). Template mengatur susunan kartu, kepadatan, sudut, font judul, gaya kepala, dan menyarankan tiga warna; tidak mengatur foto, menu, harga, alergi, klaim, ukuran sentuh, kontras, atau alur. Template adalah daftar di kode (bukan tabel DB); merchant menyimpan template dan penimpaan di database. Dapat dikembalikan 30 hari (usulan desainer).
+- Heks bebas boleh; warna yang gagal kontras WCAG disesuaikan otomatis oleh fungsi palet, dan yang tak bisa disesuaikan ditolak dengan saran warna terdekat yang lolos (PM, 8 Nov 2026; menggantikan «gagal = tolak»).
+- Dialog «Terapkan» menerapkan susunan dan font saja; warna hanya bila dicentang. Merchant boleh menyetel susunan kartu, kepadatan, sudut, gaya kepala setelah memilih template (kunci menjadi Kustom). Dapat dikembalikan 30 hari (satu salinan). Tidak ada tema gelap atau krem di luar Kustom. Empat template usulan menunggu.
+- Warna per cabang ditunda ke unit sesudah UI Studio; per cabang cukup sampul per toko. Pembaruan template tidak menjalar sendiri; merchant memilih «Perbarui».
+- Migrasi (Unit 3) tetap butuh persetujuan owner di PR-nya.
+- Warna tersimpan merchant tidak diubah diam-diam (PM, 8 Nov 2026, PR #1123): penyelesai menyimpan warna asli dan hanya menurunkan varian yang disesuaikan untuk teks dan kontrol (tombol, tautan, fokus); dekorasi tetap warna asli. Merchant yang tampilannya akan berubah melihat pratinjau sebelum/sesudah dan satu catatan di Studio sebelum penyelesai aktif baginya; sampai itu ada, tampilan merchant yang sudah tayang (Nostro termasuk) tidak berubah.
+- Setiap tema lolos pemeriksaan kontras WCAG AA di CI dan saat dimuat; yang gagal jatuh ke template lalu ke tampilan sekarang.
+
+**Gerbang kesiapan UI (owner, 8 Nov 2026)**
+
+- Alur per persona, kasus tepi, kriteria selesai termasuk aksesibilitas, teks layar, cara mengukur: bagian «Kesiapan UI» di `docs/plans/2026-11-08-1099-template-tema.md`. Halaman manual (draf): `docs/manual/ordering/template-tema.md`. Papan: «ROB U14» di FigCraft. UI (Unit 4 dan 5) belum boleh ditulis sebelum PM dan desain menutup pertanyaan terbuka di bawah.
 
 **Pertanyaan terbuka**
 
 - Prioritas terhadap item lain.
+- Angka template dan nilai gaya kepala sudah dari desain (ROB U14, 8 Nov 2026). Kapan warna per cabang dikerjakan (ditunda). Rinci di rencana #1099.
 
 **Langkah berikutnya**
 
-- Rencana dan desain saat giliran.
+- Desain papan di Figcraft dan `/team-plan` engineering, paralel (8 Nov 2026).
 
 **Pemilik.** PM ordering; desainer.
 
@@ -546,8 +563,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | P1, belum direncanakan |
-| Progres kode | Belum | Pajak sudah dihitung per aturan (Fase 0). |
+| Status keseluruhan | Berjalan | Prioritas 3 (owner, 7 Nov 2026); issue #1100: cek dasar pajak dulu |
+| Progres kode | Belum | Pajak sudah dihitung per aturan (Fase 0). Dasar hitung dipilih merchant per aturan (`subtotal`, `after_discount`, `running_total`; `order-pricing.ts`), jadi mesin siap; yang menunggu adalah keputusan dasar pajak. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -565,7 +582,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Putuskan dasar pajak dengan owner/akuntan, lalu rencana.
+- Owner/konsultan pajak mengonfirmasi dasar PB1 setelah diskon voucher (ASUMSI sekarang: setelah diskon, sesuai contoh di halaman Biaya); baru sesudah itu rencana laporan.
 
 **Pemilik.** PM ordering.
 
@@ -814,10 +831,41 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email boleh berjalan sejak keputusan owner 3 Nov 2026 21:28 UTC, hanya ke alamat uji owner; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
 
+### ORD2-18. Menu rekomendasi dan upselling
+
+**Tujuan.** Merchant membuat menu rekomendasi sendiri di Studio, tamu melihatnya tanpa terganggu, dan hasil upselling/cross-selling terlihat di dasbor Studio. Issue #1026.
+
+**Irisan.**
+
+| Irisan | Isi | Status |
+| --- | --- | --- |
+| 18a | Halaman «Rekomendasi (tampil di menu tamu)» di Studio: tombol «Isi dari yang paling laris» (penjualan 30 hari), petunjuk ke Saran tambahan | Selesai (#1027) |
+| 18b | Tawaran cross-sell/upsell di keranjang (mesin `getRecommendations` dipasang ke halaman tamu, tayangan dan hasil dicatat); atribusi «dibeli» ke pesanan juga untuk tamu tanpa nomor | Selesai (#1030, #1032); indeks `source_order_id` di #1040; belum: kirim `channel` keranjang, tawaran di checkout |
+| 18c | Kartu «Hasil rekomendasi dan tawaran» di Saran tambahan: tampil, ditambah, dibeli, tambahan omzet, per sumber, 7/30/90 hari | Selesai (#1038); blok pembanding holdout menunggu sumber data (ADR-107) |
+| 18a-2 | Baris di menu tamu mengikuti keranjang: «Cocok dengan pesananmu» dengan pilihan server (maks. 6) dan lencana alasan; kosong atau gagal kembali ke unggulan. Studio: pratinjau 6 menu terlaris dengan «Pakai daftar ini» sebelum mengganti daftar. Keranjang mengirim `channel` ke rute saran | Selesai (#1047) |
+| 18a-3 | Baris «Cocok dengan pesananmu» melapor hasil: `accepted` saat menu dari baris masuk keranjang, id tayangan di memori tab (dikreditkan ke pesanan); tayangan dicatat sekali per kunjungan per menu; saran ditanyakan lagi saat kuantitas berubah (aturan `min_cart_total`) tanpa tayangan baru. Issue #1050 | Di PR |
+
+**Temuan.** Mesin tawaran dan halaman Saran tambahan sudah ada, tetapi halaman tamu belum memanggilnya, sehingga angka performa kosong. Baris «Rekomendasi» di menu tamu memakai daftar unggulan manual (`featured_dishes`, maksimal 12 per cabang).
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #1026; 18a, 18b, 18c merged |
+| Progres kode | Sebagian | 18a: `topSellingDishIds`, `FeaturedPicker`; 18b: `CartOffer`, rute `suggestions`, `offer-link.ts`; 18c: `OfferResults`; 18a-2 belum |
+| Unit test | Ada | `cart-offer-dom`, `suggestions-route`, `offer-attribution-parse`, `offer-link`, `offer-results`, `crm-core` |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Dalam proses | Diminta ke Desain 7 Nov 2026: kartu rekomendasi, tawaran di keranjang, komponen dasbor. Tautan menyusul |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Ada | Kartu ini |
+
+**Pemilik.** PM ordering; engineering; Desain.
+
 ## Riwayat perubahan
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 7 Nov 2026 | ORD2-18: irisan 18a-3 (baris «Cocok dengan pesananmu» melaporkan hasil, issue #1050) di PR. |
+| 7 Nov 2026 | Kartu baru ORD2-18: menu rekomendasi dan upselling, issue #1026; irisan 18a di PR. |
 | 6 Nov 2026 | ORD2-17: irisan 17a (PR #959) dan 17b (PR #960) merged; struk pindah ke 17c (Counter); 17d manual, belum. |
 | 6 Nov 2026 | Kartu baru ORD2-17: logo Servana «Lengkung»; irisan 17a (Studio, favicon, manifest, situs) di PR, issue #958. |
 | 6 Nov 2026 | Kartu baru ORD2-16: halaman setelah masuk Studio (langsung ke toko bila hanya satu), issue #951. |

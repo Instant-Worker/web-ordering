@@ -289,6 +289,10 @@ export interface RecommendationRequest {
   /** The dish being looked at, for placement "dish". */
   viewingDishId?: string | null;
   limit?: number;
+  /** Dishes this visit has already been counted as shown (the menu row asks again as the cart changes): no new impression for them. */
+  countedDishIds?: readonly string[];
+  /** A surface that adds a dish (not a choice on a dish in the cart) has no use for an upsize rule. */
+  skipUpsize?: boolean;
   now?: Date;
 }
 
@@ -309,8 +313,12 @@ export interface Recommendation {
 }
 
 type Candidate = Omit<Recommendation, "impressionId">;
+/** With `countedDishIds`, a counted dish comes back with a null id: the caller keeps the id of its first impression. */
+export type CountedRecommendation = Omit<Recommendation, "impressionId"> & { impressionId: string | null };
 
-export async function getRecommendations(db: CrmConn, request: RecommendationRequest): Promise<Recommendation[]> {
+export async function getRecommendations(db: CrmConn, request: RecommendationRequest & { countedDishIds?: undefined }): Promise<Recommendation[]>;
+export async function getRecommendations(db: CrmConn, request: RecommendationRequest): Promise<CountedRecommendation[]>;
+export async function getRecommendations(db: CrmConn, request: RecommendationRequest): Promise<CountedRecommendation[]> {
   const now = request.now ?? new Date();
   const limit = Math.min(Math.max(request.limit ?? 3, 1), 6);
   const available = new Map(request.catalog.filter((d) => d.available).map((d) => [d.id, d]));
@@ -344,6 +352,7 @@ export async function getRecommendations(db: CrmConn, request: RecommendationReq
   for (const rule of rules) {
     const dish = available.get(rule.offer_dish_id);
     if (!dish) continue;
+    if (request.skipUpsize && rule.offer_type === "upsize") continue;
     const triggered = rule.trigger_dish_id
       ? focus.has(rule.trigger_dish_id)
       : rule.trigger_category_id
@@ -422,46 +431,41 @@ export async function getRecommendations(db: CrmConn, request: RecommendationReq
 
   // 4. Best sellers at this store over the last 30 days.
   if (picked.length < limit) {
-    const popular = await db
-      .selectFrom("crm_order_items as i")
-      .innerJoin("crm_orders as o", "o.id", "i.crm_order_id")
-      .select(["i.dish_id", (eb) => eb.fn.sum<string>("i.qty").as("qty")])
-      .where("o.merchant_id", "=", request.merchantId)
-      .where("o.store_id", "=", request.storeId)
-      .where("i.depth", "=", 0)
-      .where("o.status", "not in", ["cancelled", "expired", "pending_payment"])
-      .where("o.ordered_at", ">", new Date(now.getTime() - 30 * 86_400_000))
-      .groupBy("i.dish_id")
-      .orderBy("qty", "desc")
-      .limit(20)
-      .execute();
-    for (const row of popular) {
-      const dish = available.get(row.dish_id);
+    const popular = await topSellingDishIds(db, request.merchantId, { storeId: request.storeId, limit: 20, now });
+    for (const dishId of popular) {
+      const dish = available.get(dishId);
       if (!dish || focus.has(dish.id)) continue;
       push(plain(dish, "popular", "Paling laris di sini"));
     }
   }
 
   if (!picked.length) return [];
-  const rows = await db
-    .insertInto("crm_offer_impressions")
-    .values(
-      picked.map((c) => ({
-        merchant_id: request.merchantId,
-        offer_rule_id: c.offerRuleId,
-        reco_source: c.recoSource,
-        session_id: uuidOrNull(request.sessionId),
-        customer_id: request.customerId ?? null,
-        store_id: request.storeId,
-        source: request.source,
-        placement: request.placement,
-        dish_id: c.dishId,
-        shown_at: now,
-      })),
-    )
-    .returning("id")
-    .execute();
-  return picked.map((c, i) => ({ ...c, impressionId: rows[i].id }));
+  const counted = new Set(request.countedDishIds ?? []);
+  const fresh = picked.filter((c) => !counted.has(c.dishId));
+  const rows = fresh.length
+    ? await db
+        .insertInto("crm_offer_impressions")
+        .values(
+          fresh.map((c) => ({
+            merchant_id: request.merchantId,
+            offer_rule_id: c.offerRuleId,
+            reco_source: c.recoSource,
+            session_id: uuidOrNull(request.sessionId),
+            customer_id: request.customerId ?? null,
+            store_id: request.storeId,
+            source: request.source,
+            placement: request.placement,
+            dish_id: c.dishId,
+            shown_at: now,
+          })),
+        )
+        .returning("id")
+        .execute()
+    : [];
+  return picked.map((c) => {
+    const at = fresh.indexOf(c);
+    return { ...c, impressionId: at < 0 ? null : rows[at].id };
+  });
 }
 
 /** The guest tapped or dismissed a suggestion. A purchase is recorded when the order arrives. */
@@ -686,6 +690,33 @@ export async function recommendationPerformance(db: CrmConn, merchantId: string,
       purchaseRate: shown ? purchased / shown : 0,
     };
   });
+}
+
+/**
+ * Best-selling dishes of the last `days` days, most sold first, for one store or (null) every store. Orders
+ * that were cancelled, expired or never paid do not count. Ties go by dish id, so the order is stable.
+ */
+export async function topSellingDishIds(
+  db: CrmConn,
+  merchantId: string,
+  options: { storeId?: string | null; days?: number; limit: number; now?: Date },
+): Promise<string[]> {
+  const since = new Date((options.now ?? new Date()).getTime() - (options.days ?? 30) * 86_400_000);
+  const rows = await db
+    .selectFrom("crm_order_items as i")
+    .innerJoin("crm_orders as o", "o.id", "i.crm_order_id")
+    .select(["i.dish_id", (eb) => eb.fn.sum<string>("i.qty").as("qty")])
+    .where("o.merchant_id", "=", merchantId)
+    .$if(Boolean(options.storeId), (q) => q.where("o.store_id", "=", options.storeId as string))
+    .where("i.depth", "=", 0)
+    .where("o.status", "not in", ["cancelled", "expired", "pending_payment"])
+    .where("o.ordered_at", ">", since)
+    .groupBy("i.dish_id")
+    .orderBy("qty", "desc")
+    .orderBy("i.dish_id")
+    .limit(options.limit)
+    .execute();
+  return rows.map((r) => r.dish_id);
 }
 
 /** Last known name of each dish, from order history, for screens that show CRM data without reading the menu. */

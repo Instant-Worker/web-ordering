@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Star, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Star, TrendingUp, X } from "lucide-react";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 
@@ -22,13 +22,16 @@ interface Props {
   /** The store shows the merchant's list; saving gives it its own. */
   inherited: boolean;
   max: number;
+  /** Best sellers of the last 30 days, offered as a starting list. */
+  bestSellers?: string[];
   disabled?: boolean;
 }
 
 /** Picks and orders the dishes Servana Order puts forward first. */
-export function FeaturedPicker({ action, storeId, dishes, initial, inherited, max, disabled }: Props) {
+export function FeaturedPicker({ action, storeId, dishes, initial, inherited, max, bestSellers = [], disabled }: Props) {
   const [ids, setIds] = useState(initial);
   const [query, setQuery] = useState("");
+  const [previewing, setPreviewing] = useState(false);
   const byId = useMemo(() => new Map(dishes.map((d) => [d.id, d])), [dishes]);
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -42,6 +45,7 @@ export function FeaturedPicker({ action, storeId, dishes, initial, inherited, ma
       [next[index], next[target]] = [next[target], next[index]];
       return next;
     });
+  const fromSales = bestSellers.filter((id) => byId.has(id)).slice(0, Math.min(max, 6));
   const dirty = ids.join() !== initial.join();
 
   return (
@@ -94,6 +98,45 @@ export function FeaturedPicker({ action, storeId, dishes, initial, inherited, ma
             );
           })}
         </ol>
+      )}
+      {!disabled && fromSales.length > 0 && (
+        <div className="studio-featured-add">
+          {previewing ? (
+            <div role="group" aria-label="Menu terlaris 30 hari terakhir">
+              <p>
+                <strong>Menu terlaris 30 hari terakhir</strong>
+              </p>
+              <ol>
+                {fromSales.map((id) => (
+                  <li key={id}>{byId.get(id)?.name}</li>
+                ))}
+              </ol>
+              <small className="admin-muted">Daftar akan diganti setelah «Pakai daftar ini». Perubahan baru tersimpan setelah «Simpan unggulan».</small>
+              <div className="studio-form-actions">
+                <button
+                  type="button"
+                  className="admin-button"
+                  onClick={() => {
+                    setIds(fromSales);
+                    setPreviewing(false);
+                  }}
+                >
+                  Pakai daftar ini
+                </button>
+                <button type="button" className="admin-button admin-button-quiet" onClick={() => setPreviewing(false)}>
+                  Batal
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <button type="button" className="admin-button admin-button-quiet" onClick={() => setPreviewing(true)}>
+                <TrendingUp size={16} aria-hidden="true" /> Isi dari yang paling laris
+              </button>
+              <small className="admin-muted">Memakai penjualan 30 hari terakhir. Urutan dan isinya masih bisa diubah sebelum disimpan.</small>
+            </>
+          )}
+        </div>
       )}
       {!disabled && ids.length < max && (
         <div className="studio-featured-add">

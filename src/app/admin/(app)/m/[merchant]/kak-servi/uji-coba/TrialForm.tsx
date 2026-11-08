@@ -9,7 +9,7 @@ interface Props {
   left: number;
 }
 
-const VERDICT = { order: "Dibaca sebagai pesanan", intent: "Bukan pesanan", unclear: "Belum jelas" } as const;
+const VERDICT = { order: "Dibaca sebagai pesanan", remove: "Dibaca sebagai hapus item", intent: "Bukan pesanan", unclear: "Belum jelas" } as const;
 
 /** Types a guest message, shows what the reader understood. Nothing here orders or sends anything. */
 export function TrialForm({ action, stores, left }: Props) {
@@ -45,6 +45,16 @@ export function TrialForm({ action, stores, left }: Props) {
           <div className="crm-card-inner">
             <h3>{VERDICT[state.result.verdict]}</h3>
             {state.result.intent && <p>{state.result.intent}</p>}
+            {state.result.removed && state.result.removed.length > 0 && (
+              <>
+                <p className="admin-muted">Dihapus dari pesanan:</p>
+                <ul>
+                  {state.result.removed.map((name, i) => (
+                    <li key={i}>{name}</li>
+                  ))}
+                </ul>
+              </>
+            )}
             {state.result.lines.length > 0 && (
               <>
                 <p className="admin-muted">{state.result.mode === "add" ? "Ditambahkan ke pesanan yang ada:" : "Seluruh pesanan:"}</p>

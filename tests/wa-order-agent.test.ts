@@ -218,6 +218,50 @@ describe("the findings of the production eval", () => {
   });
 });
 
+describe("removing an item (Kak Servi: hapus item lewat chat)", () => {
+  const remove = (items: unknown[], extra: Record<string, unknown> = {}) => ({ language: "id", intent: "remove_from_order", items, ...extra });
+
+  it("reads whole dishes to take out, by ids of the menu, with no quantity", () => {
+    expect(read(remove([{ dishId: ROTI, quote: "roti" }]), "hapus roti")).toEqual({ kind: "remove", dishIds: [ROTI], usage: undefined });
+    expect(read(remove([{ dishId: ROTI, quote: "rotinya" }, { dishId: KOPI, quote: "kopi susu" }]), "tidak jadi rotinya, kopi susu juga")).toMatchObject({ kind: "remove", dishIds: [ROTI, KOPI] });
+    // The same dish twice is one removal.
+    expect(read(remove([{ dishId: ROTI, quote: "roti" }, { dishId: ROTI, quote: "roti" }]), "hapus roti, roti")).toMatchObject({ dishIds: [ROTI] });
+  });
+
+  it("does not guess: a dish the quote does not name, or cannot tell from another, or that is not sold here, is asked about by the guest's words", () => {
+    expect(read(remove([{ dishId: ROTI, quote: "pizza" }]), "hapus pizza")).toEqual({ kind: "unclear", unmatched: ["pizza"], usage: undefined });
+    expect(read(remove([{ dishId: HOT, quote: "cappucinno" }]), "hapus cappucinno")).toEqual({ kind: "unclear", unmatched: ["cappucinno"], usage: undefined });
+    expect(read(remove([{ dishId: OFF, quote: "tidak dijual" }]), "hapus tidak dijual")).toMatchObject({ kind: "unclear", unmatched: ["tidak dijual"] });
+    expect(read(remove([{ dishId: ROTI, quote: "roti" }, { dishId: HOT, quote: "cappucinno" }]), "hapus roti dan cappucinno")).toMatchObject({ kind: "remove", dishIds: [ROTI], unmatched: ["cappucinno"] });
+  });
+
+  it("makes a quantity unclear, never a part of a line: \"kurangi 1\" and \"0\" are not removals", () => {
+    for (const qty of [1, 0, 2]) expect(read(remove([{ dishId: ROTI, quote: "roti", qty }]), "kurangi 1 roti"), String(qty)).toEqual({ kind: "unclear", usage: undefined });
+  });
+
+  it("asks about a part of the message it did not place, and is unclear with no dish at all", () => {
+    expect(read(remove([{ dishId: ROTI, quote: "roti" }]), "hapus roti, sama pizza")).toMatchObject({ kind: "remove", dishIds: [ROTI], unmatched: ["pizza"] });
+    expect(read(remove([]), "hapus aja").kind).toBe("unclear");
+  });
+
+  it("keeps order and add_to_order strict: a line there still needs its whole number", () => {
+    expect(read(order([{ dishId: ROTI, quote: "roti" }]), "roti")).toEqual({ kind: "unclear", usage: undefined });
+    expect(read(order([{ dishId: ROTI, quote: "roti", qty: 0 }]), "0 roti")).toEqual({ kind: "unclear", usage: undefined });
+  });
+
+  it("is in the instructions and the tool the model answers through", async () => {
+    const { ORDER_INSTRUCTIONS, ORDER_TOOL } = await import("@/server/ai/order-prompt");
+    expect(ORDER_INSTRUCTIONS).toContain("remove_from_order");
+    expect(JSON.stringify(ORDER_TOOL)).toContain("remove_from_order");
+    expect(ORDER_TOOL.input_schema.properties.items.items.required).toEqual(["dishId", "quote"]);
+  });
+
+  it("reads through the model call and reports the tokens", async () => {
+    const reader = createModelInterpreter(async () => reply(remove([{ dishId: ROTI, quote: "roti" }])), "kenari-test");
+    expect(await reader("hapus roti", { catalog, storeId: "s" })).toEqual({ kind: "remove", dishIds: [ROTI], usage: { input: 800, output: 40 } });
+  });
+});
+
 describe("the model reader", () => {
   it("is metered, reads the answer, and reports the tokens", async () => {
     const reader = createModelInterpreter(async () => reply({ language: "id", intent: "order", items: [{ dishId: ROTI, qty: 3, quote: "roti" }] }), "kenari-test");

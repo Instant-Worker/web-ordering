@@ -2,6 +2,8 @@
 
 One set of motion tokens for every Servana service, so a sheet, a toast or a saved row moves the same way wherever it appears. Servana Order and Servana Studio use them today; CRM screens and Servana Counter are meant to adopt them as they are built. The web tokens live in `src/app/motion.css` (CSS) and `src/lib/motion.ts` (scripts). `tests/motion-tokens.test.ts` keeps the two equal and fails when a stylesheet declares its own duration or curve (in a transition, an animation or a custom property) or when a `.ts`/`.tsx` file writes its own curve, `ease` keyword or duration string. The Compose values below are for native parts of Servana Counter; nothing in this repository checks them, so keep them in step by hand.
 
+When to animate, and which states every interactive component must have (loading, error, success, empty, disabled): [`docs/design/motion-dan-state.md`](design/motion-dan-state.md).
+
 ## Rules
 
 1. Motion explains a change: where a dish went, what was removed, which store is live, that a save worked. Decoration alone does not earn motion.
@@ -51,7 +53,7 @@ Servana Order v2 (ORD2-12, ADR-101; the only guest UI since 6 Nov 2026, no flag)
 | rupiah amount changing | `motionV2.amount` | 300 ms |
 | `ease.out` | `--ease-enter` | `cubic-bezier(0.22, 1, 0.36, 1)` (same value, no new token) |
 | `ease.inOut` | `--ease-travel` | `cubic-bezier(0.65, 0, 0.35, 1)` (same value, no new token) |
-| `spring.gallery` | `gallerySpring`, `gallerySpringEasing` | stiffness 260, damping 28, mass 1, about 400 ms; Web Animations gets it as a `linear()` curve from `springEasing` |
+| `spring.gallery` | `gallerySpring` | stiffness 260, damping 28, mass 1, about 400 ms; Web Animations gets it as a `linear()` curve from `springEasing` |
 | `distance.step` | `distanceV2.step` | 24 px: a step slides this far while it fades |
 | error shake | `motionV2.shakeDuration`, `shakeCount`, `distanceV2.shake` | 200 ms, 2 times, 4 px |
 | `motion.reduced` | `motionV2.reducedFade` | Every transition becomes a 120 ms linear fade with no movement; dish animations hold their still frame from the start; no shake. Not applied yet: `reducedFade` is only a token, and the v2 screens apply it as they are built (ORD2-12 parts b to e); until then `motion.css` turns v2 motion into an instant change like classic. |

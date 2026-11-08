@@ -85,6 +85,8 @@ describe("Kak Servi chat", () => {
     await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean }) => ReactNode, { kakServi }))));
   }
   const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+  // A declined offer card fades out first; the chat removes it once the exit animation is over.
+  const afterExit = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 350))));
   const fab = () => host.querySelector<HTMLButtonElement>(".kak-servi-fab");
   const type = async (value: string) => {
     const field = host.querySelector<HTMLInputElement>(".kak-servi__form input")!;
@@ -114,6 +116,31 @@ describe("Kak Servi chat", () => {
     expect(document.body.style.overflow).toBe("");
     expect(host.querySelector(".kak-servi")).toBeNull();
     expect(document.activeElement).toBe(fab());
+  });
+
+  it("shows the name and picture the merchant set, escaped, on the button, header, labels and bubbles", async () => {
+    const persona = { name: "Kak Nia <b>&</b>", avatarUrl: "https://img.example.com/nia.webp" };
+    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
+    await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean; persona: typeof persona }) => ReactNode, { kakServi: true, persona }))));
+    expect(fab()?.textContent).toBe("Tanya Kak Nia <b>&</b>");
+    expect(fab()?.querySelector("img")?.getAttribute("src")).toBe(persona.avatarUrl);
+    await click(fab());
+    expect(host.querySelector("#kak-servi-title")?.textContent).toBe(persona.name);
+    expect(host.querySelector(".kak-servi__header img")?.getAttribute("src")).toBe(persona.avatarUrl);
+    expect(host.querySelector(`button[aria-label='Tutup ${persona.name}']`)).not.toBeNull();
+    expect(host.querySelector("[role=log]")?.getAttribute("aria-label")).toBe(`Percakapan dengan ${persona.name}`);
+    expect(host.querySelector(".kak-servi__message--kak .sr-only")?.textContent).toBe(`${persona.name}: `);
+    // Text, never markup.
+    expect(host.querySelector(".kak-servi-fab b")).toBeNull();
+    expect(host.querySelector("#kak-servi-title b")).toBeNull();
+  });
+
+  it("falls back to Kak Servi and the built-in avatar when nothing was set", async () => {
+    await render(true);
+    expect(fab()?.textContent).toBe("Tanya Kak Servi");
+    expect(fab()?.querySelector("img")?.getAttribute("src")).toBe("/brand/kak-servi-terang.svg");
+    await click(fab());
+    expect(host.querySelector("#kak-servi-title")?.textContent).toBe("Kak Servi");
   });
 
   it("adds and removes a plain dish through the shared cart, and says so when nothing matches", async () => {
@@ -181,6 +208,76 @@ describe("Kak Servi chat", () => {
     expect(host.querySelector(".item-sheet[role=dialog]")?.textContent).toContain("Simpan");
   });
 
+  const chatInput = () => host.querySelector<HTMLInputElement>(".kak-servi__form input");
+
+  it("puts focus back in the input after Kirim, in the motion and reduced-motion modes alike", async () => {
+    for (const reduced of [false, true]) {
+      vi.stubGlobal("matchMedia", () => ({ matches: reduced, addEventListener() {}, removeEventListener() {} }));
+      await render(true);
+      await click(fab());
+      const send = host.querySelector<HTMLButtonElement>(".kak-servi__form button")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(chatInput(), "mie");
+        chatInput()!.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      send.focus();
+      await click(send);
+      expect(document.activeElement).toBe(chatInput());
+      await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    }
+  });
+
+  it("leaves focus alone after Kirim when the guest moved it to another control", async () => {
+    await render(true);
+    await click(fab());
+    await type("mie");
+    const other = host.querySelector<HTMLButtonElement>(".kak-servi__dish button")!;
+    other.focus();
+    await type("mie");
+    expect(document.activeElement).toBe(other);
+  });
+
+  it("puts focus back in the input when the item sheet closes after Tambah", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    // A tap focuses the card's button; once the dish is in the cart that button is gone, so the sheet has nothing to give focus back to.
+    const opener = host.querySelector<HTMLButtonElement>(".kak-servi__dish button")!;
+    opener.focus();
+    await click(opener);
+    const sheet = host.querySelector(".item-sheet[role=dialog]")!;
+    await click(sheet.querySelector(".item-sheet__footer .primary-button"));
+    await afterExit();
+    expect(host.querySelector(".item-sheet[role=dialog]")).toBeNull();
+    expect(document.activeElement).toBe(chatInput());
+  });
+
+  it("puts focus back in the input when a one-tap Tambah swaps the card's button for a stepper (#1113)", async () => {
+    await render(true);
+    await click(fab());
+    await type("es teh");
+    const add = host.querySelector<HTMLButtonElement>(".kak-servi__dish button")!;
+    add.focus();
+    await click(add);
+    expect(add.isConnected).toBe(false);
+    expect(document.activeElement).toBe(chatInput());
+  });
+
+  it("gives focus back to the card button after Escape from the item sheet, and to the floating button after the chat closes", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    const opener = host.querySelector<HTMLButtonElement>(".kak-servi__dish button")!;
+    opener.focus();
+    await click(opener);
+    await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await afterExit();
+    expect(document.activeElement).toBe(opener);
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await afterExit();
+    expect(document.activeElement).toBe(fab());
+  });
+
   it("offers another portion with different choices, which opens a fresh sheet", async () => {
     await render(true);
     await click(fab());
@@ -243,17 +340,17 @@ describe("Kak Servi chat", () => {
     await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
     await act(async () => root.unmount());
     root = createRoot(host);
-    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "7", area: null }, tableService: { callWaiter: true, requestBill: false, openBill: false } };
+    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "7", area: null }, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } };
     const calls: string[] = [];
     let liveCallWaiter = false;
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
       // The chat reads the table first (the live switch), then posts the call.
-      if (init?.method !== "POST") return new Response(JSON.stringify({ service: { callWaiter: liveCallWaiter, requestBill: false, openBill: false, table: { code: "7", area: null }, pending: [] } }), { status: 200 });
+      if (init?.method !== "POST") return new Response(JSON.stringify({ service: { callWaiter: liveCallWaiter, callStaff: liveCallWaiter, requestBill: false, openBill: false, table: { code: "7", area: null }, pending: [] } }), { status: 200 });
       calls.push(String(init.body));
       return new Response(JSON.stringify({ request: { requestedAt: "2026-11-07T00:00:00Z" } }), { status: 200 });
     }));
     // The branch's call-waiter switch is off: a table alone does not show the button.
-    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: false, requestBill: true, openBill: false } } });
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: false, callStaff: false, requestBill: true, openBill: false } } });
     await click(fab());
     expect(host.querySelector(".kak-servi__staff")).toBeNull();
     await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
@@ -268,9 +365,9 @@ describe("Kak Servi chat", () => {
   });
 
   it("reads the table's switch live, as the menu panel does, so a switch changed after the page loaded still counts", async () => {
-    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "1", area: null }, tableService: { callWaiter: false, requestBill: false, openBill: false } };
-    const live = (callWaiter: boolean) =>
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ service: { callWaiter, requestBill: false, openBill: false, table: { code: "1", area: null }, pending: [] } }), { status: 200 })));
+    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "1", area: null }, tableService: { callWaiter: false, callStaff: false, requestBill: false, openBill: false } };
+    const live = (callStaff: boolean, callWaiter = callStaff) =>
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ service: { callWaiter, callStaff, requestBill: false, openBill: false, table: { code: "1", area: null }, pending: [] } }), { status: 200 })));
     // The page was built with the switch off; staff turned it on since.
     live(true);
     await render(true, { entry: tableEntry });
@@ -281,7 +378,36 @@ describe("Kak Servi chat", () => {
     root = createRoot(host);
     // The page was built with the switch on; staff turned it off since.
     live(false);
-    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: true, requestBill: false, openBill: false } } });
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } } });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    // The call service is on but the Studio «Panggil staf» switch is off: no button, even though the table can call a waiter.
+    live(false, true);
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } } });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+  });
+
+  it("falls back to the page's own value while the live read is down, and shows no button without a table", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
+    const withStaff = (callStaff: boolean): OrderEntry => ({ ...entry, table: { id: "t1", code: "1", area: null }, tableService: { callWaiter: true, callStaff, requestBill: false, openBill: false } });
+    await render(true, { entry: withStaff(true) });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).not.toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render(true, { entry: withStaff(false) });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    // No table (a takeaway link): never, whatever the service says.
+    await render(true, { entry: { ...entry, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } } });
     await click(fab());
     expect(host.querySelector(".kak-servi__staff")).toBeNull();
   });
@@ -334,6 +460,7 @@ describe("Kak Servi chat", () => {
     expect(card.textContent).toContain("Es Teh Manis");
     expect(card.querySelector(".kak-servi__reason")).toBeNull();
     await click([...card.querySelectorAll("button")].find((button) => button.textContent === "Tidak, terima kasih")!);
+    await afterExit();
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
     // A second add finds no more offers after a "tidak".
     expect(offerEvents).toEqual([{ op: "event", offerId: serverOffer.offerId, event: "declined" }]);
@@ -372,15 +499,238 @@ describe("Kak Servi chat", () => {
     expect(offerRequests).toHaveLength(1);
   });
 
+  it("shows a favourite or new-dish offer as a plain dish card with the server's text, no reason line, and reports «tidak pas» by its own way (ROB-05f)", async () => {
+    const favourite = { ...serverOffer, way: "favourite", text: "Kakak sering pesan Es Teh Manis (Rp8.000). Tambah lagi, Kak? Kalau tidak, lanjut saja." };
+    await addSized(entry, favourite);
+    expect(host.textContent).toContain(favourite.text);
+    expect(host.querySelector(".kak-servi__offer .kak-servi__reason")).toBeNull();
+    await click(host.querySelector(".kak-servi__not-fit"));
+    await afterExit();
+    expect(offerEvents).toEqual([{ op: "event", offerId: serverOffer.offerId, event: "not_fit" }]);
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(offerRequests.at(-1)).toMatchObject({ notFit: ["favourite"] });
+  });
+
   it("«Tawaran ini tidak pas» removes the card, says so, and stops offers of that kind", async () => {
     await addSized();
     await click(host.querySelector(".kak-servi__not-fit"));
+    await afterExit();
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
     expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("tidak saya munculkan lagi");
     expect(offerEvents).toEqual([{ op: "event", offerId: serverOffer.offerId, event: "not_fit" }]);
     await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
     await click(host.querySelector(".item-sheet__footer .primary-button"));
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  /* ROB-05c to 05e: a size step, a threshold nudge and the headcount question. The cart changes only on the card's button. */
+  const upsizeOffer = {
+    offerId: "22222222-2222-4222-8222-222222222222", dishId: "sized", way: "upsize", name: "Kopi Susu", priceRupiah: 5000, reason: null,
+    text: "Naik ke Besar untuk Kopi Susu, Kak? Selisihnya Rp5.000 per item. Kalau tidak, lanjut saja.",
+    action: { kind: "upsize", groupId: "size", fromOptionId: "reg", optionId: "big", optionName: "Besar" },
+  };
+  const questionOffer = { offerId: "33333333-3333-4333-8333-333333333333", dishId: null, way: "headcount", name: "", priceRupiah: 0, reason: null, text: "Untuk berapa orang?", action: { kind: "question" } };
+  const portionOffer = { offerId: "44444444-4444-4444-8444-444444444444", dishId: "sized", way: "headcount", name: "Kopi Susu", priceRupiah: 36000, reason: null, text: "Untuk 3 orang, tambah 2 Kopi Susu lagi (Rp36.000), Kak? Kalau tidak, lanjut saja.", action: { kind: "portion", addQuantity: 2 } };
+  const nudgeOffer = { offerId: "55555555-5555-4555-8555-555555555555", dishId: null, way: "threshold", name: "", priceRupiah: 12000, reason: null, text: "Tambah Rp12.000 lagi, dapat gratis es teh, Kak. Kalau tidak, lanjut saja.", action: { kind: "nudge" } };
+  const stubWays = (next: unknown, headcount: unknown = null) => {
+    offerRequests.length = 0;
+    offerEvents.length = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (!String(url).endsWith("/kak-servi/offer")) return new Response("{}", { status: 404 });
+      if (body.op === "event") {
+        offerEvents.push(body);
+        return new Response('{"ok":true}');
+      }
+      offerRequests.push(body);
+      return new Response(JSON.stringify({ offer: body.op === "headcount" ? headcount : next }));
+    }));
+  };
+  const addSizedWith = async (next: unknown, headcount: unknown = null) => {
+    stubWays(next, headcount);
+    await render(true, { menu: offerMenu });
+    await click(fab());
+    await type("kopi");
+    await click(host.querySelector(".kak-servi__dish button"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+  };
+  const buttonByText = (text: string) => [...host.querySelectorAll<HTMLButtonElement>(".kak-servi__offer button")].find((button) => button.textContent === text);
+  const cartText = () => host.querySelector(".kak-servi__cart")?.textContent ?? "";
+
+  it("sends the cart's lines with the options picked, and shows the size step with the server's difference; the cart is unchanged until the button", async () => {
+    await addSizedWith(upsizeOffer);
+    expect(offerRequests[0]).toMatchObject({ op: "next", cartDishIds: ["sized"], cartLines: [{ dishId: "sized", options: [{ id: "reg", parents: [], qty: 1 }], quantity: 1 }] });
+    expect(host.textContent).toContain(upsizeOffer.text);
+    expect(host.querySelector(".kak-servi__offer")!.textContent).toContain("Selisih Rp5.000 per item");
+    expect(cartText()).toContain("18.000");
+    expect(offerEvents).toEqual([]);
+  });
+
+  it("changes the line to the next step on the button, logs «accepted» once, and says so", async () => {
+    await addSizedWith(upsizeOffer);
+    await click(buttonByText("Ganti ke Besar")!);
+    expect(cartText()).toContain("23.000");
+    expect(offerEvents).toEqual([{ op: "event", offerId: upsizeOffer.offerId, event: "accepted" }]);
+    await afterExit();
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+    expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("Sudah saya ubah di keranjang");
+  });
+
+  it("drops a size step the page prices differently", async () => {
+    await addSizedWith({ ...upsizeOffer, priceRupiah: 4000 });
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("drops a size step whose option the page does not show", async () => {
+    await addSizedWith({ ...upsizeOffer, action: { ...upsizeOffer.action, optionId: "ghost" } });
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("«Tidak, terima kasih» on a size step leaves the cart alone and stops offers", async () => {
+    await addSizedWith(upsizeOffer);
+    await click(buttonByText("Tidak, terima kasih")!);
+    await afterExit();
+    expect(cartText()).toContain("18.000");
+    expect(offerEvents).toEqual([{ op: "event", offerId: upsizeOffer.offerId, event: "declined" }]);
+  });
+
+  it("shows the threshold nudge as text with a way back to the menu, and no dish", async () => {
+    await addSizedWith(nudgeOffer);
+    const card = host.querySelector(".kak-servi__offer")!;
+    expect(host.textContent).toContain(nudgeOffer.text);
+    expect([...card.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Lihat menu", "Tidak, terima kasih", "Tawaran ini tidak pas"]);
+    expect(offerEvents).toEqual([]);
+    await click(buttonByText("Lihat menu")!);
+    await afterExit();
+    expect(host.querySelector(".kak-servi")).toBeNull();
+  });
+
+  it("asks «Untuk berapa orang?» with buttons 1 to 5+ and a skip, named and reachable by keyboard", async () => {
+    await addSizedWith(questionOffer);
+    const group = host.querySelector(".kak-servi__offer [role=group]")!;
+    expect(group.getAttribute("aria-label")).toBe("Jumlah orang");
+    expect([...group.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["1", "2", "3", "4", "5+", "Lewati"]);
+    expect(host.textContent).toContain("Untuk berapa orang?");
+    // Not a dish offer: nothing is logged as shown by the chat, and the cart is as it was.
+    expect(offerEvents).toEqual([]);
+    expect(cartText()).toContain("18.000");
+  });
+
+  it("sends the number, then proposes the server's extra portions; the cart changes only on «Tambah 2»", async () => {
+    await addSizedWith(questionOffer, portionOffer);
+    await click(buttonByText("3")!);
+    await afterExit();
+    expect(offerRequests.at(-1)).toMatchObject({ op: "headcount", offerId: questionOffer.offerId, people: 3, cartLines: [{ dishId: "sized", options: [{ id: "reg", parents: [], qty: 1 }], quantity: 1 }] });
+    const rows = [...host.querySelectorAll(".kak-servi__message")].map((row) => row.textContent);
+    expect(rows.some((row) => row?.includes("3 orang"))).toBe(true);
+    expect(host.textContent).toContain(portionOffer.text);
+    expect(cartText()).toContain("18.000");
+    await click(buttonByText("Tambah 2")!);
+    expect(cartText()).toContain("54.000");
+    expect(offerEvents).toEqual([{ op: "event", offerId: portionOffer.offerId, event: "accepted" }]);
+  });
+
+  it("thanks the guest when the server has no portions to propose", async () => {
+    await addSizedWith(questionOffer, null);
+    await click(buttonByText("2")!);
+    await afterExit();
+    expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("Baik, terima kasih");
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  /* ROB-05b: the package. The two parts are added from the chat; the cart changes to the package only on the button. */
+  const teh: MenuItem = { ...plain, id: "teh", name: "Teh Hangat", priceRupiah: 8000 };
+  const roti: MenuItem = { ...plain, id: "roti", name: "Roti Bakar", priceRupiah: 6000 };
+  const paket: MenuItem = { ...plain, id: "paket", name: "Paket Hemat Sarapan", priceRupiah: 12000 };
+  const bundleMenu = { ...menu, menuItems: [teh, roti, paket], featuredMenuItemIds: [] as string[] };
+  const bundleOffer = {
+    offerId: "66666666-6666-4666-8666-666666666666", dishId: "paket", way: "bundle", name: "Paket Hemat Sarapan", priceRupiah: 2000, reason: null,
+    text: "Ganti Teh Hangat dan Roti Bakar jadi Paket Hemat Sarapan, Kak? Hemat Rp2.000. Kalau tidak, lanjut saja.",
+    action: { kind: "bundle", componentDishIds: ["teh", "roti"] },
+  };
+  const addBothParts = async (next: unknown, menuUsed = bundleMenu) => {
+    stubWays(next);
+    await render(true, { menu: menuUsed });
+    await click(fab());
+    for (const word of ["hangat", "bakar"]) {
+      await type(word);
+      await click([...host.querySelectorAll<HTMLButtonElement>(".kak-servi__dish button")].at(-1)!);
+    }
+  };
+
+  it("shows the package only once the cart holds both parts, and the cart is unchanged until the button", async () => {
+    await addBothParts(bundleOffer);
+    // The first add asked too early: the page held only one part, so that answer was dropped.
+    expect(offerRequests).toHaveLength(2);
+    expect(host.querySelectorAll(".kak-servi__offer")).toHaveLength(1);
+    expect(host.querySelector(".kak-servi__offer")!.textContent).toContain("Paket Hemat Sarapan");
+    expect(host.querySelector(".kak-servi__offer")!.textContent).toContain("Hemat Rp2.000");
+    expect(host.textContent).toContain(bundleOffer.text);
+    expect(cartText()).toContain("2 item · Rp14.000");
+    expect(offerEvents).toEqual([]);
+  });
+
+  it("swaps one portion of each part for the package on the button, logs «accepted» once, and says so", async () => {
+    await addBothParts(bundleOffer);
+    await click(buttonByText("Jadikan paket")!);
+    // Teh Hangat Rp8.000 and Roti Bakar Rp6.000 became one Paket Hemat Sarapan at Rp12.000.
+    expect(cartText()).toContain("1 item · Rp12.000");
+    expect(offerEvents).toEqual([{ op: "event", offerId: bundleOffer.offerId, event: "accepted" }]);
+    await afterExit();
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+    expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("Sudah saya ubah di keranjang");
+  });
+
+  it("tells the server which lines carry a note, so only plain lines count as parts", async () => {
+    await addBothParts(bundleOffer);
+    expect(offerRequests.at(-1)?.cartLines).toEqual([
+      { dishId: "teh", options: [], quantity: 1, noted: false },
+      { dishId: "roti", options: [], quantity: 1, noted: false },
+    ]);
+  });
+
+  it("keeps the guest's items when the store's maximum per dish refuses the package", async () => {
+    stubWays(bundleOffer);
+    await render(true, { menu: bundleMenu, entry: { ...entry, maxQtyPerItem: 1 } as OrderEntry });
+    await click(fab());
+    // The package itself is already in the cart, one of one allowed.
+    for (const word of ["sarapan", "hangat", "bakar"]) {
+      await type(word);
+      await click([...host.querySelectorAll<HTMLButtonElement>(".kak-servi__dish button")].at(-1)!);
+    }
+    await click(buttonByText("Jadikan paket")!);
+    // The add was refused, so nothing was taken out.
+    expect(cartText()).toContain("3 item · Rp26.000");
+  });
+
+  it("drops a package whose saving the page prices differently, and one with choices of its own", async () => {
+    await addBothParts({ ...bundleOffer, priceRupiah: 3000 });
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("drops a package that has required choices on the page", async () => {
+    await addBothParts(bundleOffer, { ...bundleMenu, menuItems: [teh, roti, { ...paket, modifierGroups: [level] }] });
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("«Tidak, terima kasih» on the package leaves the cart alone and stops offers", async () => {
+    await addBothParts(bundleOffer);
+    await click(buttonByText("Tidak, terima kasih")!);
+    await afterExit();
+    expect(cartText()).toContain("2 item · Rp14.000");
+    expect(offerEvents).toEqual([{ op: "event", offerId: bundleOffer.offerId, event: "declined" }]);
+  });
+
+  it("logs a decline when the guest skips the question, without stopping the other offers", async () => {
+    await addSizedWith(questionOffer, null);
+    await click(buttonByText("Lewati")!);
+    await afterExit();
+    expect(offerEvents).toEqual([{ op: "event", offerId: questionOffer.offerId, event: "declined" }]);
+    // A skipped question is not «tidak» to every offer: the next add still asks the server.
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(offerRequests.filter((request) => request.op === "next")).toHaveLength(2);
   });
 });
 
@@ -443,8 +793,74 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
     expect(lastKak()).toContain("jadi 5");
   });
 
+  it("removes the dish's one cart line by the server's remove action, with the name from the server", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 2, unitPriceRupiah: 8000 }] }));
+    await open();
+    await type("2 es teh");
+    expect(cart()).toContain("2 item");
+    answer(reply({ actions: [{ type: "remove", dishId: "plain", name: "Es Teh Manis" }] }));
+    await type("hapus es teh");
+    expect(cart()).toContain("Keranjang masih kosong");
+    expect(lastKak()).toContain("Es Teh Manis sudah dihapus dari keranjang.");
+  });
+
+  it("removes only the dish named and leaves the rest of the cart, also when the dish is unavailable on the page", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 8000 }] }));
+    await open();
+    await type("es teh");
+    answer(reply({ actions: [{ type: "remove", dishId: "gone", name: "Es Teh Habis" }, { type: "remove", dishId: "plain", name: "Es Teh Manis" }], unmatched: ["boba"] }));
+    await type("hapus es teh habis, es teh manis, boba");
+    expect(cart()).toContain("Keranjang masih kosong");
+    expect(lastKak()).toContain("Es Teh Habis tidak ada di keranjang, jadi belum ada yang dihapus.");
+    expect(lastKak()).toContain("Yang ini belum ketemu di menu: boba");
+  });
+
+  it("does not guess among several lines of one dish: it says so and removes none", async () => {
+    answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu", qty: 1, options: [] }] }));
+    await open();
+    await type("kopi susu");
+    const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+    await click(host.querySelector(".kak-servi__dish button"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet[role=dialog] input[type=radio]:not(:checked)"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(cart()).toContain("2 item");
+    answer(reply({ actions: [{ type: "remove", dishId: "sized", name: "Kopi Susu" }] }));
+    await type("hapus kopi susu");
+    expect(cart()).toContain("2 item");
+    expect(lastKak()).toContain("Kopi Susu ada lebih dari satu di keranjang");
+  });
+
+  it("opens the choice sheet with the quantity and the option the guest wrote, and adds exactly that (#1106)", async () => {
+    answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu", qty: 3, options: [{ optionId: "big", qty: 1 }] }] }));
+    await open();
+    await type("kopi susu besar 3");
+    expect(cart()).toContain("Keranjang masih kosong");
+    const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+    await click(host.querySelector(".kak-servi__dish button"));
+    expect(host.querySelector(".item-sheet .quantity-control span")?.textContent).toBe("3");
+    // "Besar" is picked, not the store's default "Reguler".
+    expect((host.querySelector(".item-sheet[role=dialog] input[type=radio]:checked") as HTMLInputElement).closest("label")?.textContent).toContain("Besar");
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(cart()).toContain("3 item");
+    expect(lastKak()).toContain("Besar");
+  });
+
+  it("opens one card per set of choices the guest wrote, each with its own quantity; an option the page no longer has is left for the guest", async () => {
+    answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu", qty: 2, options: [{ optionId: "big", qty: 1 }] }, { type: "choose", dishId: "sized", name: "Kopi Susu", qty: 1, options: [{ optionId: "gone-option", qty: 1 }] }] }));
+    await open();
+    await type("2 kopi susu besar, 1 kopi susu");
+    const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+    const cards = [...host.querySelectorAll(".kak-servi__dish")];
+    expect(cards).toHaveLength(2);
+    await click(cards[1]!.querySelector("button"));
+    expect(host.querySelector(".item-sheet .quantity-control span")?.textContent).toBe("1");
+    expect((host.querySelector(".item-sheet[role=dialog] input[type=radio]:checked") as HTMLInputElement).closest("label")?.textContent).toContain("Reguler");
+  });
+
   it("opens a card for a dish with choices and adds nothing; the partial order then asks about the rest", async () => {
-    answer(reply({ actions: [{ type: "choose", dishId: "picky", name: "Mie Pedas" }, { type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 8000 }], unmatched: ["donat"] }));
+    answer(reply({ actions: [{ type: "choose", dishId: "picky", name: "Mie Pedas", qty: 1, options: [] }, { type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 8000 }], unmatched: ["donat"] }));
     await open();
     await type("mie pedas, es teh, donat");
     expect(cart()).toContain("1 item");
@@ -503,3 +919,185 @@ describe("offer rules in the browser", () => {
   });
 });
 
+
+describe("Kak Servi reply shown a few words at a time (ROB-03c)", () => {
+  let root: Root;
+  let host: HTMLElement;
+  const reply = (extra: Record<string, unknown>) => ({ kind: "reply", reply: "order", actions: [], unmatched: [], unavailable: [], overLimit: [], ...extra });
+  const longReply = reply({ reply: "allergy" });
+  const choose = reply({ actions: [{ type: "choose", dishId: "picky", name: "Mie Pedas" }] });
+  const chooseText = "Mie Pedas perlu pilihan dulu, silakan pilih di bawah.";
+  const answer = (body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body))));
+  const motion = (reduced: boolean) => vi.stubGlobal("matchMedia", () => ({ matches: reduced, addEventListener() {}, removeEventListener() {} }));
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function open() {
+    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
+    await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean }) => ReactNode, { kakServi: true }))));
+    await act(async () => void host.querySelector<HTMLButtonElement>(".kak-servi-fab")!.click());
+  }
+  const type = async (value: string) => {
+    const field = host.querySelector<HTMLInputElement>(".kak-servi__form input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => void host.querySelector(".kak-servi__form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  };
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  // React schedules the next word after it renders, so a long wait is taken in small steps.
+  const run = async (ms: number) => { for (let spent = 0; spent < ms; spent += 20) await tick(20); };
+  const lastP = () => host.querySelector(".kak-servi__message--kak:last-child p")!;
+  // The words on screen now (the invisible rest is not counted).
+  const shown = () => [...(lastP().querySelector("span[aria-hidden]")?.childNodes ?? [])].filter((node) => node.nodeType === 3).map((node) => node.textContent).join("");
+  const card = () => host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish");
+  // Board "ROB gerak chat": dots 400 to 900 ms (here 400 + 53 characters * 5 ms), then about 30 characters per second, word by word.
+  const typingMs = 665;
+  const dots = () => lastP().querySelector(".kak-servi__dots");
+
+  it("shows dots, then the reply word by word at about 30 characters a second, keeps what is shown, and holds the card and the screen-reader text until the end", async () => {
+    motion(false);
+    answer(choose);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await type("mie");
+    await tick(typingMs - 1);
+    expect(shown()).toBe("");
+    expect(dots()).not.toBeNull();
+    await tick(1);
+    expect(shown()).toBe("Mie ");
+    expect(dots()).toBeNull();
+    // "Mie " is 4 characters: 133 ms at 30 characters a second.
+    await tick(130);
+    expect(shown()).toBe("Mie ");
+    await tick(5);
+    const second = shown();
+    expect(second).toBe("Mie Pedas ");
+    // Nothing can be pressed before the whole text is on screen, and a screen reader is not fed pieces.
+    expect(card()).toBeNull();
+    expect(lastP().querySelector(".sr-only")).toBeNull();
+    // The rest is laid out already (invisible), so the line breaks of what is shown cannot change.
+    expect(lastP().textContent).toContain(chooseText);
+    await run(800);
+    expect(shown().startsWith(second)).toBe(true);
+    expect(shown()).not.toBe(chooseText);
+    // The whole 53 characters take about 1.8 s after the dots.
+    await run(2000);
+    expect(shown()).toBe(chooseText);
+    expect(card()?.textContent).toContain("Mie Pedas");
+    expect(lastP().querySelector(".sr-only")?.textContent).toBe(chooseText);
+    expect(lastP().querySelector(".kak-servi__rest")).toBeNull();
+  });
+
+  it("shows the whole reply and its card at once with reduced motion (a 120 ms fade, still dots), and scrolls without smoothing", async () => {
+    motion(true);
+    answer(choose);
+    const animate = vi.fn();
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
+    await open();
+    const log = host.querySelector<HTMLElement>(".kak-servi__log")!;
+    const scrollTo = vi.fn();
+    log.scrollTo = scrollTo as unknown as typeof log.scrollTo;
+    await type("mie");
+    expect(lastP().textContent).toBe(chooseText);
+    expect(lastP().querySelector("span[aria-hidden]")).toBeNull();
+    expect(dots()).toBeNull();
+    expect(animate).toHaveBeenCalledWith({ opacity: [0, 1] }, { duration: 120 });
+    expect(card()).not.toBeNull();
+    expect(scrollTo).toHaveBeenCalled();
+    for (const [options] of scrollTo.mock.calls) expect((options as ScrollToOptions).behavior).toBe("auto");
+    delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
+  });
+
+  it("tapping the text shows the rest, and sending the next message ends a reply still appearing", async () => {
+    motion(false);
+    answer(choose);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await type("mie");
+    await tick(typingMs + 200);
+    await act(async () => void (lastP() as HTMLElement).click());
+    expect(shown()).toBe(chooseText);
+    expect(card()).not.toBeNull();
+    answer(longReply);
+    await type("alergi");
+    await tick(typingMs + 200);
+    answer(choose);
+    await type("mie");
+    // The reply cut short by the next message is whole, with its screen-reader text.
+    const kak = [...host.querySelectorAll(".kak-servi__message--kak p")];
+    expect(kak.at(-2)?.querySelector(".sr-only")).not.toBeNull();
+  });
+
+  it("the appearing reply is a named button that Enter and Space finish", async () => {
+    motion(false);
+    answer(choose);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await type("mie");
+    await tick(typingMs + 200);
+    const p = lastP() as HTMLElement;
+    expect(p.getAttribute("role")).toBe("button");
+    expect(p.tabIndex).toBe(0);
+    await act(async () => void p.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(shown()).toBe(chooseText);
+    expect(card()).not.toBeNull();
+    expect((lastP() as HTMLElement).getAttribute("role")).toBeNull();
+  });
+
+  it("follows the newest text smoothly, stops when the guest scrolls up and offers 'Ke pesan terbaru', and goes back down on request", async () => {
+    motion(false);
+    answer(longReply);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const log = host.querySelector<HTMLElement>(".kak-servi__log")!;
+    const metrics = { scrollTop: 900 };
+    Object.defineProperty(log, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(log, "clientHeight", { configurable: true, value: 100 });
+    Object.defineProperty(log, "scrollTop", { configurable: true, get: () => metrics.scrollTop, set: (value: number) => void (metrics.scrollTop = value) });
+    const scrollTo = vi.fn();
+    log.scrollTo = scrollTo as unknown as typeof log.scrollTo;
+    const guestScrollsTo = async (top: number) => {
+      metrics.scrollTop = top;
+      await act(async () => void log.dispatchEvent(new Event("scroll")));
+    };
+    await guestScrollsTo(900);
+    await type("alergi");
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: "smooth" });
+    expect(host.querySelector(".kak-servi__down")).toBeNull();
+    // The guest reads an older message: nothing pulls the chat down any more while the reply goes on.
+    await guestScrollsTo(300);
+    const down = host.querySelector<HTMLButtonElement>(".kak-servi__down");
+    expect(down?.textContent).toBe("Ke pesan terbaru");
+    scrollTo.mockClear();
+    await tick(2000);
+    expect(scrollTo).not.toHaveBeenCalled();
+    await act(async () => void down!.click());
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: "smooth" });
+    expect(host.querySelector(".kak-servi__down")).toBeNull();
+  });
+
+  it("keeps the pieces out of the live region: only aria-hidden text until the reply is whole", async () => {
+    motion(false);
+    answer(longReply);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await type("alergi");
+    await tick(typingMs + 200);
+    expect([...lastP().children].every((child) => child.getAttribute("aria-hidden") === "true")).toBe(true);
+  });
+});

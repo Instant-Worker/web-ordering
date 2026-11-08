@@ -13,6 +13,7 @@ import {
 import { choicesPriceRupiah, defaultSelections, groupElementId, groupKey, setOptionQty, shownGroups, toggleOption, type Selections } from "@/lib/ordering/customization";
 import { firstShortfall, optionsAlong, SHEET_LEVELS, stepOfGroup } from "@/lib/ordering/customization-v2";
 import { motionDuration } from "@/lib/motion";
+import { startSelections, type SheetStart } from "@/lib/ordering/kak-servi-dish";
 import { track } from "@/lib/telemetry/browser";
 import type { CartLine, MenuItem, MenuSnapshot, ModifierGroup, SelectedModifierOption } from "@/types/ordering";
 import { GroupsV2, StepPanel, type CustomizationContext } from "./CustomizationV2";
@@ -36,6 +37,7 @@ export function ItemSheet({
   onChoicesSaved,
   onAdded,
   markStoreDefaults = false,
+  start,
 }: {
   menu: MenuSnapshot;
   item: MenuItem;
@@ -51,17 +53,19 @@ export function ItemSheet({
   onAdded?: (added: { selected: SelectedModifierOption[]; unitPriceRupiah: number; quantity: number }) => void;
   /** Kak Servi's chat: marks the options Studio pre-picks, so the guest knows they are the store's, not their own. */
   markStoreDefaults?: boolean;
+  /** Kak Servi's chat (#1106): the quantity and options the guest wrote, which the sheet opens with instead of 1 and the store's defaults. */
+  start?: SheetStart;
 }) {
   const { tenant, cart, copy, addCartLine, updateLineChoices, showToast, orderingBlock, entry } = useOrder();
   // What the store's maximum per dish (#216) leaves for this dish, counting every line already in the cart.
   const limit = entry.maxQtyPerItem;
   const room = dishRoom(cart.lines, item.id, limit, editLine?.id);
   const notesAllowed = entry.itemNotes !== false;
-  const [quantity, setQuantity] = useState(editLine?.quantity ?? 1);
+  const [quantity, setQuantity] = useState(editLine?.quantity ?? (start ? Math.max(1, Math.min(start.quantity, room)) : 1));
   const [note, setNote] = useState("");
   // Picks by `groupKey`: a level-1 group's id, or the path of options above a deeper group (#364).
   // The sheet opens with what Studio marks "Langsung terpilih" already picked (#447).
-  const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>(() => (editLine ? selectionsOfLine(editLine.selectedModifierOptions) : defaultSelections(item.modifierGroups)));
+  const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>(() => (editLine ? selectionsOfLine(editLine.selectedModifierOptions) : start ? startSelections(item.modifierGroups, start.options) : defaultSelections(item.modifierGroups)));
   const [errors, setErrors] = useState<Record<string, string>>({});
   // A tap a full group refused (ORD2-12d), the step the guest is in (level 4 and deeper), and which way it slid.
   const [notices, setNotices] = useState<Record<string, string>>({});

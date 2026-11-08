@@ -2,9 +2,17 @@ import { redirect } from "next/navigation";
 import { StaleTableQr } from "@/components/ordering/StaleTableQr";
 import { MenuExperience } from "@/components/ordering/MenuExperience";
 import { getDb } from "@/server/db/client";
-import { isWebEnabled } from "@/server/robot/settings";
+import { splitActive } from "@/server/robot/arms";
+import { getRobotSettings, isWebEnabled, kakServiPersona } from "@/server/robot/settings";
 import { getGuestBanners, getOrderPage } from "@/server/order/page-data";
 import { storeTakesReservations } from "@/server/reservations/book";
+
+async function kakServiMode(merchantId: string, storeId: string): Promise<boolean | "split"> {
+  const db = getDb();
+  if (!(await isWebEnabled(db, merchantId, storeId))) return false;
+  const settings = await getRobotSettings(db, merchantId);
+  return splitActive(settings.offerLevel, settings.arms) ? "split" : true;
+}
 
 export default async function MenuPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params;
@@ -21,6 +29,9 @@ export default async function MenuPage({ params }: { params: Promise<{ tenantSlu
   // Only banners running at this store now reach the browser; the layout 404s when there is no page.
   const banners = page ? await getGuestBanners(page) : [];
   // Kak Servi's button shows only at a branch whose Studio switch is on (ROB-01b); it is off by default.
-  const kakServi = page && process.env.DATABASE_URL ? await isWebEnabled(getDb(), page.tenant.id, page.entry.storeId) : false;
-  return <MenuExperience banners={banners} reservationHref={reservationHref} kakServi={kakServi} />;
+  // With a random split in force (ROB-06a) the button waits for the guest's arm, and control never sees it.
+  const kakServi = page && process.env.DATABASE_URL ? await kakServiMode(page.tenant.id, page.entry.storeId) : false;
+  // The name and picture the merchant set in the Karakter tab; read only where the button shows.
+  const persona = page && kakServi ? await kakServiPersona(getDb(), page.tenant.id) : undefined;
+  return <MenuExperience banners={banners} reservationHref={reservationHref} kakServi={kakServi} persona={persona} />;
 }

@@ -13,6 +13,10 @@ import { localClock } from "@/server/stores/hours";
 import { storeOrderingState } from "@/server/stores/availability";
 import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 import { menuPhrases, mentionsAllergyWord, refusalOf, screenGuestText } from "@/server/robot/guard";
+import { armForWa, offerForWa, recordOfferEvent } from "@/server/robot/offer-service";
+import { verifiedCustomerOfPhone } from "@/server/robot/guest-history";
+import { getRobotSettings } from "@/server/robot/settings";
+import { answerToOffer, applyWaOffer, cartLinesOf, pendingOfferOf, readPendingOffer, type WaPendingOffer } from "@/server/robot/wa-offers";
 import type { GuestItemInput } from "../place";
 import {
   applyWaLines,
@@ -85,6 +89,8 @@ interface Conv {
   staffNotifiedAt: Date | null;
   lastGuestSnippet: string | null;
   unclearStreak: number;
+  /** The offer waiting under the last summary for a YA or a TIDAK (ROB-05g). */
+  pendingOffer: WaPendingOffer | null;
 }
 
 async function loadConv(db: Db, id: string): Promise<Conv> {
@@ -104,6 +110,7 @@ async function loadConv(db: Db, id: string): Promise<Conv> {
     staffNotifiedAt: row.staff_notified_at,
     lastGuestSnippet: row.last_guest_snippet,
     unclearStreak: row.unclear_streak,
+    pendingOffer: readPendingOffer(row.pending_offer),
   };
 }
 
@@ -145,25 +152,29 @@ interface Voice {
   enabled: boolean;
   /** The merchant's own switch for the model reader. */
   aiEnabled: boolean;
+  /** The merchant has Kak Servi on in WhatsApp (ROB-05g): the greeting names it and offers may follow a summary. */
+  kakServi: boolean;
   base: TextVars;
   merchantName: string;
 }
 
 async function voiceFor(db: Db, env: Env, merchantId: string | null, storeId: string | null): Promise<Voice> {
-  if (!merchantId) return { tone: "santai", enabled: false, aiEnabled: false, base: { branch: "" }, merchantName: "" };
-  const [merchant, settings, store, names] = await Promise.all([
+  if (!merchantId) return { tone: "santai", enabled: false, aiEnabled: false, kakServi: false, base: { branch: "" }, merchantName: "" };
+  const [merchant, settings, store, names, robot] = await Promise.all([
     db.selectFrom("merchants").select(["name", "slug"]).where("id", "=", merchantId).executeTakeFirstOrThrow(),
     db.selectFrom("wa_order_settings").select(["enabled", "tone", "ai_enabled"]).where("merchant_id", "=", merchantId).executeTakeFirst(),
     storeId ? db.selectFrom("stores").select(["phone"]).where("merchant_id", "=", merchantId).where("id", "=", storeId).executeTakeFirst() : Promise.resolve(undefined),
     loadSenderNames(db, merchantId),
+    getRobotSettings(db, merchantId),
   ]);
   const base = receiptBaseUrl(env);
   return {
     tone: (settings?.tone as Tone | undefined) ?? "santai",
     enabled: settings?.enabled === true,
     aiEnabled: settings?.ai_enabled !== false,
+    kakServi: robot.waEnabled,
     merchantName: merchant.name,
-    base: { branch: senderNameFor(names, storeId), menuUrl: base ? `${base}/order/${encodeURIComponent(merchant.slug)}` : undefined, phone: store?.phone ?? null },
+    base: { branch: senderNameFor(names, storeId), menuUrl: base ? `${base}/order/${encodeURIComponent(merchant.slug)}` : undefined, phone: store?.phone ?? null, ...(robot.waEnabled ? { assistant: robot.displayName } : {}) },
   };
 }
 
@@ -253,6 +264,10 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   const text = start ? tail : raw;
   const cls = classify(text);
   note.kind = cls.kind === "keyword" ? cls.id : "text";
+  // An offer waits only for the very next message (ROB-05g): YA or TIDAK answers it, anything else (BENAR included) lets it lapse.
+  const pending = conv.pendingOffer;
+  const offerAnswer = pending ? answerToOffer(text) : null;
+  if (pending && !offerAnswer) await patchConv(db, conv.id, { pending_offer: null }, now);
 
   if (start && target) {
     note.kind = "start";
@@ -427,6 +442,10 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     return { outs, interpretation: note };
   }
 
+  if (pending && offerAnswer) {
+    note.result = await answerOffer(pending, offerAnswer === "yes");
+    return { outs, interpretation: note };
+  }
   if (cls.kind === "keyword" && cls.id.startsWith("order_")) {
     note.result = await runCommand((cls as { id: string }).id);
     return { outs, interpretation: note };
@@ -508,7 +527,9 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   }
 
   async function confirm(target: WaDraft): Promise<string> {
-    const result = await confirmWaDraft(db, { merchantId, draftId: target.id, version: target.version }, now);
+    // The order carries the guest's arm of the random split, so its value counts for the arm (ROB-05g).
+    const arm = voice.kakServi ? await armForWa(db, { merchantId, peer: conv.peer, now }) : null;
+    const result = await confirmWaDraft(db, { merchantId, draftId: target.id, version: target.version, robotArmAssignmentId: arm?.id }, now);
     if (result.ok) {
       say("kasir", { orderNo: result.order.orderNo });
       // The order is made: a later "terima kasih" is not a new order. The name stays for the next one.
@@ -534,6 +555,8 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       await refuse(result);
       return `refused_${result.code}`;
     }
+    // The guest is drawn into an arm of the split before any offer can be shown (ROB-05g); control then gets none.
+    if (voice.kakServi) await armForWa(db, { merchantId, peer: conv.peer, now });
     say("ringkasan", {
       lines: result.quote.lines,
       total: result.quote.grandTotal,
@@ -541,6 +564,67 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     });
     await patchConv(db, conv.id, { awaiting: null, pending_text: null, unclear_streak: 0 }, now);
     return "summary";
+  }
+
+  /**
+   * One offer under the summary just written, when Kak Servi is on in WhatsApp (ROB-05g). The same engine and hard rules as the web chat: one per turn, two per
+   * conversation, none after a TIDAK, none for the control arm, text from a template, prices from the database. It is added to the summary's own message, so it can
+   * neither arrive before the summary nor apart from it, and it costs no model call and no extra answer of the day.
+   */
+  async function offerUnder(target: WaDraft): Promise<void> {
+    if (!voice.kakServi) return;
+    const shown = await offerForWa(db, {
+      merchantId,
+      storeId,
+      channel: target.orderChannel,
+      sessionId: conv.peer,
+      cartDishIds: target.lines.map((line) => line.dishId),
+      cartLines: cartLinesOf(target.lines),
+      lang: voice.tone === "english" ? "en" : "id",
+      tone: voice.tone,
+      // The number's history is read only if a code proved it at some time; a message to our number proves nothing (ADR-091).
+      verifiedCustomer: () => verifiedCustomerOfPhone(db, merchantId, conv.peer),
+      now,
+    });
+    const summary = outs.findLast((out) => out.key === "ringkasan");
+    if (!shown || !summary) return;
+    summary.text = `${summary.text}\n\n${shown.text}`;
+    const waiting = pendingOfferOf(shown, target.version);
+    if (waiting) await patchConv(db, conv.id, { pending_offer: JSON.stringify(waiting) }, now);
+  }
+
+  /**
+   * YA or TIDAK to the offer under the last summary. It counts only for the draft version the guest read it under; the changed lines are checked and quoted
+   * again like any others, and the new summary is what BENAR confirms. Nothing changes without the YA.
+   */
+  async function answerOffer(offer: WaPendingOffer, yes: boolean): Promise<string> {
+    await patchConv(db, conv.id, { pending_offer: null }, now);
+    const log = (event: "accepted" | "declined") => recordOfferEvent(db, { merchantId, storeId, sessionId: conv.peer, offerId: offer.offerId, event, via: "wa", now });
+    if (draft?.status !== "awaiting_confirm" || draft.version !== offer.version) {
+      if (draft?.status === "awaiting_confirm") say("tawarantolak");
+      else await promptNext();
+      return "offer_stale";
+    }
+    if (!yes) {
+      await log("declined");
+      say("tawarantolak");
+      return "offer_declined";
+    }
+    const lines = applyWaOffer(draft.lines, offer);
+    const applied = lines ? await applyWaLines(db, draft, lines, now) : null;
+    if (!applied) {
+      // The lines no longer hold what the offer was for: nothing changed, and the summary above still stands.
+      say("tawarantolak");
+      return "offer_unusable";
+    }
+    if (!applied.ok) {
+      await refuse(applied);
+      return `refused_${applied.code}`;
+    }
+    await log("accepted");
+    const result = await summarise(applied);
+    if (result === "summary") await offerUnder(applied.draft);
+    return "offer_accepted";
   }
 
   /** Says why the server said no, in the board's words where there are some and the server's own otherwise. */
@@ -666,6 +750,10 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       await answerIntent(reading.intent, reading.detail);
       return `intent_${reading.intent}`;
     }
+    if (reading.kind === "remove") {
+      note.reading = { remove: reading.dishIds.length, ...(reading.unmatched?.length ? { unmatched: reading.unmatched.length } : {}) };
+      return removeItems(reading);
+    }
     note.reading = reading.kind === "order" ? { lines: reading.lines.length, mode: reading.mode, ...(reading.unmatched?.length ? { unmatched: reading.unmatched.length } : {}) } : { unclear: true };
     if (reading.kind === "unclear") {
       const streak = conv.unclearStreak + 1;
@@ -740,11 +828,50 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       return `refused_${applied.code}`;
     }
     const result = await summarise(applied);
+    // No offer while the guest is still asked about what could not be placed: one question at a time.
+    if (result === "summary" && !reading.unmatched?.length) await offerUnder(applied.draft);
     if (reading.unmatched?.length) {
       // What could not be placed is asked about by name, under the summary; the lines wait, and the next text adds to them.
       say("tidakdikenal", { names: reading.unmatched, partial: true });
       await patchConv(db, conv.id, { awaiting: "add" }, now);
     }
+    return result;
+  }
+
+  /**
+   * "hapus es teh": the dish's whole line leaves the draft and the summary is said again, with its BENAR/GANTI/TAMBAH/STAF words.
+   * Nothing is guessed: a dish that is not in the draft, or has several lines in it (different choices), is named and left as it is;
+   * what the reader could not place is asked about. A draft emptied is dropped.
+   */
+  async function removeItems(reading: Extract<Interpretation, { kind: "remove" }>): Promise<string> {
+    const catalog = await catalogOnce();
+    const nameOf = (dishId: string) => catalog.dishes.get(dishId)?.name ?? dishId;
+    const editable = draft && (draft.status === "collecting" || draft.status === "awaiting_confirm") && draft.lines.length > 0 ? draft : null;
+    const missing: string[] = [];
+    const several: string[] = [];
+    const taken = new Set<string>();
+    for (const dishId of reading.dishIds) {
+      const count = editable ? editable.lines.filter((line) => line.dishId === dishId).length : 0;
+      if (count === 0) missing.push(nameOf(dishId));
+      else if (count > 1) several.push(nameOf(dishId));
+      else taken.add(dishId);
+    }
+    let result = "remove_nothing";
+    if (editable && taken.size > 0) {
+      const rest = editable.lines.filter((line) => !taken.has(line.dishId));
+      if (rest.length === 0) {
+        await discardWaDraft(db, editable, now);
+        await patchConv(db, conv.id, { awaiting: null, pending_text: null, unclear_streak: 0 }, now);
+        say("hapuskosong");
+        result = "remove_emptied";
+      } else {
+        result = await summarise(await applyWaLines(db, editable, rest, now));
+        if (result !== "summary") return result;
+      }
+    }
+    if (missing.length) say("hapustidakada", { names: missing });
+    if (several.length) say("hapusbanyak", { names: several });
+    if (reading.unmatched?.length) say("hapustidakjelas", { names: reading.unmatched });
     return result;
   }
 
