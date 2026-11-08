@@ -265,12 +265,12 @@ export class PrintSpooler {
     return this.start(job);
   }
 
-  /** The printer's state for the device heartbeat (KSR-04); null without the Android shell. */
-  async printerStatus(): Promise<NativePrinterStatus | null> {
+  /** One printer's state for the device heartbeat (KSR-04); null without the Android shell. */
+  async printerStatus(printer: LocalPrinterConfig): Promise<NativePrinterStatus | null> {
     const bridge = this.opts.bridge;
     if (!bridge) return null;
     try {
-      return await bridge.status(toTarget(this.printer()));
+      return await bridge.status(toTarget(printer));
     } catch (error) {
       return { ready: false, problems: ["unknown"], detail: errorMessage(error) };
     }

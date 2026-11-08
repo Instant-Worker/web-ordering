@@ -529,19 +529,26 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     let timer: number | null = null;
     let appVersion = "web";
+    let reports: PrinterReport[] = [];
     const beat = async () => {
       let printer: PrinterReport | null = null;
+      reports = [];
       try {
         const bridge = hasShell ? nativeBridge() : null;
         if (bridge && appVersion === "web") appVersion = `shell-${(await bridge.capabilities()).shellVersion}`.slice(0, 40);
-        printer = printerReport("Printer", (await spoolerRef.current?.printerStatus()) ?? null);
+        for (const config of setupRef.current.printers) {
+          const report = printerReport(config.name.slice(0, 60), (await spoolerRef.current?.printerStatus(config)) ?? null);
+          if (report) reports.push(report);
+        }
+        // The screen shows one line: the first printer with a problem, else the first.
+        printer = reports.find((r) => r.state !== "ok") ?? reports[0] ?? null;
       } catch {
         // The printer could not be asked: the beat goes without it.
       }
       let next = DEFAULT_HEARTBEAT_SECONDS;
       try {
         const answer = readHeartbeat(
-          await client.send("POST", "devices/heartbeat", { sentAt: new Date().toISOString(), appVersion, ...(printer ? { printers: [printer] } : {}) }),
+          await client.send("POST", "devices/heartbeat", { sentAt: new Date().toISOString(), appVersion, ...(reports.length ? { printers: reports } : {}) }),
         );
         if (cancelled) return;
         if (answer) {

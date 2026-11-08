@@ -299,8 +299,8 @@ describe("print spooler", () => {
   it("reports the printer's state for the heartbeat, or nothing without the shell", async () => {
     const printer = new FakePrinter();
     printer.statuses = [{ ready: false, problems: ["paper_out"] }];
-    expect(await device("POS-01", printer).spooler.printerStatus()).toEqual({ ready: false, problems: ["paper_out"] });
-    expect(await device("POS-02", null).spooler.printerStatus()).toBeNull();
+    expect(await device("POS-01", printer).spooler.printerStatus(builtinPrinter())).toEqual({ ready: false, problems: ["paper_out"] });
+    expect(await device("POS-02", null).spooler.printerStatus(builtinPrinter())).toBeNull();
   });
 
   it("claims, prints once and reports", async () => {
