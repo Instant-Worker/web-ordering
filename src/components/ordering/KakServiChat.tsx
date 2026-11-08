@@ -18,6 +18,7 @@ import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { ItemSheet } from "./ItemSheet";
 import { useExit } from "./motion";
 import { quickChipItems } from "@/lib/ordering/quick-chips";
+import { markKakServiChat } from "@/lib/ordering/offer-memory";
 import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { DishAddControl } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
@@ -141,6 +142,12 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   }, [cart.lines, messages, tenant.slug]);
   const quantity = getCartQuantity(cart.lines);
   const quickChips = useMemo(() => quickChipItems(menu), [menu]);
+  // Anything added while the chat is open came through it; the order then carries a label for staff (ROB-10).
+  const quantityBefore = useRef(quantity);
+  useEffect(() => {
+    if (quantity > quantityBefore.current) markKakServiChat(tenant.slug);
+    quantityBefore.current = quantity;
+  }, [quantity, tenant.slug]);
   const favorites = useMemo(
     () => menu.featuredMenuItemIds.map((id) => menu.menuItems.find((item) => item.id === id)).filter((item): item is MenuItem => Boolean(item?.available)),
     [menu],

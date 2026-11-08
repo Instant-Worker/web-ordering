@@ -529,7 +529,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   async function confirm(target: WaDraft): Promise<string> {
     // The order carries the guest's arm of the random split, so its value counts for the arm (ROB-05g).
     const arm = voice.kakServi ? await armForWa(db, { merchantId, peer: conv.peer, now }) : null;
-    const result = await confirmWaDraft(db, { merchantId, draftId: target.id, version: target.version, robotArmAssignmentId: arm?.id }, now);
+    const result = await confirmWaDraft(db, { merchantId, draftId: target.id, version: target.version, robotArmAssignmentId: arm?.id, viaRobot: voice.kakServi }, now);
     if (result.ok) {
       say("kasir", { orderNo: result.order.orderNo });
       // The order is made: a later "terima kasih" is not a new order. The name stays for the next one.
