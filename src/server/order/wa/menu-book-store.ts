@@ -30,6 +30,12 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : "Ti
 /** Where the pictures of a book live; a new fingerprint is a new folder, so the old pages stay until the row is swapped. */
 const pageKey = (merchantId: string, storeId: string, fingerprint: string, index: number) => `menu-books/${merchantId}/${storeId}/${fingerprint.slice(0, 16)}-${index + 1}.png`;
 
+/** The pages of the branch's latest book, in order; empty when it has none (never made, or the first try failed). */
+export async function getMenuBookPages(db: Kysely<DB>, merchantId: string, storeId: string): Promise<StoredPage[]> {
+  const row = await db.selectFrom("menu_books").select("pages").where("merchant_id", "=", merchantId).where("store_id", "=", storeId).executeTakeFirst();
+  return ((row?.pages as StoredPage[] | undefined) ?? []).filter((page) => typeof page.url === "string" && page.url.startsWith("https://"));
+}
+
 export interface MenuBookSetting {
   style: MenuBookStyle;
   featuredDishId: string | null;
