@@ -540,7 +540,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
                     ? {
                         role: "button",
                         tabIndex: 0,
-                        "aria-label": "Tampilkan balasan sekarang",
+                        "aria-label": text.showReplyNow,
                         onClick: () => finishReveal(message.id),
                         onKeyDown: (e: ReactKeyboardEvent) => {
                           if (e.key === "Enter" || e.key === " ") {
