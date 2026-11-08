@@ -108,7 +108,7 @@ export async function getKakServiChecks(db: Kysely<DB>, merchantId: string, slug
         full.length > 0
           ? `Kuota ${full.join(" dan ")} bulan ini habis, jadi Kak Servi berhenti memakai model. Minta tambah kuota di tab Kuota.`
           : capped.length > 0
-            ? `Batas bulan ini tercapai di ${list(capped)}; cabang itu berhenti memakai model. Ubah batasnya di tab Kuota.`
+            ? `Batas bulan ini di ${list(capped)} sudah penuh atau diset 0; cabang itu berhenti memakai model. Ubah batasnya di tab Kuota.`
             : near.length > 0
               ? `Kuota ${near.join(" dan ")} sudah terpakai 80 persen atau lebih. Pantau di tab Kuota.`
               : "Kuota bulan ini masih cukup.",
