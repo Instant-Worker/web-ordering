@@ -1340,6 +1340,28 @@ export interface MenuBannerStores {
   store_id: string;
 }
 
+export interface MenuBulkBatches {
+  applied_at: Timestamp | null;
+  applied_by: string | null;
+  applied_ops: Json | null;
+  change_count: Generated<number>;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  expires_at: Timestamp | null;
+  id: Generated<string>;
+  idempotency_key: string;
+  issues: Json | null;
+  merchant_id: string;
+  ops: Json;
+  preview_hash: string | null;
+  row_count: Generated<number>;
+  source: string;
+  status: string;
+  undoes_batch_id: string | null;
+  undone_at: Timestamp | null;
+  undone_by: string | null;
+}
+
 export interface MenuSchedules {
   always_on: Generated<boolean>;
   category_id: string | null;
@@ -2828,6 +2850,7 @@ export interface DB {
   memberships: Memberships;
   menu_banner_stores: MenuBannerStores;
   menu_banners: MenuBanners;
+  menu_bulk_batches: MenuBulkBatches;
   menu_schedules: MenuSchedules;
   menu_tags: MenuTags;
   merchant_brand: MerchantBrand;
