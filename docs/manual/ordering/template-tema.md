@@ -27,7 +27,7 @@ Owner dan staf dengan izin merek. Manajer toko tidak melihat halaman ini.
 
 - «Disesuaikan» pada sebuah warna: warna itu terlalu terang atau terlalu mendekati abu-abu untuk teks yang
   terbaca. Pakai warna yang disarankan atau biarkan tampil disesuaikan.
-- Warna ditolak dengan saran: tidak ada teks yang terbaca di atas warna itu. Tekan **Pakai warna ini**.
+- Peringatan pada sebuah warna: tidak ada teks yang terbaca di atas warna itu. Warna tetap disimpan persis; tombol di halaman tamu memakai warna yang sedikit digeser. Tekan **Pakai warna ini** bila mau memakai warna yang disarankan.
 - «Sudah diubah orang lain»: muat ulang halaman, lalu terapkan lagi.
 - Salah terapkan: tekan **Kembalikan** dalam 30 hari.
 - Template punya versi baru: tombol **Perbarui** muncul. Tampilan toko tidak berubah sebelum Anda memilihnya.

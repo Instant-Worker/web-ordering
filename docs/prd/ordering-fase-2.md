@@ -523,7 +523,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Dimulai | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1099, 8 Nov 2026 |
-| Progres kode | Sebagian | Issue #1099. Unit 2 (registri template, `validateTheme`, penyelesai tiga lapis, `suggestPassingColor`) di `src/lib/brand/themes.ts`, belum dipakai halaman mana pun; PR terbuka, tanpa migrasi, tanpa UI. Unit 1 (satu penyelesai), 3 (migrasi 0159) dan seterusnya belum. Angka tiap template sudah dari desain (ROB U14, 8 Nov 2026) dan ada di kode dan tes. |
+| Progres kode | Sebagian | Issue #1099. Unit 2 merged lewat #1123 (registri template, `validateTheme`, penyelesai tiga lapis di `src/lib/brand/themes.ts`, belum dipakai halaman mana pun). Unit 3 di PR terbuka: migrasi 0164 `brand_theme` (kolom `theme_*` pada `merchant_brand` dan `brands`, aditif, menunggu persetujuan owner), `src/server/brand/theme.ts` (draf, terapkan, terbit, kembalikan 30 hari), `previewApply` sebelum/sesudah; tampilan tamu tidak berubah. `displayFont` template disalin ke merek saat diterapkan, penyelesai membaca font merek; `suggestPassingColor` dipakai sebagai saran pada isu yang tak bisa disesuaikan. Unit 1, 4, 5 dan seterusnya belum. Angka tiap template sudah dari desain (ROB U14, 8 Nov 2026) dan ada di kode dan tes. |
 | Unit test | Sebagian | `tests/theme-contrast.test.ts`: kontras AA tiap template dan warna ekstrem, jalan jatuh, saran, urutan lapisan |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -535,10 +535,12 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 - Hanya foto asli milik merchant; AI tidak membuat foto makanan.
 - Template awal: Kafe & kopi, Warung & rumah makan, Restoran, plus Kustom (PM, owner mendelegasikan ke praktik terbaik, 8 Nov 2026; papan Figcraft ROB U14). Template mengatur susunan kartu, kepadatan, sudut, font judul, gaya kepala, dan menyarankan tiga warna; tidak mengatur foto, menu, harga, alergi, klaim, ukuran sentuh, kontras, atau alur. Template adalah daftar di kode (bukan tabel DB); merchant menyimpan template dan penimpaan di database. Dapat dikembalikan 30 hari (usulan desainer).
-- Heks bebas boleh; warna yang gagal kontras WCAG disesuaikan otomatis oleh fungsi palet, dan yang tak bisa disesuaikan ditolak dengan saran warna terdekat yang lolos (PM, 8 Nov 2026; menggantikan «gagal = tolak»).
+- Heks bebas boleh; warna yang gagal kontras WCAG disesuaikan otomatis oleh fungsi palet, dan yang tak bisa disesuaikan tetap disimpan persis, dengan peringatan dan saran warna terdekat yang lolos (PM, 8 Nov 2026; menggantikan «gagal = tolak» dan «tak bisa disesuaikan = tolak»).
 - Dialog «Terapkan» menerapkan susunan dan font saja; warna hanya bila dicentang. Merchant boleh menyetel susunan kartu, kepadatan, sudut, gaya kepala setelah memilih template (kunci menjadi Kustom). Dapat dikembalikan 30 hari (satu salinan). Tidak ada tema gelap atau krem di luar Kustom. Empat template usulan menunggu.
 - Warna per cabang ditunda ke unit sesudah UI Studio; per cabang cukup sampul per toko. Pembaruan template tidak menjalar sendiri; merchant memilih «Perbarui».
 - Migrasi (Unit 3) tetap butuh persetujuan owner di PR-nya.
+- Semua sistem mengikuti warna brand (owner, 8 Nov 2026; papan «ROB WARNA BRAND»): Studio, KDS, Counter Android, struk digital, dan Order; struk printer termal dikecualikan (hanya logo 1-bit dan teks kepala), warna status tidak ikut. Unit 8 rencana #1099 «Studio mengikuti brand» (setelah UI Studio); turunan gelap KDS ditulis worker KDS di `palette.ts`; catatan Counter Android ada di rencana.
+- Warna selalu pilihan merchant (owner, 8 Nov 2026): heks bebas, menang atas saran template; template hanya mengatur susunan dan warnanya hanya saran yang dicentang merchant; kontras lewat varian turunan; berlaku untuk tamu, pratinjau Studio, dan per cabang (Unit 7).
 - Warna tersimpan merchant tidak diubah diam-diam (PM, 8 Nov 2026, PR #1123): penyelesai menyimpan warna asli dan hanya menurunkan varian yang disesuaikan untuk teks dan kontrol (tombol, tautan, fokus); dekorasi tetap warna asli. Merchant yang tampilannya akan berubah melihat pratinjau sebelum/sesudah dan satu catatan di Studio sebelum penyelesai aktif baginya; sampai itu ada, tampilan merchant yang sudah tayang (Nostro termasuk) tidak berubah.
 - Setiap tema lolos pemeriksaan kontras WCAG AA di CI dan saat dimuat; yang gagal jatuh ke template lalu ke tampilan sekarang.
 

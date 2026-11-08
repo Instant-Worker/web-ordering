@@ -64,6 +64,7 @@ export interface ThemeTemplate {
   structure: ThemeStructure;
   /** Absent for `kustom`, which keeps today's look. */
   detail?: ThemeDetail;
+  /** Copied into the brand's own font when the template is applied; the resolver reads the brand's. */
   displayFont: DisplayFont;
   suggestedColors: BrandColors;
 }
@@ -130,8 +131,13 @@ export interface ThemeIssue {
   against: string;
   ratio: number;
   need: number;
-  /** `adjusted`: shown at a corrected shade. `blocking`: no shade of this colour can be read on it. */
-  severity: "adjusted" | "blocking";
+  /**
+   * `adjusted`: text and controls use a corrected shade. `warning`: no text reads on this colour, so
+   * buttons and chips use a nearby shade; the colour is saved as chosen and stays on decoration.
+   */
+  severity: "adjusted" | "warning";
+  /** For a warning: the nearest colour text reads on, offered as "Pakai warna ini". */
+  suggestion?: string | null;
 }
 
 const FILL_TEXT = { primary: "onPrimary", secondary: "onSecondary" } as const;
@@ -181,6 +187,11 @@ export interface ContrastVariants {
   /** The accent as a line, icon or focus ring (3:1), deep enough that white text reads on it. */
   accent: string;
   onAccent: string;
+  /** Fills of buttons and chips: the colour itself, or the nearest shade text reads on when it has none. */
+  primary: string;
+  onPrimary: string;
+  secondary: string;
+  onSecondary: string;
 }
 
 /** The palette as the merchant chose it, the contrast variants beside it, and what differs. Never throws. */
@@ -197,13 +208,28 @@ export function checkColors(colors: BrandColors): { palette: BrandPalette; contr
   const accent = graphicShade(palette.accent);
   if (accent !== palette.accent) issues.push({ token: "accent", ...worst(palette.accent), need: AA_GRAPHIC, severity: "adjusted" });
 
+  const fills = { primary: palette.primary, secondary: palette.secondary };
   for (const token of ["primary", "secondary"] as const) {
     const fill = palette[token];
     if (!textReads(fill)) {
-      issues.push({ token: FILL_TEXT[token], against: fill, ratio: contrast(textOn(fill), fill), need: AA_TEXT, severity: "blocking" });
+      const suggestion = suggestPassingColor(fill);
+      issues.push({ token: FILL_TEXT[token], against: fill, ratio: contrast(textOn(fill), fill), need: AA_TEXT, severity: "warning", suggestion });
+      fills[token] = suggestion ?? fill;
     }
   }
-  return { palette, contrast: { primaryText, accent, onAccent: textOn(accent) }, issues };
+  return {
+    palette,
+    contrast: {
+      primaryText,
+      accent,
+      onAccent: textOn(accent),
+      primary: fills.primary,
+      onPrimary: textOn(fills.primary),
+      secondary: fills.secondary,
+      onSecondary: textOn(fills.secondary),
+    },
+    issues,
+  };
 }
 
 export interface ThemeOverrides {
@@ -250,20 +276,14 @@ export interface ResolvedSelection {
   /** Adjusted shades for text and controls. */
   contrast: ContrastVariants;
   issues: ThemeIssue[];
-  /** A colour could not be read at any shade and was replaced by the template's, then the default. */
+  /** A value that was not a hex colour (a row edited outside the app) was replaced by the template's suggestion. */
   fellBack: boolean;
 }
 
-/** Whether the selection can be saved: only a colour that cannot be adjusted refuses it. */
-export function validateTheme(selection: ThemeSelection): { ok: boolean; issues: ThemeIssue[] } {
-  const { issues } = checkColors(selection.colors);
-  return { ok: !issues.some((i) => i.severity === "blocking"), issues };
-}
-
 /**
- * Template, then the merchant's brand, then the store, each layer over the one before. Contrast is
- * checked on the result: a colour that fails is adjusted; one that cannot be is replaced by the
- * template's suggestion, then the default, so no selection renders unreadable.
+ * Template, then the merchant's brand, then the store, each layer over the one before. The merchant's
+ * colours always win and are kept as chosen; contrast is met by the derived `contrast` variants, which
+ * text and controls use. Only a value that is not a colour at all falls back to the template's.
  */
 export function resolveThemeSelection(selection: ThemeSelection, store: StoreThemeOverrides = {}): ResolvedSelection {
   const template = getTemplate(selection.templateKey);
@@ -276,11 +296,61 @@ export function resolveThemeSelection(selection: ThemeSelection, store: StoreThe
   const colors = { ...DEFAULT_BRAND_COLORS };
   let fellBack = false;
   for (const token of ["primary", "secondary", "accent"] as const) {
-    const candidates = [normalizeHex(wanted[token]), template.suggestedColors[token]];
-    const index = candidates.findIndex((c) => c !== null && textReads(token === "accent" ? graphicShade(c) : c));
-    if (index !== 0) fellBack = true;
-    if (index >= 0) colors[token] = candidates[index] as string;
+    const chosen = normalizeHex(wanted[token]);
+    if (chosen === null) fellBack = true;
+    colors[token] = chosen ?? template.suggestedColors[token];
   }
   const { palette, contrast, issues } = checkColors(colors);
   return { templateKey: template.key, structure, displayFont: selection.displayFont, colors, palette, contrast, issues, fellBack };
+}
+
+/** "Terapkan" dialog choice: the default leaves the merchant's colours alone. */
+export type ApplyScope = "struktur-font" | "struktur-font-warna";
+
+/**
+ * The selection after a template is applied: its structure and font, and its suggested colours only when
+ * the merchant asked for them. Earlier structure changes are dropped; the merchant's colours are not.
+ */
+export function applyTemplateToSelection(selection: ThemeSelection, templateKey: string, scope: ApplyScope): ThemeSelection {
+  const template = getTemplate(templateKey);
+  return {
+    templateKey: template.key,
+    colors: scope === "struktur-font-warna" ? { ...template.suggestedColors } : selection.colors,
+    displayFont: template.displayFont,
+    overrides: {},
+  };
+}
+
+/**
+ * A merchant who changes a structure token after choosing a template is on `kustom`, starting from the
+ * values it had. Overrides equal to the template's own are dropped, so choosing the template's value
+ * back is no change.
+ */
+export function normalizeSelection(selection: ThemeSelection): ThemeSelection {
+  const template = getTemplate(selection.templateKey);
+  const overrides = sanitizeOverrides(selection.overrides);
+  const differing = (Object.keys(overrides) as (keyof ThemeOverrides)[]).filter((k) => overrides[k] !== template.structure[k]);
+  if (differing.length === 0) return { ...selection, templateKey: template.key, overrides: {} };
+  if (template.key === "kustom") return { ...selection, overrides: Object.fromEntries(differing.map((k) => [k, overrides[k]])) };
+  return { ...selection, templateKey: "kustom", overrides: { ...template.structure, ...overrides } };
+}
+
+export interface ApplyPreview {
+  before: ResolvedSelection;
+  after: ResolvedSelection;
+  selection: ThemeSelection;
+  /** The guest would see something different: structure, font, a colour, or a contrast variant. */
+  changed: boolean;
+}
+
+/**
+ * The "before and after" a merchant sees before a template is applied, and the reason for the note in
+ * Studio: nothing is applied or saved here. Computed with the same resolver the guest page will use.
+ */
+export function previewApply(selection: ThemeSelection, templateKey: string, scope: ApplyScope): ApplyPreview {
+  const next = applyTemplateToSelection(selection, templateKey, scope);
+  const before = resolveThemeSelection(selection);
+  const after = resolveThemeSelection(next);
+  const look = (r: ResolvedSelection) => JSON.stringify([r.structure, r.displayFont, r.colors, r.contrast]);
+  return { before, after, selection: next, changed: look(before) !== look(after) };
 }
