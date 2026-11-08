@@ -157,6 +157,20 @@ export interface CounterCustomerNumberEvents {
   store_id: string;
 }
 
+export interface CounterEnrollments {
+  created_at: Generated<Timestamp>;
+  device_id: string | null;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  ip: string | null;
+  request_id: string | null;
+  status: string;
+  token_hash: string | null;
+  used_at: Timestamp | null;
+  user_agent: string | null;
+  user_id: string;
+}
+
 export interface CounterMemberProofs {
   created_at: Generated<Timestamp>;
   customer_id: string;
@@ -2801,6 +2815,7 @@ export interface DB {
   charge_rules: ChargeRules;
   counter_commands: CounterCommands;
   counter_customer_number_events: CounterCustomerNumberEvents;
+  counter_enrollments: CounterEnrollments;
   counter_member_proofs: CounterMemberProofs;
   counter_member_voucher_events: CounterMemberVoucherEvents;
   counter_sessions: CounterSessions;

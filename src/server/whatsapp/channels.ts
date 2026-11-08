@@ -1,5 +1,6 @@
 // No `server-only` import (review of #769): CRM modules that tests load unmocked import this file. It is only called from server code; its OpenWA key never leaves `openWaConfig`.
 import { sql, type Kysely, type RawBuilder } from "kysely";
+import { normalizePhone } from "@/lib/contact";
 import { openWaConfig, type OpenWaConfig } from "@/server/crm/providers/openwa";
 import type { DB } from "@/server/db/types";
 
@@ -43,6 +44,14 @@ export async function resolveChannel(db: Kysely<DB>, sessionId: string, env: Env
     row = await find();
   }
   if (!row) return null;
+  // Nothing else writes the phone (#1158): the Servana session takes the deployment's sender number, which also arms the echo guard in the router.
+  if (!row.phone && sessionId === base.sessionId && row.merchant_id === null) {
+    const phone = normalizePhone(env.WHATSAPP_SENDER_NUMBER?.trim());
+    if (phone) {
+      await db.updateTable("whatsapp_channels").set({ phone }).where("id", "=", row.id).where("phone", "is", null).execute();
+      row = { ...row, phone };
+    }
+  }
   return {
     channelId: row.id,
     sessionId: row.session_id,

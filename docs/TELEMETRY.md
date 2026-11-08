@@ -134,6 +134,7 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | `studio.action_rejected` | `merchant_id`, `role`, `action`, `reason` (`input`, `rule`, `storage`) | Invalid input, a business rule, or photo storage failed. The message shown to staff is not sent. |
 | `studio.ai_used` | `merchant_id`, `feature` (`describe_dish`, `suggest_customizations`, `extract_menu`, `draft_message`, `pick_promo`), `ok`, `reason` (`provider`, `unreadable`, `empty`), `dish_count`, `file_count` | An AI helper was called. |
 | `studio.invite_accepted` | `new_account` | Someone joined a merchant through an invite link. |
+| `studio.menu_bulk_summary` | `merchant_id`, `source` (`table`, `paste`, `csv`, `ai`, `undo`), `row_count`, `change_count`, `field_count`, `store_count` | A bulk menu edit was applied or undone (ORD2-09). Counts only, never names or prices. |
 | `studio.menu_imported` | `merchant_id`, `dish_count`, `category_count` | A menu read by AI or from a CSV file was saved. |
 | `studio.onboarding_profile_saved` | `merchant_id`, `business_type`, `store_band`, `guest_channels` | "Ceritakan usaha" was answered during onboarding. The store name is not sent. |
 | `studio.test_order_started` | `merchant_id` | "Coba pesan sebagai tamu" opened the guest page with a test pass (ADR-058). |
@@ -145,7 +146,7 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 Studio form actions, each sent as `studio.<action>`:
 
 - menu: `category_created`, `category_renamed`, `category_deleted`, `category_moved`, `category_dishes_added`
-- menu: `dish_quick_added` (every new item, from quick add; it replaced `dish_created`), `dish_quick_add_undone`, `dish_change_undone` ("Batalkan" in the item editor), `dish_updated`, `dish_deleted`, `dish_synonyms_saved` (Nama lain untuk Kak Servi), `dish_counter_settings_saved`
+- menu: `dish_quick_added` (every new item, from quick add; it replaced `dish_created`), `dish_quick_add_undone`, `dish_change_undone` ("Batalkan" in the item editor), `dish_updated`, `dish_deleted`, `dish_synonyms_saved` (Nama lain untuk Kak Servi), `menu_bulk_previewed` ("Tinjau perubahan" in the bulk menu table), `menu_bulk_applied`, `menu_bulk_undone`, `menu_ai_suggestion_discarded`, `dish_counter_settings_saved`
 - menu: `customization_group_created`, `customization_group_updated`, `customization_group_deleted`, `customization_group_unshared` (one item leaves a shared group, ADR-056), `customization_group_moved`, `customization_groups_reused`
 - menu: `customization_option_added`, `customization_option_updated`, `customization_option_removed`, `customization_option_moved`
 - menu: `suggested_group_added`, `store_prices_saved`
@@ -261,9 +262,11 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `counter.command_rejected` | command properties plus `error_code` | The server refused a command. A `server_error` also goes to Sentry. |
 | `counter.cashier_signed_in` | `merchant_id`, `store_id`, `device_id`, `role` | A cashier signed in on a device. |
 | `counter.cashier_sign_in_failed` | `error_code` | Sign-in on a device was refused. |
+| `counter.device_enrolled` | `merchant_id`, `store_id`, `device_id` | A manager paired a new device inside the app (KSR-11). |
+| `counter.device_enroll_refused` | `error_code` | A pairing sign-in or pairing call was refused (wrong credentials, no permission, rate limit, expired). |
 | `counter.cashier_signed_out` | `merchant_id`, `store_id`, `device_id` | A cashier signed out. |
 | `counter.sync_pushed` | `merchant_id`, `store_id`, `device_id`, `commands`, `applied`, `rejected`, `app_version` | An offline queue was sent to the server. |
-| `counter.screen_viewed` | `screen` (`sell`, `orders`, `reservations`, `tables`, `prints`, `shift`, `pair`, `signin`) | A tab or gate shows (browser). |
+| `counter.screen_viewed` | `screen` (`sell`, `orders`, `reservations`, `tables`, `prints`, `shift`, `pair`, `setup`, `signin`) | A tab or gate shows (browser). |
 | `counter.connection_changed` | `online` | The app went offline or came back (browser). |
 
 Command events are keyed by the cashier's user id. The Counter browser code tags its events with the merchant, store and device but does not identify the cashier, since the snapshot carries only a membership id.

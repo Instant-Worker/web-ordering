@@ -3322,3 +3322,23 @@ select.c-input {
     display: none;
   }
 }
+
+/* ------------------------------------------------------------------ Pairing and printer setup (KSR-11, KSR-03) */
+
+/* The setup after pairing is a long form: the card is wider and the page scrolls. */
+.c-gate-wide {
+  align-items: start;
+  overflow-y: auto;
+}
+
+.c-gate-wide .c-gate-card {
+  width: min(720px, 100%);
+}
+
+.c-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}

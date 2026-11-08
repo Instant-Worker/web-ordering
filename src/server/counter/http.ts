@@ -1,6 +1,7 @@
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { authenticateDevice, resolveSession, signIn, signOut, type CounterActor, type CounterDevice } from "./auth";
+import { cancelEnrollment, completeEnrollment, startEnrollment } from "./enroll";
 import { listApprovers, requestApproval, type ApprovalAction, type ApprovalRequest } from "./approvals";
 import { runCommand } from "./commands";
 import { normalizeVoidLines } from "./voids";
@@ -24,7 +25,6 @@ import { listCounterReservations } from "@/server/reservations/counter";
 import { businessDate, loadStoreRuntime } from "./context";
 import { brandForDevice, getStoreBrand } from "@/server/brand/read";
 import { clientIp } from "@/server/http/client-ip";
-import { consumeRate } from "@/server/limits";
 import { captureServerError, trackServer } from "@/server/telemetry/posthog";
 import { counterActor, deviceProps } from "@/server/telemetry/counter";
 import { takeawayPickupSlots } from "@/server/order/schedule";
@@ -405,6 +405,50 @@ export async function handleCounterRequest(db: Kysely<DB>, request: Request, pat
           email: session.actor.email,
           role: session.actor.roleName,
           permissions: [...session.actor.permissions].sort(),
+        },
+      });
+    }
+
+    // Pairing a device inside the app (KSR-11): before the app has a device token, so it has none of the
+    // two credentials every other route needs. The pairing token it gets answers only these three calls.
+    if (key === "enroll/session" && request.method === "POST") {
+      const body = parse(object({ email: string({ max: 200 }), password: string({ max: 200 }) }), await readBody(request));
+      const started = await startEnrollment(db, body, requestMeta(request), now).catch((error: unknown) => {
+        if (error instanceof CounterError) trackServer("counter.device_enroll_refused", { error_code: error.code }, { distinctId: "anonymous" });
+        throw error;
+      });
+      return ok({ enrollToken: started.enrollToken, expiresAt: started.expiresAt, account: started.account, stores: started.stores });
+    }
+    if (key === "enroll/session" && request.method === "DELETE") {
+      await cancelEnrollment(db, bearer(request), now);
+      return ok({ cancelled: true });
+    }
+    if (key === "enroll/device" && request.method === "POST") {
+      const requestId = uuid(request.headers.get("idempotency-key") ?? undefined, "Idempotency-Key");
+      const body = parse(object({ storeId: uuid, name: optional(string({ min: 0, max: 120 })), appVersion: optional(string({ max: 40 })) }), await readBody(request));
+      const enrolled = await completeEnrollment(db, bearer(request), { ...body, requestId }, now).catch((error: unknown) => {
+        if (error instanceof CounterError) trackServer("counter.device_enroll_refused", { error_code: error.code }, { distinctId: "anonymous" });
+        throw error;
+      });
+      trackServer(
+        "counter.device_enrolled",
+        { merchant_id: enrolled.merchantId, store_id: enrolled.store.id, device_id: enrolled.device.id },
+        { distinctId: `device:${enrolled.device.id}`, merchantId: enrolled.merchantId, storeId: enrolled.store.id },
+      );
+      return ok({
+        deviceToken: enrolled.deviceToken,
+        device: enrolled.device,
+        store: enrolled.store,
+        session: enrolled.session && {
+          sessionToken: enrolled.session.sessionToken,
+          expiresAt: enrolled.session.expiresAt,
+          cashier: {
+            membershipId: enrolled.session.cashier.membershipId,
+            name: enrolled.session.cashier.fullName,
+            email: enrolled.session.cashier.email,
+            role: enrolled.session.cashier.roleName,
+            permissions: enrolled.session.cashier.permissions,
+          },
         },
       });
     }

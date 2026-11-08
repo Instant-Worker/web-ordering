@@ -6,6 +6,8 @@ export type RateKind =
   | "signup_ip"
   | "login_ip"
   | "pairing_ip"
+  | "counter_enroll_ip"
+  | "counter_enroll_account"
   | "password_reset_ip"
   | "staff_reset_link"
   | "ai_merchant"
@@ -77,6 +79,11 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "login_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };
   // A pairing code is 8 characters; this keeps one address from guessing through the code space.
   if (kind === "pairing_ip") return { limit: 10, windowMs: 15 * 60 * 1000 };
+  // Pairing a Counter device inside the app (KSR-11). Failed sign-ins for pairing from one address: stricter
+  // than the Studio sign-in because pairing is rare and a shop's till does it once. Only failures count.
+  if (kind === "counter_enroll_ip") return { limit: 10, windowMs: 15 * 60 * 1000 };
+  // Devices one account pairs (subject: user): a shop sets up a few tills in an afternoon, not a bulk tool.
+  if (kind === "counter_enroll_account") return { limit: 10, windowMs: HOUR };
   // Failed reset-link tries from one address (KSR-12). A token has 256 random bits, so this only stops
   // an address that guesses; only refused tries count.
   if (kind === "password_reset_ip") return { limit: 10, windowMs: 15 * 60 * 1000 };

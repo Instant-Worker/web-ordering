@@ -97,6 +97,14 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     expect(await db.selectFrom("whatsapp_channels").select("id").where("session_id", "=", SHARED).execute()).toHaveLength(1);
   });
 
+  it("fills the Servana channel's phone from WHATSAPP_SENDER_NUMBER, so the echo guard works (#1158)", async () => {
+    await db.updateTable("whatsapp_channels").set({ phone: null }).where("session_id", "=", SHARED).execute();
+    expect((await resolveChannel(db, SHARED, ENV))?.phone).toBeNull(); // not set: nothing is made up
+    const filled = await resolveChannel(db, SHARED, { ...ENV, WHATSAPP_SENDER_NUMBER: "087897747283" });
+    expect(filled?.phone).toBe("+6287897747283");
+    expect((await db.selectFrom("whatsapp_channels").select("phone").where("session_id", "=", SHARED).executeTakeFirstOrThrow()).phone).toBe("+6287897747283");
+  });
+
   it("maps a second session to its merchant, and a session in no row is other_channel", async () => {
     const channel = await db.insertInto("whatsapp_channels").values({ merchant_id: kopi.merchantId, session_id: OWN, state: "connected" }).returning("id").executeTakeFirstOrThrow();
     expect(await resolveChannel(db, OWN, ENV)).toMatchObject({ channelId: channel.id, scope: { kind: "merchant", merchantId: kopi.merchantId } });

@@ -8,6 +8,7 @@ import { useCounter } from "./CounterProvider";
 import { IconLogout } from "./icons";
 import { timeOf } from "./format";
 import { PrintCenter } from "./PrintCenter";
+import { PrinterSetup } from "./PrinterSetup";
 import { useNow } from "./useNow";
 
 /**
@@ -35,6 +36,7 @@ export function SettingsScreen() {
     <>
       <PrintCenter />
       <div className="c-page c-settings">
+        <PrinterSetup />
         <section className="c-card c-stack" aria-labelledby="settings-print">
           <h2 id="settings-print">Cetak</h2>
           <label className="c-switch">

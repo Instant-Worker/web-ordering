@@ -232,16 +232,21 @@ alamat tamu, mis. `warung-bu-ani`; `<merchant>` adalah nama yang sama di alamat 
 
 ## Counter
 
-## ORD-19 Pasangkan tablet dengan PIN toko
+## ORD-19 Pasangkan tablet dan atur printernya
 
-- **Peran:** Kasir atau Manajer toko. Kode pasang dibuat Owner atau Manajer toko di Studio.
-- **Langkah:** 1) buka `/counter` di tablet; 2) halaman **Hubungkan perangkat ini** meminta **Kode
-  pasang**; 3) di Studio buka **Cabang → (nama cabang) → Perangkat & printer → Tambah perangkat →
-  Buat kode pasang**; 4) ketik kode di tablet (huruf besar, tanpa spasi); 5) tekan **Hubungkan**.
+- **Peran:** Owner atau Manajer toko (izin kelola perangkat). Kasir tidak bisa memasangkan; layar
+  menyuruhnya meminta manajer.
+- **Langkah:** 1) buka `/counter` di tablet; 2) halaman **Pasang perangkat ini** meminta **Email** dan
+  **Kata sandi**; tekan **Masuk**; 3) pilih **Cabang** (bila lebih dari satu) dan isi **Nama perangkat**;
+  tekan **Pasang perangkat**; 4) di halaman **Atur cetak perangkat ini** pilih station yang dipegang tablet ini, lalu
+  **Tambah printer** (bawaan Sunmi, LAN, Bluetooth atau USB), pilih struk, tiket dapur, atau keduanya,
+  dan tekan **Cetak uji**; 5) tekan **Selesai, mulai pakai**. Pengaturan yang sama ada di **Pengaturan → Printer di
+  perangkat ini**.
 - **URL:** `/counter`
-- **Keadaan awal:** cabang sudah dibuat dan kode pasang belum dipakai. Kode hanya berlaku sekali.
-- **Kesalahan umum:** memakai ulang kode dari kertas lama. Kode sekali pakai; buat kode baru di Studio.
-  Di Studio perangkatnya terlihat nonaktif bila kode tidak pernah dipakai.
+- **Keadaan awal:** cabang sudah dibuat dan akunnya punya izin kelola perangkat. Tidak ada kode pasang.
+- **Kesalahan umum:** salah ketik kata sandi berkali-kali. Akun terkunci sementara, sama seperti
+  masuk biasa. Printer belum dipilih untuk sebuah station: tiket station itu tetap menunggu dan layar
+  menampilkan **Belum ada printer untuk station ini**.
 
 ## ORD-20 Masuk dan buka shift
 
@@ -575,13 +580,13 @@ alamat tamu, mis. `warung-bu-ani`; `<merchant>` adalah nama yang sama di alamat 
 
 - **Peran:** Owner dan Manajer toko (izin kelola perangkat).
 - **Langkah:** 1) menu kiri **Cabang → Cabang**, ketuk cabangnya, lalu tab **Perangkat & printer**;
-  2) **Tambah perangkat**: isi **Nama**; 3) **Buat kode pasang**; 4) masukkan kode itu di tablet
-  kasir; 5) tambahkan **Printer** bila ada.
+  2) lihat perangkat yang sudah terpasang dan nonaktifkan yang hilang atau diganti; 3) perangkat baru
+  dipasang di tabletnya sendiri (lihat ORD-19), bukan di Studio; 4) printer diatur di tablet.
 - **URL:** `/admin/m/<merchant>/stores/<storeId>/devices`
 - **Keadaan awal:** cabang aktif dan akun kasirnya sudah ada. Tanpa akun, halaman menyarankan **Undang
   kasir di Staf**.
-- **Kesalahan umum:** mengira perangkat langsung aktif setelah ditambahkan. Ia baru terpakai setelah
-  kodenya dimasukkan di tablet; kode sekali pakai.
+- **Kesalahan umum:** mencari tombol tambah perangkat di Studio. Perangkat muncul di daftar setelah
+  dipasang di tablet.
 
 ## ORD-49 Form pesanan tambahan
 
