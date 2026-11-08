@@ -9,7 +9,7 @@
 | ID | Fitur | Status | Kode | Unit test | E2E | QA | Desain | Deploy |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | KSR-01 | UI adaptif V2 dan T2, nama Servana Kasir, warna brand | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
-| KSR-02 | Station cetak di Studio, penugasan per kategori, pratinjau routing | Direncanakan | Belum (migrasi, butuh kartu owner) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-02 | Station cetak di Studio, penugasan per kategori, pratinjau routing | Server selesai, PR dibuka (bagian server; UI Studio menyusul) | Server: migrasi 0165, API Counter, layanan Studio | Ada (DB: devices-stations, counter-stations, counter-api, print-spooler) | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-03 | Pemasangan lokal, cetak per perangkat, multi printer | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-04 | Alarm tiket terlambat, Cetak semua yang terlambat, detak perangkat | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-05 | Suara pesanan baru khas Servana dan suara terlambat | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
@@ -17,7 +17,7 @@
 | KSR-07 | Buka tutup toko dan saklar channel | Direncanakan | Belum (endpoint baru) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-08 | Layar pelanggan T2 | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-09 | Struk dan tiket fleksibel: penanda utama, variabel buzzer | Direncanakan | Belum | Belum | Belum | Belum | Sebagian | Belum |
-| KSR-10 | Uji kesesuaian printer dan pembersihan kode lama | Direncanakan | Belum | Belum | Belum | Belum | Tidak perlu | Belum |
+| KSR-10 | Uji kesesuaian printer (pembersihan `print_routes` dan peran printer sudah di KSR-02) | Direncanakan | Belum | Belum | Belum | Belum | Tidak perlu | Belum |
 | KSR-11 | Login lebih dulu, pasang perangkat di dalam app, kode Studio dibuang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
 | KSR-12 | Reset kata sandi kasir oleh manajer atau owner di Studio, lewat tautan atur ulang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
 
@@ -43,7 +43,7 @@ Kasir jam sibuk, kasir tenang, manajer toko, staf dapur, owner (hanya lewat Stud
 3. Lokal per perangkat: setup, apa yang dicetak (struk pelanggan, tiket dapur, atau keduanya), ukuran kertas, laci kas, jumlah salinan, pemasangan ke station.
 4. Studio punya halaman **Station cetak** (Kasir, Dapur, Bar), per cabang; istilah "profil printer" diganti station (owner setuju, 8 Nov 2026). Penugasan **per kategori** dengan penyimpangan per item; item baru mengikuti station kategorinya; satu item boleh ke beberapa station. Perangkat dipasangkan ke station secara lokal. Satu perangkat boleh memegang beberapa station dan menggerakkan **lebih dari satu printer** (misalnya bawaan plus LAN), walau belum dipakai sekarang. Assign dibaca saat pesanan dibuat. Studio punya **pratinjau routing** (pilih item, lihat station dan perangkat tujuan, peringatan bila station belum punya perangkat), template awal per jenis usaha, dan tombol **Cetak uji** per station saat memasangkan.
 5. Semua perangkat di sebuah station mencetak itemnya (cetak ganda boleh). Footer tiket: tanggal lengkap dan nama station.
-6. Item tanpa station (diubah owner, 8 Nov 2026): tidak hilang. Item itu tercetak di tiket terpisah berjudul "TANPA STATION" (nomor pesanan, penanda utama, item) di station Kasir, dan kartu pesanan diberi tanda kecil «Tanpa station» (bukan banner, tidak memblokir). Studio juga menandai item tanpa station. Bila cabang tidak punya perangkat di station Kasir, tiket ikut aturan tiket terlambat. Station tanpa perangkat: tanpa banner.
+6. Item tanpa station (diubah owner, 8 Nov 2026): tidak hilang. Item itu tercetak di tiket terpisah berjudul "TANPA STATION" (nomor pesanan, penanda utama, item) di station Kasir, dan kartu pesanan diberi tanda kecil «Tanpa station» (bukan banner, tidak memblokir). Studio juga menandai item tanpa station. Bila cabang tidak punya perangkat di station Kasir, tiket ikut aturan tiket terlambat. Station tanpa perangkat: tanpa banner. Cabang yang belum menugaskan satu item atau kategori pun ke station (owner, 8 Nov 2026): tanpa tanda, tanpa tiket TANPA STATION, tanpa tanda di Studio; seluruh pesanan tercetak sebagai satu tiket biasa di station Kasir. Aturan tanda dan tiket terpisah berlaku setelah ada sedikitnya satu penugasan.
 7. Struk pelanggan punya station sendiri (laci kas di situ). Cetak ulang tetap bertanda CETAK ULANG. Void mengikuti station item.
 8. Tiket belum tercetak 10 menit: tidak dicetak otomatis, tampil berwarna beda, suara peringatan terlambat (bisa diubah). Ada "Cetak semua yang terlambat" dengan konfirmasi jumlah. Studio menampilkan jumlah printer dan Counter yang terhubung.
 9. Suara pesanan baru: nada khas Servana jadi bawaan; suara dan volume bisa diatur per perangkat.
@@ -84,7 +84,7 @@ Perangkat mati lalu hidup (tiket lama tidak banjir); dua perangkat satu station 
 7. Counter UI adaptif (KSR-01, 03, 05, 06, 07, 08) dalam PR kecil per layar, cangkang ikut brand.
 8. KSR-11 (server, lalu UI): login lebih dulu, pasang perangkat di dalam app oleh akun berizin; buang kode pasang Studio dan skrip `counter:register-device`.
 9. KSR-12: reset kata sandi kasir oleh manajer atau owner dari Studio.
-10. KSR-10: uji kesesuaian printer di perangkat nyata, buang `print_routes` dan peran printer lama.
+10. KSR-10: uji kesesuaian printer di perangkat nyata. Pembuangan `print_routes`, `printers`, kode pasang Studio dan skrip `counter:register-device` sudah dikerjakan di KSR-02 (server).
 
 ## 8. Panduan station cetak (untuk desainer dan teks bantuan)
 Station dibuat berdasarkan fungsi, bukan perangkat: Struk Kasir, Dapur Panas, Dapur Dingin, Bar, Pengambilan. Satu station boleh dipakai banyak perangkat; satu perangkat boleh memegang banyak station. Nama station harus terbaca kasir, bukan "Printer 2".
@@ -100,3 +100,4 @@ Perbarui kartu dan `docs/ROADMAP.md` bersama setiap PR dibuka, digabung, atau ke
 
 ## 11. Riwayat
 - 8 Nov 2026: dibuat dari diskusi PM ordering dengan owner (keputusan 1 sampai 25). Tanda «dari Kak Servi» (ROB-10 unit 5) dibatalkan di Counter.
+- 8 Nov 2026: KSR-02 (server) dibuka sebagai PR. Persetujuan owner atas migrasi (drop `printers`, `print_routes`, antrean cetak lama) 8 Nov 2026. Aturan «cabang tanpa penugasan» ditambahkan ke keputusan 6.
