@@ -74,7 +74,9 @@ describe("what asks for the menu book (ROB-14)", () => {
   it("takes a short ask for the menu and not knowing what to order, and nothing else", async () => {
     const { asksForMenu } = await import("@/server/order/wa/conversation");
     for (const text of ["menu", "Menu dong", "lihat menu", "kirim menunya ya", "ada menu apa", "bingung mau pesan apa", "gak tau mau makan apa", "belum tau mau pilih apa"]) expect(asksForMenu(text), text).toBe(true);
-    for (const text of ["nasi goreng 1", "mau pesan 2 nasi goreng", "menu ayam geprek 2", "ambil sendiri. 1x Es Teh", "bingung mau bayar pakai apa", "aku bingung mau pulang"]) expect(asksForMenu(text), text).toBe(false);
+    // How a guest actually types it: the subject goes in front ("Saya mau lihat menu" was the 8 Nov report).
+    for (const text of ["Saya mau lihat menu", "saya mau liat menu", "aku mau lihat menu nya", "tolong kirim menu"]) expect(asksForMenu(text), text).toBe(true);
+    for (const text of ["nasi goreng 1", "mau pesan 2 nasi goreng", "menu ayam geprek 2", "ambil sendiri. 1x Es Teh", "bingung mau bayar pakai apa", "aku bingung mau pulang", "saya mau pesan nasi goreng", "saya mau makan di tempat"]) expect(asksForMenu(text), text).toBe(false);
   });
 });
 
