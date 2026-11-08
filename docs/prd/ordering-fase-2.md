@@ -524,15 +524,18 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | QA manual | Belum | - |
 | Desain (Figcraft) | Belum | Belum ada papan; buat langsung di Figcraft. |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Sebagian | ROADMAP bagian 7 |
+| Dokumen | Sebagian | ROADMAP bagian 7. Rencana engineering: `docs/plans/2026-11-08-1099-template-tema.md` (audit `--brand-*`, model data, kontras, draf; PR rencana, tanpa kode) |
 
 **Keputusan dan aturan produk**
 
 - Hanya foto asli milik merchant; AI tidak membuat foto makanan.
+- Template tema adalah daftar di kode (bukan tabel DB) dengan penimpaan per merek di database; cabang yang berbeda memakai merek lain (ADR-049). Menerapkan template menyalin nilainya, jadi merchant yang ada tidak berubah (rencana #1099, usulan engineering, belum disetujui owner).
+- Setiap tema lolos pemeriksaan kontras WCAG AA di CI dan saat dimuat; yang gagal jatuh ke template lalu ke tampilan sekarang.
 
 **Pertanyaan terbuka**
 
 - Prioritas terhadap item lain.
+- Daftar jenis usaha dan jumlah template rilis pertama (desain Figcraft); heks bebas untuk kanvas dan tinta atau hanya pilihan template; warna per cabang tanpa merek baru. Rinci di rencana #1099.
 
 **Langkah berikutnya**
 
