@@ -138,4 +138,26 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
     const s = await state(b, "wa-ready-b");
     expect(s).toMatchObject({ payment: false, stores: false, number: false, menu: true });
   });
+
+  it("number: with OpenWA set up and no phone on the shared row, WHATSAPP_SENDER_NUMBER is the Servana number (#1158)", async () => {
+    const d = await seedMerchant(db, "wa-ready-d");
+    await db.insertInto("wa_order_settings").values({ merchant_id: d.merchantId, enabled: true, code_prefix: "RDYD" }).execute();
+    await db.deleteFrom("whatsapp_channels").where("merchant_id", "is", null).execute();
+    const num = async () => (await getReadiness(db, d.merchantId, "wa-ready-d")).find((i) => i.key === "number")!;
+    vi.stubEnv("WHATSAPP_SENDER_NUMBER", "+6287897747283");
+    try {
+      expect((await num()).done).toBe(false); // OpenWA not configured: nothing is claimed
+      vi.stubEnv("OPENWA_BASE_URL", "http://openwa:2785");
+      vi.stubEnv("OPENWA_API_KEY", "k");
+      vi.stubEnv("OPENWA_SESSION_ID", "servana");
+      expect((await num()).done).toBe(true); // no row yet, no phone on it
+      await db.insertInto("whatsapp_channels").values({ session_id: "servana", state: "disconnected" }).execute();
+      expect((await num()).done).toBe(false); // the row says the session is down
+      await db.updateTable("whatsapp_channels").set({ state: "connected" }).where("session_id", "=", "servana").execute();
+      expect((await num()).done).toBe(true); // row without a phone
+    } finally {
+      vi.unstubAllEnvs();
+      await db.deleteFrom("whatsapp_channels").where("session_id", "=", "servana").execute();
+    }
+  });
 });

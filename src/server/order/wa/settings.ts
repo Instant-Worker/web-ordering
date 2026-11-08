@@ -1,6 +1,7 @@
 import "server-only";
 import type { Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
+import { openWaConfig } from "@/server/crm/providers/openwa";
 import type { DB } from "@/server/db/types";
 
 /**
@@ -140,16 +141,17 @@ export async function removeStaffContact(db: Kysely<DB>, merchantId: string, sto
   await db.deleteFrom("wa_staff_contacts").where("merchant_id", "=", merchantId).where("store_id", "=", storeId).where("phone", "=", phone).execute();
 }
 
-/** The shared Servana number a guest writes to (no number yet: null, and the page says so). */
-export async function sharedNumber(db: Kysely<DB>): Promise<string | null> {
-  const row = await db
-    .selectFrom("whatsapp_channels")
-    .select("phone")
-    .where("merchant_id", "is", null)
-    .where("phone", "is not", null)
-    .where("state", "=", "connected")
-    .executeTakeFirst();
-  return row?.phone ?? null;
+/**
+ * The shared Servana number a guest writes to (no number yet: null, and the page says so). No code writes
+ * `whatsapp_channels.phone`, so the row's phone is read when it has one and otherwise the deployment's
+ * `WHATSAPP_SENDER_NUMBER` stands for it, as it already does for the activation link (#1158). It counts only
+ * while OpenWA is configured and the shared row is not marked down.
+ */
+export async function sharedNumber(db: Kysely<DB>, env: Record<string, string | undefined> = process.env): Promise<string | null> {
+  const row = await db.selectFrom("whatsapp_channels").select(["phone", "state"]).where("merchant_id", "is", null).orderBy("created_at", "desc").executeTakeFirst();
+  if (row && row.state !== "connected") return null;
+  if (row?.phone) return row.phone;
+  return openWaConfig(env) ? normalizePhone(env.WHATSAPP_SENDER_NUMBER?.trim()) : null;
 }
 
 /** `https://wa.me/<number>?text=PESAN PREFIX-CODE`: the link a guest taps to start an order at one branch. */
