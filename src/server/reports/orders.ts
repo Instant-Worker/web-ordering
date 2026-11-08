@@ -297,8 +297,6 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
   };
 }
 
-export type StudioOrder = NonNullable<Awaited<ReturnType<typeof getStudioOrder>>>;
-
 /** Payment methods the merchant has set up, for the filter. */
 export async function listMerchantPaymentMethods(db: Kysely<DB>, merchantId: string) {
   return db

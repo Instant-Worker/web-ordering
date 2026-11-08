@@ -35,8 +35,6 @@ export const VOUCHER_REFUSAL_CODES = [
 ] as const;
 export type VoucherRefusalCode = (typeof VOUCHER_REFUSAL_CODES)[number];
 
-export const locales: readonly Locale[] = ["id", "en"];
-
 export const defaultLocale: Locale = "id";
 
 export function isLocale(value: unknown): value is Locale {
