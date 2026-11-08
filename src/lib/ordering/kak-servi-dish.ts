@@ -3,7 +3,7 @@ import { deepestLevel } from "@/lib/ordering/customization-v2";
 import type { MenuItem, ModifierGroup, SelectedModifierOption } from "@/types/ordering";
 
 /** Kak Servi's chat shows choices up to this level; a dish with deeper groups is chosen on the menu (ROB-03b). */
-export const KAK_SERVI_MAX_LEVELS = 3;
+const KAK_SERVI_MAX_LEVELS = 3;
 
 /** True when the dish cannot be added before the guest picks something. */
 export function hasRequiredChoice(item: MenuItem): boolean {

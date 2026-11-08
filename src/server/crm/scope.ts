@@ -14,7 +14,7 @@ import { CrmError } from "./errors";
  */
 export type StoreScope = readonly string[] | null;
 
-export const LIMITED_TO_STORES = "Akun Anda hanya mengelola cabang tertentu";
+const LIMITED_TO_STORES = "Akun Anda hanya mengelola cabang tertentu";
 
 /** Refuses a change to a setting that applies to every store. `what` names it, e.g. "voucher". */
 export function requireAllStores(scope: StoreScope, what: string): void {

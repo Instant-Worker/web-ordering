@@ -39,7 +39,7 @@ const REFUSAL_NOTE: Record<ReceiptRefusal, (shown: string) => string> = {
  * The struk went to a number typed, but the order kept its own (proved by the guest, or completed with its
  * points earned; QA M1 on #610): "dicatat untuk poin" would not be true, so it says where the points are.
  */
-export const KEPT_NOTE = "Poin tetap di nomor pesanan.";
+const KEPT_NOTE = "Poin tetap di nomor pesanan.";
 const keptNote = (note: string, kept: boolean | undefined) => (kept ? `${note.replace(/ ?Nomor (tetap )?dicatat untuk poin\./, "").trim()} ${KEPT_NOTE}`.trim() : note);
 
 /**

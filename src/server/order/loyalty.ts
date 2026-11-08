@@ -121,7 +121,7 @@ export interface GuestLoyaltyView {
   email: GuestEmail | null;
 }
 
-export interface GuestEmail {
+interface GuestEmail {
   status: "none" | "pending" | "promo" | "no_promo";
   address: string | null;
   /** Only on `pending`: whether the promo box was ticked for the link still to open (#665). */
@@ -423,7 +423,7 @@ async function sessionPhone(crm: ReturnType<typeof crmDb>, merchantId: string, t
 }
 
 /** What a guest reads when they try to spend from a number that was not verified by code (#145, ADR-064). */
-export const SPEND_NEEDS_CODE = "Verifikasi nomor HP dengan kode WhatsApp dulu untuk memakai poin.";
+const SPEND_NEEDS_CODE = "Verifikasi nomor HP dengan kode WhatsApp dulu untuk memakai poin.";
 
 /**
  * The live session, verified by a WhatsApp code: spending points always needs one, whatever the

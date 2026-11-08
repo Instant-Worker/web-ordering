@@ -4,10 +4,10 @@ import type { DB } from "@/server/db/types";
 
 // The inbound WhatsApp router moved to src/server/whatsapp/inbound (ADR-091); this file keeps the
 // retention of its events and the old import path.
-export { handleOpenWaInbound, type InboundOutcome, type InboundResult, type StopReplyDeps } from "@/server/whatsapp/inbound/router";
+export { handleOpenWaInbound,    } from "@/server/whatsapp/inbound/router";
 
 /** How long a raw inbound event is kept, and a consent record after its number stops (PM decision of 19 Oct 2026). */
-export const INBOUND_RETENTION_DAYS = 90;
+const INBOUND_RETENTION_DAYS = 90;
 
 /**
  * Retention for inbound WhatsApp events (ADR-065), run from the CRM tick:

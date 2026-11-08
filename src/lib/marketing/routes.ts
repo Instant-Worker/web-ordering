@@ -23,7 +23,7 @@ export const sitePaths = {
 /** The legal pages every store listing and sign-up screen links to. */
 export const LEGAL_DOCS = ["privacy", "terms", "delete"] as const;
 export type LegalDoc = (typeof LEGAL_DOCS)[number];
-export const LEGAL_SLUGS: Record<SiteLocale, Record<LegalDoc, string>> = {
+const LEGAL_SLUGS: Record<SiteLocale, Record<LegalDoc, string>> = {
   id: { privacy: "kebijakan-privasi", terms: "syarat-ketentuan", delete: "hapus-akun" },
   en: { privacy: "privacy", terms: "terms", delete: "delete-account" },
 };

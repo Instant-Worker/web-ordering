@@ -16,7 +16,7 @@ import { CounterError } from "./errors";
 
 export const PAIRING_TTL_MS = 24 * 60 * 60 * 1000;
 /** Long enough for a double shift; the app signs in again after it. */
-export const COUNTER_SESSION_TTL_MS = 18 * 60 * 60 * 1000;
+const COUNTER_SESSION_TTL_MS = 18 * 60 * 60 * 1000;
 const SESSION_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 // No 0/O or 1/I/L, so a code read aloud or typed on a till is not misread.
 const PAIRING_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";

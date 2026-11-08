@@ -44,7 +44,7 @@ import { getExcludedCategoryIds, getRobotSettings, isWebEnabled, type RobotSetti
  * Every query is scoped by `merchant_id` and, where the data is the store's, `store_id`. No model is called.
  */
 
-export const CONTEXT_DAYS = 90;
+const CONTEXT_DAYS = 90;
 const CONTEXT_MIN_ORDERS = 5;
 const CONTEXT_HOUR_SPREAD = 1;
 export const MAX_CART_DISHES = 50;

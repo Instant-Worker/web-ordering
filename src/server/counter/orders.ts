@@ -74,7 +74,7 @@ export interface DiscountInput {
   reason: string;
 }
 
-export interface OfflineTotalsInput {
+interface OfflineTotalsInput {
   orderSeq: number;
   /** What the device worked out. The server prices the charges with the store's own rules. */
   charges: {
@@ -143,7 +143,7 @@ export interface OrderLine {
 }
 
 /** An open-price line whose price lies outside the dish's range: only an offline sale can have one. */
-export const outsideOpenPrice = (unitPrice: number, range: { min: number; max: number } | null) =>
+const outsideOpenPrice = (unitPrice: number, range: { min: number; max: number } | null) =>
   range !== null && (unitPrice < range.min || unitPrice > range.max);
 
 export const COUNTER_CHANNELS = ["dine_in", "takeaway"] as const;

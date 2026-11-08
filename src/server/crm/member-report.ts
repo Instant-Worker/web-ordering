@@ -81,9 +81,9 @@ export const wantsFullContact = (params: ReportParams) => read(params, "contact"
 
 // ---------------------------------------------------------------- Member report
 
-export const MEMBER_SORTS = ["name", "tier", "points", "spend", "visits", "last_visit", "joined"] as const;
+const MEMBER_SORTS = ["name", "tier", "points", "spend", "visits", "last_visit", "joined"] as const;
 export type MemberSort = (typeof MEMBER_SORTS)[number];
-export type SortDirection = "asc" | "desc";
+type SortDirection = "asc" | "desc";
 
 export interface MemberFilters {
   search?: string;
@@ -408,7 +408,7 @@ function pointsMemberMatches(filters: PointsFilters, scope: StoreScope) {
   };
 }
 
-export interface KindTotal {
+interface KindTotal {
   /** Signed sum, as the ledger shows it: redeem, expire and reverse are negative. */
   points: number;
   transactions: number;

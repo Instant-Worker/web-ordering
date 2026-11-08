@@ -14,7 +14,7 @@ import { TABLE_UNAVAILABLE_MESSAGE, resolveEntry, tableServiceOptions, type Entr
  * the open requests (src/server/counter/service-requests.ts) and staff mark them done.
  */
 
-export const TABLE_SERVICE_TYPES: readonly TableServiceType[] = ["call_waiter", "request_bill"];
+const TABLE_SERVICE_TYPES: readonly TableServiceType[] = ["call_waiter", "request_bill"];
 
 export function isTableServiceType(value: unknown): value is TableServiceType {
   return typeof value === "string" && (TABLE_SERVICE_TYPES as readonly string[]).includes(value);

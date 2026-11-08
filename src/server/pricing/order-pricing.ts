@@ -5,7 +5,7 @@
  * integers (thousandths of a percent) with BigInt so no floating point touches money (CLAUDE.md).
  */
 
-export type ChargeBase = "subtotal" | "after_discount" | "running_total";
+type ChargeBase = "subtotal" | "after_discount" | "running_total";
 export type ChargeRounding = "round" | "floor" | "ceil";
 export type TotalRounding = "none" | "nearest_100" | "down_100" | "up_100";
 

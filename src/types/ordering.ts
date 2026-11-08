@@ -263,7 +263,7 @@ export interface MenuCategory {
 }
 
 /** When the cart holds a dish from `whenSection`, suggest dishes from `suggestSections`. */
-export interface PairingRule {
+interface PairingRule {
   whenSection: string;
   suggestSections: string[];
   /** Category ids from Studio. Two categories may share a name, so rules from the database match on these. */
@@ -330,7 +330,7 @@ export interface DemoOrder {
 }
 
 /** Every status an order row can hold: the CHECK on orders.status (0001_initial_schema.sql). */
-export const ORDER_STATUSES = ["pending_payment", "expired", "placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed", "cancelled", "refunded"] as const;
+const ORDER_STATUSES = ["pending_payment", "expired", "placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed", "cancelled", "refunded"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 /** Reads orders.status as the union; a value outside the CHECK means the schema and this list drifted, so it throws. */
@@ -404,7 +404,7 @@ export interface PickupSlot {
 }
 
 /** An online payment as the guest's browser sees it: enough to open the payment page, nothing secret. */
-export interface OrderPayment {
+interface OrderPayment {
   paymentId: string;
   status: "pending" | "paid" | "expired" | "failed" | "cancelled";
   /** Set only while the payment can still be paid. */

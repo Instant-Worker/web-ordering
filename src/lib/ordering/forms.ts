@@ -7,7 +7,7 @@
 
 export type FormFieldType = "text" | "number" | "choice";
 
-export interface FormChoice {
+interface FormChoice {
   id: string;
   label: string;
   /** The merchant's English wording, shown when the guest reads the page in English. */

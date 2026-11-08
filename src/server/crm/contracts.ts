@@ -83,7 +83,7 @@ export interface SenderNames {
 export type SenderNamesLookup = (merchantId: string) => Promise<SenderNames>;
 
 /** A store's details for the footer of a CRM email (#535). */
-export interface EmailStoreContact {
+interface EmailStoreContact {
   address: string | null;
   phone: string | null;
 }

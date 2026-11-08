@@ -7,11 +7,11 @@ import type { DB } from "@/server/db/types";
  * 30 days. Nothing is invented: a branch with too little data gets no chip. Only top-level lines count (an option's child dish is
  * not a dish a guest orders), and test orders, cancelled orders and voided lines do not.
  */
-export const TOP_SELLER_DAYS = 30;
+const TOP_SELLER_DAYS = 30;
 /** A dish needs this many paid orders before it is called a best seller, so two lucky orders never make a chip. */
-export const TOP_SELLER_MIN_ORDERS = 3;
+const TOP_SELLER_MIN_ORDERS = 3;
 /** A few more than the chip row shows: a best seller that is sold out now is skipped and the next one takes its place. */
-export const TOP_SELLER_LIMIT = 6;
+const TOP_SELLER_LIMIT = 6;
 
 export async function topSellerDishIds(db: Kysely<DB>, merchantId: string, storeId: string, now: Date = new Date()): Promise<string[]> {
   const since = new Date(now.getTime() - TOP_SELLER_DAYS * 86_400_000);

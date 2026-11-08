@@ -11,15 +11,15 @@ export type LoyaltyMode = (typeof LOYALTY_MODES)[number];
  * Business types (onboarding "Ceritakan usaha") whose new programme starts as a stamp card (PM CRM,
  * #405). Read only when the programme row is first created; an existing row never changes mode.
  */
-export const STAMP_BUSINESS_TYPES: readonly string[] = ["cafe", "drinks", "bakery"];
+const STAMP_BUSINESS_TYPES: readonly string[] = ["cafe", "drinks", "bakery"];
 
 export function defaultModeFor(businessType: string | null | undefined): LoyaltyMode {
   return businessType && STAMP_BUSINESS_TYPES.includes(businessType) ? "stamps" : "points";
 }
 
-export const STAMPS_PER_CARD_MIN = 3;
-export const STAMPS_PER_CARD_MAX = 20;
-export const STAMP_MIN_SPEND_MAX = 10_000_000;
+const STAMPS_PER_CARD_MIN = 3;
+const STAMPS_PER_CARD_MAX = 20;
+const STAMP_MIN_SPEND_MAX = 10_000_000;
 
 /** Every locked-mode reason starts with this (ADR-075); `modeLockedMessage` adds why and the count. */
 export const PROGRAM_MODE_LOCKED = "Mode tidak bisa diganti";
@@ -495,7 +495,7 @@ export async function saveTiers(db: CrmConn, merchantId: string, tiers: (TierInp
 }
 
 /** Spend per customer inside the tier window, from completed orders. */
-export async function windowSpend(db: CrmConn, merchantId: string, customerIds: string[] | null, since: Date) {
+async function windowSpend(db: CrmConn, merchantId: string, customerIds: string[] | null, since: Date) {
   let query = db
     .selectFrom("crm_orders")
     .select(["customer_id", sql<string>`sum(counted_spend)`.as("spend")])

@@ -11,7 +11,7 @@ import { saveVoucherProgram } from "./vouchers";
 export const PROGRAM_MODES = LOYALTY_MODES;
 export type ProgramMode = (typeof PROGRAM_MODES)[number];
 
-export interface StarterAutomation {
+interface StarterAutomation {
   trigger: AutomationTrigger;
   name: string;
   /** Days for "inactive"; 0 otherwise. */

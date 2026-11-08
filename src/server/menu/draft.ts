@@ -4,13 +4,13 @@
  */
 import { NAME_MAX_LENGTH, PRICE_MAX_RUPIAH } from "./validation";
 
-export interface DraftOption {
+interface DraftOption {
   name: string;
   /** Extra price in rupiah, or null when the menu shows none. */
   priceDelta: number | null;
 }
 
-export interface DraftGroup {
+interface DraftGroup {
   name: string;
   minSelect: number;
   maxSelect: number;

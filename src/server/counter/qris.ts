@@ -400,7 +400,7 @@ async function contextFor(trx: Db, payment: { device_id: string | null; received
  * then the order or bill row, then the payment row). Paid needs the exact amount and a transaction id
  * no other payment of the gateway holds.
  */
-export async function applyCounterQrisStatus(
+async function applyCounterQrisStatus(
   db: Kysely<DB>,
   merchantId: string,
   paymentId: string,

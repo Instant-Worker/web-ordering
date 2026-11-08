@@ -47,13 +47,13 @@ export function oncePerMerchant<T>(load: (merchantId: string) => Promise<T>): (m
  * Sender names per merchant, read once per run: a relay of 100 orders asked for the same merchant's
  * names 100 times (#438 review). Only for one run; a renamed store shows from the next.
  */
-export const senderNamesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadSenderNames(db, merchantId));
+const senderNamesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadSenderNames(db, merchantId));
 
 /** Who a merchant's CRM email is from, read once per run (#535). */
-export const emailSenderOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadEmailSender(db, merchantId));
+const emailSenderOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadEmailSender(db, merchantId));
 
 /** Each merchant's test list (ADR-079), read once per run. */
-export const testListOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadTestList(db, merchantId));
+const testListOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadTestList(db, merchantId));
 
 /**
  * The owner's test list (ADR-079): the lists Servana already keeps, not a new one. WhatsApp: the numbers
@@ -86,14 +86,14 @@ export async function loadTestList(db: Kysely<DB>, merchantId: string): Promise<
 }
 
 /** Each merchant's branch time zones, for WhatsApp promo send hours (ADR-071), read once per run. */
-export const storeTimeZonesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadStoreTimeZones(db, merchantId));
+const storeTimeZonesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadStoreTimeZones(db, merchantId));
 
 /** The time zones of a merchant's branches, for Studio's promo status (ADR-071). */
 export async function merchantTimeZones(db: Kysely<DB>, merchantId: string): Promise<string[]> {
   return [...new Set(Object.values((await loadStoreTimeZones(db, merchantId)).byStore))];
 }
 
-export async function loadStoreTimeZones(db: Kysely<DB>, merchantId: string): Promise<StoreTimeZones> {
+async function loadStoreTimeZones(db: Kysely<DB>, merchantId: string): Promise<StoreTimeZones> {
   const stores = await db
     .selectFrom("stores")
     .select(["id", "timezone"])
@@ -451,7 +451,7 @@ export interface MenuIndex {
 }
 
 /** The merchant's onboarding business type ("Ceritakan usaha"), or null when it was never answered. */
-export async function loadBusinessType(db: Kysely<DB>, merchantId: string): Promise<string | null> {
+async function loadBusinessType(db: Kysely<DB>, merchantId: string): Promise<string | null> {
   return (await getBusinessProfile(db, merchantId))?.businessType ?? null;
 }
 

@@ -10,7 +10,7 @@
  * Whether anything printed is decided separately by the outcome (failed vs uncertain), never by the code.
  */
 
-export type PrinterErrorRetry = "auto" | "after_fix" | "manual";
+type PrinterErrorRetry = "auto" | "after_fix" | "manual";
 
 export interface PrinterErrorInfo {
   /** Short title for the alert, in Indonesian. */
@@ -20,7 +20,7 @@ export interface PrinterErrorInfo {
   retry: PrinterErrorRetry;
 }
 
-export const PRINTER_ERRORS = {
+const PRINTER_ERRORS = {
   printer_offline: {
     title: "Printer tidak tersambung",
     action: "Pastikan printer menyala dan tersambung (kabel, Wi-Fi atau Bluetooth).",

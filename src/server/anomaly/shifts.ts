@@ -1015,10 +1015,10 @@ export async function labelShift(db: Kysely<DB>, actor: LabelActor, shiftId: str
 // ---------------------------------------------------------------- Warning thresholds
 
 /** How far back a threshold change rescores (ADR-053). */
-export const RESCORE_DAYS = 30;
+const RESCORE_DAYS = 30;
 
 /** The merchant's warning thresholds: the latest change per signal, or the default. */
-export async function merchantThresholds(db: Kysely<DB>, merchantId: string): Promise<Thresholds> {
+async function merchantThresholds(db: Kysely<DB>, merchantId: string): Promise<Thresholds> {
   const rows = await db
     .selectFrom("shift_anomaly_threshold_changes")
     .select(["signal", "value"])

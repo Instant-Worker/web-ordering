@@ -8,16 +8,16 @@ import { receiptStyle } from "./receipts";
 import { ensureStyleTemplate, findStyle, receiptStyleKey } from "./styles";
 
 /** The WhatsApp struk goes first and stays the main channel: the email waits this long behind it. */
-export const EMAIL_AFTER_WHATSAPP_MS = 2 * 60_000;
+const EMAIL_AFTER_WHATSAPP_MS = 2 * 60_000;
 
 type Env = Record<string, string | undefined>;
 
 /** The platform's master switch: off unless EMAIL_RECEIPTS=on. Each merchant has its own switch under it. */
-export function emailReceiptsOpen(env: Env): boolean {
+function emailReceiptsOpen(env: Env): boolean {
   return env.EMAIL_RECEIPTS?.trim().toLowerCase() === "on";
 }
 
-export const emailReceiptDedupeKey = (snapshot: { orderId: string; billId?: string | null }, hasBill: boolean) =>
+const emailReceiptDedupeKey = (snapshot: { orderId: string; billId?: string | null }, hasBill: boolean) =>
   hasBill && snapshot.billId ? `receipt-email:bill:${snapshot.billId}` : `receipt-email:${snapshot.orderId}`;
 
 /**

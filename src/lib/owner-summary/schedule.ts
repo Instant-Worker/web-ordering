@@ -8,10 +8,10 @@
 /** Minutes after the business date's local midnight; may pass 24 hours. */
 export type SendOffset = number;
 
-export const DEFAULT_SEND_MINUTES = 22 * 60;
-export const AFTER_CLOSE_MINUTES = 30;
+const DEFAULT_SEND_MINUTES = 22 * 60;
+const AFTER_CLOSE_MINUTES = 30;
 /** A tick that missed the send time still sends within this window; later the day is skipped. */
-export const CATCH_UP_MINUTES = 6 * 60;
+const CATCH_UP_MINUTES = 6 * 60;
 
 const minutesOf = (time: string) => {
   const [h, m] = time.split(":").map(Number);

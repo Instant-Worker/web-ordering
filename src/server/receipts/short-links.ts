@@ -11,7 +11,7 @@ import { counterReceiptLink, statusPageLink } from "./links";
  */
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-export const SHORT_CODE_LENGTH = 12;
+const SHORT_CODE_LENGTH = 12;
 export const SHORT_CODE = /^[A-Za-z0-9]{12}$/;
 
 /** `randomInt` draws without modulo bias. */

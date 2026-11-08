@@ -301,5 +301,3 @@ export async function getTableSession(db: Kysely<DB>, storeId: string, sessionId
     })),
   };
 }
-
-export type TableSessionView = Awaited<ReturnType<typeof getTableSession>>;

@@ -18,7 +18,7 @@ export class DeviceConfigError extends Error {}
 type Db = Kysely<DB> | Transaction<DB>;
 
 export const DEVICE_CHANNELS = ["dine_in", "takeaway"] as const;
-export type DeviceChannel = (typeof DEVICE_CHANNELS)[number];
+type DeviceChannel = (typeof DEVICE_CHANNELS)[number];
 
 export interface StoreDevice {
   id: string;

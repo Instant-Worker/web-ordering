@@ -15,7 +15,7 @@ import { ordersWhere, storesFor, type ReportScope } from "./scope";
  * - Money is integer rupiah. A line is one store, rule code, name, basis, rate and inclusive flag.
  */
 
-export interface Pb1Line {
+interface Pb1Line {
   storeId: string;
   storeName: string;
   code: string;

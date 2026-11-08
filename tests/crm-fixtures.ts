@@ -98,7 +98,7 @@ export interface LineSpec {
 }
 
 /** Order lines as the ordering side stores them: a top-level dish plus its customization lines. */
-export function snapshotItems(menu: Menu, lines: LineSpec[]): OrderSnapshotItem[] {
+function snapshotItems(menu: Menu, lines: LineSpec[]): OrderSnapshotItem[] {
   const items: OrderSnapshotItem[] = [];
   for (const line of lines) {
     const dish = menu.dishes[line.dish];

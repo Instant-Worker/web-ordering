@@ -41,7 +41,7 @@ async function promoSendWindow(crm: CrmConn, now: Date): Promise<PromoScreen["se
 }
 
 /** Who a group reaches on one channel, counted the way the send counts. */
-export interface PromoGroupReach {
+interface PromoGroupReach {
   /** Who it reaches with "Ukur hasilnya" on. */
   audience: number;
   /** Kept back by "Ukur hasilnya"; reached too when it is off. */
@@ -57,7 +57,7 @@ export interface PromoGroupReach {
 }
 
 /** One chip of "Kepada siapa", counted the way the send counts. Its own counts are WhatsApp's; `email` is email's (#605). */
-export interface PromoScreenGroup extends PromoGroupReach {
+interface PromoScreenGroup extends PromoGroupReach {
   key: PromoKind;
   label: string;
   note: string;

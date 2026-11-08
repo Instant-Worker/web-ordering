@@ -10,7 +10,7 @@ import type { SuppressedReason } from "./suppressed-reasons";
 
 export type SuppressionReason = "hard_bounce" | "complaint";
 
-export function addressHash(address: string): string {
+function addressHash(address: string): string {
   return createHash("sha256").update(address.trim().toLowerCase()).digest("hex");
 }
 

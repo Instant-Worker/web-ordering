@@ -15,12 +15,12 @@ import { captureServerError } from "@/server/telemetry/posthog";
  * and state the status route checks. One rating per order; staff read it in Studio.
  */
 
-export const FEEDBACK_COMMENT_MAX = 500;
+const FEEDBACK_COMMENT_MAX = 500;
 const REVIEW_URL_MAX = 500;
 /** From this rating up the guest is offered the merchant's public review link; below it, asked what went wrong. */
 export const HIGH_RATING = 4;
 const CONTACT_CHANNELS = ["whatsapp", "email"] as const;
-export type FeedbackContactChannel = (typeof CONTACT_CHANNELS)[number];
+type FeedbackContactChannel = (typeof CONTACT_CHANNELS)[number];
 
 export type FeedbackErrorCode = "invalid" | "not_found" | "disabled" | "not_completed" | "already_submitted";
 
@@ -432,7 +432,7 @@ export async function listFeedback(
 }
 
 /** A spreadsheet holds this many rows comfortably; a longer range is narrowed by date. */
-export const FEEDBACK_EXPORT_MAX = 10_000;
+const FEEDBACK_EXPORT_MAX = 10_000;
 
 const CHANNEL_LABELS: Record<string, string> = { dine_in: "Makan di tempat", takeaway: "Bawa pulang", delivery: "Antar" };
 const CONTACT_LABELS: Record<string, string> = { whatsapp: "WhatsApp", email: "Email" };

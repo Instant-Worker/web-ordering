@@ -24,7 +24,7 @@ export function scrubText(value: string): string {
   return value.replace(EMAIL, REDACTED).replace(PHONE, REDACTED);
 }
 
-export function isPersonalKey(key: string): boolean {
+function isPersonalKey(key: string): boolean {
   // `has_note`, `has_phone`: a yes/no about a field, never its value.
   if (/^has_/i.test(key)) return false;
   return PERSONAL_KEY.test(key) || BARE_NAME.test(key);

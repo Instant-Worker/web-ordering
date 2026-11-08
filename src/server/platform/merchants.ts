@@ -215,7 +215,7 @@ export async function platformOverview(db: Kysely<DB>, now = new Date()): Promis
   };
 }
 
-export interface PlatformStore {
+interface PlatformStore {
   id: string;
   code: string;
   name: string;
@@ -228,7 +228,7 @@ export interface PlatformStore {
   orders7d: number;
 }
 
-export interface PlatformMember {
+interface PlatformMember {
   userId: string;
   fullName: string;
   email: string;
@@ -383,7 +383,7 @@ export function parseSlug(raw: string): string {
   return slug;
 }
 
-export function parseMerchantName(raw: string): string {
+function parseMerchantName(raw: string): string {
   const name = raw.trim().replace(/\s+/g, " ");
   if (!name || name.length > 120) throw new PlatformError("Isi nama merchant, paling panjang 120 karakter.");
   return name;

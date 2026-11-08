@@ -6,7 +6,7 @@ import { useOrder } from "./OrderProvider";
 
 const STORAGE_KEY = "servana.kak-servi.easy";
 /** Dishes shown before "Menu lainnya", and added by each press of it. */
-export const EASY_PAGE = 8;
+const EASY_PAGE = 8;
 
 /** Easy mode is the guest's own choice and stays off until they turn it on (#1110): a remembered tap, never a default. Storage can throw or be empty. */
 export function readEasyPreference(): boolean {
@@ -27,7 +27,7 @@ export function writeEasyPreference(on: boolean): void {
 }
 
 /** Favourites first, then the rest of the menu in its own order; only dishes that can be ordered now. */
-export function easyDishes(menu: { menuItems: MenuItem[]; featuredMenuItemIds: string[] }): MenuItem[] {
+function easyDishes(menu: { menuItems: MenuItem[]; featuredMenuItemIds: string[] }): MenuItem[] {
   const open = menu.menuItems.filter((item) => item.available);
   const featured = [...new Set(menu.featuredMenuItemIds)].map((id) => open.find((item) => item.id === id)).filter((item): item is MenuItem => Boolean(item));
   return [...featured, ...open.filter((item) => !featured.includes(item))];

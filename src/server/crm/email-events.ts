@@ -19,7 +19,7 @@ import { applyConsentRequest } from "./unsubscribe";
 export type EmailEventOutcome = "duplicate" | "delivered" | "suppressed" | "soft_bounce" | "unknown_message" | "ignored" | "unrecognised";
 
 /** Events are kept 90 days, like inbound WhatsApp events (ADR-065). */
-export const EMAIL_EVENT_RETENTION_DAYS = 90;
+const EMAIL_EVENT_RETENTION_DAYS = 90;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 

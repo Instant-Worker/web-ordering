@@ -29,7 +29,7 @@ import { applyConsentRequest } from "./unsubscribe";
  */
 
 /** A repeat of the same request inside this window queues nothing new (a double tap, a lost answer). */
-export const EMAIL_OPTIN_REPEAT_SECONDS = 60;
+const EMAIL_OPTIN_REPEAT_SECONDS = 60;
 /** Confirmation emails one address gets in an hour, whoever asks: stops one inbox being flooded. */
 export const EMAIL_OPTIN_ADDRESS_PER_HOUR = 3;
 /** Send attempts before a confirmation email is given up (`send_failed`); the guest can ask again. */
@@ -42,7 +42,7 @@ const SEND_LEASE_MS = 2 * 60_000;
 const TOKEN = /^seo_[A-Za-z0-9_-]{43}$/;
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
-export type OptInSkip = "address_taken" | "email_bounced" | "test_customer" | "address_limit" | "send_failed";
+type OptInSkip = "address_taken" | "email_bounced" | "test_customer" | "address_limit" | "send_failed";
 
 /**
  * The link's token for one request, derived from the request id with the CRM signing secret, so the send
@@ -53,7 +53,7 @@ export function optInToken(secret: string, requestId: string): string {
   return `seo_${createHmac("sha256", secret).update(`email-optin.v1.${requestId}`).digest("base64url")}`;
 }
 
-export function confirmLink(baseUrl: string, token: string): string {
+function confirmLink(baseUrl: string, token: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/admin/email/konfirmasi/${token}`;
 }
 
@@ -272,7 +272,7 @@ export async function dispatchEmailOptIns(
   return { sent, failed };
 }
 
-export type OptInLinkState = "ready" | "confirmed" | "expired" | "replaced" | "invalid" | "address_taken";
+type OptInLinkState = "ready" | "confirmed" | "expired" | "replaced" | "invalid" | "address_taken";
 
 export interface OptInLink {
   state: OptInLinkState;
@@ -502,7 +502,7 @@ export function emailStatusNote(
 }
 
 /** Studio's words for why a confirmation email did not go (staff may see this; the guest never does). */
-export const OPTIN_SKIP_LABELS: Record<OptInSkip, string> = {
+const OPTIN_SKIP_LABELS: Record<OptInSkip, string> = {
   address_taken: "email dipakai pelanggan lain",
   email_bounced: "alamat pernah menolak email",
   test_customer: "alamat tidak ada di daftar uji",
@@ -511,7 +511,7 @@ export const OPTIN_SKIP_LABELS: Record<OptInSkip, string> = {
 };
 
 /** How an email consent was recorded, in Studio's words. */
-export const CONSENT_SOURCE_LABELS: Record<string, string> = {
+const CONSENT_SOURCE_LABELS: Record<string, string> = {
   email_confirm: "konfirmasi email dari Poin saya",
   unsubscribe: "berhenti langganan",
   poin_saya: "berhenti dari Poin saya",

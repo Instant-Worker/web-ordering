@@ -90,7 +90,7 @@ export async function saveThresholds(db: Kysely<DB>, merchantId: string, storeId
 }
 
 export { columnOf, KDS_DEFAULT_LATE_MIN, KDS_DEFAULT_WARN_MIN, thresholdError, timerLevel } from "@/lib/kds/rules";
-export type { KdsColumn, KdsThresholds, TimerLevel } from "@/lib/kds/rules";
+export type {  KdsThresholds,  } from "@/lib/kds/rules";
 
 const TARGET: Record<KdsColumn, KitchenStatus> = { baru: "preparing", dimasak: "ready", siap: "served" };
 

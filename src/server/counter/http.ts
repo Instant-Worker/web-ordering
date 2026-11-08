@@ -24,7 +24,6 @@ import { listCounterReservations } from "@/server/reservations/counter";
 import { businessDate, loadStoreRuntime } from "./context";
 import { brandForDevice, getStoreBrand } from "@/server/brand/read";
 import { clientIp } from "@/server/http/client-ip";
-import { consumeRate } from "@/server/limits";
 import { captureServerError, trackServer } from "@/server/telemetry/posthog";
 import { counterActor, deviceProps } from "@/server/telemetry/counter";
 import { takeawayPickupSlots } from "@/server/order/schedule";

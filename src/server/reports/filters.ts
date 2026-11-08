@@ -22,8 +22,8 @@ export const ORDER_STATUSES = [
 ] as const;
 export const PAYMENT_STATUSES = ["unpaid", "pending", "paid", "on_bill", "pay_at_counter", "paid_by_partner", "partially_refunded", "refunded"] as const;
 
-export const DEFAULT_RANGE_DAYS = 7;
-export const MAX_RANGE_DAYS = 366;
+const DEFAULT_RANGE_DAYS = 7;
+const MAX_RANGE_DAYS = 366;
 const MAX_PAGE = 1000;
 const SEARCH_MAX = 40;
 

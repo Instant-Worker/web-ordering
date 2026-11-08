@@ -24,7 +24,7 @@ export type AutoRefundOutcome = "refunded" | "cancelled" | "manual" | "skipped";
 const BY_HAND = "Kembalikan lewat dashboard gateway.";
 
 /** The words added to the refund's reason when staff must act, shown in Studio. */
-export function manualRefundNote(kind: "refused" | "unsupported" | "no_answer", message?: string | null): string {
+function manualRefundNote(kind: "refused" | "unsupported" | "no_answer", message?: string | null): string {
   if (kind === "unsupported") return `Gateway ini tidak bisa refund otomatis. ${BY_HAND}`;
   if (kind === "refused") return `Refund otomatis ditolak gateway${message ? ` (${message.slice(0, 200)})` : ""}. ${BY_HAND}`;
   // The gateway may have refunded and only the answer was lost: returning it again by hand would pay twice.

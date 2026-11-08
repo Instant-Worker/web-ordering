@@ -17,7 +17,7 @@ export const EXPIRY_GRACE_MS = 2 * 60_000;
  * (the sweep, a notification, the counter) releases the hold first; this only frees a voucher whose
  * payment nothing ends, for example while the payments tick is paused.
  */
-export const VOUCHER_HOLD_MARGIN_MS = 10 * 60_000;
+const VOUCHER_HOLD_MARGIN_MS = 10 * 60_000;
 
 /** When a voucher held for a payment expiring at `expiresAt` is released if nothing ended the payment. */
 export const voucherHoldUntil = (expiresAt: Date) => new Date(expiresAt.getTime() + EXPIRY_GRACE_MS + VOUCHER_HOLD_MARGIN_MS);

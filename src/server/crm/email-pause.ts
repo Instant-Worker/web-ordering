@@ -22,11 +22,11 @@ import type { CrmConn } from "./db";
  * until a thousand sends — one complaint in fifty emails is 2% — so the count decides first and each
  * rate has its own floor.
  */
-export const EMAIL_PAUSE_WINDOW_HOURS = 24;
-export const EMAIL_PAUSE_BOUNCE_RATE = 0.02;
-export const EMAIL_PAUSE_COMPLAINT_RATE = 0.0005;
+const EMAIL_PAUSE_WINDOW_HOURS = 24;
+const EMAIL_PAUSE_BOUNCE_RATE = 0.02;
+const EMAIL_PAUSE_COMPLAINT_RATE = 0.0005;
 /** Below this many promo emails a bounce rate says nothing. */
-export const EMAIL_PAUSE_MIN_SENT = 50;
+const EMAIL_PAUSE_MIN_SENT = 50;
 /** Below this many, one complaint is over the rate by rounding; only the count speaks. */
 export const EMAIL_PAUSE_COMPLAINT_MIN_SENT = 2_000;
 export const EMAIL_PAUSE_COMPLAINTS = 3;

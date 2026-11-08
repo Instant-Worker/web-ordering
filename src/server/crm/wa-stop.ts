@@ -14,7 +14,7 @@ export interface StoppedPromo {
 export type StopScope = { kind: "merchant"; merchantId: string } | { kind: "shared"; channelId: string };
 
 /** How far back a promo sent over the shared number makes its merchant one a BERHENTI to that number stops (D14). */
-export const SHARED_SENDER_DAYS = 30;
+const SHARED_SENDER_DAYS = 30;
 
 /**
  * The merchants a BERHENTI, STOP, STOP PROMO or STOP SEMUA to this number withdraws (ADR-091, D14). One

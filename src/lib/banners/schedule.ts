@@ -147,8 +147,8 @@ export const BANNER_MIN_SIDE = 500;
  * Width ÷ height a banner may have. The guest slide is 2:1 and crops from the centre: a square keeps
  * half its height and a 3:1 strip two thirds of its width. Anything taller or wider would lose most of it.
  */
-export const BANNER_MIN_RATIO = 1;
-export const BANNER_MAX_RATIO = 3;
+const BANNER_MIN_RATIO = 1;
+const BANNER_MAX_RATIO = 3;
 
 /** Why a picture of this size cannot be a banner, or null when it can. Browser and server share it. */
 export function bannerSizeProblem(width: number, height: number): string | null {

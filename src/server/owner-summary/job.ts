@@ -85,7 +85,7 @@ async function buildDueSummaries(db: Kysely<DB>, now: Date, env: Env): Promise<n
 }
 
 /** Stores the day's message and queues it for every recipient who agreed. False when another tick already did. */
-export async function saveAndQueue(db: Kysely<DB>, merchantId: string, date: string, content: SummaryContent, now: Date): Promise<boolean> {
+async function saveAndQueue(db: Kysely<DB>, merchantId: string, date: string, content: SummaryContent, now: Date): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
     const summary = await trx
       .insertInto("owner_summaries")

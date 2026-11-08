@@ -108,7 +108,7 @@ export function defaultSelections(groups: readonly ModifierGroup[], path: readon
 }
 
 /** How many of a picked option one unit of the dish takes: its own quantity times each parent's (#447). */
-export function unitsPerPortion(selected: readonly SelectedModifierOption[], option: SelectedModifierOption): number {
+function unitsPerPortion(selected: readonly SelectedModifierOption[], option: SelectedModifierOption): number {
   const quantities = new Map(selected.map((s) => [choiceKey(s), s.quantity ?? 1]));
   const parents = option.parentOptionIds ?? [];
   let units = option.quantity ?? 1;

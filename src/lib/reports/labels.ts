@@ -54,7 +54,7 @@ export function todayOrdersText({ orders, unpaidOrders }: { orders: number; unpa
 }
 
 /** Dasar hitung aturan biaya (`charge_rules.base`) in the owner's words, as Pajak & biaya shows them. */
-export const CHARGE_BASE_LABELS: Record<string, string> = {
+const CHARGE_BASE_LABELS: Record<string, string> = {
   subtotal: "Subtotal",
   after_discount: "Setelah diskon",
   running_total: "Total berjalan",

@@ -25,7 +25,7 @@ export const MAX_RECIPIENTS = 5;
 /** What a confirmation replaced by a newer one says in the outbox: not a failure (#501). */
 export const SUPERSEDED_CONSENT = "Diganti konfirmasi yang lebih baru.";
 /** How long a confirmation link works. */
-export const CONSENT_DAYS = 7;
+const CONSENT_DAYS = 7;
 /** Resends after the first confirmation, for someone who has not answered (#247). */
 export const MAX_RESENDS = 3;
 const RESEND_GAP_MS = 24 * 3_600_000;
@@ -94,12 +94,12 @@ export function recipientRights(actor: SummaryActor, r: Pick<SummaryRecipient, "
 }
 
 /** Whether a number already in the list may become someone's own: never one whose owner declined. */
-export function mayAdopt(r: { status: string }): boolean {
+function mayAdopt(r: { status: string }): boolean {
   return r.status !== "declined";
 }
 
 /** "Jumat, 16 Okt pukul 22.05 WIB", in the merchant's zone. */
-export function whenText(at: Date, timeZone: string): string {
+function whenText(at: Date, timeZone: string): string {
   const day = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "short", timeZone }).format(at);
   const time = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(at);
   return `${day} pukul ${time} ${zoneLabel(timeZone)}`;

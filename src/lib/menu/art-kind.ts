@@ -7,7 +7,7 @@
 export const ART_KINDS = ["umum", "makanan", "minuman_panas", "minuman_dingin", "pastry", "paket"] as const;
 export type ArtKind = (typeof ART_KINDS)[number];
 
-export const DEFAULT_ART_KIND: ArtKind = "umum";
+const DEFAULT_ART_KIND: ArtKind = "umum";
 
 /** Studio's labels for the choice. */
 export const ART_KIND_LABELS: Record<ArtKind, string> = {

@@ -21,21 +21,21 @@ import {
   textOn,
 } from "./palette";
 
-export const CARD_LAYOUTS = ["daftar", "kisi", "foto-lebar"] as const;
-export const DENSITIES = ["rapat", "biasa", "lega"] as const;
+const CARD_LAYOUTS = ["daftar", "kisi", "foto-lebar"] as const;
+const DENSITIES = ["rapat", "biasa", "lega"] as const;
 /** Confirmed by design (ROB U14, 8 Nov 2026). Change the list here and nowhere else. */
-export const HEADER_STYLES = ["kompak", "sampul", "tengah"] as const;
+const HEADER_STYLES = ["kompak", "sampul", "tengah"] as const;
 
-export type CardLayout = (typeof CARD_LAYOUTS)[number];
-export type Density = (typeof DENSITIES)[number];
-export type HeaderStyle = (typeof HEADER_STYLES)[number];
+type CardLayout = (typeof CARD_LAYOUTS)[number];
+type Density = (typeof DENSITIES)[number];
+type HeaderStyle = (typeof HEADER_STYLES)[number];
 
 export const RADIUS_MIN = 4;
 export const RADIUS_MAX = 16;
 /** WCAG 1.4.11: non-text contrast for graphics such as an accent line or icon. */
 export const AA_GRAPHIC = 3;
 
-export interface ThemeStructure {
+interface ThemeStructure {
   cardLayout: CardLayout;
   density: Density;
   /** Card corner radius in px, 4 to 16. */
@@ -44,7 +44,7 @@ export interface ThemeStructure {
 }
 
 /** Exact numbers a template brings that a merchant does not change one by one (ROB U14). All sizes in px. */
-export interface ThemeDetail {
+interface ThemeDetail {
   buttonRadius: number;
   chipRadius: number;
   /** Space between cards. */

@@ -53,7 +53,7 @@ export const STAFF_HOLD_MS = 12 * 60 * 60_000;
 /** The longest message the conversation reads (Q-ORD-08). */
 export const MAX_TEXT = 500;
 /** Unclear messages in a row before staff are told (PM ordering, 3 Nov). */
-export const UNCLEAR_LIMIT = 3;
+const UNCLEAR_LIMIT = 3;
 
 export interface ConvoDeps {
   env: Env;
@@ -886,7 +886,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
  * told once (the key is `staff_notified_at`): the branch's own numbers first, else the people who receive
  * the daily summary. No one to tell is said as `no_contact`, and nothing is handed over.
  */
-export async function requestStaff(db: Db, deps: ConvoDeps, conv: Conv, voice: Voice, reason: "guest" | "unclear" | "ai_off", now: Date): Promise<"told" | "no_contact"> {
+async function requestStaff(db: Db, deps: ConvoDeps, conv: Conv, voice: Voice, reason: "guest" | "unclear" | "ai_off", now: Date): Promise<"told" | "no_contact"> {
   if (!conv.merchantId || !conv.storeId) return "no_contact";
   const own = await db.selectFrom("wa_staff_contacts").select("phone").where("merchant_id", "=", conv.merchantId).where("store_id", "=", conv.storeId).execute();
   const recipients = own.length

@@ -9,8 +9,8 @@ import { MenuError, audit, type Actor } from "./service";
  * and cannot be the name of another dish: the swap would be a guess.
  */
 export const MAX_SYNONYMS = 8;
-export const SYNONYM_MIN = 2;
-export const SYNONYM_MAX = 40;
+const SYNONYM_MIN = 2;
+const SYNONYM_MAX = 40;
 
 export interface ParsedSynonym {
   synonym: string;

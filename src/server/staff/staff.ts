@@ -217,7 +217,7 @@ export async function listRoles(db: Db, merchantId: string): Promise<StaffRole[]
  * QA on #551): level, not tier; kelompok pelanggan, not segmen; promo, not kampanye. Shown in place
  * of the description in the permissions table, which a migration would otherwise have to rewrite.
  */
-export const PERMISSION_LABELS: Readonly<Record<string, string>> = {
+const PERMISSION_LABELS: Readonly<Record<string, string>> = {
   "crm.read": "Lihat pelanggan, poin, voucher, dan penilaian tamu",
   "crm.write": "Atur program poin, level, voucher, kelompok pelanggan, dan saran tambahan",
   "crm.campaign": "Kirim promo dan pesan WhatsApp atau email ke pelanggan",

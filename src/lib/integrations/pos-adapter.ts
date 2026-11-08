@@ -1,7 +1,7 @@
 import { nostroFixtureMenu } from "@/lib/catalog/fixture";
 import type { MenuSnapshot } from "@/types/ordering";
 
-export interface PosAdapter {
+interface PosAdapter {
   getMenuSnapshot(tenantId: string): Promise<MenuSnapshot>;
 }
 

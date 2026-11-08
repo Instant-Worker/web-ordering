@@ -79,7 +79,7 @@ export async function latestClosing(db: Kysely<DB>, device: CounterDevice, actor
   return row?.id ? dayReport(db, device.storeId, row.id) : null;
 }
 
-export async function dayReport(db: Kysely<DB>, storeId: string, closingId: string) {
+async function dayReport(db: Kysely<DB>, storeId: string, closingId: string) {
   const closing = await db
     .selectFrom("daily_closings as c")
     .leftJoin("memberships as m", "m.id", "c.closed_by")
@@ -166,4 +166,4 @@ export async function dayReport(db: Kysely<DB>, storeId: string, closingId: stri
   };
 }
 
-export type DayReport = Awaited<ReturnType<typeof dayReport>>;
+type DayReport = Awaited<ReturnType<typeof dayReport>>;

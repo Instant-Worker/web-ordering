@@ -10,7 +10,7 @@ export type StyleTextChannel = "whatsapp" | "email";
 
 /** The most characters a text may have: WhatsApp's template limit, kept for email too. */
 export const STYLE_TEXT_MAX = 1024;
-export const STYLE_SUBJECT_MAX = 150;
+const STYLE_SUBJECT_MAX = 150;
 
 /** A variable the owner can insert, with the name the editor shows on its chip. */
 export interface StyleVariable {
@@ -56,7 +56,7 @@ export interface StyleTextInput {
 
 /** Voucher variables: the named ones, and any other with "voucher" in its name. */
 const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai", "hadiah"]);
-export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
+const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
 
 /** An amount of money or a percent at the start of a text: "20%", "10rb", "50 ribu", "1 juta", "25k", "Rp 10.000", "rp10.000". */
 const AMOUNT_START = /^(?:rp\.?\s?\d|\d{1,3}(?:\.\d{3})+(?!\d)|\d[\d.,]*\s?(?:%|rb|ribu|juta|k)(?![\p{L}\p{N}]))/u;
@@ -296,7 +296,7 @@ function hasListedDomain(text: string): boolean {
  *   "https ://", "www .x", "wa. me", and a listed domain with a path ("bit. ly/x"). A bare word after
  *   a full stop is not read as a domain there, so "Terima kasih. Info …" stays a sentence.
  */
-export function hasWrittenLink(text: string): boolean {
+function hasWrittenLink(text: string): boolean {
   const tight = text.normalize("NFKC").replace(INVISIBLE, "").replace(ANY_PLACEHOLDER, " ").replace(WRITTEN_DOT, ".");
   const near = tight.replace(/\s*([:/])\s*/g, "$1");
   const closed = near.replace(/\s+\./g, ".");

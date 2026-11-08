@@ -24,7 +24,7 @@ import { chooseSender } from "@/server/whatsapp/choose-sender";
  * `spend`, which runs only when a send is attempted.
  */
 
-export const STYLE_TEST_PREFIX = "[Tes] ";
+const STYLE_TEST_PREFIX = "[Tes] ";
 
 /** The sample voucher: obviously not a real code, so a test never reads as a promise. */
 const SAMPLE_PROGRAM = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 } as const;

@@ -59,7 +59,7 @@ export interface NamedAmount {
 }
 
 /** A guest's answer to the order form (ADR-038), as saved on the order. */
-export interface DocumentAnswer {
+interface DocumentAnswer {
   label: string;
   value: string;
 }
@@ -225,7 +225,7 @@ export type PrintDocument =
   | TableCheckerDocument
   | AvailabilityNoticeDocument;
 
-export const PRINT_DOCUMENT_KINDS: readonly PrintDocument["kind"][] = [
+const PRINT_DOCUMENT_KINDS: readonly PrintDocument["kind"][] = [
   "receipt",
   "kitchen_ticket",
   "void_ticket",

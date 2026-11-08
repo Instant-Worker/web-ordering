@@ -297,7 +297,7 @@ export function CounterReceiptView({ order, storeName, timeZone, phoneMasked }: 
 }
 
 /** Non-breaking space and hyphen: a masked number stays on one line at 390 px (#595). */
-export const onOneLine = (phone: string) => phone.replace(/ /g, "\u00a0").replace(/-/g, "\u2011");
+const onOneLine = (phone: string) => phone.replace(/ /g, "\u00a0").replace(/-/g, "\u2011");
 
 /**
  * A table bill's digital receipt (#598): the same look as an order's, with every order on the bill, the

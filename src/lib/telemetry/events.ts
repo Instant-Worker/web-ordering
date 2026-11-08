@@ -13,7 +13,7 @@ import type { PaymentChannel, ServiceMode } from "@/types/ordering";
 export type TelemetryService = "order" | "studio" | "counter" | "crm" | "pos" | "site" | "platform";
 
 /** How a guest reached the menu: a table's QR code, or a store link (takeaway QR, plain menu link). */
-export type OrderEntryKind = "table" | "store";
+type OrderEntryKind = "table" | "store";
 /** Which WhatsApp button on the public site was pressed. */
 export type SiteCtaPlacement = "header" | "hero" | "float" | "start" | "contact" | "cta_band" | "product_hero" | "integrations" | "pricing" | "legal";
 
@@ -36,7 +36,7 @@ interface CartTotals {
 }
 
 /** Every Studio or CRM change made from a Studio form. */
-export interface StaffActionProps {
+interface StaffActionProps {
   merchant_id: string;
   store_id?: string;
   /** The row the change is about (dish, store, voucher…), when there is one. */
@@ -64,7 +64,7 @@ export interface CounterCommandProps {
   reprint?: boolean;
 }
 
-export type EventCatalog = {
+type EventCatalog = {
   // ------------------------------------------------------------------ Servana Order (browser)
   "order.visit_started": { entry: OrderEntryKind; service_mode: ServiceMode | null; locale: string; dish_count: number; category_count: number };
   "order.dish_viewed": { dish_id: string; dish_name: string; category_id: string; price_rupiah: number; available: boolean; source: DishOpenSource };
@@ -272,7 +272,7 @@ interface CounterDeviceProps {
 }
 
 /** Counter tabs, plus the pairing and sign-in gates. */
-export type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "prints" | "shift" | "settings" | "pair" | "signin";
+type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "prints" | "shift" | "settings" | "pair" | "signin";
 
 type CounterEvents = CounterCommandEvents & {
   "counter.command_rejected": CounterCommandProps & { error_code: string };

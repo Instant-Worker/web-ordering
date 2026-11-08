@@ -4,7 +4,7 @@ import type { DB } from "@/server/db/types";
 type Db = Kysely<DB> | Transaction<DB>;
 
 /** Every platform action written to `platform_audit_log`, with its label in the activity list. */
-export const PLATFORM_ACTIONS = {
+const PLATFORM_ACTIONS = {
   merchant_created: "Menambah merchant",
   merchant_updated: "Mengubah merchant",
   merchant_status_changed: "Mengubah status merchant",

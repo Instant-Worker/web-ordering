@@ -18,7 +18,7 @@ type Env = Record<string, string | undefined>;
  *   is kept as `unknown` and treated like a permanent one only by the caller's choice.
  */
 
-export const RESEND_TOLERANCE_SECONDS = 5 * 60;
+const RESEND_TOLERANCE_SECONDS = 5 * 60;
 
 /** The endpoint's signing secret in Resend's `whsec_<base64>` form; null keeps the webhook closed. */
 export function resendWebhookSecret(env: Env = process.env): string | null {
@@ -51,7 +51,7 @@ export function verifyResendSignature(input: {
   });
 }
 
-export type ResendEventType = "email.delivered" | "email.bounced" | "email.complained";
+type ResendEventType = "email.delivered" | "email.bounced" | "email.complained";
 
 export interface ResendEvent {
   type: ResendEventType;
@@ -80,7 +80,7 @@ export function parseResendEvent(body: unknown): ResendEvent | null {
   return { type, emailId: emailId.trim(), to: to[0].trim().toLowerCase(), bounce };
 }
 
-export const MASKED = "[disembunyikan]";
+const MASKED = "[disembunyikan]";
 /** Kept as they are: what an audit needs to trace the event to a message. The message id leads to the address. */
 const KEEP = new Set(["type", "created_at", "data", "email_id", "bounce", "subType", "sub_type"]);
 /** Masked: addresses (personal data) and free text. */

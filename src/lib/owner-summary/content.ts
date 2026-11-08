@@ -7,7 +7,7 @@ import { formatRupiah } from "@/lib/printing/layout";
  * A cashier's name is never part of the facts, so it cannot reach the message.
  */
 
-export interface SummaryStoreFacts {
+interface SummaryStoreFacts {
   storeId: string;
   name: string;
   /** Marked closed for the date in Studio (Tutup sementara). */
@@ -82,14 +82,14 @@ export interface SummaryContent {
 }
 
 /** A store more than this far from the same weekday last week is named on line 2. */
-export const STORE_CHANGE_PERCENT = 20;
+const STORE_CHANGE_PERCENT = 20;
 /** WhatsApp's limit for a template message body. */
 export const MAX_BODY = 1024;
 
 const DAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
-export function weekdayOf(date: string): string {
+function weekdayOf(date: string): string {
   return DAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
 }
 
@@ -399,6 +399,6 @@ export function maskConsentLink(link: string): string {
 }
 
 /** Text from staff (store, dish, ingredient names) on one line, as a template parameter must be. */
-export function oneLine(text: string): string {
+function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }

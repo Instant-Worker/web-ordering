@@ -138,7 +138,7 @@ const monthName = new Intl.DateTimeFormat("id-ID", { month: "long", timeZone: "A
 const dayOfMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", timeZone: "Asia/Jakarta" });
 
 /** "1–19 September": the days a period covers, named as the owner reads them (PM CRM on #511). */
-export function periodLabel(p: { from: Date; to: Date }): string {
+function periodLabel(p: { from: Date; to: Date }): string {
   const lastDay = dayOfMonth.format(new Date(Math.max(p.from.getTime(), p.to.getTime() - 1)));
   return `${lastDay === "1" ? "1" : `1\u2013${lastDay}`} ${monthName.format(p.from)}`;
 }

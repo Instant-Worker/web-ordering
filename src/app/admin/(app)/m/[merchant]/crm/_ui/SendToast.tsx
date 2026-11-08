@@ -20,7 +20,7 @@ type Toast = { kind: "sending"; campaignId: string; audience: number | null; tes
  * reached everyone (PM CRM on #673). A WhatsApp promo is spread over the number's hours and daily limit,
  * and an email promo waits for its send hours, so "Terkirim" here would claim more than is known.
  */
-export function startedText(recipients: string, channel: Channel): string {
+function startedText(recipients: string, channel: Channel): string {
   return `Mulai dikirim lewat ${channel === "email" ? "email" : channel === "both" ? "WhatsApp dan email" : "WhatsApp"} ke ${recipients}. Hasilnya muncul di Kirim pesan.`;
 }
 

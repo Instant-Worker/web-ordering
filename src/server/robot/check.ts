@@ -13,7 +13,7 @@ import { listStoreWeb } from "./settings";
  * every load and stores nothing, so it cannot go stale. Every query is scoped by `merchant_id`.
  */
 
-export type CheckKey = "stores" | "web" | "callStaff" | "number" | "quota";
+type CheckKey = "stores" | "web" | "callStaff" | "number" | "quota";
 
 export interface CheckItem {
   key: CheckKey;

@@ -18,9 +18,9 @@ import { getVoucherProgram, issueVoucher, type VoucherProgram } from "./vouchers
  * ledgers. A win for a guest who gave no phone or email waits until they give one.
  */
 
-export const WIN_KINDS = ["direct", "scratch"] as const;
-export const WIN_CONDITIONS = ["min_spend", "dish"] as const;
-export const WIN_PRIZES = ["voucher", "points"] as const;
+const WIN_KINDS = ["direct", "scratch"] as const;
+const WIN_CONDITIONS = ["min_spend", "dish"] as const;
+const WIN_PRIZES = ["voucher", "points"] as const;
 export type WinKind = (typeof WIN_KINDS)[number];
 export type WinCondition = (typeof WIN_CONDITIONS)[number];
 export type WinPrize = (typeof WIN_PRIZES)[number];
@@ -29,15 +29,15 @@ export type WinPrize = (typeof WIN_PRIZES)[number];
  * Orders the guest placed on their own phone. Counter, kiosk and aggregator orders do not play, nor does an
  * order from WhatsApp: its number is not proven (ADR-090), so it cannot win a prize.
  */
-export const SELF_ORDER_SOURCES: readonly OrderSource[] = ["web", "qr_table"];
+const SELF_ORDER_SOURCES: readonly OrderSource[] = ["web", "qr_table"];
 /** How long after it was placed a paid order can still play, so an old order cannot join a later campaign. */
 export const DRAW_WINDOW_HOURS = 24;
 /** Chance is stored in basis points: 10 000 is certain, 2 500 is 25%. */
-export const CHANCE_SCALE = 10_000;
+const CHANCE_SCALE = 10_000;
 
 /** A whole number in [0, max). The server uses crypto randomness; tests pass their own. */
 export type Roll = (max: number) => number;
-export const cryptoRoll: Roll = (max) => randomInt(max);
+const cryptoRoll: Roll = (max) => randomInt(max);
 
 export function rollWins(chanceBp: number, roll: Roll = cryptoRoll): boolean {
   const value = roll(CHANCE_SCALE);
@@ -227,11 +227,11 @@ export async function listWinCampaigns(db: CrmConn, merchantId: string, scope: S
 // ---------------------------------------------------------------- The guest's draw
 
 /** Paid as the server knows it: a verified gateway payment or the cashier's, never the browser's word. */
-export function orderPaid(snapshot: Pick<OrderSnapshot, "paymentStatus" | "status">): boolean {
+function orderPaid(snapshot: Pick<OrderSnapshot, "paymentStatus" | "status">): boolean {
   return snapshot.paymentStatus === "paid" && !["pending_payment", "expired", "cancelled", "refunded"].includes(snapshot.status);
 }
 
-export function meetsCondition(campaign: Pick<WinCampaign, "conditionType" | "minSpend" | "conditionDishId">, snapshot: Pick<OrderSnapshot, "subtotal" | "items">): boolean {
+function meetsCondition(campaign: Pick<WinCampaign, "conditionType" | "minSpend" | "conditionDishId">, snapshot: Pick<OrderSnapshot, "subtotal" | "items">): boolean {
   if (campaign.conditionType === "min_spend") return snapshot.subtotal >= campaign.minSpend;
   return snapshot.items.some((item) => item.depth === 0 && item.dishId === campaign.conditionDishId && item.qty > 0);
 }
@@ -312,7 +312,7 @@ export async function findWinOffer(db: CrmConn, snapshot: OrderSnapshot, now: Da
   return null;
 }
 
-export type WinPrizeView = { type: "points"; points: number } | { type: "voucher"; name: string };
+type WinPrizeView = { type: "points"; points: number } | { type: "voucher"; name: string };
 
 /** What the guest sees before playing: never the result, which does not exist yet. */
 export interface WinOfferView {

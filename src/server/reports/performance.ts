@@ -15,14 +15,14 @@ import { listReportStores, ordersWhere, todayFor, type ReportScope, type ReportS
  * half day with a whole one would show a drop every morning.
  */
 
-export const PERIOD_DAYS = 7;
+const PERIOD_DAYS = 7;
 
 export interface Period {
   from: string;
   to: string;
 }
 
-export interface PeriodTotals {
+interface PeriodTotals {
   orders: number;
   net: number;
   /** Integer rupiah, rounded. */

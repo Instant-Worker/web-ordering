@@ -17,7 +17,7 @@ import { RobotSettingsError } from "./settings";
 export class ReaderError extends Error {}
 
 export const TRIALS_PER_DAY = 50;
-export const MAX_TRIAL_TEXT = 500;
+const MAX_TRIAL_TEXT = 500;
 
 const day = (now: Date) => sql<string>`(${now}::timestamptz AT TIME ZONE 'Asia/Jakarta')::date`;
 

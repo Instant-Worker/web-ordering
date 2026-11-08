@@ -29,7 +29,7 @@ function cookieValue(request: Request, name: string): string | undefined {
   return undefined;
 }
 
-export async function screenOf(request: Request): Promise<KdsScreen | null> {
+async function screenOf(request: Request): Promise<KdsScreen | null> {
   return authenticateScreen(getDb(), cookieValue(request, KDS_COOKIE));
 }
 

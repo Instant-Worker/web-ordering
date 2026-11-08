@@ -7,7 +7,7 @@
  * literally (not through a computed key) and set in the build environment.
  */
 
-export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
+const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 
 export interface SentrySettings {
   dsn: string;

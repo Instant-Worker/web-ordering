@@ -3,7 +3,7 @@
 // `scripts/channel/envelope.py` are its two implementations, and
 // `tests/channel-envelope.test.ts` holds both to the same examples.
 
-export const ENVELOPE_FIELDS = [
+const ENVELOPE_FIELDS = [
   "from",
   "to",
   "kind",
@@ -14,16 +14,15 @@ export const ENVELOPE_FIELDS = [
   "by",
 ] as const;
 
-export type EnvelopeField = (typeof ENVELOPE_FIELDS)[number];
+type EnvelopeField = (typeof ENVELOPE_FIELDS)[number];
 
-export const ACTORS = ["hermes", "claude", "codex", "jamal"] as const;
-export type Actor = (typeof ACTORS)[number];
+const ACTORS = ["hermes", "claude", "codex", "jamal"] as const;
 
-export const KINDS = ["ask", "answer", "handoff", "review", "decision", "note"] as const;
+const KINDS = ["ask", "answer", "handoff", "review", "decision", "note"] as const;
 
-export const NEEDS = ["reply", "action", "none", "decision"] as const;
+const NEEDS = ["reply", "action", "none", "decision"] as const;
 
-export type Envelope = Partial<Record<EnvelopeField, string>> & {
+type Envelope = Partial<Record<EnvelopeField, string>> & {
   [key: string]: string | undefined;
 };
 

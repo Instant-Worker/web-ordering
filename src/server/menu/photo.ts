@@ -22,7 +22,7 @@ export const ANIMATED_MAX_FRAMES = 48;
  * Largest frame of an animation, about 1000 x 1000. The whole clip may then stack up to
  * 120 megapixels, which is what a full-length clip at that size needs, and still bounds memory.
  */
-export const ANIMATED_MAX_FRAME_PIXELS = 1_000_000;
+const ANIMATED_MAX_FRAME_PIXELS = 1_000_000;
 /** What guests download for one animated photo. Quality steps down before a clip is refused. */
 export const ANIMATED_MAX_OUTPUT_BYTES = 800 * 1024;
 const ANIMATED_QUALITY_STEPS = [75, 60, 50];

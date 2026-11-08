@@ -38,7 +38,7 @@ export async function getReceiptTemplate(db: Db, merchantId: string): Promise<Re
   return { blocks: [...DEFAULT_RECEIPT_TEMPLATE], version: 0, custom: false, updatedAt: null };
 }
 
-export function rasterRow(row: { width: number; height: number; raster: Uint8Array | Buffer }): Raster {
+function rasterRow(row: { width: number; height: number; raster: Uint8Array | Buffer }): Raster {
   return { width: row.width, height: row.height, data: Buffer.from(row.raster).toString("base64") };
 }
 

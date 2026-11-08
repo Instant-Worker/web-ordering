@@ -64,7 +64,7 @@ export interface LocalPrinter {
   acceptUnconfirmed: boolean;
 }
 
-export const DEFAULT_LOCAL_PRINTER: LocalPrinter = {
+const DEFAULT_LOCAL_PRINTER: LocalPrinter = {
   driver: "sunmi",
   connection: "sunmi_builtin",
   address: null,

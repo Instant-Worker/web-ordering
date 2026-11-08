@@ -18,13 +18,13 @@ import { GuestOrderError, parseGuestQuoteInput, placeGuestOrder, quoteGuestOrder
 /** A draft with no message for this long is closed. */
 export const WA_DRAFT_TTL_MS = 30 * 60_000;
 /** An order paid at the counter can still be cancelled or replaced by the guest for this long. */
-export const WA_OPEN_ORDER_MS = 2 * 60 * 60_000;
+const WA_OPEN_ORDER_MS = 2 * 60 * 60_000;
 
 /** `awaiting_choice`: the guest wrote a new order while an unpaid one stands, and has not yet said GANTI, TAMBAH or BATAL. */
-export type WaDraftStatus = "collecting" | "awaiting_choice" | "awaiting_confirm" | "placed" | "replaced" | "cancelled" | "expired";
+type WaDraftStatus = "collecting" | "awaiting_choice" | "awaiting_confirm" | "placed" | "replaced" | "cancelled" | "expired";
 
 /** What the guest last read for one line, to say which price changed. */
-export interface ShownLine {
+interface ShownLine {
   dishId: string;
   name: string;
   qty: number;
@@ -93,7 +93,7 @@ const toDraft = (row: DraftRow): WaDraft => ({
 
 const draftColumns = ["id", "merchant_id", "store_id", "channel_id", "peer", "order_channel", "customer_name", "lines", "shown_lines", "status", "version", "shown_total", "quote_hash", "order_id", "replaces_order_id", "expires_at"] as const;
 
-export async function loadWaDraft(db: Kysely<DB>, merchantId: string, draftId: string): Promise<WaDraft | null> {
+async function loadWaDraft(db: Kysely<DB>, merchantId: string, draftId: string): Promise<WaDraft | null> {
   const row = await db.selectFrom("wa_order_drafts").select(draftColumns).where("merchant_id", "=", merchantId).where("id", "=", draftId).executeTakeFirst();
   return row ? toDraft(row as DraftRow) : null;
 }
@@ -164,7 +164,7 @@ export async function startWaDraft(
   return toDraft(row as DraftRow);
 }
 
-export interface DraftLineView {
+interface DraftLineView {
   dishId: string;
   /** The dish's name from the menu, never from the guest's words. */
   name: string;
@@ -280,7 +280,7 @@ export async function applyWaLines(db: Kysely<DB>, draft: WaDraft, lines: GuestI
 }
 
 /** A line whose price per unit is not what the guest read; the figures are per unit, rupiah. */
-export interface PriceChange {
+interface PriceChange {
   name: string;
   was: number;
   now: number;

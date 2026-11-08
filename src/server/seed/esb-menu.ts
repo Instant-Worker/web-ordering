@@ -50,7 +50,7 @@ export interface SeededEsbMenu {
 }
 
 /** Tables the migrations fill with reference rows; every other table holds merchant or account data. */
-export const REFERENCE_TABLES = new Set(["schema_migrations", "channels", "payment_methods", "integration_providers", "permissions"]);
+const REFERENCE_TABLES = new Set(["schema_migrations", "channels", "payment_methods", "integration_providers", "permissions"]);
 
 const CHANNELS = ["dine_in", "takeaway"] as const;
 
@@ -72,7 +72,7 @@ export function checkEsbMenuSeed(seed: EsbMenuSeed): void {
 }
 
 /** The app's tables: every base table in the public schema. */
-export async function listTables(db: Kysely<DB>): Promise<string[]> {
+async function listTables(db: Kysely<DB>): Promise<string[]> {
   const { rows } = await sql<{ tablename: string }>`SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`.execute(db);
   return rows.map((row) => row.tablename);
 }

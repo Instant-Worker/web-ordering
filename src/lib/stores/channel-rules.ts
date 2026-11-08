@@ -3,7 +3,7 @@
  * `src/server/stores/config.ts`) and the Studio store preview share one rule and cannot drift.
  */
 
-export const PAYMENT_TIMINGS = ["pay_per_order", "pay_at_counter", "open_bill"] as const;
+const PAYMENT_TIMINGS = ["pay_per_order", "pay_at_counter", "open_bill"] as const;
 export type PaymentTiming = (typeof PAYMENT_TIMINGS)[number];
 export type DineInMode = "table_qr" | "counter";
 

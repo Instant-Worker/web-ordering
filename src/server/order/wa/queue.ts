@@ -23,7 +23,7 @@ const delayMs = (random: () => number) => 2000 + Math.trunc(random() * 3000);
 const STALE_MS = 2 * 60_000;
 const MAX_ATTEMPTS = 3;
 /** The answer goes only to a guest who wrote in the last day: our own rule, not WhatsApp's (ADR-090, section 8). */
-export const REPLY_WINDOW_MS = 24 * 60 * 60_000;
+const REPLY_WINDOW_MS = 24 * 60 * 60_000;
 /** Guest text is kept 90 days, as the raw events are. */
 const BODY_KEPT_MS = 90 * 24 * 60 * 60_000;
 

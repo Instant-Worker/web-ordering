@@ -64,7 +64,7 @@ export const SELL_AT_STORE_PERMISSION = "menu.write";
  * database rather than trusted from the caller. A platform admin (no membership, or a support
  * membership, ADR-033) may; a staff membership needs `menu.write` on its role.
  */
-export async function canChangeWhereSold(db: Kysely<DB> | Transaction<DB>, actor: Actor): Promise<boolean> {
+async function canChangeWhereSold(db: Kysely<DB> | Transaction<DB>, actor: Actor): Promise<boolean> {
   if (!actor.membershipId) return true;
   const membership = await db
     .selectFrom("memberships as m")

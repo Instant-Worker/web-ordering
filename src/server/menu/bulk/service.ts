@@ -17,9 +17,9 @@ import { checkBulkPermissions, parseBulkOps, type BulkActor, type BulkRowOp, typ
 /** Items from this many in one store make one summary notice for the store instead of one per item (PM decision 2). */
 const NOTICE_SUMMARY_FROM = 10;
 
-export type ChangeField = "name" | "nameEn" | "basePrice" | "isActive" | "categoryIds" | "position" | "sku" | "plu" | "storePrice" | "isAvailable";
+type ChangeField = "name" | "nameEn" | "basePrice" | "isActive" | "categoryIds" | "position" | "sku" | "plu" | "storePrice" | "isAvailable";
 
-export interface BulkChange {
+interface BulkChange {
   field: ChangeField;
   storeId?: string;
   channel?: string;
@@ -28,7 +28,7 @@ export interface BulkChange {
   after: unknown;
 }
 
-export interface PreviewRow {
+interface PreviewRow {
   rowRef: string;
   dishId: string | null;
   dishName: string | null;

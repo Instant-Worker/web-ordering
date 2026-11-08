@@ -54,7 +54,7 @@ export interface PromotionRule {
   voucherCode?: string | null;
 }
 
-export interface StoreClock {
+interface StoreClock {
   /** 1 = Monday. */
   day: number;
   /** YYYY-MM-DD. */
@@ -90,7 +90,7 @@ export interface PromotionLine {
   totalWithOptions: number;
 }
 
-export interface AppliedPromotion {
+interface AppliedPromotion {
   rule: PromotionRule;
   amount: number;
   /** Per dish line; empty for a bill discount. */

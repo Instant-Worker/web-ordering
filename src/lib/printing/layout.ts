@@ -25,8 +25,8 @@ import { DEFAULT_RECEIPT_TEMPLATE, fillLine, fillText, mainMarkText, resolvedBlo
  */
 
 /** small is Font B (about 30% more characters a line), tall is double height, large double width and height. */
-export type TextSize = "small" | "normal" | "tall" | "large";
-export type Align = "left" | "center" | "right";
+type TextSize = "small" | "normal" | "tall" | "large";
+type Align = "left" | "center" | "right";
 
 export type Block =
   | { type: "text"; text: string; align: Align; bold: boolean; size: TextSize }
@@ -94,7 +94,7 @@ export function formatDateTime(iso: string | null, timeZone: string): string {
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
 /** "8 November 2026 13:05": the full date for footers (ADR-110). */
-export function formatLongDateTime(iso: string | null, timeZone: string): string {
+function formatLongDateTime(iso: string | null, timeZone: string): string {
   const short = formatDateTime(iso, timeZone);
   if (!short) return "";
   const [day, month, rest] = short.split("/");
@@ -247,7 +247,7 @@ function payments(sheet: Sheet, list: readonly DocumentPayment[]) {
 }
 
 /** The values of the template variables for one receipt (template.ts lists them). */
-export function receiptValues(doc: ReceiptDocument, opts: LayoutOptions): Record<string, string> {
+function receiptValues(doc: ReceiptDocument, opts: LayoutOptions): Record<string, string> {
   const placed = formatDateTime(doc.placedAt, opts.timeZone);
   const channel = doc.modeName || (CHANNELS[doc.channel] ?? doc.channel);
   const itemCount = doc.items.reduce((sum, item) => sum + item.qty, 0);

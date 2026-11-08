@@ -15,7 +15,7 @@ export interface ExistingReward {
 }
 
 /** What the voucher the card makes allows (`perCustomerLimit: 1`, `validDays`), said the same way in the card and the toast. */
-export const validity = (days: number) => `Berlaku ${days} hari setelah ditukar, satu kali per pelanggan`;
+const validity = (days: number) => `Berlaku ${days} hari setelah ditukar, satu kali per pelanggan`;
 
 /** The card as the server reads it (`_lib/reward.ts`). */
 export interface RewardCard {

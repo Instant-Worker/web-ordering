@@ -15,7 +15,7 @@ import { getWebQuotaStatus } from "./web-quota";
 
 export type QuotaChannel = "wa" | "web";
 
-export const MAX_STORE_QUOTA = 1_000_000;
+const MAX_STORE_QUOTA = 1_000_000;
 
 export interface StoreQuota {
   storeId: string;

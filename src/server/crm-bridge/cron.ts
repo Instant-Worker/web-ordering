@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
 /** Minimum length of CRM_CRON_SECRET; a shorter one is treated as unset. */
-export const CRON_SECRET_MIN_LENGTH = 32;
+const CRON_SECRET_MIN_LENGTH = 32;
 
 /**
  * Whether a request may run the CRM tick. The caller sends `Authorization: Bearer <CRM_CRON_SECRET>`.

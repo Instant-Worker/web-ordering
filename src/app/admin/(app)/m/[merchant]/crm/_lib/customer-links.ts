@@ -9,7 +9,7 @@ export interface CustomerListState {
   panel?: string;
 }
 
-export const CUSTOMER_PANEL_PARAM = "pelanggan";
+const CUSTOMER_PANEL_PARAM = "pelanggan";
 /** Wide enough for the list and the panel side by side; narrower screens open the customer's page. */
 export const CUSTOMER_PANEL_MEDIA = "(min-width: 1100px)";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

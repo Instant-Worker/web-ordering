@@ -8,10 +8,9 @@ import { BULK_MAX_CATEGORIES_PER_ROW, BULK_MAX_CHANGES, BULK_MAX_ROWS, BULK_MAX_
 import { isUuid, parseCode, parseName, parseOptionalName, type Parsed } from "../validation";
 
 export type BulkSource = "table" | "paste" | "csv" | "ai";
-export type BulkStatus = "draft" | "applied" | "discarded" | "undone";
 export type RowStatus = "ready" | "check" | "error" | "skipped";
 
-export interface DishPatch {
+interface DishPatch {
   name?: string;
   nameEn?: string | null;
   /** Integer rupiah. */
@@ -25,7 +24,7 @@ export interface DishPatch {
   plu?: string | null;
 }
 
-export interface StorePatch {
+interface StorePatch {
   storeId: string;
   channel: string;
   /** Null follows the base price. */
@@ -54,7 +53,7 @@ export interface RowIssue {
 }
 
 /** Column key to the permission that guards it. */
-export const COLUMN_PERMISSION = {
+const COLUMN_PERMISSION = {
   name: "menu.write",
   nameEn: "menu.write",
   isActive: "menu.write",
@@ -179,14 +178,14 @@ function parseStorePatch(raw: unknown): Parsed<StorePatch> {
 }
 
 /** Number of single changes in one operation (a category set or a place counts once). */
-export function countChanges(op: BulkRowOp): number {
+function countChanges(op: BulkRowOp): number {
   let n = op.dish ? Object.keys(op.dish).length : 0;
   for (const store of op.stores ?? []) n += (store.price !== undefined ? 1 : 0) + (store.isAvailable !== undefined ? 1 : 0);
   return n;
 }
 
 /** Columns an operation touches, for the permission check. */
-export function columnsOf(op: BulkRowOp): Set<BulkColumn> {
+function columnsOf(op: BulkRowOp): Set<BulkColumn> {
   const columns = new Set<BulkColumn>();
   for (const key of Object.keys(op.dish ?? {})) columns.add(key as BulkColumn);
   for (const store of op.stores ?? []) {

@@ -23,10 +23,10 @@ export const REVIEW_INVITE_WINDOW_MS = 24 * 3_600_000;
 /** A held invite is looked at again after this long. */
 export const REVIEW_INVITE_RETRY_MS = 15 * 60_000;
 /** Satu ajakan per tamu per cabang per 90 hari. */
-export const REVIEW_INVITE_REPEAT_DAYS = 90;
-export const REVIEW_LINK_MAX = 500;
+const REVIEW_INVITE_REPEAT_DAYS = 90;
+const REVIEW_LINK_MAX = 500;
 
-export const REVIEW_AUDIENCES = ["satisfied", "all"] as const;
+const REVIEW_AUDIENCES = ["satisfied", "all"] as const;
 export type ReviewAudience = (typeof REVIEW_AUDIENCES)[number];
 /** Bawaan untuk merchant yang belum memilih: nilai 4-5 saja (keputusan owner 5 Nov 2026, ADR-094, risiko kebijakan Google diketahui). Pilihan yang sudah tersimpan tidak diubah. */
 export const DEFAULT_REVIEW_AUDIENCE: ReviewAudience = "satisfied";
@@ -39,9 +39,9 @@ export const REVIEW_LINK_EMPTY_WHILE_ON_ERROR = "Link tidak boleh kosong saat aj
 
 /** Teks ajakan. Tanpa hadiah, diskon, atau imbalan apa pun (aturan Google, spek 06); baris BERHENTI ditambah sistem saat kirim. */
 export const REVIEW_INVITE_BODY = "Halo Kak {{nama}}, terima kasih sudah mampir ke {{cabang}}. Kalau berkenan, boleh bantu ulas kami di Google? {{link}}";
-export const REVIEW_INVITE_TEMPLATE_NAME = "Ajakan ulasan Google";
+const REVIEW_INVITE_TEMPLATE_NAME = "Ajakan ulasan Google";
 /** Kunci templat ajakan. Bukan gaya di katalog: tidak muncul di daftar isi pesan maupun editor teks. */
-export const REVIEW_INVITE_STYLE_KEY = "review.invite.santai";
+const REVIEW_INVITE_STYLE_KEY = "review.invite.santai";
 /** Kata yang tidak boleh ada di teks ajakan (Q-ULS-04): ulasan tidak ditukar dengan apa pun. */
 export const REVIEW_FORBIDDEN_WORDS = ["hadiah", "diskon", "gratis", "promo", "poin", "voucher", "cashback", "imbalan", "potongan", "bonus"] as const;
 
@@ -57,7 +57,7 @@ export const REVIEW_SKIP_REASONS = [
   "promo_cap",
   "no_sender",
 ] as const;
-export type ReviewSkipReason = (typeof REVIEW_SKIP_REASONS)[number];
+type ReviewSkipReason = (typeof REVIEW_SKIP_REASONS)[number];
 
 // ---------------------------------------------------------------- Link
 
@@ -369,7 +369,7 @@ export async function expireStaleReviewInvites(db: CrmConn, now: Date): Promise<
 
 // ---------------------------------------------------------------- What Studio shows
 
-export type InviteStatus = "sent" | "waiting" | "skipped" | "expired";
+type InviteStatus = "sent" | "waiting" | "skipped" | "expired";
 
 export interface InviteView {
   status: InviteStatus;

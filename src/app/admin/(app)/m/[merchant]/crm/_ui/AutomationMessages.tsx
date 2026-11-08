@@ -4,7 +4,7 @@ import { CHANNEL_NAME } from "../_lib/campaign-status";
 import { MESSAGE_STATUS, formatDateTime, suppressedReasonLabel } from "./format";
 
 /** The channel a message went by, as an icon and its name: the word carries the meaning, the icon only helps the eye. */
-export function ChannelTag({ channel }: { channel: string }) {
+function ChannelTag({ channel }: { channel: string }) {
   const Icon = channel === "email" ? Mail : MessageCircle;
   return (
     <span className="crm-channel" data-channel={channel}>

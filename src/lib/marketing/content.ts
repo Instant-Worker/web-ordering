@@ -7,9 +7,9 @@ import type { ProductSlug, SiteLocale } from "./routes";
  * its `status` in `integrations` below; the home page, product pages and integrations page all read it.
  */
 
-export type Availability = "available" | "soon";
+type Availability = "available" | "soon";
 
-export interface Feature {
+interface Feature {
   title: string;
   body: string;
 }
@@ -29,7 +29,7 @@ export interface ProductCopy {
   pairsWith: ProductSlug[];
 }
 
-export type CompareCell = "yes" | "depends" | "no" | "soon";
+type CompareCell = "yes" | "depends" | "no" | "soon";
 
 /** Builds one comparison row; a misspelt cell fails the type check. */
 const row = (...cells: CompareCell[]): CompareCell[] => cells;

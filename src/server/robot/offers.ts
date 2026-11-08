@@ -15,7 +15,7 @@ export type OfferWay = "complement" | "together" | "bundle" | "upsize" | "thresh
  * What a candidate is beyond "add this dish" (ROB-05c to 05e). `upsize` and `portion` change a dish that is already in
  * the cart; `threshold` and `question` have no dish at all (`dishId` is empty).
  */
-export type OfferDetail =
+type OfferDetail =
   | { kind: "upsize"; groupId: string; fromOptionId: string; optionId: string; optionName: string; optionDishId: string }
   | { kind: "threshold"; reward: string }
   | { kind: "question" }
@@ -87,9 +87,9 @@ const THRESHOLD_RANK = 30_000;
 const QUESTION_RANK = 40_000;
 
 /** The nudge toward a threshold shows only when the gap is under this share of it (a best-practice assumption). */
-export const THRESHOLD_NEAR_PERCENT = 30;
+const THRESHOLD_NEAR_PERCENT = 30;
 /** Most extra portions the headcount follow-up suggests, and the most a line may reach. */
-export const MAX_PORTION_ADD = 4;
+const MAX_PORTION_ADD = 4;
 export const MAX_LINE_QUANTITY = 99;
 
 /** An option picked on a line: its id, the options it was picked under (outermost first), and how many of it one unit of its parent takes. */

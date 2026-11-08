@@ -18,7 +18,7 @@ export interface ResendConfig {
   baseUrl: string;
 }
 
-export const RESEND_DEFAULT_BASE_URL = "https://api.resend.com";
+const RESEND_DEFAULT_BASE_URL = "https://api.resend.com";
 
 /**
  * Reads the settings; null when the API key or the sender address is missing, or when the sender or

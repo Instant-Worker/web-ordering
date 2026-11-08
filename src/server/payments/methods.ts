@@ -98,7 +98,7 @@ export async function getStoreMethods(db: Db, merchantId: string, storeId: strin
 }
 
 const PERCENT = /^(\d{1,2})(?:[.,](\d{1,2}))?$/;
-export const FEE_PERCENT_MAX = 10;
+const FEE_PERCENT_MAX = 10;
 export const FEE_FIXED_MAX = 100_000;
 
 function normalisePercent(value: string): string {

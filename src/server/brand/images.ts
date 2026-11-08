@@ -9,7 +9,7 @@ import { fromBase64 } from "@/lib/printing/escpos";
  * prints; a store cover is cropped to a wide banner. Metadata is dropped.
  */
 
-export const BRAND_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const BRAND_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const MAX_INPUT_PIXELS = 40_000_000;
 const ACCEPTED = new Set(["png", "webp", "jpeg"]);
 /** Dots across a 58 mm printer; 80 mm printers centre it. */

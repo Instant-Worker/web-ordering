@@ -5,7 +5,7 @@
  */
 
 /** Short names, in the order the pack lists them. */
-export const STARTER_MESSAGE_NAMES: Readonly<Record<string, string>> = {
+const STARTER_MESSAGE_NAMES: Readonly<Record<string, string>> = {
   first_order: "pesanan pertama",
   birthday: "ulang tahun",
   inactive: "lama tidak datang",

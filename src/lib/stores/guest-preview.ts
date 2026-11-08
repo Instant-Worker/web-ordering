@@ -11,9 +11,9 @@ import type { GuestPayment, OrderingAvailability, ServiceMode } from "@/types/or
  */
 
 export type PreviewChannel = "dine_in" | "takeaway";
-export type { DineInMode, PaymentTiming };
+;
 
-export interface ChannelDraft {
+interface ChannelDraft {
   isEnabled: boolean;
   /** False for "Hanya di kasir" (`guest_ordering`): on for Counter, on no guest link. Absent means guests order. */
   guestOrdering?: boolean;

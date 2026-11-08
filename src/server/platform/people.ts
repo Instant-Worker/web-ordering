@@ -270,7 +270,7 @@ export async function revokePlatformAdmin(db: Kysely<DB>, adminId: string, userI
 
 // ---------------------------------------------------------------- staff users
 
-export interface PlatformUserMembership {
+interface PlatformUserMembership {
   merchantName: string;
   merchantSlug: string;
   merchantStatus: string;

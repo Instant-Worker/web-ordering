@@ -27,7 +27,7 @@ export function shownChoice(options: readonly EnumOption[], value: string): stri
   return options.find((option) => option.value === value)?.hidden?.actsAs ?? value;
 }
 
-export type SettingKind =
+type SettingKind =
   | { type: "enum"; options: readonly EnumOption[] }
   | { type: "int"; min: number; max: number; unit?: string; optional?: boolean }
   | { type: "bool" }

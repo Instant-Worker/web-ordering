@@ -20,8 +20,8 @@ export class WaOrderError extends Error {
   }
 }
 
-export const TONES = ["santai", "formal", "english"] as const;
-export type Tone = (typeof TONES)[number];
+const TONES = ["santai", "formal", "english"] as const;
+type Tone = (typeof TONES)[number];
 export const MAX_STAFF_PER_STORE = 5;
 
 export interface WaOrderSettings {

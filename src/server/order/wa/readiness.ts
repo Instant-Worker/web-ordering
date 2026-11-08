@@ -11,7 +11,7 @@ import { getWaOrderSettings, sharedNumber } from "./settings";
  * data on every load; nothing is stored, so it cannot go stale. Every query is scoped by `merchant_id`.
  */
 
-export type ReadinessKey = "number" | "payment" | "stores" | "menu";
+type ReadinessKey = "number" | "payment" | "stores" | "menu";
 
 export interface ReadinessItem {
   key: ReadinessKey;
