@@ -530,14 +530,15 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 - Hanya foto asli milik merchant; AI tidak membuat foto makanan.
 - Template awal: Kafe & kopi, Warung & rumah makan, Restoran, plus Kustom (PM, owner mendelegasikan ke praktik terbaik, 8 Nov 2026; papan Figcraft ROB U14). Template mengatur susunan kartu, kepadatan, sudut, font judul, gaya kepala, dan menyarankan tiga warna; tidak mengatur foto, menu, harga, alergi, klaim, ukuran sentuh, kontras, atau alur. Template adalah daftar di kode (bukan tabel DB); merchant menyimpan template dan penimpaan di database. Dapat dikembalikan 30 hari (usulan desainer).
-- Heks bebas boleh; warna yang gagal kontras WCAG disesuaikan otomatis oleh fungsi palet, dan yang tak bisa disesuaikan ditolak dengan saran warna terdekat yang lolos.
-- Warna per cabang adalah penimpa per toko di atas merek merchant, tanpa merek baru. Pembaruan template tidak menjalar sendiri; merchant memilih «Perbarui».
+- Heks bebas boleh; warna yang gagal kontras WCAG disesuaikan otomatis oleh fungsi palet, dan yang tak bisa disesuaikan ditolak dengan saran warna terdekat yang lolos (PM, 8 Nov 2026; menggantikan «gagal = tolak»).
+- Dialog «Terapkan» menerapkan susunan dan font saja; warna hanya bila dicentang. Merchant boleh menyetel susunan kartu, kepadatan, sudut, gaya kepala setelah memilih template (kunci menjadi Kustom). Dapat dikembalikan 30 hari (satu salinan). Tidak ada tema gelap atau krem di luar Kustom. Empat template usulan menunggu.
+- Warna per cabang ditunda ke unit sesudah UI Studio; per cabang cukup sampul per toko. Pembaruan template tidak menjalar sendiri; merchant memilih «Perbarui».
 - Setiap tema lolos pemeriksaan kontras WCAG AA di CI dan saat dimuat; yang gagal jatuh ke template lalu ke tampilan sekarang.
 
 **Pertanyaan terbuka**
 
 - Prioritas terhadap item lain.
-- Delapan pertanyaan baru untuk PM setelah desain (bawaan warna saat terapkan, tolak atau sesuaikan, layar warna per cabang, token struktur boleh disetel sendiri, masa kembalikan, empat template usulan, daftar gaya kepala, tema gelap/krem). Rinci di rencana #1099.
+- Menunggu desain: konfirmasi daftar nilai gaya kepala dan nilai pasti tiap template (frame ROB U14). Kapan warna per cabang dikerjakan (ditunda). Rinci di rencana #1099.
 
 **Langkah berikutnya**
 
