@@ -58,9 +58,11 @@ const INTENT_LABEL: Record<GuestIntent, string> = {
 
 export interface TrialResult {
   /** What the reader made of the message, in words the merchant reads. */
-  verdict: "order" | "intent" | "unclear";
+  verdict: "order" | "remove" | "intent" | "unclear";
   intent?: string;
   mode?: "replace" | "add";
+  /** The dishes (menu names) the guest wants taken out; a remove reading has no lines. */
+  removed?: string[];
   lines: { name: string; qty: number; note: string | null; options: number }[];
   unmatched: string[];
   usage: ModelUsage | null;
@@ -71,6 +73,7 @@ export function describeReading(reading: Interpretation, catalog: Catalog): Tria
   const usage = reading.usage ?? null;
   if (reading.kind === "intent") return { verdict: "intent", intent: INTENT_LABEL[reading.intent], lines: [], unmatched: [], usage };
   if (reading.kind === "unclear") return { verdict: "unclear", lines: [], unmatched: reading.unmatched ?? [], usage };
+  if (reading.kind === "remove") return { verdict: "remove", removed: reading.dishIds.map((id) => catalog.dishes.get(id)?.name ?? "(tidak ada di menu)"), lines: [], unmatched: reading.unmatched ?? [], usage };
   return {
     verdict: "order",
     mode: reading.mode,

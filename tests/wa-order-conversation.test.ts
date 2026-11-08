@@ -1151,6 +1151,84 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(await quotaRow()).toBeUndefined();
     });
 
+    describe("removing an item from the draft (Kak Servi: hapus item lewat chat)", () => {
+      const remove = (dishes: string[], unmatched?: string[]) => () => ({ kind: "remove", dishIds: dishes.map((name) => dish[name]), ...(unmatched ? { unmatched } : {}), usage: { input: 900, output: 30 } });
+      const draftLines = async (number: string) => ((await draftOf(number))?.lines as { dishId: string }[] | undefined)?.map((line) => line.dishId);
+      /** A draft with an Es Teh and a Roti, waiting for BENAR. */
+      const withTwo = async (number: string) => {
+        await ready(number);
+        await talk(number, "1 es teh, 1 roti", { interpreter: model(order([{ dish: "Es Teh", qty: 1 }, { dish: "Roti", qty: 1 }])) });
+        expect(await draftLines(number)).toEqual([dish["Es Teh"], dish["Roti"]]);
+      };
+
+      it("takes the dish's line out and says the summary again with BENAR, GANTI, TAMBAH and STAF as they were; BENAR then orders what is left", async () => {
+        const number = peer();
+        await withTwo(number);
+        const version = (await draftOf(number))!.version;
+        const [summary] = await talk(number, "hapus es teh", { interpreter: model(remove(["Es Teh"])) });
+        expect(summary).toContain("1x Roti Rp15.000");
+        expect(summary).not.toContain("Es Teh");
+        expect(summary).toContain("Balas *BENAR*");
+        expect(await draftLines(number)).toEqual([dish["Roti"]]);
+        expect((await draftOf(number))!.version).toBeGreaterThan(version);
+        await talk(number, "BENAR");
+        const [placed] = await live(number);
+        const lines = await db.selectFrom("order_items").select(["dish_id", "qty"]).where("order_id", "=", placed.id).execute();
+        expect(lines).toEqual([{ dish_id: dish["Roti"], qty: 1 }]);
+      });
+
+      it("charges the message once and writes nothing a model made up: the names come from the menu", async () => {
+        const number = peer();
+        await withTwo(number);
+        const used = (await quotaRow())?.used ?? 0;
+        const [summary] = await talk(number, "tidak jadi es tehnya", { interpreter: model(remove(["Es Teh"])) });
+        expect((await quotaRow())?.used).toBe(used + 1);
+        expect(summary).toContain("1x Roti");
+      });
+
+      it("drops a draft that is emptied and says so, and does not guess a dish that is not in the draft", async () => {
+        const number = peer();
+        await withTwo(number);
+        const [missing] = await talk(number, "hapus kopi susu", { interpreter: model(remove(["Kopi Susu"])) });
+        expect(missing).toContain('"Kopi Susu"');
+        expect(missing).toContain("belum ada yang dihapus");
+        expect(await draftLines(number)).toEqual([dish["Es Teh"], dish["Roti"]]);
+        const [empty] = await talk(number, "hapus semua", { interpreter: model(remove(["Es Teh", "Roti"])) });
+        expect(empty).toContain("pesanannya kosong");
+        expect(await draftOf(number)).toBeUndefined();
+        expect((await conv(number)).awaiting).toBeNull();
+      });
+
+      it("removes what is in the draft and names the rest: one not in it, and words it could not place", async () => {
+        const number = peer();
+        await withTwo(number);
+        const replies = await talk(number, "hapus es teh, kopi susu, boba", { interpreter: model(remove(["Es Teh", "Kopi Susu"], ["boba"])) });
+        expect(replies[0]).toContain("1x Roti");
+        expect(replies.join("\n")).toContain('"Kopi Susu"');
+        expect(replies.join("\n")).toContain('"boba"');
+        expect(await draftLines(number)).toEqual([dish["Roti"]]);
+      });
+
+      it("asks instead of choosing when the dish is in the draft with different choices, and changes nothing", async () => {
+        const number = peer();
+        await ready(number);
+        const kopi = (optionName: string) => ({ dishId: dish["Kopi"], qty: 1, note: null, options: [{ optionId: option[optionName], qty: 1, options: [] }] });
+        await talk(number, "kopi less sugar, kopi normal sugar", { interpreter: model(() => ({ kind: "order", mode: "replace", lines: [kopi("Less sugar"), kopi("Normal sugar")] })) });
+        expect(await draftLines(number)).toEqual([dish["Kopi"], dish["Kopi"]]);
+        const [reply] = await talk(number, "hapus kopi", { interpreter: model(remove(["Kopi"])) });
+        expect(reply).toContain('"Kopi" ada lebih dari satu');
+        expect(await draftLines(number)).toEqual([dish["Kopi"], dish["Kopi"]]);
+      });
+
+      it("makes no draft when there is nothing to remove from", async () => {
+        const number = peer();
+        await ready(number);
+        const [reply] = await talk(number, "hapus es teh", { interpreter: model(remove(["Es Teh"])) });
+        expect(reply).toContain('"Es Teh"');
+        expect(await draftOf(number)).toBeUndefined();
+      });
+    });
+
     it("tells the people who get the daily summary once when 80 percent is used", async () => {
       await db.insertInto("owner_summary_recipients").values({ merchant_id: MERCHANT, name: "Bu Rina", phone: OWNER, status: "active" }).execute();
       const first = await message();

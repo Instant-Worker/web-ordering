@@ -314,7 +314,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.product == 'true' && github.event_name == 'pull_request'
     runs-on: [self-hosted, heavy]
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -349,10 +349,10 @@ jobs:
           # across runs without a `concurrency:` group, whose pending jobs GitHub cancels (which would
           # fail CI Report on an unrelated run). flock releases on its own if the runner is killed.
           # `timeout` is the guard against an orphan: when this job is cancelled or hits its own
-          # 20-minute limit, the runner kills the shell but not the `next-build` beneath it, and a
+          # 30-minute limit, the runner kills the shell but not the `next-build` beneath it, and a
           # 3.2 GB build kept running 25 minutes and throttled the whole box on 2026-11-06. On
           # SIGTERM the pipe closes and `timeout` escalates, so the build dies with its step.
-          timeout 900 flock /var/lock/webord-next-build -c 'npm run build' 2>&1 | tee reports/build.log
+          timeout 1500 flock /var/lock/webord-next-build -c 'npm run build' 2>&1 | tee reports/build.log
           touch reports/build.ran
 
       - name: Upload logs

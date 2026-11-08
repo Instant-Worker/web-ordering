@@ -41,6 +41,12 @@ export type Interpretation =
    * about each by name, and the lines stay as they are until the guest answers.
    */
   | { kind: "order"; lines: GuestItemInput[]; mode: "replace" | "add"; unmatched?: string[]; usage?: ModelUsage }
+  /**
+   * `remove`: take these dishes out of the draft or cart, the whole line and not a part of it. The reader gives only
+   * ids from the menu; whether the dish is in the draft, and which of several lines of it, is for the conversation
+   * to check, and it asks when it cannot tell. `unmatched` as above.
+   */
+  | { kind: "remove"; dishIds: string[]; unmatched?: string[]; usage?: ModelUsage }
   | { kind: "intent"; intent: GuestIntent; detail?: IntentDetail; usage?: ModelUsage }
   /** `unmatched`: the parts the reader could not place, when it knows which; the guest is asked about them by name. */
   | { kind: "unclear"; unmatched?: string[]; usage?: ModelUsage };
