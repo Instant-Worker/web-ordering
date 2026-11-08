@@ -1,0 +1,32 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Catalog, CatalogDish } from "@/server/counter/catalog";
+
+vi.mock("server-only", () => ({}));
+const { applySynonyms, normalizeSynonym } = await import("@/server/robot/synonyms");
+
+const dish = (id: string, name: string, over: Partial<CatalogDish> = {}): CatalogDish => ({ id, name, kind: "item", isActive: true, notSoldHere: false, ...over }) as CatalogDish;
+const catalog = (...dishes: CatalogDish[]) => ({ dishes: new Map(dishes.map((d) => [d.id, d])) }) as unknown as Catalog;
+const menu = catalog(dish("d1", "Nasi Goreng"), dish("d2", "Es Teh Manis"), dish("d3", "Mie Setan", { notSoldHere: true }), dish("d4", "Telur", { kind: "modifier" }));
+
+describe("synonyms of a dish (ROB-11)", () => {
+  it("reads a synonym the way the words of a text are read", () => {
+    expect(normalizeSynonym("  Nás-Gor ")).toBe("nas gor");
+  });
+  it("swaps a whole-word synonym for the dish name and keeps the quantity", () => {
+    expect(applySynonyms("Nasgor 2 sama ice tea", [{ dishId: "d1", synonymNorm: "nasgor" }, { dishId: "d2", synonymNorm: "ice tea" }], menu)).toBe("nasi goreng 2 sama es teh manis");
+  });
+  it("does not touch a word that only contains the synonym", () => {
+    expect(applySynonyms("nasgorengan satu", [{ dishId: "d1", synonymNorm: "nasgor" }], menu)).toBe("nasgorengan satu");
+  });
+  it("tries the longest synonym first", () => {
+    expect(applySynonyms("es tehnya", [{ dishId: "d1", synonymNorm: "es" }, { dishId: "d2", synonymNorm: "es tehnya" }], menu)).toBe("es teh manis");
+  });
+  it("ignores a dish that is not on this branch's menu, not sold here, or not a dish", () => {
+    const text = "mie 1 sama telur";
+    const synonyms = [{ dishId: "d3", synonymNorm: "mie" }, { dishId: "d4", synonymNorm: "telur" }, { dishId: "gone", synonymNorm: "sama" }];
+    expect(applySynonyms(text, synonyms, menu)).toBe(text);
+  });
+  it("returns the text as written when there is nothing to swap", () => {
+    expect(applySynonyms("Satu Kopi!", [], menu)).toBe("Satu Kopi!");
+  });
+});
