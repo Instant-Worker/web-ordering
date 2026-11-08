@@ -23,7 +23,7 @@ const TYPE_NAMES: Record<string, string> = { tax: "Pajak", service: "Biaya layan
 const BASE_NAMES: Record<string, { label: string; help: string }> = {
   subtotal: { label: "Subtotal", help: "Harga item sebelum diskon" },
   after_discount: { label: "Setelah diskon", help: "Subtotal dikurangi diskon" },
-  running_total: { label: "Total berjalan", help: "Setelah diskon ditambah biaya di atasnya" },
+  running_total: { label: "Total berjalan", help: "Setelah diskon ditambah biaya di atasnya (praktik umum untuk PB1)" },
 };
 const ROUNDING_NAMES: Record<string, string> = { round: "Terdekat", floor: "Ke bawah", ceil: "Ke atas" };
 const TOTAL_ROUNDING: [string, string][] = [
@@ -145,13 +145,14 @@ function RuleFields({ rule }: { rule?: ChargeRule }) {
       </fieldset>
       <label>
         Dihitung dari
-        <select name="base" defaultValue={rule?.base ?? "after_discount"}>
+        <select name="base" defaultValue={rule?.base ?? "running_total"}>
           {Object.entries(BASE_NAMES).map(([value, { label, help }]) => (
             <option key={value} value={value}>
               {label}: {help}
             </option>
           ))}
         </select>
+        <small className="admin-muted">Untuk PB1, pilih Total berjalan dan taruh aturannya di bawah biaya layanan. Konfirmasi ke konsultan pajak atau Pemda Anda.</small>
       </label>
       <label>
         Pembulatan biaya

@@ -153,7 +153,7 @@ export default async function Pb1ReportPage({
           </section>
 
           <p className="reports-note crm-rise">
-            {PB1_RULE} «Setelah diskon» berarti pajak dihitung dari subtotal dikurangi diskon pada pesanan itu; dasar tiap aturan diatur di{" "}
+            {PB1_RULE} «Total berjalan» berarti pajak dihitung dari subtotal setelah diskon ditambah biaya layanan dan kemasan di atasnya; «Setelah diskon» tidak menyertakan biaya itu. Dasar tiap aturan diatur di{" "}
             {canConfigure ? <Link href={chargesLink}>Pajak &amp; biaya</Link> : "Pajak & biaya"}.
           </p>
         </>

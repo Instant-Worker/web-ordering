@@ -62,12 +62,12 @@ export const CHARGE_BASE_LABELS: Record<string, string> = {
 export const chargeBaseLabel = (code: string) => CHARGE_BASE_LABELS[code] ?? code;
 
 /**
- * The PB1 report's standing notice, once for the page and its CSV (#1100). The tax basis after a
- * voucher discount is not confirmed with the tax office or the owner's tax consultant, so the report
- * only repeats what each order stored and claims no official figure.
+ * The PB1 report's standing notice, once for the page and its CSV (#1100, #1155). The basis follows common
+ * restaurant practice (the amount the guest pays before tax: menu subtotal less discount, plus service and
+ * packaging charges); it is not confirmed against any regional tax rule, so the report claims no official figure.
  */
-export const PB1_NOTICE_TITLE = "Dasar pajak belum dikonfirmasi";
+export const PB1_NOTICE_TITLE = "Mengikuti praktik umum, konfirmasi ke konsultan pajak atau Pemda Anda";
 export const PB1_NOTICE =
-  "Angka di sini dibaca dari pajak yang tersimpan di tiap pesanan, memakai dasar hitung aturan di Pajak & biaya. Servana belum memastikan dasar PB1 setelah diskon voucher dengan aturan pajak daerah atau konsultan pajak Anda. Ini rekap pesanan, bukan angka resmi dan bukan nasihat pajak.";
+  "Angka di sini dibaca dari pajak yang tersimpan di tiap pesanan. Dasar yang disarankan Servana mengikuti praktik umum restoran: jumlah yang dibayar tamu sebelum pajak, yaitu subtotal menu dikurangi diskon dan voucher, ditambah biaya layanan dan kemasan. Peraturan daerah bisa berbeda, jadi konfirmasikan dasar dan tarifnya ke konsultan pajak atau Pemda Anda. Ini rekap pesanan, bukan angka resmi dan bukan nasihat pajak.";
 export const PB1_RULE =
   "Yang dihitung: pesanan yang sudah dibayar lunas dan memuat pajak. Pesanan batal, kedaluwarsa, atau di-refund penuh tidak masuk. Pesanan uji tidak dihitung. Satu baris per cabang, aturan, dan tarif; kalau tarif diubah di tengah periode, tiap tarif punya baris sendiri.";
