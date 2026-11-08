@@ -9,6 +9,8 @@ vi.mock("@/server/crm-bridge/cron", () => ({ cronAuthorized: () => true }));
 vi.mock("@/server/crm/messaging", () => ({ configuredSender: () => ({}) }));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
 vi.mock("@/server/ai/order-agent", () => ({ getOrderInterpreter: () => null }));
+vi.mock("@/server/order/wa/menu-book-store", () => ({ refreshDueMenuBooks: vi.fn().mockResolvedValue({ checked: 0, rendered: 0, failed: 0 }) }));
+vi.mock("@/server/storage/object-storage", () => ({ getObjectStorage: () => null }));
 vi.mock("@/server/order/wa/queue", () => ({ runWaOrderQueue: m.runWaOrderQueue, pruneWaOrderMessages: m.prune }));
 vi.mock("@/server/telemetry/posthog", () => ({
   captureServerError: vi.fn(),

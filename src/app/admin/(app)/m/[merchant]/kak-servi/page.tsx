@@ -3,7 +3,7 @@ import { PermissionNotice } from "@/components/admin/PermissionNotice";
 import { formatPhone } from "@/server/crm/contact";
 import { getDb } from "@/server/db/client";
 import { getWaOrderSettings, listStaffContacts, orderLink, sharedNumber } from "@/server/order/wa/settings";
-import { listMenuBooks } from "@/server/order/wa/menu-book-store";
+import { listMenuBooks, loadMenuBookChoices } from "@/server/order/wa/menu-book-store";
 import { getReadiness } from "@/server/order/wa/readiness";
 import { numberView } from "@/server/whatsapp/choose-sender";
 import { getMerchantNumber } from "@/server/whatsapp/merchant-number";
@@ -22,7 +22,7 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
   const { merchant: slug } = await params;
   const { access, wholeMerchant, reach } = await requireWaOrderAccess(slug);
   const db = getDb();
-  const [settings, allStores, phone, number, view, readiness, books] = await Promise.all([
+  const [settings, allStores, phone, number, view, readiness, books, bookChoices] = await Promise.all([
     getWaOrderSettings(db, access.merchantId),
     listStaffContacts(db, access.merchantId),
     sharedNumber(db, process.env),
@@ -30,6 +30,7 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
     numberView(db, access.merchantId, new Date(), process.env),
     getReadiness(db, access.merchantId, slug, process.env),
     listMenuBooks(db, access.merchantId),
+    loadMenuBookChoices(db, access.merchantId),
   ]);
   // Staff limited to some branches see only those.
   const stores = reach ? allStores.filter((s) => reach.has(s.storeId)) : allStores;
@@ -43,7 +44,7 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
 
       <ReadinessCard items={readiness} />
 
-      <MenuBookCard slug={slug} books={visibleBooks} canEdit={wholeMerchant} />
+      <MenuBookCard slug={slug} books={visibleBooks} choices={bookChoices} canEdit={wholeMerchant} />
 
       <NumberCard slug={slug} number={number} sharedPhone={phone} fellBack={view.fellBack} canEdit={wholeMerchant} />
 

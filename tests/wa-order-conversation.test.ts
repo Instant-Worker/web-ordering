@@ -232,6 +232,59 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
     await db?.destroy();
   });
 
+  describe("the quiet session (ROB-14b)", () => {
+    const sentTo = (number: string) => capture.sent.filter((m) => m.to === number).map((m) => m.body);
+    const sweep = (at: Date) => runWaOrderQueue(db, deps(), at);
+
+    it("asks after 10 minutes, closes the draft 3 minutes later, and says each once", async () => {
+      const number = peer();
+      await toSummary(number);
+      const last = (await conv(number)).last_inbound_at.getTime();
+      const sent = () => sentTo(number).filter((text) => /masih bersama kami|sesi pesan ini kami tutup/.test(text));
+      await sweep(new Date(last + 9 * 60_000));
+      expect(sent()).toEqual([]);
+      await sweep(new Date(last + 10 * 60_000));
+      await sweep(new Date(last + 10 * 60_000 + 1000));
+      expect(sent()).toEqual(["Kak, masih bersama kami? Pesanan Kakak masih kami simpan. Balas pesan ini kalau mau lanjut ya."]);
+      expect(await draftOf(number)).toBeDefined();
+      await sweep(new Date(last + 12 * 60_000));
+      expect(sent()).toHaveLength(1);
+      await sweep(new Date(last + 13 * 60_000));
+      await sweep(new Date(last + 14 * 60_000));
+      expect(sent()).toHaveLength(2);
+      expect(sent()[1]).toContain("sesi pesan ini kami tutup");
+      expect(await draftOf(number)).toBeUndefined();
+    });
+
+    it("leaves a guest who was handed to staff alone", async () => {
+      const number = peer();
+      await toSummary(number);
+      const last = (await conv(number)).last_inbound_at.getTime();
+      await db.updateTable("wa_order_conversations").set({ agent_state: "needs_staff", needs_staff_since: new Date(last), needs_staff_reason: "guest" }).where("peer", "=", number).execute();
+      await sweep(new Date(last + 10 * 60_000));
+      await sweep(new Date(last + 14 * 60_000));
+      expect(sentTo(number).filter((text) => /masih bersama kami|sesi pesan ini kami tutup/.test(text))).toEqual([]);
+      expect(await draftOf(number)).toBeDefined();
+    });
+
+    it("starts the count again when the guest writes after the question, and leaves a guest with no open order alone", async () => {
+      const number = peer();
+      await toSummary(number);
+      const last = (await conv(number)).last_inbound_at.getTime();
+      await sweep(new Date(last + 10 * 60_000));
+      await talk(number, "sebentar ya", { at: new Date(last + 11 * 60_000) });
+      await sweep(new Date(last + 15 * 60_000));
+      expect(sentTo(number).filter((text) => /sesi pesan ini kami tutup/.test(text))).toEqual([]);
+      expect(await draftOf(number)).toBeDefined();
+      const quiet = peer();
+      await talk(quiet, "PESAN NOSTRO-TBT");
+      await db.updateTable("wa_order_drafts").set({ status: "cancelled" }).where("peer", "=", quiet).execute();
+      const before = capture.sent.length;
+      await sweep(new Date(clock + 20 * 60_000));
+      expect(capture.sent.slice(before).filter((m) => m.to === quiet)).toEqual([]);
+    });
+  });
+
   describe("from the store code to the order", () => {
     it("takes an order in 4 messages: code, order, name, BENAR; the total is the order's and no POS job exists before payment", async () => {
       const number = peer();

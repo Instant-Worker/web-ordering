@@ -5,6 +5,7 @@ import { chooseSender } from "@/server/whatsapp/choose-sender";
 import { isOrderCommand, type Classified } from "@/server/whatsapp/inbound/keywords";
 import { consumeRate } from "@/server/limits";
 import { MAX_TEXT, STAFF_HOLD_MS, readMessage, type ConvoDeps } from "./conversation";
+import { sweepIdleConversations } from "./idle";
 import { OPEN, WA_DRAFT_TTL_MS, expireWaDrafts, findOpenWaOrder } from "./draft";
 
 /*
@@ -130,6 +131,7 @@ export async function runWaOrderQueue(db: Db, deps: ConvoDeps, now: Date = new D
   const report: QueueReport = { read: 0, sent: 0, failed: 0, errors: [] };
   const random = options.random ?? Math.random;
   await expireWaDrafts(db, now);
+  if (options.conversationId === undefined) await sweepIdleConversations(db, deps.env, now);
   const stale = new Date(now.getTime() - STALE_MS);
   const conversations = await db
     .selectFrom("wa_order_messages")

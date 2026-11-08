@@ -393,7 +393,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   async function callStaff() {
     if (calling) return;
     setCalling(true);
-    const result = await sendTableRequest(tenant.slug, "call_waiter");
+    const result = await sendTableRequest(tenant.slug, "call_waiter", messages.findLast((message) => message.from === "guest")?.text);
     setCalling(false);
     if (easy && result.ok) track("order.kak_servi_easy", { action: "staff_called" });
     setMessages((current) => [...current, { id: current.length, from: "kak", text: result.ok ? text.callStaffSent : text.callStaffFailed, tone: result.ok ? "ok" : "error" }]);

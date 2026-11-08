@@ -1388,6 +1388,14 @@ export interface MenuBooks {
   store_id: string;
 }
 
+export interface MenuBookSettings {
+  featured_dish_id: string | null;
+  merchant_id: string;
+  store_id: string;
+  style: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface MenuBulkBatches {
   applied_at: Timestamp | null;
   applied_by: string | null;
@@ -2585,6 +2593,7 @@ export interface StoreStock {
 }
 
 export interface TableServiceRequests {
+  guest_note: string | null;
   id: Generated<string>;
   last_requested_at: Generated<Timestamp>;
   merchant_id: string;
@@ -2915,6 +2924,7 @@ export interface DB {
   memberships: Memberships;
   menu_banner_stores: MenuBannerStores;
   menu_banners: MenuBanners;
+  menu_book_settings: MenuBookSettings;
   menu_books: MenuBooks;
   menu_bulk_batches: MenuBulkBatches;
   menu_schedules: MenuSchedules;

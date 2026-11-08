@@ -142,4 +142,55 @@ describe("menu book (ROB-14)", () => {
       expect(new DataView(png.buffer, png.byteOffset).getUint32(20)).toBe(1920);
     }
   });
+
+  describe("the photo styles (B, C, D)", () => {
+    const sizes = group("g", "Ukuran", 1, 1, [option("o1", "Kecil"), option("o2", "Besar", 5000)]);
+    const photo = "https://cdn.example/kopi.jpg";
+    const items = [
+      item("a", "Kopi Susu", 20000, { hasDishPhoto: true, imageSrc: photo, modifierGroups: [sizes] }),
+      item("b", "Es Teh", 8000),
+      item("c", "Nasi Goreng", 30000, { categoryId: "c2", artKind: "mangkuk", available: false }),
+      item("d", "Burger", 35000, { categoryId: "c2", artKind: "burger" }),
+    ];
+
+    it("keeps style A free of photos and gives each photo style its own look", () => {
+      const a = buildMenuBook(base(items));
+      expect(a.photoUrls).toEqual([]);
+      expect(json(a.pages)).not.toContain('"slot:');
+      const fingerprints = new Set([a.fingerprint]);
+      for (const style of ["b", "c", "d"] as const) {
+        const book = buildMenuBook({ ...base(items), style, featuredItemId: "a" });
+        expect(book.photoUrls).toEqual([photo]);
+        expect(all(book.pages)).toContain("Burger");
+        fingerprints.add(book.fingerprint);
+      }
+      expect(fingerprints.size).toBe(4);
+    });
+
+    it("shows the featured dish large in D, once, and only when it is sold and has a photo", () => {
+      const d = buildMenuBook({ ...base(items), style: "d", featuredItemId: "a" });
+      expect(all(d.pages)).toContain("Menu unggulan");
+      expect(all(d.pages).match(/Kopi Susu/g)).toHaveLength(2);
+      for (const featuredItemId of [null, "zzz", "b", "c"]) expect(all(buildMenuBook({ ...base(items), style: "d", featuredItemId }).pages)).not.toContain("Menu unggulan");
+    });
+
+    it("puts a thumbnail on every option and dish of the customization pages", () => {
+      const book = buildMenuBook({ ...base(items), style: "c" });
+      const custom = json(book.pages.filter((page) => page.kind === "custom"));
+      expect(custom.match(/"slot:/g)!.length).toBeGreaterThanOrEqual(3);
+    });
+
+    it("draws every style with the photo fetched or the default picture, as a PNG", async () => {
+      const dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      for (const style of ["b", "c", "d"] as const) {
+        const book = buildMenuBook({ ...base(items), style, featuredItemId: "a" });
+        for (const page of book.pages) {
+          for (const photos of [new Map([[photo, dot]]), new Map<string, string>()]) {
+            const png = await renderMenuBookPage(page, { photos, accent: palette.accent });
+            expect([...png.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+          }
+        }
+      }
+    });
+  });
 });

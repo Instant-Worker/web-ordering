@@ -98,6 +98,8 @@ export type TextKey =
   | "tidakdikenal"
   | "hapustidakada"
   | "hapusbanyak"
+  | "sepi"
+  | "sepiakhir"
   | "hapustidakjelas"
   | "hapuskosong"
   | "jumlahbesar"
@@ -343,6 +345,17 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
     santai: () => "Siap, Kak. Pesanan di atas tetap sama. Kalau sudah betul, balas *BENAR*.",
     formal: () => "Baik. Pesanan di atas tidak berubah. Jika sudah sesuai, balas *BENAR*.",
     english: () => "Okay. The order above stays as it is. If it is right, reply *BENAR* or *CONFIRM*.",
+  },
+  // The guest went quiet in the middle of an order (idle sweep, idle.ts). Engineering text until the board writes it.
+  sepi: {
+    santai: () => "Kak, masih bersama kami? Pesanan Kakak masih kami simpan. Balas pesan ini kalau mau lanjut ya.",
+    formal: () => "Apakah Anda masih bersama kami? Pesanan Anda masih kami simpan. Silakan balas pesan ini untuk melanjutkan.",
+    english: () => "Are you still with us? Your order is still saved. Reply to this message to carry on.",
+  },
+  sepiakhir: {
+    santai: (v) => `Belum ada balasan, jadi sesi pesan ini kami tutup dulu ya, Kak. Pesanan yang belum selesai tidak dilanjutkan. Mau pesan lagi? Tulis saja pesanannya. Terima kasih sudah mampir ke ${v.branch}.`,
+    formal: (v) => `Karena belum ada balasan, sesi pemesanan ini kami akhiri. Pesanan yang belum selesai tidak dilanjutkan. Jika ingin memesan lagi, silakan tulis pesanan Anda. Terima kasih telah mengunjungi ${v.branch}.`,
+    english: (v) => `We have not heard back, so we are closing this order session. The unfinished order is not kept. To order again, just write your order. Thank you for visiting ${v.branch}.`,
   },
   jumlahbesar: {
     santai: (v) => `Pesan lewat chat maksimal ${v.max} per menu, Kak. Untuk jumlah lebih banyak, staf ${v.branch} yang bantu. Mohon tunggu sebentar ya.`,

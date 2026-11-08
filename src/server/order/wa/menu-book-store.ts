@@ -5,7 +5,8 @@ import { getStoreBrand } from "@/server/brand/read";
 import { guestLinkChannels, loadMenuSnapshot } from "@/server/order/menu";
 import { localClock } from "@/server/stores/hours";
 import type { ObjectStorage } from "@/server/storage/object-storage";
-import { buildMenuBook, renderMenuBookPage, type MenuBookPageKind } from "./menu-book";
+import { MENU_BOOK_STYLES, buildMenuBook, renderMenuBookPage, type MenuBookPageKind, type MenuBookStyle } from "./menu-book";
+import { loadMenuBookPhotos } from "./menu-book-photos";
 
 /*
  * Makes and keeps the WhatsApp menu book of one store (ROB-14): read the menu, build the pages, and when what the
@@ -28,6 +29,17 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : "Ti
 
 /** Where the pictures of a book live; a new fingerprint is a new folder, so the old pages stay until the row is swapped. */
 const pageKey = (merchantId: string, storeId: string, fingerprint: string, index: number) => `menu-books/${merchantId}/${storeId}/${fingerprint.slice(0, 16)}-${index + 1}.png`;
+
+export interface MenuBookSetting {
+  style: MenuBookStyle;
+  featuredDishId: string | null;
+}
+
+/** The branch's style; a branch that never chose has style "a", the dotted list. */
+export async function getMenuBookSetting(db: Kysely<DB>, merchantId: string, storeId: string): Promise<MenuBookSetting> {
+  const row = await db.selectFrom("menu_book_settings").select(["style", "featured_dish_id"]).where("merchant_id", "=", merchantId).where("store_id", "=", storeId).executeTakeFirst();
+  return { style: (row?.style as MenuBookStyle | undefined) ?? "a", featuredDishId: row?.featured_dish_id ?? null };
+}
 
 export async function refreshMenuBook(
   db: Kysely<DB>,
@@ -71,12 +83,15 @@ export async function refreshMenuBook(
     const brand = await getStoreBrand(db, merchantId, storeId);
     if (!brand) return { outcome: "skipped" };
     const menu = await loadMenuSnapshot(db, merchantId, storeId, channels[0], now);
+    const setting = await getMenuBookSetting(db, merchantId, storeId);
     const book = buildMenuBook({
       store: { name: store.name, address: store.address, logoUrl: brand.logoUrl },
       palette: brand.palette,
       menu,
       orderModes: channels.map((channel) => MODE_LABEL[channel]),
       hoursText: null,
+      style: setting.style,
+      featuredItemId: setting.featuredDishId,
     });
     if (previous?.status === "ok" && previous.fingerprint === book.fingerprint && !args.force) {
       await db.updateTable("menu_books").set({ checked_at: now }).where("merchant_id", "=", merchantId).where("store_id", "=", storeId).execute();
@@ -84,10 +99,11 @@ export async function refreshMenuBook(
     }
     if (!storage) return await fail("Penyimpanan gambar belum diatur.");
 
+    const assets = { photos: await loadMenuBookPhotos(storage, book.photoUrls), accent: brand.palette.accent };
     const pages: StoredPage[] = [];
     for (const [index, page] of book.pages.entries()) {
       const key = pageKey(merchantId, storeId, book.fingerprint, index);
-      const png = await renderMenuBookPage(page);
+      const png = await renderMenuBookPage(page, assets);
       await storage.put(key, png as Uint8Array<ArrayBuffer>, "image/png");
       pages.push({ key, url: storage.publicUrl(key), kind: page.kind });
     }
@@ -168,6 +184,8 @@ export interface MenuBookView {
   error: string | null;
   renderedAt: Date | null;
   checkedAt: Date | null;
+  style: MenuBookStyle;
+  featuredDishId: string | null;
 }
 
 /** What Studio lists: one entry per active store guests can order from, with its latest book. */
@@ -175,7 +193,8 @@ export async function listMenuBooks(db: Kysely<DB>, merchantId: string): Promise
   const rows = await db
     .selectFrom("stores as s")
     .leftJoin("menu_books as b", (join) => join.onRef("b.store_id", "=", "s.id").onRef("b.merchant_id", "=", "s.merchant_id"))
-    .select(["s.id as store_id", "s.name", "b.pages", "b.status", "b.error", "b.rendered_at", "b.checked_at"])
+    .leftJoin("menu_book_settings as t", (join) => join.onRef("t.store_id", "=", "s.id").onRef("t.merchant_id", "=", "s.merchant_id"))
+    .select(["s.id as store_id", "s.name", "b.pages", "b.status", "b.error", "b.rendered_at", "b.checked_at", "t.style", "t.featured_dish_id"])
     .where("s.merchant_id", "=", merchantId)
     .where("s.is_active", "=", true)
     .where("s.deleted_at", "is", null)
@@ -201,5 +220,58 @@ export async function listMenuBooks(db: Kysely<DB>, merchantId: string): Promise
     error: row.error,
     renderedAt: row.rendered_at,
     checkedAt: row.checked_at,
+    style: (row.style as MenuBookStyle | null) ?? "a",
+    featuredDishId: row.featured_dish_id,
   }));
+}
+
+export interface MenuBookChoices {
+  /** Dishes on the menu, and how many of them have a photo. */
+  dishCount: number;
+  photoCount: number;
+  /** The dishes with a photo, for style D's large dish. */
+  featured: { id: string; name: string }[];
+}
+
+/** What Studio needs to pick a style: how many dishes have a photo, and which could be the large one. */
+export async function loadMenuBookChoices(db: Kysely<DB>, merchantId: string): Promise<MenuBookChoices> {
+  const rows = await db
+    .selectFrom("dishes as d")
+    .select(["d.id", "d.name", (eb) => eb.exists(eb.selectFrom("dish_images as i").select("i.id").whereRef("i.dish_id", "=", "d.id")).as("has_photo")])
+    .where("d.merchant_id", "=", merchantId)
+    .where("d.kind", "=", "item")
+    .where("d.is_active", "=", true)
+    .where("d.deleted_at", "is", null)
+    .where((eb) => eb.exists(eb.selectFrom("category_dishes as cd").innerJoin("categories as c", "c.id", "cd.category_id").select("cd.dish_id").whereRef("cd.dish_id", "=", "d.id").where("c.merchant_id", "=", merchantId)))
+    .orderBy("d.name")
+    .execute();
+  const withPhoto = rows.filter((row) => row.has_photo);
+  return { dishCount: rows.length, photoCount: withPhoto.length, featured: withPhoto.slice(0, 300).map((row) => ({ id: row.id, name: row.name })) };
+}
+
+/** Saves a branch's style. The large dish must be a photographed dish of this merchant; anything else is dropped. */
+export async function saveMenuBookSetting(db: Kysely<DB>, merchantId: string, storeId: string, input: { style: string; featuredDishId: string | null }, now: Date = new Date()): Promise<{ ok: true } | { ok: false; error: string }> {
+  const style = MENU_BOOK_STYLES.find((value) => value === input.style);
+  if (!style) return { ok: false, error: "Gaya buku menu tidak dikenal. Pilih dari daftar." };
+  const store = await db.selectFrom("stores").select("id").where("id", "=", storeId).where("merchant_id", "=", merchantId).where("deleted_at", "is", null).executeTakeFirst();
+  if (!store) return { ok: false, error: "Cabang tidak ditemukan." };
+  let featured: string | null = null;
+  if (style === "d" && input.featuredDishId) {
+    const dish = await db
+      .selectFrom("dishes as d")
+      .select("d.id")
+      .where("d.id", "=", input.featuredDishId)
+      .where("d.merchant_id", "=", merchantId)
+      .where("d.kind", "=", "item")
+      .where((eb) => eb.exists(eb.selectFrom("dish_images as i").select("i.id").whereRef("i.dish_id", "=", "d.id")))
+      .executeTakeFirst();
+    if (!dish) return { ok: false, error: "Menu unggulan harus menu yang punya foto." };
+    featured = dish.id;
+  }
+  await db
+    .insertInto("menu_book_settings")
+    .values({ merchant_id: merchantId, store_id: storeId, style, featured_dish_id: featured, updated_at: now })
+    .onConflict((oc) => oc.columns(["merchant_id", "store_id"]).doUpdateSet({ style, featured_dish_id: featured, updated_at: now }))
+    .execute();
+  return { ok: true };
 }

@@ -4,6 +4,7 @@ import type { DB } from "@/server/db/types";
 import { consumeRate } from "@/server/limits";
 import { isCallStaffEnabled } from "@/server/robot/settings";
 import { getTableSession } from "@/server/counter/tables";
+import { cleanGuestNote } from "@/lib/ordering/guest-note";
 import type { GuestTableBill, GuestTableService, TableServiceOptions, TableServiceType } from "@/types/ordering";
 import { TABLE_UNAVAILABLE_MESSAGE, resolveEntry, tableServiceOptions, type EntryRequest } from "./menu";
 
@@ -119,6 +120,7 @@ export async function requestTableService(
   entry: EntryRequest,
   type: TableServiceType,
   now: Date = new Date(),
+  guestNote?: unknown,
 ): Promise<TableServiceRequestResult> {
   if (!isTableServiceType(type)) throw new TableServiceError("invalid_input", "Permintaan tidak dikenal.");
   const table = await findGuestTable(db, merchantSlug, entry);
@@ -133,6 +135,8 @@ export async function requestTableService(
     throw new TableServiceError("rate_limited", "Permintaan dari meja ini sudah banyak. Staf sedang menuju, tunggu sebentar.");
   }
 
+  // Only a call for staff carries the guest's last message; a bill request has no reason to show.
+  const note = type === "call_waiter" ? cleanGuestNote(guestNote) : null;
   return db.transaction().execute(async (trx) => {
     // The lock guest orders take to open a table's bill, so the bill found here is the one in use.
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`table:${table.tableId}`}, 0))`.execute(trx);
@@ -161,6 +165,7 @@ export async function requestTableService(
         table_id: table.tableId,
         table_session_id: sessionId,
         type,
+        guest_note: note,
         requested_at: now,
         last_requested_at: now,
       })
@@ -171,6 +176,7 @@ export async function requestTableService(
           .doUpdateSet((eb) => ({
             request_count: eb("table_service_requests.request_count", "+", 1),
             last_requested_at: now,
+            guest_note: eb.fn.coalesce(eb.val(note), eb.ref("table_service_requests.guest_note")),
             table_session_id: eb.fn.coalesce("table_service_requests.table_session_id", eb.val(sessionId)),
           })),
       )

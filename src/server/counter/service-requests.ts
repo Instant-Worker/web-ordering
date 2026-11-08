@@ -17,6 +17,8 @@ export interface ServiceRequestView {
   table: { id: string; code: string; area: string | null };
   /** How many times the guest asked while this request was open. */
   requestCount: number;
+  /** The guest's last chat message when they called from Kak Servi; already cut and cleaned. */
+  guestNote: string | null;
   requestedAt: Date;
   lastRequestedAt: Date;
   resolvedAt: Date | null;
@@ -31,6 +33,7 @@ const select = (db: Kysely<DB>, device: CounterContext["device"]) =>
       "r.type",
       "r.status",
       "r.request_count",
+      "r.guest_note",
       "r.requested_at",
       "r.last_requested_at",
       "r.resolved_at",
@@ -46,6 +49,7 @@ function view(row: {
   type: string;
   status: string;
   request_count: number;
+  guest_note: string | null;
   requested_at: Date;
   last_requested_at: Date;
   resolved_at: Date | null;
@@ -59,6 +63,7 @@ function view(row: {
     status: row.status as ServiceRequestView["status"],
     table: { id: row.table_id, code: row.table_code, area: row.table_area },
     requestCount: row.request_count,
+    guestNote: row.guest_note,
     requestedAt: row.requested_at,
     lastRequestedAt: row.last_requested_at,
     resolvedAt: row.resolved_at,
