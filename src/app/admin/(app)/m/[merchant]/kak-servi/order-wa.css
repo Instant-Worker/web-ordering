@@ -22,3 +22,8 @@
 .order-wa-ready p { margin: 2px 0 6px; }
 .kak-servi-check a { display: inline-flex; align-items: center; min-height: 48px; }
 .hasil-verdict { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+
+.menu-book-pages { display: flex; gap: 12px; overflow-x: auto; padding: 4px 0 8px; margin: 0; list-style: none; }
+.menu-book-pages a { display: grid; gap: 4px; justify-items: center; color: inherit; font-size: 0.8125rem; text-decoration: none; border-radius: 8px; }
+.menu-book-pages a:focus-visible { outline: 2px solid var(--crm-accent, currentColor); outline-offset: 2px; }
+.menu-book-pages img { border: 1px solid var(--crm-line); border-radius: 6px; background: #fff; object-fit: cover; }

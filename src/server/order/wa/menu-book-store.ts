@@ -3,6 +3,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { getStoreBrand } from "@/server/brand/read";
 import { guestLinkChannels, loadMenuSnapshot } from "@/server/order/menu";
+import { localClock } from "@/server/stores/hours";
 import type { ObjectStorage } from "@/server/storage/object-storage";
 import { buildMenuBook, renderMenuBookPage, type MenuBookPageKind } from "./menu-book";
 
@@ -95,4 +96,101 @@ export async function refreshMenuBook(
   } catch (error) {
     return await fail(reason(error));
   }
+}
+
+/** The hour a store's book is made each day, in the store's own time zone (owner, 8 Nov 2026). */
+const DAILY_MINUTE = 6 * 60;
+/** A failed try waits this long before the tick tries again. */
+const RETRY_MS = 30 * 60_000;
+/** At most this many books are made in one tick, so a deployment with many stores spreads the work over minutes. */
+const PER_TICK = 3;
+
+/**
+ * The daily job, called by the minute tick: from 06:00 local time, each store of a merchant that takes orders by
+ * WhatsApp gets one check a day. The check draws only when the menu changed (`refreshMenuBook`).
+ */
+export async function refreshDueMenuBooks(db: Kysely<DB>, storage: ObjectStorage | null, now: Date, limit = PER_TICK): Promise<{ checked: number; rendered: number; failed: number }> {
+  const stores = await db
+    .selectFrom("stores as s")
+    .innerJoin("wa_order_settings as w", "w.merchant_id", "s.merchant_id")
+    .leftJoin("menu_books as b", (join) => join.onRef("b.store_id", "=", "s.id").onRef("b.merchant_id", "=", "s.merchant_id"))
+    .select(["s.id as store_id", "s.merchant_id", "s.timezone", "b.checked_at", "b.status"])
+    .where("w.enabled", "=", true)
+    .where("s.is_active", "=", true)
+    .where("s.deleted_at", "is", null)
+    // A store with no way for guests to order has nothing to send, and no row to say it was checked: leave it out, or it would be due every minute.
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("store_channels as c")
+          .select("c.store_id")
+          .whereRef("c.store_id", "=", "s.id")
+          .where("c.is_enabled", "=", true)
+          .where("c.guest_ordering", "=", true)
+          .where((cb) => cb.or([cb("c.channel", "=", "takeaway"), cb.and([cb("c.channel", "=", "dine_in"), cb("c.dine_in_mode", "=", "counter")])])),
+      ),
+    )
+    .execute();
+  const due = stores.filter((store) => {
+    const clock = localClock(now, store.timezone);
+    if (clock.minute < DAILY_MINUTE) return false;
+    if (!store.checked_at) return true;
+    if (store.status === "failed") return now.getTime() - store.checked_at.getTime() >= RETRY_MS;
+    return localClock(store.checked_at, store.timezone).date !== clock.date;
+  });
+  const report = { checked: 0, rendered: 0, failed: 0 };
+  for (const store of due.slice(0, limit)) {
+    const result = await refreshMenuBook(db, storage, { merchantId: store.merchant_id, storeId: store.store_id, now });
+    report.checked += 1;
+    if (result.outcome === "rendered") report.rendered += 1;
+    if (result.outcome === "failed") report.failed += 1;
+  }
+  return report;
+}
+
+export interface MenuBookView {
+  storeId: string;
+  storeName: string;
+  /** No book yet (never made, or the first try failed). */
+  pages: StoredPage[];
+  status: "none" | "ok" | "failed";
+  /** The last check found nothing new, so the book from `renderedAt` is still the one guests get. */
+  unchanged: boolean;
+  error: string | null;
+  renderedAt: Date | null;
+  checkedAt: Date | null;
+}
+
+/** What Studio lists: one entry per active store guests can order from, with its latest book. */
+export async function listMenuBooks(db: Kysely<DB>, merchantId: string): Promise<MenuBookView[]> {
+  const rows = await db
+    .selectFrom("stores as s")
+    .leftJoin("menu_books as b", (join) => join.onRef("b.store_id", "=", "s.id").onRef("b.merchant_id", "=", "s.merchant_id"))
+    .select(["s.id as store_id", "s.name", "b.pages", "b.status", "b.error", "b.rendered_at", "b.checked_at"])
+    .where("s.merchant_id", "=", merchantId)
+    .where("s.is_active", "=", true)
+    .where("s.deleted_at", "is", null)
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("store_channels as c")
+          .select("c.store_id")
+          .whereRef("c.store_id", "=", "s.id")
+          .where("c.is_enabled", "=", true)
+          .where("c.guest_ordering", "=", true)
+          .where((cb) => cb.or([cb("c.channel", "=", "takeaway"), cb.and([cb("c.channel", "=", "dine_in"), cb("c.dine_in_mode", "=", "counter")])])),
+      ),
+    )
+    .orderBy("s.name")
+    .execute();
+  return rows.map((row) => ({
+    storeId: row.store_id,
+    storeName: row.name,
+    pages: (row.pages as StoredPage[] | null) ?? [],
+    status: row.status === "ok" || row.status === "failed" ? row.status : "none",
+    unchanged: row.status === "ok" && row.rendered_at !== null && row.checked_at !== null && row.checked_at.getTime() > row.rendered_at.getTime(),
+    error: row.error,
+    renderedAt: row.rendered_at,
+    checkedAt: row.checked_at,
+  }));
 }

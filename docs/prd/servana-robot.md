@@ -325,7 +325,7 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #1169; rencana `docs/plans/2026-11-08-1169-buku-menu-wa.md` |
-| Kode | Sebagian | Render (`src/server/order/wa/menu-book.ts`, `next/og`, tanpa browser, font Figtree di repo) dan penyimpanan (`menu-book-store.ts`, migrasi 0168 `menu_books`, satu baris per cabang, sidik jari, gagal menyimpan halaman lama). Belum: tugas harian 06.00 dan tombol Studio, daftar hasil di Studio, kirim di chat, sesi sepi |
+| Kode | Sebagian | Render (`src/server/order/wa/menu-book.ts`, `next/og`, tanpa browser, font Figtree di repo) dan penyimpanan (`menu-book-store.ts`, migrasi 0168 `menu_books`, satu baris per cabang, sidik jari, gagal menyimpan halaman lama). Tugas harian: `refreshDueMenuBooks` di tick menit (dari 06.00 waktu cabang, sekali sehari per cabang, hanya merchant yang menyalakan order WhatsApp, coba ulang yang gagal setelah 30 menit, 3 cabang per tick). Studio: kartu «Buku menu» di Kak Servi > WhatsApp (daftar per cabang, status, pratinjau halaman, tombol «Buat buku menu sekarang» / «Buat ulang sekarang», event `robot_menu_book_built`). Belum: pilihan gaya (3 gaya berfoto menunggu desain), kirim di chat, sesi sepi |
 | Desain (Figcraft) | Selesai | Halaman «Buku menu WA»: 2 opsi tata letak dan 4 layar Studio; owner memilih opsi A (daftar bertitik) 8 Nov 2026; spesifikasi `servana-design/buku-menu-wa/README.md` |
 | Dokumen | Ada | Kartu ini, rencana |
 

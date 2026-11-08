@@ -5,7 +5,7 @@ import type { ObjectStorage } from "@/server/storage/object-storage";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
-const { refreshMenuBook } = await import("@/server/order/wa/menu-book-store");
+const { listMenuBooks, refreshDueMenuBooks, refreshMenuBook } = await import("@/server/order/wa/menu-book-store");
 
 /* The WhatsApp menu book of a store (ROB-14, #1169). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
 describe.skipIf(!testDatabaseUrl)("menu book against PostgreSQL", () => {
@@ -84,5 +84,47 @@ describe.skipIf(!testDatabaseUrl)("menu book against PostgreSQL", () => {
     // The next try with working storage recovers.
     expect((await refreshMenuBook(db, storage, { merchantId: a.merchantId, storeId: a.storeIds[0]! })).outcome).toBe("rendered");
     expect((await rows(a))[0].status).toBe("ok");
+  });
+  it("lists the stores guests can order from with their book, and nothing of another merchant", async () => {
+    const listed = await listMenuBooks(db, a.merchantId);
+    expect(listed.map((book) => book.storeId)).toEqual([a.storeIds[0]]);
+    expect(listed[0]).toMatchObject({ status: "ok", unchanged: false, error: null });
+    expect(listed[0].pages.map((page) => page.kind)).toEqual(["cover", "menu", "custom", "last"]);
+    expect((await listMenuBooks(db, b.merchantId))[0]).toMatchObject({ status: "none", pages: [], renderedAt: null });
+    expect((await refreshMenuBook(db, storage, { merchantId: a.merchantId, storeId: a.storeIds[0]!, now: new Date(Date.now() + 60_000) })).outcome).toBe("unchanged");
+    expect((await listMenuBooks(db, a.merchantId))[0].unchanged).toBe(true);
+  });
+
+  describe("daily job", () => {
+    let c: Menu;
+    const at = (iso: string) => new Date(iso);
+    beforeAll(async () => {
+      c = await seedMerchant(db, "book-c");
+      await db.insertInto("store_channels").values({ store_id: c.storeIds[0]!, channel: "takeaway", is_enabled: true, guest_ordering: true }).execute();
+    });
+
+    it("leaves a merchant that does not take orders by WhatsApp alone", async () => {
+      expect(await refreshDueMenuBooks(db, storage, at("2026-11-09T02:00:00Z"))).toEqual({ checked: 0, rendered: 0, failed: 0 });
+      await db.insertInto("wa_order_settings").values({ merchant_id: c.merchantId, enabled: true }).execute();
+    });
+
+    it("waits for 06:00 in the store's time zone, then draws once a day", async () => {
+      // 05:30 WIB is 22:30 UTC the day before: too early.
+      expect((await refreshDueMenuBooks(db, storage, at("2026-11-08T22:30:00Z"))).checked).toBe(0);
+      // 06:01 WIB.
+      expect(await refreshDueMenuBooks(db, storage, at("2026-11-08T23:01:00Z"))).toEqual({ checked: 1, rendered: 1, failed: 0 });
+      // The same day, later: nothing to do.
+      expect((await refreshDueMenuBooks(db, storage, at("2026-11-09T05:00:00Z"))).checked).toBe(0);
+      // The next day: one check, and the menu did not change, so nothing is drawn.
+      expect(await refreshDueMenuBooks(db, storage, at("2026-11-09T23:01:00Z"))).toEqual({ checked: 1, rendered: 0, failed: 0 });
+    });
+
+    it("retries a failed store only after 30 minutes", async () => {
+      await db.updateTable("dishes").set({ base_price: 31000 }).where("id", "=", c.dishes["Kopi Susu"]!.id).execute();
+      const broken: ObjectStorage = { ...storage, put: async () => { throw new Error("Storage unreachable"); } };
+      expect(await refreshDueMenuBooks(db, broken, at("2026-11-10T23:01:00Z"))).toEqual({ checked: 1, rendered: 0, failed: 1 });
+      expect((await refreshDueMenuBooks(db, storage, at("2026-11-10T23:20:00Z"))).checked).toBe(0);
+      expect(await refreshDueMenuBooks(db, storage, at("2026-11-10T23:40:00Z"))).toEqual({ checked: 1, rendered: 1, failed: 0 });
+    });
   });
 });
