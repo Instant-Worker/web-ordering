@@ -211,6 +211,18 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi in the WhatsApp order chat against 
       expect(await orderOf(number)).toMatchObject({ grand_total: "25000" });
     });
 
+    it("answers a YA to an offer from another draft version with the order-stays text, not 'belum paham', and changes nothing", async () => {
+      await robot();
+      const number = peer();
+      await toSummary(number, "1x Roti Bakar");
+      const offer = (await pending(number)) as { version: number };
+      await db.updateTable("wa_order_conversations").set({ pending_offer: JSON.stringify({ ...offer, version: offer.version + 1 }) }).where("peer", "=", number).execute();
+      expect(await talk(number, "YA")).toEqual(["Siap, Kak. Pesanan di atas tetap sama. Kalau sudah betul, balas *BENAR*."]);
+      expect(await pending(number)).toBeNull();
+      expect((await draftOf(number))!.shown_total).toBe("15000");
+      expect(await events(number)).toEqual(["complement:shown"]);
+    });
+
     it("lets BENAR confirm the summary above the offer unchanged, and the offer lapses", async () => {
       await robot();
       const number = peer();
