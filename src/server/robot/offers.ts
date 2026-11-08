@@ -106,10 +106,15 @@ type PricedCatalog = Pick<Catalog, "dishes" | "options" | "groups" | "storeId">;
 /** A group is a size or level step when its name says so; the menu has no other marker (assumption, ROB-05c). */
 const SIZE_GROUP = /\b(ukuran|size|porsi|tingkat|level)\b/i;
 
+/** A page never sends the same option twice at one place in the tree; the path map and the sum would then disagree, so such a line is not priced. */
+export function hasRepeatedPick(line: CartLineInput): boolean {
+  return new Set(line.options.map((o) => [...o.parents, o.id].join("/"))).size !== line.options.length;
+}
+
 /** One unit of the line: the dish's price on the channel plus every option picked, each as often as one unit takes it (its own quantity times each parent's, the rule of `choicesPriceRupiah`), all prices from the catalog. An id the catalog does not know counts for nothing. */
 export function lineUnitPrice(catalog: PricedCatalog, line: CartLineInput, channel: string): number | null {
   const dish = catalog.dishes.get(line.dishId);
-  if (!dish) return null;
+  if (!dish || hasRepeatedPick(line)) return null;
   const qtys = new Map(line.options.map((o) => [[...o.parents, o.id].join("/"), o.qty]));
   const extra = line.options.reduce((sum, o) => {
     const option = catalog.options.get(o.id);
