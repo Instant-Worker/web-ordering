@@ -368,7 +368,6 @@ function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOpt
     size: "tall",
   });
   if (doc.customerName) sheet.text(doc.customerName, { align: "center" });
-  if (doc.viaKakServi) sheet.text("DARI KAK SERVI", { align: "center", bold: true });
   // Where the order goes (room, bed): bold, so the runner reads it at a glance.
   for (const answer of doc.formAnswers ?? []) sheet.text(`${answer.label}: ${answer.value}`, { align: "center", bold: true });
   sheet.text(formatDateTime(doc.placedAt, opts.timeZone), { align: "center" });

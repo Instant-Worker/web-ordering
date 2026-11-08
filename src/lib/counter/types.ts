@@ -204,8 +204,6 @@ export interface OrderView {
   channel: Channel;
   /** Where it came from: `console`, `qr_table`, `web`, `kiosk`… */
   source?: string;
-  /** Made through the Kak Servi chat (ROB-10); absent on older servers. */
-  viaKakServi?: boolean;
   cancelReason?: string | null;
   status: string;
   paymentStatus: string;

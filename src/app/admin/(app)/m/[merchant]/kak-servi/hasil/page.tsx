@@ -102,7 +102,7 @@ export default async function KakServiResultsPage({ params, searchParams }: { pa
               Nilai per pesanan memakai pesanan lunas yang tidak dibatalkan.
             </p>
             <p role="status">
-              Pesanan lewat chat Kak Servi: <strong>{number(results.viaChat)}</strong> pada periode ini (web dan WhatsApp, tanpa pesanan uji dan batal). Kasir melihatnya dengan tanda «Dari Kak Servi».
+              Pesanan lewat chat Kak Servi: <strong>{number(results.viaChat)}</strong> pada periode ini (web dan WhatsApp, tanpa pesanan uji dan batal).
             </p>
             <div className="crm-table-scroll" role="region" aria-label="Hasil per kelompok, geser ke samping" tabIndex={0}>
               <table className="crm-table">

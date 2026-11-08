@@ -1,25 +1,27 @@
-# Tanda «Dari Kak Servi» pada pesanan
+# Pesanan lewat chat Kak Servi di tab Hasil
 
-> Alur di bawah adalah hipotesis dari persona simulasi, belum diuji dengan pengguna nyata. Counter Android belum menampilkan tanda; di Counter web dan tiket dapur tanda sudah ada.
+> Alur di bawah adalah hipotesis dari persona simulasi, belum diuji dengan pengguna nyata.
 
-Untuk: Kasir, Dapur, Manajer toko, Owner.
+Untuk: Owner, Manajer toko dengan akses ke semua cabang.
 
-## Apa artinya
+## Apa yang dihitung
 
-Pesanan dengan tanda **Dari Kak Servi** dibuat oleh tamu lewat chat Kak Servi: tamu menambahkan sesuatu ke keranjang dari chat, atau memesan lewat percakapan WhatsApp yang dijawab Kak Servi. Tanda hanya memberi tahu asal pesanan. Ia tidak mengubah harga, status, atau urutan antrean.
+Di Studio, buka **Kak Servi**, lalu tab **Hasil**. Di bawah penjelasan periode ada baris **Pesanan lewat chat Kak Servi**. Angkanya adalah jumlah pesanan yang dibuat tamu lewat chat Kak Servi, baik di web maupun di WhatsApp, pada periode yang dipilih.
 
-Tanda tetap ada walau tamu kemudian menghapus item yang ia tambahkan lewat chat. Pesanan yang dicatat kasir sendiri, dan pesanan lama sebelum fitur ini, tidak bertanda.
+Pesanan dihitung bila tamu menambahkan sesuatu ke keranjang lewat chat, atau memesan lewat percakapan WhatsApp yang dijawab Kak Servi. Tamu yang kemudian menghapus item itu tetap dihitung.
+
+Tidak dihitung: pesanan uji, pesanan yang batal, kedaluwarsa, atau masih menunggu bayar, pesanan yang dicatat kasir sendiri, dan pesanan sebelum fitur ini ada.
 
 ## Cara memakainya
 
-1. **Kasir.** Buka **Pesanan** di Counter. Pesanan dari Kak Servi punya tanda kecil di barisnya. Buka pesanan untuk melihat tanda yang sama di rincian.
-2. **Dapur.** Tiket mencetak baris tebal **DARI KAK SERVI** di bawah nama tamu. Masak dan tandai pesanan seperti biasa.
-3. **Manajer toko dan Owner.** Hitung pesanan bertanda dari daftar yang sama. Jumlah pesanan lewat chat per periode ada di tab **Hasil** di Studio (Kak Servi, Hasil), bersama kenaikan nilai pesanan. Tanda itu sendiri tidak mengubah angka.
+1. Buka **Kak Servi**, lalu **Hasil**.
+2. Pilih periode: 7 hari terakhir, 30 hari terakhir, atau sejak peluncuran.
+3. Baca angkanya. Untuk melihat apakah chat menaikkan nilai pesanan, lihat tabel per kelompok di halaman yang sama; angka ini hanya jumlah, bukan kenaikan.
 
-## Bila tanda tidak muncul
+## Bila angkanya 0
 
-Pesanan tetap sah dan diproses seperti biasa. Penyebab yang wajar: tamu memesan langsung dari menu, tab ditutup sebelum memesan, atau pesanan dibuat sebelum fitur ini ada. Tidak ada tindakan yang perlu dilakukan.
+Belum ada pesanan lewat chat pada periode itu. Periksa bahwa tombol Kak Servi menyala untuk cabang (tab Web) atau WhatsApp (tab WhatsApp), dan coba periode yang lebih panjang.
 
-## Yang tidak ada di tanda
+## Yang tidak ada
 
-Tanda tidak memuat nomor telepon atau kalimat tamu. Percakapan terakhir di «Panggil staf» belum tersedia (ROB-10b).
+Kasir tidak melihat tanda khusus di Counter atau di tiket dapur. Angka tidak memuat nomor telepon atau kalimat tamu.
