@@ -485,7 +485,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Dimulai | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1098, 8 Nov 2026 |
-| Progres kode | Belum | Issue #1098. Engineering menulis rencana; bagian server jalan paralel dengan desain. Menu sudah punya impor CSV dan mode tabel (Fase 0). |
+| Progres kode | Belum | Issue #1098. Engineering menulis rencana; bagian server jalan paralel dengan desain. Menu sudah punya impor CSV (hanya insert); mode tabel Fase 0 belum ada, hanya desainnya (koreksi dari rencana #1104). |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -508,6 +508,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 **Langkah berikutnya**
 
 - Desain papan di Figcraft (thread Desain) dan `/team-plan` engineering, paralel (8 Nov 2026).
+- Diputuskan PM atas delegasi owner (praktik terbaik, 8 Nov 2026): kolom tingkat merchant hanya untuk staf tanpa batas cabang; sunting lebih dari 10 item per cabang mengirim satu ringkasan ke Counter, bukan satu per item; undo sebagian melewati baris yang sudah berubah dan melaporkannya; batas 500 baris, 3.000 perubahan, 256 KB tetap ASUMSI sampai diuji. Migrasi tetap butuh persetujuan owner di PR-nya.
 
 **Pemilik.** PM ordering.
 
