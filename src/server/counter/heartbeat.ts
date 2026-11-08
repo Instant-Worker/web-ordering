@@ -16,7 +16,7 @@ export const DEVICE_ALIVE_SEC = 90;
 export const LATE_TICKET_SEC = 10 * 60;
 
 const PRINTER_STATES = ["ok", "offline", "paper_out", "error", "unknown"] as const;
-type PrinterState = (typeof PRINTER_STATES)[number];
+export type PrinterState = (typeof PRINTER_STATES)[number];
 
 export interface PrinterStatus {
   name: string;
