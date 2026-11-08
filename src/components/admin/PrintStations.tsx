@@ -113,7 +113,7 @@ export function StationList({
                       Pengecualian per item{station.dishIds.length > 0 ? ` (${plural(station.dishIds.length, "dipilih")})` : ""}
                     </summary>
                     <p className="studio-muted">
-                      Item yang dicentang tercetak di {station.name}, apa pun station kategorinya. Item boleh dicentang di lebih dari satu station.
+                      Item yang dicentang tercetak di {station.name}, apa pun station kategorinya: penugasan per item menggantikan penugasan kategorinya. Item boleh dicentang di lebih dari satu station.
                     </p>
                     {groups.map((group) => (
                       <fieldset key={group.id} className="studio-station-picks">
