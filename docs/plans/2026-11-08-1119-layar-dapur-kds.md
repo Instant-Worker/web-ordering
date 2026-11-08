@@ -21,6 +21,7 @@ Dapur ramai butuh satu layar yang menunjukkan antrean pesanan, umur tiap pesanan
 - **Batas menit (ASUMSI):** HAMPIR 8 dan TERLAMBAT 15 menit (angka contoh desain), disetel per cabang di `store_settings.kds_warn_min` dan `kds_late_min` (migrasi 0162, tambahan saja, NULL = bawaan). Diuji dengan dapur sungguhan sebelum dianggap benar.
 - **Timer:** sejak pesanan masuk dapur, yaitu yang terbaru dari `placed_at`, `paid_at`, `kitchen_released_at`. Pesanan terjadwal yang belum dilepas tidak tampil.
 - **Kolom:** Baru, Dimasak, Siap diantar, menurut item yang paling belakang. Satu ketukan besar memajukan seluruh tiket satu langkah; di UI butuh dua ketukan (ketuk, lalu konfirmasi) karena tidak bisa mundur.
+- **Layar selalu menyala (owner, 8 Nov 2026):** KDS adalah tampilan yang menyala sepanjang jam buka, berhari-hari. Lihat bagian «Layar selalu menyala» di bawah.
 - **Kabar ke Counter:** halaman memuat ulang tiap 10 detik. Siaran WebSocket Counter dari tindakan di Studio tidak termasuk PR ini; papan pesanan Counter mengikuti pada muat ulang berikutnya.
 
 ## Principles that apply
@@ -61,18 +62,42 @@ Semua persona di bawah adalah simulasi sampai diuji dengan staf dapur sungguhan.
 - [ ] Aksi memajukan satu langkah dan idempoten; tidak menyentuh cabang atau merchant lain (tes DB `tests/kds-board-db.test.ts`).
 - [ ] Setiap tombol punya nama aksesibel yang memuat nomor pesanan; fokus terlihat; kontras teks sedikitnya 4.5:1 (tes kontras seperti `studio-button-contrast.test.ts`); target sentuh sedikitnya 44 px; waktu yang berganti tidak diumumkan tiap detik (live region sopan hanya untuk tiket baru dan perubahan tingkat); reduced motion: tanpa animasi selain pergantian warna.
 - [ ] Tidak ada tombol mundur; aksi besar butuh dua ketukan.
+- [ ] Kriteria layar selalu menyala (bagian di bawah) terpenuhi, termasuk tes pembersihan timer.
 
 **4. Panduan pengguna:** teks di layar (keadaan kosong, petunjuk di dekat tombol «Mulai masak» bahwa langkah tidak bisa mundur, galat yang menyebut langkah berikutnya) dan satu halaman `docs/manual/kds-layar-dapur.md` ditulis di PR UI dengan `no-ai-slop` dan `docs/CONTENT_STANDARDS.md`.
 
 **5. Pecahan PR**
 
 1. PR ini: rencana, migrasi 0162, `src/server/kds/board.ts`, pelebaran tipe konteks dapur, tes. Tanpa UI.
-2. PR UI: halaman Studio, entri menu «Dapur», aksi server, manual, tes DOM dan kontras. Dimulai setelah desain mengonfirmasi bahwa papan memenuhi gerbang (butir 2 dan 3).
+2. PR UI: halaman Studio, entri menu «Dapur», aksi server, kode layar dan migrasi 0163 `kds_screens` (kartu persetujuan owner), wake lock, layar penuh, suara, manual, tes DOM, kontras, dan pembersihan pewaktu. Dimulai setelah desain mengonfirmasi bahwa papan memenuhi gerbang (butir 2 dan 3).
 3. Bila Nostro menjawab: stasiun, atau perangkat dapur khusus.
 
 Jalur berisiko: `db/migrations` (persetujuan owner di badan PR), `src/server/counter` (hanya tipe).
 
 **6. Cara mengukur** (setelah rilis, di Nostro): waktu dari pesanan masuk sampai «Siap» (median dan persentil 90) per cabang; jumlah tiket TERLAMBAT per hari; ketukan per tiket (target 3); berapa kali staf menanyakan cara memakai dalam dua minggu pertama; pemakaian tombol «Sudah diantar» dibanding Counter.
+
+## Layar selalu menyala (owner, 8 Nov 2026)
+
+Tablet dapur dibiarkan menyala berhari-hari. Semua poin ini masuk PR UI kecuali yang bertanda server. Persona tetap simulasi.
+
+1. **Layar tidak tidur:** Screen Wake Lock API (`navigator.wakeLock.request("screen")`); kunci diminta lagi saat `visibilitychange` menjadi `visible` (peramban melepasnya saat tab tersembunyi). Bila tidak didukung atau ditolak: petunjuk di layar untuk menyetel tablet agar tidak tidur (tampilan: «menunggu desain»).
+2. **Layar penuh:** tombol masuk dan keluar layar penuh (Fullscreen API); bila tidak didukung, tombol tidak tampil.
+3. **Sambung ulang dan umur data:** polling dengan backoff, penunjuk koneksi (tersambung, mencoba lagi, putus) dan teks «Data terakhir: N detik lalu» yang selalu terlihat; saat putus, tombol aksi terkunci (kasus tepi di atas). Indikator: «menunggu desain».
+4. **Pulih setelah muat ulang atau restart tablet tanpa login ulang manual.** Mekanisme yang diusulkan (server, perlu migrasi 0163 `kds_screens`, kartu persetujuan owner di PR UI):
+   - Manajer dengan `store.write` membuat «kode layar» di Studio untuk satu cabang. Kode sekali pakai, 8 karakter, berlaku 15 menit, disimpan sebagai hash.
+   - Tablet membuka halaman pasangan, memasukkan kode sekali, dan server memberi cookie `httpOnly`, `Secure`, `SameSite=Lax` berisi token acak yang hanya disimpan sebagai hash di `kds_screens` (`merchant_id`, `store_id`, `token_hash`, `name`, `last_seen_at`, `revoked_at`). Token berlaku 30 hari dan diperpanjang tiap dipakai. Reload dan restart tablet tetap masuk selama cookie ada.
+   - Otorisasi per cabang: token hanya membuka papan satu cabang itu dan hanya dua hal, membaca antrean dapur dan memajukan tiket; tidak membuka Studio, laporan, atau cabang lain. Pelaku di catatan audit: nama layar, bukan anggota.
+   - Pencabutan: manajer mencabut layar dari daftar «Layar dapur» (mengisi `revoked_at`); setiap permintaan memeriksa token, jadi pencabutan berlaku saat itu juga. Mencabut atau menonaktifkan akun tidak memengaruhi layar, karena layar bukan akun.
+   - Alternatif yang ditolak: masuk dengan akun Dapur biasa dan sesi panjang. Lebih sederhana, tetapi sesi bocor ke seluruh Studio dan berhenti pada kedaluwarsa sesi. ASUMSI: tampilan «menunggu desain» (halaman kode layar, daftar layar).
+   - Akibat pada bagian Keputusan di atas: jalur layar-dengan-kode ini menggantikan «dapur memakai akun peran Dapur» untuk tablet; akun Dapur tetap bisa membuka halaman yang sama dari peramban. `advanceTicket` perlu pelaku non-anggota (catatan audit memakai nama layar); ditangani di PR UI.
+5. **Tahan berhari-hari:** satu pewaktu pembaruan dan satu pewaktu jam untuk seluruh papan (bukan per tiket), keduanya dibersihkan saat komponen dilepas; tidak ada daftar yang tumbuh tanpa batas (tiket yang hilang dari respons dibuang); respons dibatasi 500 item. Tes unit: pewaktu dibersihkan saat dilepas, tidak ada pewaktu ganda setelah banyak sambung ulang, kunci layar dilepas saat dilepas (fake timers).
+6. **Suara dan penanda pesanan baru:** bunyi pendek dan penanda tiket baru (tepi berwarna dan teks «Baru»), tombol bisukan yang diingat per perangkat. Peramban menolak suara otomatis sebelum ada ketukan di halaman, jadi layar meminta satu ketukan awal («Ketuk untuk menyalakan suara»); ajakan itu «menunggu desain». Tanpa ketukan, penanda visual tetap jalan.
+
+Kriteria selesai tambahan: wake lock diminta lagi setelah tab kembali terlihat (tes dengan `wakeLock` palsu); tanpa dukungan, petunjuk tampil dan tidak ada galat; indikator koneksi dan umur data terbaca pembaca layar tanpa diumumkan tiap detik; token yang dicabut ditolak pada permintaan berikutnya (tes DB); token cabang A ditolak untuk cabang B (tes DB); tidak ada pewaktu tersisa setelah komponen dilepas.
+
+Cara mengukur tambahan: berapa kali layar harus dipasangkan ulang per minggu; lama papan tanpa data segar (umur data di atas 60 detik); keluhan layar mati.
+
+Perlu frame desain tambahan («menunggu desain»): indikator koneksi dan umur data, ajakan ketuk awal untuk suara, petunjuk layar tidak tidur, halaman kode layar dan daftar layar.
 
 ## Units
 
