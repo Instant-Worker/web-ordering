@@ -171,7 +171,7 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
   if (data.fromMe === true || data.direction === "outgoing") return end("not_customer");
   // A blocked or never-scanned number is not read (QA F3 on #761); BERHENTI is still applied, as a guest's right, and answered from the other number.
   if ((channel.state === "blocked" || channel.state === "pending") && !stopFamily) return end("ignored");
-  // shortcut: channel.phone is written by no code yet (sessions sync, a later part), so the echo test is inert until then.
+  // channel.phone is the deployment sender number, filled by resolveChannel (#1158); without it the echo test below stays inert.
   if (!openWaDirectTextChat(body) || (row.message && row.message.fromPhone === channel.phone)) return end("ignored");
 
   // A signed body can be captured and sent again; the age stops it. Withdrawing consent is safe to repeat, so it is still applied, but not answered.
