@@ -3,6 +3,7 @@ import Link from "next/link";
 import { KeyRound, MailPlus, ShieldCheck, Users } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { InviteLinkForm } from "@/components/admin/InviteLink";
+import { StaffResetLink } from "@/components/admin/StaffResetLink";
 import { StoreAccessField } from "@/components/admin/StoreAccessField";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
@@ -12,7 +13,7 @@ import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
 import { configuredSender } from "@/server/crm/providers";
 import { inviteEmailAvailable, inviteEmailChip as chipFor, inviteIntro, staffPageIntro } from "@/server/staff/invite-email";
-import { clearPinAction, inviteAction, memberActiveAction, renewInviteAction, revokeInviteAction, updateMemberAction } from "./actions";
+import { clearPinAction, inviteAction, memberActiveAction, renewInviteAction, resetLinkAction, revokeInviteAction, updateMemberAction } from "./actions";
 
 export const metadata = { title: "Staf · Servana Studio" };
 
@@ -268,6 +269,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                             <SubmitButton>Simpan akses</SubmitButton>
                           </div>
                         </ActionForm>
+                        {member.status === "active" && <StaffResetLink action={resetLinkAction.bind(null, slug)} membershipId={member.membershipId} name={member.fullName} />}
                         {member.pinSet && (
                           <ActionForm
                             action={clearPinAction.bind(null, slug)}
