@@ -74,7 +74,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-08 | Order WhatsApp, bagian e: nomor WhatsApp per merchant dan daftar siap-pakai | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
-| ORD2-11 | Laporan pajak PB1 (B10) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
+| ORD2-11 | Laporan pajak PB1 (B10) | Dimulai | Ada di PR | Ada di PR | Belum | Belum | Sebagian | Belum |
 | ORD2-13 | Nomor buzzer (13a: saklar, checkout, validasi, Studio; 13b: layar antrean, batas per pesanan, penanda Studio) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Sebagian | Belum |
 | ORD2-12 | Refactor UI Servana Order (v2), satu-satunya UI tamu | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-12c | Refactor UI Order tamu, R5(c): data kustomisasi berjenjang | Berjalan | Sebagian | Sebagian | Belum | Belum | Tidak berlaku | Belum |
@@ -557,26 +557,32 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Dimulai | Prioritas 3 (owner, 7 Nov 2026); issue #1100: cek dasar pajak dulu |
-| Progres kode | Belum | Pajak sudah dihitung per aturan (Fase 0). Dasar hitung dipilih merchant per aturan (`subtotal`, `after_discount`, `running_total`; `order-pricing.ts`), jadi mesin siap; yang menunggu adalah keputusan dasar pajak. |
-| Unit test | Belum | - |
+| Status keseluruhan | Dimulai | Prioritas 3 (owner, 7 Nov 2026); issue #1100. Keputusan PM 8 Nov 2026: kerangka laporan dibangun sekarang dengan banner «Dasar pajak belum dikonfirmasi»; dasar pajak tetap menunggu owner atau konsultan pajak |
+| Progres kode | Ada di PR | Kerangka laporan (tanpa migrasi, PR dari cabang `claude/laporan-pb1`, belum merge): `src/server/reports/pb1.ts` membaca `order_charges` bertipe `tax` dari pesanan terjual, per cabang, aturan, dan tarif; halaman `/admin/m/<merchant>/pb1`, ekspor CSV `pb1/export`, entri «Laporan PB1» di grup Uang. Dasar hitung tiap baris diambil dari aturan biaya yang tersimpan di pesanan (`subtotal`, `after_discount`, `running_total`). |
+| Unit test | Ada di PR | `tests/pb1-report.test.ts` (PostgreSQL untuk jumlah, skop merchant dan cabang, tanggal; murni untuk CSV dan banner), `tests/studio-nav.test.ts` |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | Belum | Belum ada papan. |
+| Desain (Figcraft) | Sebagian | Papan «ROB PANDUAN PB1» dan «ROB TINJAUAN persona» di Refactor UI Order (ringkasan di `servana-design/fase-berikutnya/README.md`). ASUMSI: pencocokan visual ke papan belum dilakukan. |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Sebagian | ROADMAP bagian 7 |
+| Dokumen | Ada | ROADMAP bagian 7, `docs/plans/2026-11-08-1100-laporan-pb1.md`, `docs/manual/ordering/laporan-pb1.md` |
+
+**Keputusan dan aturan produk**
+
+- Laporan hanya membaca pajak yang tersimpan di pesanan dibayar (`SOLD`, sama dengan Laporan penjualan); tidak ada hitung ulang dan tidak ada angka resmi.
+- Halaman dan CSV selalu memuat «Dasar pajak belum dikonfirmasi», dengan pernyataan bahwa ini rekap pesanan, bukan angka resmi dan bukan nasihat pajak.
+- PB1 dikenali sebagai aturan bertipe Pajak (tanpa kolom baru). Izin: `report.read`; Manajer toko hanya cabangnya.
 
 **Risiko**
 
-- Salah dasar pajak berakibat kepatuhan.
+- Salah dasar pajak berakibat kepatuhan. Banner dan catatan CSV adalah mitigasinya sampai dasar dikonfirmasi.
 
 **Pertanyaan terbuka**
 
-- Dasar pajak setelah diskon voucher perlu dipastikan.
+- Dasar pajak setelah diskon voucher perlu dipastikan. Apakah Nostro (Tebet, Bintaro, RSPI) punya konsultan pajak yang bisa mengonfirmasi?
 
 **Langkah berikutnya**
 
-- Owner/konsultan pajak mengonfirmasi dasar PB1 setelah diskon voucher (ASUMSI sekarang: setelah diskon, sesuai contoh di halaman Biaya); baru sesudah itu rencana laporan.
+- Owner/konsultan pajak mengonfirmasi dasar PB1 setelah diskon voucher (ASUMSI sekarang: setelah diskon, sesuai contoh di halaman Biaya). Setelah itu banner dicabut atau diganti, dan nilai bawaan serta teks petunjuk di Pajak & biaya disesuaikan.
 
 **Pemilik.** PM ordering.
 
@@ -858,6 +864,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 8 Nov 2026 | Kartu ORD2-11: kerangka laporan PB1 dengan banner dasar pajak belum dikonfirmasi, issue #1100. |
 | 7 Nov 2026 | ORD2-18: irisan 18a-3 (baris «Cocok dengan pesananmu» melaporkan hasil, issue #1050) di PR. |
 | 7 Nov 2026 | Kartu baru ORD2-18: menu rekomendasi dan upselling, issue #1026; irisan 18a di PR. |
 | 6 Nov 2026 | ORD2-17: irisan 17a (PR #959) dan 17b (PR #960) merged; struk pindah ke 17c (Counter); 17d manual, belum. |

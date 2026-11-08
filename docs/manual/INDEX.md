@@ -89,6 +89,7 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Perangkat kasir per cabang | Owner, Manajer toko | `/admin/m/<merchant>/stores/<storeId>/devices` | ada tapi belum diuji |
 | Form pesanan tambahan | Owner, Manajer toko | `/admin/m/<merchant>/forms` | ada tapi belum diuji |
 | Laporan penjualan | Owner, Manajer toko | `/admin/m/<merchant>/sales` | ada tapi belum diuji |
+| Laporan PB1 (dasar pajak belum dikonfirmasi), halaman: `ordering/laporan-pb1.md` | Owner, Manajer toko | `/admin/m/<merchant>/pb1` | ada tapi belum diuji |
 | Laba rugi | Owner, Manajer toko | `/admin/m/<merchant>/profit` | ada tapi belum diuji |
 | Biaya operasional | Owner, Manajer toko | `/admin/m/<merchant>/costs` | ada tapi belum diuji |
 | Shift kasir dan selisih kas | Owner, Manajer toko | `/admin/m/<merchant>/anomalies`, `/anomalies/<shiftId>` | ada tapi belum diuji |
@@ -132,12 +133,11 @@ Diambil dari `docs/ROADMAP.md` fase 2 dan 3 ("belum mulai"); tidak ada halamanny
 - Rekonsiliasi otomatis mutasi QRIS dan bank.
 - Ulasan Google Business Profile.
 - Edit menu massal seperti spreadsheet.
-- Laporan pajak PB1.
 - Kiosk self-order.
 - Layar dapur (KDS) dengan timer.
 
 ## Jumlah
 
-- ordering: 18 baris pesanan tamu + 15 baris Counter + 30 baris Studio = 63.
+- ordering: 18 baris pesanan tamu + 15 baris Counter + 31 baris Studio = 64.
 - crm: 16 baris.
-- belum ada: 7.
+- belum ada: 6.

@@ -417,3 +417,34 @@
   padding: 0;
   list-style: none;
 }
+
+/* Laporan PB1 (#1100): the standing "dasar pajak belum dikonfirmasi" notice. Icon and words, never colour alone. */
+.reports .reports-notice {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 16px;
+  border-left: 4px solid var(--crm-warn);
+  background: var(--crm-warn-soft);
+  color: var(--crm-ink);
+}
+
+.reports .reports-notice svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--crm-warn);
+}
+
+.reports .reports-notice h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.reports .reports-notice p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.reports .reports-pb1 table {
+  min-width: 680px;
+}
