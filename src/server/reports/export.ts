@@ -99,7 +99,7 @@ export function* pb1CsvLines(report: Pb1Report, filter: ReportFilter, storeName:
   yield csvLine([PB1_RULE]);
   yield csvLine([`Periode ${filter.from} s/d ${filter.to}. Toko: ${storeName}. Cara pesan: ${filter.channel ? channelLabel(filter.channel) : "Semua"}.`]);
   yield csvLine([]);
-  yield csvLine(["Toko", "Aturan pajak", "Kode", "Tarif (%)", "Dasar hitung", "Cara hitung", "Pesanan", "Dasar pajak (Rp)", "Pajak (Rp)"]);
+  yield csvLine(["Toko", "Aturan pajak", "Kode", "Tarif (%)", "Dasar hitung", "Cara hitung", "Pesanan (per aturan)", "Dasar pajak (Rp)", "Pajak (Rp)"]);
   for (const l of report.lines) {
     yield csvLine([l.storeName, l.name, l.code, l.rate, chargeBaseLabel(l.base), l.isInclusive ? "Sudah termasuk di harga" : "Ditambahkan ke total", l.orders, l.baseAmount, l.taxAmount]);
   }

@@ -83,9 +83,9 @@ describe.skipIf(!testDatabaseUrl)("PB1 report against PostgreSQL", () => {
     const id = (
       await sql<{ id: string }>`
         INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status,
-                            subtotal, discount_total, charge_total, rounding_amount, grand_total, guest_count, is_test)
+                            subtotal, discount_total, charge_total, rounding_amount, grand_total, guest_count, is_test, test_expires_at)
         VALUES (${input.merchant}, ${input.store}, 'dine_in', ${input.date}::date, ${input.no}, ${`${input.date}T05:00:00Z`}::timestamptz,
-                ${status}, ${input.paymentStatus ?? "paid"}, 100000, 0, ${input.tax?.amount ?? 0}, 0, ${100000 + (input.tax?.amount ?? 0)}, 2, ${input.test ?? false})
+                ${status}, ${input.paymentStatus ?? "paid"}, 100000, 0, ${input.tax?.amount ?? 0}, 0, ${100000 + (input.tax?.amount ?? 0)}, 2, ${input.test ?? false}, ${input.test ? "2026-11-09T00:00:00Z" : null}::timestamptz)
         RETURNING id`.execute(db)
     ).rows[0].id;
     if (input.tax) {

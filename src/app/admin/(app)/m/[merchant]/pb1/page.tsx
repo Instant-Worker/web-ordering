@@ -117,7 +117,7 @@ export default async function Pb1ReportPage({
                     <th scope="col">Cabang</th>
                     <th scope="col">Aturan pajak</th>
                     <th scope="col">Dasar hitung</th>
-                    <th scope="col" className="crm-num">Pesanan</th>
+                    <th scope="col" className="crm-num">Pesanan (per aturan)</th>
                     <th scope="col" className="crm-num">Dasar pajak</th>
                     <th scope="col" className="crm-num">PB1</th>
                   </tr>
