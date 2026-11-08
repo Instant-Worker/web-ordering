@@ -20,12 +20,13 @@ Fase 3 membuka pasar 100+ outlet. Gerbang G2: Fase 2 terbukti dipakai, yaitu Nos
 | Dimensi | Status |
 | --- | --- |
 | Status keseluruhan | Belum |
-| Kode, unit, E2E, QA, prod | Belum |
+| Kode, unit, E2E, QA, prod | Sebagian: PR pertama (rencana, migrasi 0159 batas menit per cabang, `src/server/kds/board.ts`, tes) menunggu persetujuan owner atas migrasi. UI, E2E, QA, prod belum. Rencana: `docs/plans/2026-11-08-1119-layar-dapur-kds.md` |
 | Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 4 frame «ROB KDS», asumsi tablet landscape 1280x800; stasiun ditandai ASUMSI; batas menit usulan untuk diuji. Tautan lihat: `servana-design/fase-berikutnya/README.md` |
 
 - **Masalah:** kini dapur menerima tiket cetak dan status per item dari Counter. Dapur ramai butuh layar yang menunjukkan antrean, umur pesanan, dan item yang terlambat.
 - **Sudah ada:** status dapur per item di Counter, WebSocket, tiket dapur.
 - **Cakupan usulan:** daftar pesanan terbuka per cabang urut waktu, timer per pesanan, tandai item siap, filter per stasiun (ASUMSI: stasiun belum ada di model data).
+- **Keputusan rencana (8 Nov 2026):** KDS berupa halaman Studio per cabang, tanpa perangkat atau tabel tiket baru; stasiun tidak masuk PR pertama (ASUMSI, lihat rencana).
 - **Di luar cakupan:** pengurutan otomatis antar stasiun, integrasi printer baru.
 - **Pertanyaan terbuka:** apakah Nostro memakai layar tambahan di dapur? Perangkat apa? Perlu jawaban owner sebelum desain.
 
