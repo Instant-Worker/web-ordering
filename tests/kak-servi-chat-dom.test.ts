@@ -459,6 +459,132 @@ describe("Kak Servi chat", () => {
     await click(host.querySelector(".item-sheet__footer .primary-button"));
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
   });
+
+  /* ROB-05c to 05e: a size step, a threshold nudge and the headcount question. The cart changes only on the card's button. */
+  const upsizeOffer = {
+    offerId: "22222222-2222-4222-8222-222222222222", dishId: "sized", way: "upsize", name: "Kopi Susu", priceRupiah: 5000, reason: null,
+    text: "Naik ke Besar untuk Kopi Susu, Kak? Selisihnya Rp5.000 per item. Kalau tidak, lanjut saja.",
+    action: { kind: "upsize", groupId: "size", fromOptionId: "reg", optionId: "big", optionName: "Besar" },
+  };
+  const questionOffer = { offerId: "33333333-3333-4333-8333-333333333333", dishId: null, way: "headcount", name: "", priceRupiah: 0, reason: null, text: "Untuk berapa orang?", action: { kind: "question" } };
+  const portionOffer = { offerId: "44444444-4444-4444-8444-444444444444", dishId: "sized", way: "headcount", name: "Kopi Susu", priceRupiah: 36000, reason: null, text: "Untuk 3 orang, tambah 2 Kopi Susu lagi (Rp36.000), Kak? Kalau tidak, lanjut saja.", action: { kind: "portion", addQuantity: 2 } };
+  const nudgeOffer = { offerId: "55555555-5555-4555-8555-555555555555", dishId: null, way: "threshold", name: "", priceRupiah: 12000, reason: null, text: "Tambah Rp12.000 lagi, dapat gratis es teh, Kak. Kalau tidak, lanjut saja.", action: { kind: "nudge" } };
+  const stubWays = (next: unknown, headcount: unknown = null) => {
+    offerRequests.length = 0;
+    offerEvents.length = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (!String(url).endsWith("/kak-servi/offer")) return new Response("{}", { status: 404 });
+      if (body.op === "event") {
+        offerEvents.push(body);
+        return new Response('{"ok":true}');
+      }
+      offerRequests.push(body);
+      return new Response(JSON.stringify({ offer: body.op === "headcount" ? headcount : next }));
+    }));
+  };
+  const addSizedWith = async (next: unknown, headcount: unknown = null) => {
+    stubWays(next, headcount);
+    await render(true, { menu: offerMenu });
+    await click(fab());
+    await type("kopi");
+    await click(host.querySelector(".kak-servi__dish button"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+  };
+  const buttonByText = (text: string) => [...host.querySelectorAll<HTMLButtonElement>(".kak-servi__offer button")].find((button) => button.textContent === text);
+  const cartText = () => host.querySelector(".kak-servi__cart")?.textContent ?? "";
+
+  it("sends the cart's lines with the options picked, and shows the size step with the server's difference; the cart is unchanged until the button", async () => {
+    await addSizedWith(upsizeOffer);
+    expect(offerRequests[0]).toMatchObject({ op: "next", cartDishIds: ["sized"], cartLines: [{ dishId: "sized", optionIds: ["reg"], quantity: 1 }] });
+    expect(host.textContent).toContain(upsizeOffer.text);
+    expect(host.querySelector(".kak-servi__offer")!.textContent).toContain("Selisih Rp5.000 per item");
+    expect(cartText()).toContain("18.000");
+    expect(offerEvents).toEqual([]);
+  });
+
+  it("changes the line to the next step on the button, logs «accepted» once, and says so", async () => {
+    await addSizedWith(upsizeOffer);
+    await click(buttonByText("Ganti ke Besar")!);
+    expect(cartText()).toContain("23.000");
+    expect(offerEvents).toEqual([{ op: "event", offerId: upsizeOffer.offerId, event: "accepted" }]);
+    await afterExit();
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+    expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("Sudah saya ubah di keranjang");
+  });
+
+  it("drops a size step the page prices differently", async () => {
+    await addSizedWith({ ...upsizeOffer, priceRupiah: 4000 });
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("drops a size step whose option the page does not show", async () => {
+    await addSizedWith({ ...upsizeOffer, action: { ...upsizeOffer.action, optionId: "ghost" } });
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("«Tidak, terima kasih» on a size step leaves the cart alone and stops offers", async () => {
+    await addSizedWith(upsizeOffer);
+    await click(buttonByText("Tidak, terima kasih")!);
+    await afterExit();
+    expect(cartText()).toContain("18.000");
+    expect(offerEvents).toEqual([{ op: "event", offerId: upsizeOffer.offerId, event: "declined" }]);
+  });
+
+  it("shows the threshold nudge as text with a way back to the menu, and no dish", async () => {
+    await addSizedWith(nudgeOffer);
+    const card = host.querySelector(".kak-servi__offer")!;
+    expect(host.textContent).toContain(nudgeOffer.text);
+    expect([...card.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Lihat menu", "Tidak, terima kasih", "Tawaran ini tidak pas"]);
+    expect(offerEvents).toEqual([]);
+    await click(buttonByText("Lihat menu")!);
+    await afterExit();
+    expect(host.querySelector(".kak-servi")).toBeNull();
+  });
+
+  it("asks «Untuk berapa orang?» with buttons 1 to 5+ and a skip, named and reachable by keyboard", async () => {
+    await addSizedWith(questionOffer);
+    const group = host.querySelector(".kak-servi__offer [role=group]")!;
+    expect(group.getAttribute("aria-label")).toBe("Jumlah orang");
+    expect([...group.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["1", "2", "3", "4", "5+", "Lewati"]);
+    expect(host.textContent).toContain("Untuk berapa orang?");
+    // Not a dish offer: nothing is logged as shown by the chat, and the cart is as it was.
+    expect(offerEvents).toEqual([]);
+    expect(cartText()).toContain("18.000");
+  });
+
+  it("sends the number, then proposes the server's extra portions; the cart changes only on «Tambah 2»", async () => {
+    await addSizedWith(questionOffer, portionOffer);
+    await click(buttonByText("3")!);
+    await afterExit();
+    expect(offerRequests.at(-1)).toMatchObject({ op: "headcount", offerId: questionOffer.offerId, people: 3, cartLines: [{ dishId: "sized", optionIds: ["reg"], quantity: 1 }] });
+    const rows = [...host.querySelectorAll(".kak-servi__message")].map((row) => row.textContent);
+    expect(rows.some((row) => row?.includes("3 orang"))).toBe(true);
+    expect(host.textContent).toContain(portionOffer.text);
+    expect(cartText()).toContain("18.000");
+    await click(buttonByText("Tambah 2")!);
+    expect(cartText()).toContain("54.000");
+    expect(offerEvents).toEqual([{ op: "event", offerId: portionOffer.offerId, event: "accepted" }]);
+  });
+
+  it("thanks the guest when the server has no portions to propose", async () => {
+    await addSizedWith(questionOffer, null);
+    await click(buttonByText("2")!);
+    await afterExit();
+    expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("Baik, terima kasih");
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("logs a decline when the guest skips the question, without stopping the other offers", async () => {
+    await addSizedWith(questionOffer, null);
+    await click(buttonByText("Lewati")!);
+    await afterExit();
+    expect(offerEvents).toEqual([{ op: "event", offerId: questionOffer.offerId, event: "declined" }]);
+    // A skipped question is not «tidak» to every offer: the next add still asks the server.
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(offerRequests.filter((request) => request.op === "next")).toHaveLength(2);
+  });
 });
 
 describe("Kak Servi chat with the model route (ROB-02b)", () => {

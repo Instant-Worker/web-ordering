@@ -3,9 +3,9 @@
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
-import { findPlainLine, formatIdr, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { findPlainLine, formatIdr, getCartLineUnitPrice, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sendTableRequest } from "@/lib/ordering/table-service";
-import { askOffer, declinesMore, settleArm, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
+import { answerHeadcount, askOffer, declinesMore, offerLines, settleArm, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferAction, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
 import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
 import { askKakServi, type KakServiAnswer, type KakServiReply } from "@/lib/ordering/kak-servi-chat";
 import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
@@ -26,7 +26,8 @@ const AVATAR = "/brand/kak-servi-terang.svg";
 
 /** What the guest added from a sheet, kept so "Ubah" can find the line again even after the cart merged lines. */
 type Added = { item: MenuItem; key: string };
-type Offer = { offerId: string; dish: MenuItem; way: ChatOfferWay };
+/** A card in the chat. `dish` is absent for the threshold nudge and the headcount question; `action` is set for the ways that change a cart line or ask (ROB-05c to 05e). */
+type Offer = { offerId: string; way: ChatOfferWay; priceRupiah: number; dish?: MenuItem; action?: OfferAction };
 type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added; offer?: Offer; tone?: "ok" | "error" };
 
 /** The floating button on the menu page; it opens the chat and gives focus back when the chat closes. */
@@ -66,7 +67,7 @@ export function KakServiButton({ onOpenInMenu, split = false }: { onOpenInMenu?:
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
 function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
-  const { tenant, menu, cart, copy, locale, addCartLine, updateLineQuantity, removeLine } = useOrder();
+  const { tenant, menu, cart, copy, locale, addCartLine, updateLineQuantity, updateLineChoices, removeLine } = useOrder();
   const text = copy.kakServi;
   // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026), and only where the branch's call-waiter switch is on.
   const canCallStaff = useCanCallStaff();
@@ -78,6 +79,11 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   // The offer state as the last answer needs it, and whether a request for an offer is in flight (one at a time).
   const offersRef = useRef(offers);
   const askingRef = useRef(false);
+  // The dish whose add now waits for the cart to settle before the server is asked, and the ask itself (kept in a ref so the effect always runs the latest).
+  const [askFor, setAskFor] = useState<{ item: MenuItem } | null>(null);
+  const requestOfferRef = useRef<(item: MenuItem) => Promise<void>>(async () => undefined);
+  // The question "Untuk berapa orang?" was shown in this chat; it is asked once and is not counted in the cap of two.
+  const questionRef = useRef(false);
   // Offers already logged as accepted, so a guest who changes the quantity logs it once.
   const acceptedRef = useRef(new Set<string>());
   const [calling, setCalling] = useState(false);
@@ -114,7 +120,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   useEffect(() => {
     for (const message of messages) {
       const offer = message.offer;
-      if (offer && !acceptedRef.current.has(offer.offerId) && cart.lines.some((line) => line.menuItemId === offer.dish.id)) {
+      if (offer?.dish && !offer.action && !acceptedRef.current.has(offer.offerId) && cart.lines.some((line) => line.menuItemId === offer.dish!.id)) {
         acceptedRef.current.add(offer.offerId);
         logOfferEvent(tenant.slug, offer.offerId, "accepted");
       }
@@ -186,39 +192,125 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
       );
       return editedRow === null ? [...older, row] : older;
     });
-    if (editedRow === null) void requestOffer(item);
+    if (editedRow === null) setAskFor({ item });
   }
 
-  // The server picks the offer from the database and logs it as shown; the chat only places it. An answer for a dish this page does not show at that price is dropped.
+  // The server picks the offer from the database and logs it as shown; the chat only places it. An answer the page cannot show as the server priced it is dropped.
   async function requestOffer(item: MenuItem) {
     const state = offersRef.current;
-    if (askingRef.current || state.stopped || state.shown.length >= OFFERS_PER_CONVERSATION) return;
+    if (askingRef.current || state.stopped || (state.shown.length >= OFFERS_PER_CONVERSATION && questionRef.current)) return;
     askingRef.current = true;
-    const cartDishIds = [...new Set([...cartRef.current.lines.map((line) => line.menuItemId), item.id])];
-    const answer: ServerOffer | null = await askOffer(tenant.slug, { channel: cart.serviceMode === "DINE_IN" ? "dine_in" : "takeaway", cartDishIds, state, lang: locale });
+    const lines = cartRef.current.lines;
+    const cartDishIds = [...new Set([...lines.map((line) => line.menuItemId), item.id])];
+    const answer: ServerOffer | null = await askOffer(tenant.slug, { channel: cart.serviceMode === "DINE_IN" ? "dine_in" : "takeaway", cartDishIds, cartLines: offerLines(lines), state, lang: locale });
     askingRef.current = false;
-    const dish = answer && menu.menuItems.find((candidate) => candidate.id === answer.dishId);
-    if (!answer || !dish?.available || (dish.modifierGroups.length === 0 && dish.priceRupiah !== answer.priceRupiah)) return;
     // The guest may have said "tidak" while the answer was on its way.
-    if (offersRef.current.stopped) return;
-    setOffers((current) => ({ ...current, shown: [...current.shown, dish.id] }));
-    setMessages((current) => [...current, { id: current.length, from: "kak", text: answer.text, offer: { offerId: answer.offerId, dish, way: answer.way } }]);
+    const offer = answer && !offersRef.current.stopped ? readOffer(answer) : null;
+    if (!answer || !offer) return;
+    noteShown(answer);
+    setMessages((current) => [...current, { id: current.length, from: "kak", text: answer.text, offer }]);
   }
 
-  // The card fades out, then the chat says one line. "Tidak pas" also stops this way for the rest of the session.
-  function answerOffer(messageId: number, offer: Offer, action: "declined" | "not_fit") {
+  // The server is asked after the render that holds the new cart line, so it reads the lines and quantities as they are.
+  useEffect(() => {
+    requestOfferRef.current = requestOffer;
+  });
+  useEffect(() => {
+    if (askFor) void requestOfferRef.current(askFor.item);
+  }, [askFor]);
+
+  // What the server answered, checked against this page's menu and cart; null when the page could not show it as the server priced it.
+  function readOffer(answer: ServerOffer): Offer | null {
+    const action = answer.action;
+    const dish = answer.dishId ? menu.menuItems.find((candidate) => candidate.id === answer.dishId) : undefined;
+    const base = { offerId: answer.offerId, way: answer.way, priceRupiah: answer.priceRupiah, ...(action ? { action } : {}) };
+    if (!action) return dish?.available && !(dish.modifierGroups.length === 0 && dish.priceRupiah !== answer.priceRupiah) ? { ...base, dish } : null;
+    if (action.kind === "nudge" || action.kind === "question") return base;
+    const lines = cartRef.current.lines.filter((line) => line.menuItemId === dish?.id);
+    if (!dish?.available) return null;
+    if (action.kind === "portion") {
+      const line = lines.at(-1);
+      return line && getCartLineUnitPrice(line) * action.addQuantity === answer.priceRupiah ? { ...base, dish } : null;
+    }
+    const group = dish.modifierGroups.find((candidate) => candidate.id === action.groupId);
+    const from = group?.modifierOptions.find((option) => option.id === action.fromOptionId);
+    const to = group?.modifierOptions.find((option) => option.id === action.optionId);
+    const held = lines.some((line) => line.selectedModifierOptions.some((o) => o.modifierGroupId === action.groupId && o.modifierOptionId === action.fromOptionId));
+    return held && from && to && to.priceDeltaRupiah - from.priceDeltaRupiah === answer.priceRupiah ? { ...base, dish } : null;
+  }
+
+  // The cap of two counts the dish, or the way for a card with no dish; the question is apart.
+  function noteShown(answer: ServerOffer) {
+    if (answer.action?.kind === "question") {
+      questionRef.current = true;
+      return;
+    }
+    setOffers((current) => ({ ...current, shown: [...current.shown, answer.dishId ?? answer.way] }));
+  }
+
+  // The guest pressed the card's button: only now does the cart change, and the choice is logged as accepted.
+  function takeOffer(messageId: number, offer: Offer) {
+    const action = offer.action;
+    const lines = cartRef.current.lines.filter((line) => line.menuItemId === offer.dish?.id);
+    if (!offer.dish || leavingIds.includes(messageId) || !action) return;
+    if (action.kind === "portion") {
+      const line = lines.at(-1);
+      if (!line) return;
+      cartRef.current.updateLineQuantity(line.id, line.quantity + action.addQuantity);
+    } else if (action.kind === "upsize") {
+      const group = offer.dish.modifierGroups.find((candidate) => candidate.id === action.groupId);
+      const to = group?.modifierOptions.find((option) => option.id === action.optionId);
+      const line = lines.find((candidate) => candidate.selectedModifierOptions.some((o) => o.modifierOptionId === action.fromOptionId));
+      if (!group || !to || !line) return;
+      // The step up replaces the step the line holds, and drops the choices that sat under the old one.
+      const kept = line.selectedModifierOptions.filter((o) => o.modifierOptionId !== action.fromOptionId && !o.parentOptionIds?.includes(action.fromOptionId));
+      updateLineChoices(line.id, [...kept, { modifierGroupId: group.id, modifierGroupName: group.name, modifierOptionId: to.id, modifierOptionName: to.name, priceDeltaRupiah: to.priceDeltaRupiah }]);
+    } else return;
+    logOfferEvent(tenant.slug, offer.offerId, "accepted");
+    leaveWith(messageId, text.offerDoneReply);
+  }
+
+  // The guest chose a number of people (5 stands for 5 or more), or skipped. The server answers with the portions the cart lacks, if any; nothing is added until the guest agrees.
+  async function answerQuestion(messageId: number, offer: Offer, people: number | null) {
     if (leavingIds.includes(messageId)) return;
-    logOfferEvent(tenant.slug, offer.offerId, action);
-    setOffers((current) => ({ ...current, stopped: action === "declined" ? true : current.stopped, notFit: action === "not_fit" ? [...current.notFit, offer.way] : current.notFit }));
+    setLeavingIds((current) => [...current, messageId]);
+    if (people === null) logOfferEvent(tenant.slug, offer.offerId, "declined");
+    const lines = cartRef.current.lines;
+    const [follow] = await Promise.all([
+      people === null
+        ? Promise.resolve(null)
+        : answerHeadcount(tenant.slug, { offerId: offer.offerId, people, channel: cart.serviceMode === "DINE_IN" ? "dine_in" : "takeaway", cartDishIds: [...new Set(lines.map((line) => line.menuItemId))], cartLines: offerLines(lines), state: offersRef.current, lang: locale }),
+      new Promise((resolve) => window.setTimeout(resolve, prefersReducedMotion() ? 0 : motionDuration.base)),
+    ]);
+    const next = follow && !offersRef.current.stopped ? readOffer(follow) : null;
+    if (follow && next) noteShown(follow);
+    setLeavingIds((current) => current.filter((id) => id !== messageId));
+    setMessages((current) => {
+      const rows: Omit<Message, "id">[] = [
+        ...(people === null ? [] : [{ from: "guest" as const, text: text.headcountPeople(people) }]),
+        next && follow ? { from: "kak", text: follow.text, offer: next } : { from: "kak", text: people === null ? text.offerNoReply : text.headcountThanks },
+      ];
+      return [...current.map((message) => (message.id === messageId ? { ...message, offer: undefined } : message)), ...rows.map((row, index) => ({ ...row, id: current.length + index }))];
+    });
+  }
+
+  // The card fades out, then the chat says one line.
+  function leaveWith(messageId: number, line: string) {
     setLeavingIds((current) => [...current, messageId]);
     const timer = window.setTimeout(() => {
       leaveTimers.current.delete(timer);
       setLeavingIds((current) => current.filter((id) => id !== messageId));
-      setMessages((current) => [
-        ...current.map((message) => (message.id === messageId ? { ...message, offer: undefined } : message)),
-        { id: current.length, from: "kak", text: action === "declined" ? text.offerNoReply : text.offerNotFitReply },
-      ]);
+      setMessages((current) => [...current.map((message) => (message.id === messageId ? { ...message, offer: undefined } : message)), { id: current.length, from: "kak", text: line }]);
     }, prefersReducedMotion() ? 0 : motionDuration.base);
+    leaveTimers.current.add(timer);
+  }
+
+  // "Tidak pas" also stops this way for the rest of the session.
+  function answerOffer(messageId: number, offer: Offer, action: "declined" | "not_fit") {
+    if (leavingIds.includes(messageId)) return;
+    logOfferEvent(tenant.slug, offer.offerId, action);
+    setOffers((current) => ({ ...current, stopped: action === "declined" ? true : current.stopped, notFit: action === "not_fit" ? [...current.notFit, offer.way] : current.notFit }));
+    leaveWith(messageId, action === "declined" ? text.offerNoReply : text.offerNotFitReply);
   }
 
   async function callStaff() {
@@ -376,6 +468,9 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
                   offer={message.offer}
                   leaving={leavingIds.includes(message.id)}
                   onCustomize={(item) => openSheet(item)}
+                  onTake={() => takeOffer(message.id, message.offer!)}
+                  onPeople={(people) => void answerQuestion(message.id, message.offer!, people)}
+                  onMenu={close}
                   onDecline={() => answerOffer(message.id, message.offer!, "declined")}
                   onNotFit={() => answerOffer(message.id, message.offer!, "not_fit")}
                 />
@@ -465,15 +560,60 @@ function DishCard({ dish, index, onCustomize, onOpenInMenu }: { dish: MenuItem; 
   );
 }
 
-/** An offer in the conversation: the dish, one reason line only when the data supports it, equal "add" and "no" buttons, and a small "tidak pas". */
-function OfferCard({ offer, leaving, onCustomize, onDecline, onNotFit }: { offer: Offer; leaving: boolean; onCustomize: (item: MenuItem) => void; onDecline: () => void; onNotFit: () => void }) {
+/**
+ * An offer in the conversation: the dish, one reason line only when the data supports it, equal "add" and "no" buttons, and a small
+ * "tidak pas". A size step or extra portions show the server's price and change the cart only on the button; the threshold nudge
+ * is text with a way back to the menu; the question is a row of numbers (ROB-05c to 05e).
+ */
+function OfferCard({ offer, leaving, onCustomize, onTake, onPeople, onMenu, onDecline, onNotFit }: { offer: Offer; leaving: boolean; onCustomize: (item: MenuItem) => void; onTake: () => void; onPeople: (people: number | null) => void; onMenu: () => void; onDecline: () => void; onNotFit: () => void }) {
   const { menu, copy } = useOrder();
   const text = copy.kakServi;
+  const action = offer.action;
+  const className = leaving ? "kak-servi__dish kak-servi__offer kak-servi__dish--leaving" : "kak-servi__dish kak-servi__offer";
+  if (action?.kind === "question") {
+    return (
+      <article className={className} inert={leaving || undefined}>
+        <div className="kak-servi__offer-actions" role="group" aria-label={text.headcountLabel}>
+          {[1, 2, 3, 4, 5].map((people) => (
+            <button key={people} type="button" onClick={() => onPeople(people)}>{text.headcountChoice(people)}</button>
+          ))}
+          <button type="button" onClick={() => onPeople(null)}>{text.headcountSkip}</button>
+        </div>
+      </article>
+    );
+  }
+  if (action?.kind === "nudge") {
+    return (
+      <article className={className} inert={leaving || undefined}>
+        <div className="kak-servi__offer-actions">
+          <button type="button" onClick={onMenu}>{text.offerMenu}</button>
+          <button type="button" onClick={onDecline}>{text.offerNo}</button>
+        </div>
+        <button type="button" className="kak-servi__not-fit" onClick={onNotFit}>{text.offerNotFit}</button>
+      </article>
+    );
+  }
+  if (!offer.dish) return null;
+  if (action) {
+    return (
+      <article className={className} inert={leaving || undefined}>
+        <span>
+          <strong>{offer.dish.name}</strong>
+          <small>{action.kind === "upsize" ? text.offerUpsizeFor(formatIdr(offer.priceRupiah)) : text.offerPortionFor(formatIdr(offer.priceRupiah))}</small>
+        </span>
+        <div className="kak-servi__offer-actions">
+          <button type="button" onClick={onTake}>{action.kind === "upsize" ? text.offerUpsize(action.optionName) : text.offerPortion(action.addQuantity)}</button>
+          <button type="button" onClick={onDecline}>{text.offerNo}</button>
+        </div>
+        <button type="button" className="kak-servi__not-fit" onClick={onNotFit}>{text.offerNotFit}</button>
+      </article>
+    );
+  }
   const { priceRupiah, from } = startingPrice(offer.dish);
   const price = formatIdr(priceRupiah);
   const reason = offerReason(offer.way) === "together" ? text.offerReasonTogether : null;
   return (
-    <article className={leaving ? "kak-servi__dish kak-servi__offer kak-servi__dish--leaving" : "kak-servi__dish kak-servi__offer"} inert={leaving || undefined}>
+    <article className={className} inert={leaving || undefined}>
       <span>
         <strong>{offer.dish.name}</strong>
         <small>{from ? text.startingFrom(price) : price}</small>

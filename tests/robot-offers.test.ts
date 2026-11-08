@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Catalog, CatalogDish } from "@/server/counter/catalog";
-import { chooseOffer, complementCandidates, contextCandidates, enabledWays, offerText, OFFERS_PER_CONVERSATION, togetherCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
+import { cartSubtotal, chooseOffer, complementCandidates, contextCandidates, enabledWays, offerText, OFFERS_PER_CONVERSATION, portionCandidates, questionCandidates, thresholdCandidates, togetherCandidates, upsizeCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
 
 const dish = (id: string, over: Partial<CatalogDish> = {}): CatalogDish =>
   ({ id, name: `Menu ${id}`, kind: "item", basePrice: 10_000, isActive: true, notSoldHere: false, trackStock: false, autoSoldOut: false, qtyOnHand: null, openPrice: null, channelPrices: new Map(), categoryIds: [], ...over }) as CatalogDish;
@@ -95,11 +95,16 @@ describe("enabledWays", () => {
   it("runs nothing at off, two ways at soft, three at active, less the switched-off and the not-fit ways", () => {
     expect([...enabledWays("off", [], [])]).toEqual([]);
     expect([...enabledWays("soft", [], [])]).toEqual(["complement", "together"]);
-    expect([...enabledWays("active", [], [])]).toEqual(["complement", "together", "context"]);
-    expect([...enabledWays("active", ["together"], ["context"])]).toEqual(["complement"]);
+    expect([...enabledWays("active", [], [])]).toEqual(["complement", "together", "context", "upsize", "threshold", "headcount"]);
+    expect([...enabledWays("active", ["together", "upsize", "threshold", "headcount"], ["context"])]).toEqual(["complement"]);
   });
-  it("never turns on a way that is not built yet", () => {
-    expect(enabledWays("active", [], []).has("upsize")).toBe(false);
+  it("runs upsize, threshold and headcount only at the active level, and never a way that is not built yet", () => {
+    for (const way of ["upsize", "threshold", "headcount"] as const) {
+      expect(enabledWays("soft", [], []).has(way)).toBe(false);
+      expect(enabledWays("active", [], []).has(way)).toBe(true);
+      expect(enabledWays("active", [way], []).has(way)).toBe(false);
+    }
+    for (const way of ["bundle", "favourite"] as const) expect(enabledWays("active", [], []).has(way)).toBe(false);
   });
 });
 
@@ -130,5 +135,201 @@ describe("offerText", () => {
     expect(offerText("santai", { name: "Kentang", price: 18_000 })).toContain("Kentang (Rp18.000)");
     expect(offerText("formal", { name: "Kentang", price: 18_000 })).toContain("Kentang (Rp18.000)");
     expect(offerText("english", { name: "Kentang", price: 18_000 })).toContain("Kentang (Rp18.000)");
+  });
+});
+
+/* ROB-05c, 05d, 05e: size step, threshold nudge, headcount question and its portions. */
+const STORE = "s1";
+/** A coffee with a required «Ukuran» group (regular, large, jumbo), a tea with an optional group, and the option dishes. */
+function sizeMenu(over: { groupName?: string; minSelect?: number; maxSelect?: number; largeActive?: boolean; jumboActive?: boolean; largeDelta?: number; overrides?: { storeId: string | null; channel: string | null; priceDelta: number }[] } = {}) {
+  const dishes = new Map<string, CatalogDish>(
+    [
+      dish("coffee", { basePrice: 20_000, categoryIds: ["drink"] }),
+      dish("cake", { basePrice: 30_000, categoryIds: ["pastry"] }),
+      dish("reg", { kind: "modifier", basePrice: 0 }),
+      dish("lrg", { kind: "modifier", basePrice: 0, isActive: over.largeActive ?? true }),
+      dish("jmb", { kind: "modifier", basePrice: 0, isActive: over.jumboActive ?? true }),
+    ].map((d) => [d.id, d]),
+  );
+  const group = { id: "g1", parentDishId: "coffee", name: over.groupName ?? "Ukuran", minSelect: over.minSelect ?? 1, maxSelect: over.maxSelect ?? 1, sortOrder: 0, optionIds: ["o-reg", "o-lrg", "o-jmb"] };
+  const opt = (id: string, childDishId: string, priceDelta: number, overrides: { storeId: string | null; channel: string | null; priceDelta: number }[] = []) => [id, { id, groupId: "g1", childDishId, priceDelta, isDefault: false, maxQty: 1, sortOrder: 0, overrides }] as const;
+  return {
+    storeId: STORE,
+    dishes,
+    groups: new Map([["g1", group]]),
+    groupsByDish: new Map([["coffee", [group]]]),
+    options: new Map([opt("o-reg", "reg", 0), opt("o-lrg", "lrg", over.largeDelta ?? 6_000, over.overrides), opt("o-jmb", "jmb", 12_000)]),
+    categories: [],
+  } as unknown as Catalog;
+}
+const coffeeLine = (option: string, quantity = 1) => ({ dishId: "coffee", optionIds: [option], quantity });
+
+describe("upsizeCandidates (ROB-05c)", () => {
+  it("offers the next step up with the difference per item from the catalog", () => {
+    const [c] = upsizeCandidates(sizeMenu(), [coffeeLine("o-reg")], "web");
+    expect(c).toMatchObject({ dishId: "coffee", way: "upsize", price: 6_000, detail: { kind: "upsize", groupId: "g1", fromOptionId: "o-reg", optionId: "o-lrg", optionName: "Menu lrg" } });
+    expect(upsizeCandidates(sizeMenu(), [coffeeLine("o-lrg")], "web")[0]).toMatchObject({ price: 6_000, detail: { optionId: "o-jmb" } });
+  });
+
+  it("reads the store and channel price of the step, not the browser's", () => {
+    const menu = sizeMenu({ overrides: [{ storeId: STORE, channel: "web", priceDelta: 9_000 }, { storeId: "other", channel: null, priceDelta: 1 }] });
+    expect(upsizeCandidates(menu, [coffeeLine("o-reg")], "web")[0]?.price).toBe(9_000);
+    expect(upsizeCandidates(menu, [coffeeLine("o-reg")], "dine_in")[0]?.price).toBe(6_000);
+  });
+
+  it("makes none from the top step, a group that is not a size or level, an optional or multiple choice, or no pick", () => {
+    expect(upsizeCandidates(sizeMenu(), [coffeeLine("o-jmb")], "web")).toEqual([]);
+    expect(upsizeCandidates(sizeMenu({ groupName: "Topping" }), [coffeeLine("o-reg")], "web")).toEqual([]);
+    expect(upsizeCandidates(sizeMenu({ minSelect: 0 }), [coffeeLine("o-reg")], "web")).toEqual([]);
+    expect(upsizeCandidates(sizeMenu({ maxSelect: 2 }), [coffeeLine("o-reg")], "web")).toEqual([]);
+    expect(upsizeCandidates(sizeMenu(), [{ dishId: "coffee", optionIds: [], quantity: 1 }], "web")).toEqual([]);
+    expect(upsizeCandidates(sizeMenu(), [{ dishId: "cake", optionIds: ["o-reg"], quantity: 1 }], "web")).toEqual([]);
+  });
+
+  it("names a level group too, and skips a step with no higher price or one that cannot be sold", () => {
+    expect(upsizeCandidates(sizeMenu({ groupName: "Level" }), [coffeeLine("o-reg")], "web")).toHaveLength(1);
+    expect(upsizeCandidates(sizeMenu({ largeDelta: 0 }), [coffeeLine("o-reg")], "web")[0]?.detail).toMatchObject({ optionId: "o-jmb" });
+    expect(upsizeCandidates(sizeMenu({ largeActive: false }), [coffeeLine("o-reg")], "web")[0]?.detail).toMatchObject({ optionId: "o-jmb" });
+    expect(upsizeCandidates(sizeMenu({ largeActive: false, jumboActive: false }), [coffeeLine("o-reg")], "web")).toEqual([]);
+  });
+
+  it("ranks the newest line first", () => {
+    const menu = sizeMenu();
+    const [first, second] = upsizeCandidates(menu, [coffeeLine("o-reg"), coffeeLine("o-lrg")], "web").sort((a, b) => a.rank - b.rank);
+    expect(first?.detail).toMatchObject({ fromOptionId: "o-lrg" });
+    expect(second?.detail).toMatchObject({ fromOptionId: "o-reg" });
+  });
+});
+
+describe("chooseOffer with the new ways", () => {
+  const menu = sizeMenu();
+  const base = (over: Partial<OfferContext> = {}) =>
+    ctx({ catalog: menu, channel: "web", cartDishIds: new Set(["coffee"]), enabledWays: new Set<OfferWay>(["upsize", "threshold", "headcount", "complement"]), ...over });
+  const up = () => upsizeCandidates(menu, [coffeeLine("o-reg")], "web");
+
+  it("offers the size step for a dish in the cart, with the server's difference and no dish added", () => {
+    expect(chooseOffer(up(), base())).toMatchObject({ dishId: "coffee", way: "upsize", price: 6_000, detail: { kind: "upsize", optionId: "o-lrg" } });
+  });
+
+  it("offers it only when the merchant switched the way on, and never for a dish that is not in the cart", () => {
+    expect(chooseOffer(up(), base({ enabledWays: new Set<OfferWay>(["complement"]) }))).toBeNull();
+    expect(chooseOffer(up(), base({ cartDishIds: new Set() }))).toBeNull();
+  });
+
+  it("makes none for a dish in an excluded category, a dish that is sold out or off schedule, or a step that went off sale", () => {
+    expect(chooseOffer(up(), base({ excludedCategoryIds: new Set(["drink"]) }))).toBeNull();
+    expect(chooseOffer(up(), base({ onSchedule: () => false }))).toBeNull();
+    const soldOut = sizeMenu();
+    soldOut.dishes.set("coffee", dish("coffee", { basePrice: 20_000, categoryIds: ["drink"], trackStock: true, autoSoldOut: true, qtyOnHand: 0 }));
+    expect(chooseOffer(upsizeCandidates(soldOut, [coffeeLine("o-reg")], "web"), base({ catalog: soldOut }))).toBeNull();
+    const stale = up();
+    menu.dishes.set("lrg", dish("lrg", { kind: "modifier", basePrice: 0, isActive: false }));
+    expect(chooseOffer(stale, base())).toBeNull();
+    menu.dishes.set("lrg", dish("lrg", { kind: "modifier", basePrice: 0 }));
+  });
+
+  it("counts a size step, a threshold nudge and a dish in the cap of two, one per turn, and never after a no", () => {
+    const nudge = thresholdCandidates({ rupiah: 100_000, reward: "gratis es teh" }, 80_000);
+    expect(chooseOffer(nudge, base({ shown: ["x", "y"] }))).toBeNull();
+    expect(chooseOffer(up(), base({ shown: ["x", "y"] }))).toBeNull();
+    expect(chooseOffer(up(), base({ shown: ["x"] }))?.way).toBe("upsize");
+    expect(chooseOffer(up(), base({ offeredThisTurn: true }))).toBeNull();
+    expect(chooseOffer(up(), base({ closed: true }))).toBeNull();
+    expect(chooseOffer(up(), base({ page: "checkout" }))).toBeNull();
+    // The step is shown once: the dish is then in the shown list.
+    expect(chooseOffer(up(), base({ shown: ["coffee"] }))).toBeNull();
+  });
+
+  it("shows a threshold nudge once per conversation, with no dish", () => {
+    const nudge = thresholdCandidates({ rupiah: 100_000, reward: "gratis es teh" }, 80_000);
+    expect(chooseOffer(nudge, base())).toEqual({ dishId: null, way: "threshold", name: "", price: 20_000, detail: { kind: "threshold", reward: "gratis es teh" } });
+    expect(chooseOffer(nudge, base({ shown: ["threshold"] }))).toBeNull();
+  });
+
+  it("asks the question once, ahead of nothing else, and outside the cap of two", () => {
+    expect(chooseOffer(questionCandidates(), base())).toMatchObject({ dishId: null, way: "headcount", price: 0, detail: { kind: "question" } });
+    expect(chooseOffer(questionCandidates(), base({ shown: ["x", "y"] }))?.detail?.kind).toBe("question");
+    expect(chooseOffer(questionCandidates(), base({ questionAsked: true }))).toBeNull();
+    expect(chooseOffer(questionCandidates(), base({ closed: true }))).toBeNull();
+    expect(chooseOffer(questionCandidates(), base({ page: "checkout" }))).toBeNull();
+    expect(chooseOffer(questionCandidates(), base({ enabledWays: new Set<OfferWay>(["upsize"]) }))).toBeNull();
+  });
+
+  it("puts the merchant's pairing and the size step before the threshold and the question", () => {
+    const all = [...questionCandidates(), ...thresholdCandidates({ rupiah: 100_000, reward: "r" }, 80_000), ...up(), ...contextCandidates(["cake"])].sort((a, b) => a.rank - b.rank);
+    expect(all.map((c) => c.way)).toEqual(["upsize", "context", "threshold", "headcount"]);
+  });
+});
+
+describe("thresholdCandidates (ROB-05d)", () => {
+  const set = { rupiah: 100_000, reward: "gratis es teh" };
+  it("exists only when the merchant set both an amount and a reward", () => {
+    expect(thresholdCandidates(null, 90_000)).toEqual([]);
+    expect(thresholdCandidates({ rupiah: 100_000, reward: "" }, 90_000)).toEqual([]);
+    expect(thresholdCandidates({ rupiah: 0, reward: "x" }, 0)).toEqual([]);
+  });
+  it("shows when the gap is under 30 percent of the threshold and the cart has not passed it", () => {
+    expect(thresholdCandidates(set, 71_000)[0]).toMatchObject({ way: "threshold", price: 29_000 });
+    expect(thresholdCandidates(set, 70_000)).toEqual([]);
+    expect(thresholdCandidates(set, 40_000)).toEqual([]);
+    expect(thresholdCandidates(set, 100_000)).toEqual([]);
+    expect(thresholdCandidates(set, 130_000)).toEqual([]);
+    expect(thresholdCandidates(set, 0)).toEqual([]);
+  });
+});
+
+describe("cartSubtotal", () => {
+  it("prices the cart from the catalog: the dish, the first-level options picked, the quantity; unknown ids count for nothing", () => {
+    const menu = sizeMenu();
+    expect(cartSubtotal(menu, [coffeeLine("o-lrg", 2), { dishId: "cake", optionIds: ["o-lrg"], quantity: 1 }, { dishId: "ghost", optionIds: [], quantity: 5 }, coffeeLine("ghost")], "web")).toBe(2 * 26_000 + 30_000 + 20_000);
+  });
+});
+
+describe("portionCandidates (ROB-05e)", () => {
+  const menu = sizeMenu();
+  it("proposes the portions the cart lacks on the newest line, priced from the catalog", () => {
+    expect(portionCandidates(menu, [{ dishId: "cake", optionIds: [], quantity: 1 }], 3, "web")[0]).toMatchObject({ dishId: "cake", way: "headcount", price: 60_000, detail: { kind: "portion", people: 3, addQuantity: 2 } });
+    expect(portionCandidates(menu, [coffeeLine("o-lrg")], 2, "web")[0]).toMatchObject({ price: 26_000, detail: { addQuantity: 1 } });
+  });
+  it("proposes nothing when each person already has a portion, and at most four more", () => {
+    expect(portionCandidates(menu, [coffeeLine("o-reg", 2)], 2, "web")).toEqual([]);
+    expect(portionCandidates(menu, [coffeeLine("o-reg", 2)], 1, "web")).toEqual([]);
+    expect(portionCandidates(menu, [], 3, "web")).toEqual([]);
+    expect(portionCandidates(menu, [{ dishId: "cake", optionIds: [], quantity: 1 }], 5, "web")[0]?.detail).toMatchObject({ addQuantity: 4 });
+    expect(portionCandidates(menu, [{ dishId: "cake", optionIds: [], quantity: 98 }], 5, "web")).toEqual([]);
+  });
+  it("is offered through the hard rules: under the cap, a sellable dish already in the cart, and not for an excluded category", () => {
+    const c = portionCandidates(menu, [coffeeLine("o-reg")], 3, "web");
+    const open = ctx({ catalog: menu, channel: "web", cartDishIds: new Set(["coffee"]), enabledWays: new Set<OfferWay>(["headcount"]) });
+    expect(chooseOffer(c, open)).toMatchObject({ dishId: "coffee", way: "headcount", price: 40_000, detail: { kind: "portion", addQuantity: 2 } });
+    expect(chooseOffer(c, { ...open, shown: ["x", "y"] })).toBeNull();
+    expect(chooseOffer(c, { ...open, excludedCategoryIds: new Set(["drink"]) })).toBeNull();
+    expect(chooseOffer(c, { ...open, cartDishIds: new Set() })).toBeNull();
+  });
+});
+
+describe("offerText for the new ways", () => {
+  const upsize = { name: "Kopi Susu", price: 6_000, detail: { kind: "upsize", groupId: "g", fromOptionId: "a", optionId: "b", optionName: "Large", optionDishId: "d" } } as const;
+  const nudge = { name: "", price: 12_000, detail: { kind: "threshold", reward: "gratis es teh" } } as const;
+  const portion = { name: "Kopi Susu", price: 40_000, detail: { kind: "portion", people: 3, addQuantity: 2 } } as const;
+  const question = { name: "", price: 0, detail: { kind: "question" } } as const;
+
+  it("is a fixed template per tone, with only the name, the option name, the rupiah and the merchant's reward", () => {
+    expect(offerText("santai", upsize)).toBe("Naik ke Large untuk Kopi Susu, Kak? Selisihnya Rp6.000 per item. Kalau tidak, lanjut saja.");
+    expect(offerText("formal", upsize)).toBe("Apakah Anda ingin menaikkan Kopi Susu ke Large? Selisihnya Rp6.000 per item. Jika tidak, abaikan saja.");
+    expect(offerText("english", upsize)).toBe("Go up to Large for Kopi Susu? It is Rp6.000 more per item. If not, just carry on.");
+    expect(offerText("santai", nudge)).toBe("Tambah Rp12.000 lagi, dapat gratis es teh, Kak. Kalau tidak, lanjut saja.");
+    expect(offerText("formal", nudge)).toBe("Tambahkan Rp12.000 lagi untuk mendapatkan gratis es teh. Jika tidak, abaikan saja.");
+    expect(offerText("english", nudge)).toBe("Add Rp12.000 more to get gratis es teh. If not, just carry on.");
+    expect(offerText("santai", portion)).toBe("Untuk 3 orang, tambah 2 Kopi Susu lagi (Rp40.000), Kak? Kalau tidak, lanjut saja.");
+    expect(offerText("formal", portion)).toContain("Untuk 3 orang, apakah Anda ingin menambah 2 Kopi Susu lagi (Rp40.000)?");
+    expect(offerText("english", portion)).toBe("For 3 people, add 2 more Kopi Susu (Rp40.000)? If not, just carry on.");
+    expect(offerText("santai", question)).toBe("Untuk berapa orang?");
+    expect(offerText("formal", question)).toBe("Untuk berapa orang?");
+    expect(offerText("english", question)).toBe("How many people is this for?");
+  });
+
+  it("never says «toko» in any tone", () => {
+    for (const tone of ["santai", "formal", "english"] as const) for (const offer of [upsize, nudge, portion, question]) expect(offerText(tone, offer).toLowerCase()).not.toContain("toko");
   });
 });
