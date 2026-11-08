@@ -3,7 +3,7 @@ import { StaleTableQr } from "@/components/ordering/StaleTableQr";
 import { MenuExperience } from "@/components/ordering/MenuExperience";
 import { getDb } from "@/server/db/client";
 import { splitActive } from "@/server/robot/arms";
-import { getRobotSettings, isWebEnabled } from "@/server/robot/settings";
+import { getRobotSettings, isWebEnabled, kakServiPersona } from "@/server/robot/settings";
 import { getGuestBanners, getOrderPage } from "@/server/order/page-data";
 import { storeTakesReservations } from "@/server/reservations/book";
 
@@ -31,5 +31,7 @@ export default async function MenuPage({ params }: { params: Promise<{ tenantSlu
   // Kak Servi's button shows only at a branch whose Studio switch is on (ROB-01b); it is off by default.
   // With a random split in force (ROB-06a) the button waits for the guest's arm, and control never sees it.
   const kakServi = page && process.env.DATABASE_URL ? await kakServiMode(page.tenant.id, page.entry.storeId) : false;
-  return <MenuExperience banners={banners} reservationHref={reservationHref} kakServi={kakServi} />;
+  // The name and picture the merchant set in the Karakter tab; read only where the button shows.
+  const persona = page && kakServi ? await kakServiPersona(getDb(), page.tenant.id) : undefined;
+  return <MenuExperience banners={banners} reservationHref={reservationHref} kakServi={kakServi} persona={persona} />;
 }

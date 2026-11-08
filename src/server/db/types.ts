@@ -2146,6 +2146,8 @@ export interface RobotSettings {
   arm_control_pct: Generated<number>;
   arm_core_pct: Generated<number>;
   arm_full_pct: Generated<number>;
+  avatar_key: string | null;
+  avatar_url: string | null;
   created_at: Generated<Timestamp>;
   display_name: Generated<string>;
   merchant_id: string;
