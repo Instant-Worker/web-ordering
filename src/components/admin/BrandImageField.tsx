@@ -17,10 +17,12 @@ interface Props {
   /** How the image is shown: a wide logo, a square mark, a receipt strip or a wide cover. */
   shape: "wide" | "square" | "receipt" | "cover";
   disabled?: boolean;
+  /** Whether "Hapus" shows; defaults to whether there is a current image. False when the current image is a built-in one. */
+  removable?: boolean;
 }
 
 /** Uploads one brand image, previewing the chosen file before it is sent. */
-export function BrandImageField({ action, fields, title, hint, currentUrl, shape, disabled }: Props) {
+export function BrandImageField({ action, fields, title, hint, currentUrl, shape, disabled, removable = Boolean(currentUrl) }: Props) {
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview);
@@ -59,7 +61,7 @@ export function BrandImageField({ action, fields, title, hint, currentUrl, shape
               />
             </label>
             {preview && <SubmitButton>Unggah</SubmitButton>}
-            {!preview && currentUrl && (
+            {!preview && removable && (
               <SubmitButton variant="quiet" name="intent" value="remove" aria-label={`Hapus ${title}`}>
                 <Trash2 size={16} aria-hidden="true" /> Hapus
               </SubmitButton>
