@@ -80,6 +80,18 @@ describe("menu book (ROB-14)", () => {
     expect(all(book.pages)).toContain("Menu 59");
   });
 
+  it("lists every category on the cover, over more pages when there are many", () => {
+    const categories = Array.from({ length: 40 }, (_, i) => ({ id: `k${i}`, name: `Kategori ${i + 1}` }));
+    const menuItems = categories.map((c, i) => item(`i${i}`, `Menu ${i}`, 10000, { categoryId: c.id }));
+    const book = buildMenuBook({ ...base([]), menu: { categories, menuItems } });
+    const cover = book.pages.filter((page) => page.kind === "cover");
+    expect(cover.length).toBeGreaterThan(1);
+    const listed = cover.flatMap((page) => texts(page.tree));
+    for (const c of categories) expect(listed).toContain(c.name);
+    expect(texts(book.pages[0].tree)).toContain("Buku menu");
+    expect(book.pages[0].kind).toBe("cover");
+  });
+
   it("does not leave a category heading alone at the bottom of a page", () => {
     const first = Array.from({ length: 14 }, (_, i) => item(`a${i}`, `Kopi ${i}`, 20000));
     const book = buildMenuBook(base([...first, item("z", "Nasi Goreng", 30000, { categoryId: "c2" })]));
