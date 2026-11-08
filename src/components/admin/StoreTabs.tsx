@@ -1,7 +1,7 @@
 import Link from "next/link";
 import "@/app/admin/cabang.css";
 
-export type StoreTab = "info" | "cara-pesan" | "jam" | "meja" | "kasir";
+export type StoreTab = "info" | "cara-pesan" | "jam" | "meja" | "kasir" | "station";
 
 /** The store page's tabs (design cb-3). Each is a link, so a tab has its own address and Back works. */
 export function StoreTabs({ slug, storeId, active }: { slug: string; storeId: string; active: StoreTab }) {
@@ -12,6 +12,7 @@ export function StoreTabs({ slug, storeId, active }: { slug: string; storeId: st
     ["jam", "Jam buka", `${base}?tab=jam`],
     ["meja", "Meja & QR", `${base}/meja`],
     ["kasir", "Kasir", `${base}/devices`],
+    ["station", "Station cetak", `${base}/station`],
   ];
   return (
     <nav aria-label="Bagian cabang" className="cabang-tabs admin-no-print">

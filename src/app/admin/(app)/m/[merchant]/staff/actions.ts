@@ -13,6 +13,7 @@ import {
   StaffError,
   clearMemberPin,
   createInvite,
+  createStaffPasswordResetLink,
   createRole,
   deleteRole,
   parseInviteInput,
@@ -160,4 +161,25 @@ export async function updateRoleAction(slug: string, _state: ActionState, formDa
 
 export async function deleteRoleAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
   return run("role_deleted", slug, (actor) => deleteRole(getDb(), actor, field(formData, "roleId")));
+}
+
+/**
+ * A password reset link for one staff member (KSR-12). Nothing is sent: the link comes back once, to be
+ * copied and handed to the staff member. Only the member's id comes from the form; the address and the
+ * name come from the stored account. The token goes to the browser and nowhere else (not the log).
+ */
+export async function resetLinkAction(slug: string, _state: InviteLinkState, formData: FormData): Promise<InviteLinkState> {
+  const staff = await actorFor("staff_reset_link_created", slug);
+  if (!staff) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  try {
+    const { token, expiresAt, email } = await createStaffPasswordResetLink(getDb(), staff.actor, field(formData, "membershipId"));
+    trackStaffAction("studio", "staff_reset_link_created", staff.context);
+    return { link: { path: `/admin/reset/${token}`, email, expiresAt: expiresAt.toISOString() }, saved: Date.now() };
+  } catch (error) {
+    if (error instanceof StaffError) {
+      trackStaffActionRejected("staff_reset_link_created", staff.context, "rule");
+      return { error: error.message };
+    }
+    throw error;
+  }
 }

@@ -181,6 +181,7 @@ export const STUDIO_ACTIONS = [
   // devices and printers
   "device_enabled_changed", "device_channels_saved",
   "queue_screen_created", "queue_screen_rotated", "queue_screen_revoked",
+  "print_station_saved", "print_station_removed", "print_station_routes_saved",
   // charges and payments
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
   "merchant_payment_methods_saved", "store_payment_methods_saved", "store_payment_order_saved", "payment_gateway_saved", "payment_refund_marked",
@@ -192,7 +193,7 @@ export const STUDIO_ACTIONS = [
   "receipt_template_saved", "receipt_image_uploaded",
   // staff and roles
   "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
-  "staff_pin_set", "staff_pin_cleared", "order_buzzer_changed",
+  "staff_pin_set", "staff_pin_cleared", "staff_reset_link_created", "order_buzzer_changed",
   "role_created", "role_updated", "role_deleted",
   // reports
   "shift_anomaly_labeled", "shift_anomalies_recomputed", "shift_anomaly_thresholds_saved", "shift_anomaly_thresholds_reset",
