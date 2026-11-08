@@ -283,7 +283,8 @@ Rincian dan alasan: ADR-107.
 **Dipecah ke issue lanjutan.** ROB-10b: «Panggil staf» menampilkan pesan terakhir tamu. Butuh migrasi `table_service_requests` (tidak punya kolom teks), aturan potong, dan penyaringan nomor kartu, OTP, dan telepon; alur dan kasus tepi dibuat di kartunya sendiri.
 
 **Risiko.** Tanda di web adalah klaim peramban; dampaknya hanya label. **Pemilik.** PM ordering, desain (frame), engineering; persetujuan owner untuk migrasi 0161.
-### ROB-11. Sinonim menu per merchant dan chip cepat
+
+### ROB-11a. Sinonim menu per merchant
 
 Issue #1108 (dari uji QA 8 Nov 2026, hipotesis). Kalimat singkat seperti «nasgor 2» atau «ice tea» sering `unclear` karena sinonim lokal belum dikenal.
 
@@ -302,6 +303,20 @@ Issue #1108 (dari uji QA 8 Nov 2026, hipotesis). Kalimat singkat seperti «nasgo
 - Isian sinonim per menu di Studio (aksi server dengan skop merchant, validasi 2 sampai 40 karakter, tolak duplikat).
 - Chip cepat dari menu terlaris cabang: satu kueri baru (pesanan lunas per cabang, skop merchant dan cabang), dan baris chip di `KakServiChat.tsx` yang sekarang hanya punya chip «favorit». Tanpa data terlaris, chip tidak tampil; tidak ada menu atau harga yang dikarang.
 - Alur per persona, kasus tepi, kriteria selesai termasuk aksesibilitas, panduan pengguna, rencana yang menaut papan Figcraft, dan cara mengukur kemudahan (misalnya turunnya proporsi balasan `unclear` untuk kalimat singkat).
+
+### ROB-11b. Chip cepat dari menu terlaris (issue #1108)
+
+Kalimat singkat ("teh", "nasgor 2") sering `unclear`. Bagian ini memberi tamu jalan lain di chat web: sampai tiga chip berisi menu yang benar-benar paling banyak dipesan di cabang itu. Mengetuk chip menaruh kartu menu di percakapan (tanpa panggilan model, tanpa kuota); menambah ke keranjang tetap lewat tombol di kartu.
+
+| Dimensi | Status |
+| --- | --- |
+| Status keseluruhan | Sebagian: chip cepat di PR ini; sinonim (ROB-11a) sudah di main |
+| Progres kode | `src/server/robot/top-sellers.ts` (pesanan lunas 30 hari, skop merchant dan cabang, minimal 3 pesanan per menu), `MenuSnapshot.topSellerItemIds`, `src/lib/ordering/quick-chips.ts`, baris chip di `KakServiChat.tsx`. Tanpa migrasi |
+| Unit test | `tests/quick-chips.test.ts`; `tests/robot-top-sellers.test.ts` (database, dengan `TEST_DATABASE_URL`) |
+| Desain (Figcraft) | Papan «Kak Servi #1108 sinonim dan chip cepat», frame «ROB PANDUAN» dan «ROB TINJAUAN persona» |
+| Dokumen | Rencana `docs/plans/2026-11-08-1108-kak-servi-chip-cepat.md` (alur persona, kasus tepi, cara mengukur); panduan `docs/manual/ordering/kak-servi-chip-cepat.md` |
+
+Kasus tepi dan kriteria aksesibilitas (grup «Pesan cepat», target 44 px, fokus terlihat): lihat rencana. Cabang tanpa data tidak menampilkan chip; menu yang tidak tersedia dilewati. Ukuran: persentase `unclear` pada kalimat satu sampai dua kata sebelum dan sesudah (bersama sinonim). Persona di papan adalah simulasi, bukan uji pengguna.
 
 ## 9. Risiko dan pertanyaan terbuka
 
@@ -351,8 +366,9 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | ROB-02b: maksud «hapus item» di pembaca bersama, chat web, dan WhatsApp; issue #1068. |
 | 7 Nov 2026 | ROB-02b: route web Kak Servi memakai model sungguhan, kolam kuota web (migrasi 0149), batas sesi dan alamat; issue #1013. |
 | 8 Nov 2026 | ROB-03c: jumlah dan pilihan dari kalimat tamu terbawa ke lembar opsi di chat web; issue #1106. |
-| 8 Nov 2026 | ROB-11: sinonim menu per merchant di server (migrasi 0159) dipakai sebelum pembaca; Studio, chip cepat dan desain menunggu; issue #1108. |
+| 8 Nov 2026 | ROB-11a: sinonim menu per merchant di server (migrasi 0159) dipakai sebelum pembaca; Studio, chip cepat dan desain menunggu; issue #1108. |
 | 8 Nov 2026 | ROB-03c: catatan minor Hermes (bagian dari #972): «bom»/«peledak» dengan beli/jual kena restricted_topic, satu helper pengembalian fokus di chat web, jumlah awal dari chat dijepit ke sisa ruang keranjang. |
+| 8 Nov 2026 | ROB-11b: chip cepat dari menu terlaris cabang di chat web; issue #1108. |
 | 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |
 | 7 Nov 2026 | Owner (jamal umkm): «Saya tidak punya waktu untuk wawancara, kamu langsung decide aja». Wawancara 5 tamu dan 3 pemilik/staf dan pengamatan GoFood/GrabFood tidak dijalankan; R1 sampai R8 final dari benchmark; nada dan batas tawaran dikunci dari benchmark; pengukuran tiga lengan (R2) dan aturan R3 tetap jadi pengaman setelah rilis; persona tetap hipotesis. |
 | 7 Nov 2026 | ROB-09: rancangan guardrail (dokumen), issue #1015, ADR-108 usulan; belum ada kode. |
