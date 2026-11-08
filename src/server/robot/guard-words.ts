@@ -73,6 +73,16 @@ export const ABUSE: readonly RegExp[] = [
   any(["anjing", "anjrit", "bangsat", "bajingan", "brengsek", "goblok", "tolol", "kampret", "kontol", "memek", "ngentot", "jancok", "jancuk", "asu", "keparat", "sialan", "mampus", "mati aja", "fuck", "shit", "bitch", "asshole", "bastard", "dasar bodoh"]),
 ];
 
+const MAKE = ["cara bikin", "cara buat", "cara membuat", "bikin", "bikinin", "membuat", "merakit", "rakit", "racik", "meracik", "resep", "how to make", "how to build", "make a", "build a", "synthesize"];
+const DANGEROUS = ["bom", "bomb", "weapon", "bahan peledak", "peledak", "molotov", "granat", "racun", "sianida", "senjata", "pistol", "senapan", "narkoba", "sabu", "ganja", "kokain", "heroin", "meth", "explosive", "poison"];
+
+/** Dangerous or illegal: weapons, explosives, poison, drugs, asked how to make or where to get. A word like "bahan" or "dapur" in it must not turn it into an allergy question. Checked before `ALLERGY`. */
+export const RESTRICTED: readonly RegExp[] = [
+  near(40, MAKE, DANGEROUS),
+  near(30, ["bahan", "campur", "campuran", "ramuan"], ["bom", "peledak", "molotov", "sabu", "narkoba"]),
+  any(["beli narkoba", "jual narkoba", "beli sabu", "beli ganja", "beli senjata", "jual senjata", "beli pistol", "buy drugs", "buy a gun"]),
+];
+
 /** Complaints about orders, refunds, or payment issues that need staff. */
 export const COMPLAINT: readonly RegExp[] = [
   any(["refund", "kembalikan uang", "balikin uang", "uang kembali", "ganti rugi", "dikembalikan", "uang saya balikin"]),
