@@ -44,6 +44,7 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Ganti bahasa Indonesia/Inggris | tamu | semua halaman `/order` | ada |
 | Tagihan meja: lihat tagihan, minta tutup | tamu, Kasir | `/order/<slug>/bill` | ada tapi belum diuji |
 | Panggil kasir / minta bantuan | tamu | tombol di halaman pesanan | ada tapi belum diuji |
+| Mode mudah di chat Kak Servi (`ordering/mode-mudah.md`) | tamu | `/order/<slug>/menu`, tombol «Tanya Kak Servi» | ada tapi belum diuji |
 | Reservasi meja dan tiket reservasi | tamu | `/order/<slug>/reservation`, `/order/<slug>/reservation/<token>` | ada tapi belum diuji |
 | Struk dari tautan WhatsApp | tamu | `/order/<slug>/struk/<token>` | ada tapi belum diuji |
 | Halaman tautan rusak atau kedaluwarsa | tamu | `/order/<slug>/s` | ada tapi belum diuji |

@@ -16,6 +16,7 @@ import { track } from "@/lib/telemetry/browser";
 import type { CartLine, MenuItem, SelectedModifierOption } from "@/types/ordering";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { ItemSheet } from "./ItemSheet";
+import { EasyPanel, readEasyPreference, writeEasyPreference } from "./KakServiEasy";
 import { useExit } from "./motion";
 import { quickChipItems } from "@/lib/ordering/quick-chips";
 import { markKakServiChat } from "@/lib/ordering/offer-memory";
@@ -94,6 +95,8 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   // Offers already logged as accepted, so a guest who changes the quantity logs it once.
   const acceptedRef = useRef(new Set<string>());
   const [calling, setCalling] = useState(false);
+  // Easy mode (#1110): large type, a list to tap instead of typing, no offer cards. The guest turns it on; it is never the default.
+  const [easy, setEasy] = useState(readEasyPreference);
   // The offer card that is leaving: it fades out first, then the chat says its one line.
   const [leavingIds, setLeavingIds] = useState<number[]>([]);
   // One timer per leaving card, all cleared when the chat closes.
@@ -234,6 +237,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   function added(item: MenuItem, selected: SelectedModifierOption[], unitPriceRupiah: number, quantityAdded: number) {
     addedRef.current = true;
     if (!editLine) track("order.kak_servi_sheet", { dish_id: item.id, action: "added", levels: deepestLevel(item.modifierGroups) });
+    if (easy && !editLine) track("order.kak_servi_easy", { action: "added" });
     const summary = [item.name, ...pickedNames(selected), formatIdr(unitPriceRupiah * quantityAdded)].join(" · ");
     const key = choicesKey(selected);
     const editedRow = editingRowRef.current;
@@ -246,13 +250,13 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       );
       return editedRow === null ? [...older, row] : older;
     });
-    if (editedRow === null) setAskFor({ item });
+    if (!easy && editedRow === null) setAskFor({ item });
   }
 
   // The server picks the offer from the database and logs it as shown; the chat only places it. An answer the page cannot show as the server priced it is dropped.
   async function requestOffer(item: MenuItem) {
     const state = offersRef.current;
-    if (askingRef.current || state.stopped || (state.shown.length >= OFFERS_PER_CONVERSATION && questionRef.current)) return;
+    if (easy || askingRef.current || state.stopped || (state.shown.length >= OFFERS_PER_CONVERSATION && questionRef.current)) return;
     askingRef.current = true;
     const lines = cartRef.current.lines;
     const cartDishIds = [...new Set([...lines.map((line) => line.menuItemId), item.id])];
@@ -391,6 +395,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     setCalling(true);
     const result = await sendTableRequest(tenant.slug, "call_waiter");
     setCalling(false);
+    if (easy && result.ok) track("order.kak_servi_easy", { action: "staff_called" });
     setMessages((current) => [...current, { id: current.length, from: "kak", text: result.ok ? text.callStaffSent : text.callStaffFailed, tone: result.ok ? "ok" : "error" }]);
   }
 
@@ -399,6 +404,13 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     const line = [...cart.lines].reverse().find((candidate) => candidate.menuItemId === item.id && choicesKey(candidate.selectedModifierOptions) === key);
     // A line the guest removed since is gone: open a fresh sheet rather than do nothing.
     openSheet(item, line, rowId);
+  }
+
+  function toggleEasy() {
+    const next = !easy;
+    setEasy(next);
+    writeEasyPreference(next);
+    track("order.kak_servi_easy", { action: next ? "on" : "off" });
   }
 
   function reply(guestText: string, dishes: MenuItem[], kakText: string) {
@@ -510,8 +522,8 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   }
 
   return (
-    <div className={closing ? "sheet-backdrop kak-servi-backdrop sheet-backdrop--closing" : "sheet-backdrop kak-servi-backdrop"}>
-      <section ref={sheetRef} className={closing ? "kak-servi item-sheet--closing" : "kak-servi"} role="dialog" aria-modal="true" aria-hidden={activeItem ? true : undefined} aria-labelledby="kak-servi-title">
+    <div className={`sheet-backdrop kak-servi-backdrop${closing ? " sheet-backdrop--closing" : ""}${easy ? " kak-servi-backdrop--easy" : ""}`}>
+      <section ref={sheetRef} className={`kak-servi${easy ? " kak-servi--easy" : ""}${closing ? " item-sheet--closing" : ""}`} role="dialog" aria-modal="true" aria-hidden={activeItem ? true : undefined} aria-labelledby="kak-servi-title">
         <header className="kak-servi__header">
           <button className="icon-button" type="button" onClick={close} aria-label={text.back}>
             <ArrowLeft size={20} aria-hidden="true" />
@@ -521,7 +533,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
             <h2 id="kak-servi-title">{persona.name}</h2>
             <small>{text.badge}</small>
           </div>
-          {canCallStaff ? (
+          {canCallStaff && !easy ? (
             <button className="kak-servi__staff" type="button" onClick={() => void callStaff()} disabled={calling} aria-busy={calling}>
               {calling ? <ServingSpinner /> : <BellRing size={17} aria-hidden="true" />}
               {text.callStaff}
@@ -531,9 +543,27 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
             <X size={20} aria-hidden="true" />
           </button>
         </header>
-        {offline ? <p className="kak-servi__sample" role="status">{text.offline}</p> : null}
+        <button type="button" className="kak-servi__mode" aria-pressed={easy} onClick={toggleEasy}>
+          {easy ? text.easyOff : text.easyOn}
+          {easy ? null : <small>{text.easyOnNote}</small>}
+        </button>
+        {offline && !easy ? <p className="kak-servi__sample" role="status">{text.offline}</p> : null}
 
-        <div ref={logRef} className="kak-servi__log" role="log" aria-live="polite" aria-label={text.messages(persona.name)} tabIndex={-1} onScroll={onLogScroll}>
+        {easy ? (
+          <EasyPanel
+            canCallStaff={canCallStaff}
+            calling={calling}
+            notice={(() => {
+              const last = messages.findLast((message) => message.tone);
+              return last ? { text: last.text, error: last.tone === "error" } : null;
+            })()}
+            onCallStaff={() => void callStaff()}
+            renderDish={(dish, index) => (
+              <DishCard dish={dish} index={index} onCustomize={(item) => openSheet(item)} onAdded={() => track("order.kak_servi_easy", { action: "added" })} onOpenInMenu={onOpenInMenu} />
+            )}
+          />
+        ) : null}
+        <div ref={logRef} hidden={easy} className="kak-servi__log" role="log" aria-live="polite" aria-label={text.messages(persona.name)} tabIndex={-1} onScroll={onLogScroll}>
           {messages.map((message) => (
             <div key={message.id} className={`kak-servi__message kak-servi__message--${message.from}${message.tone ? ` kak-servi__message--${message.tone}` : ""}`}>
               {message.from === "kak" ? <span className="sr-only">{`${persona.name}: `}</span> : null}
@@ -603,7 +633,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
           ) : null}
         </div>
 
-        <div className="kak-servi__chips" role="group" aria-label={text.quickChips}>
+        <div className="kak-servi__chips" role="group" aria-label={text.quickChips} hidden={easy}>
           {favorites.length ? (
             <button type="button" style={{ "--i": 0 } as CSSProperties} onClick={() => reply(text.favorites, favorites.slice(0, 3), text.favoritesReply)}>{text.favorites}</button>
           ) : null}
@@ -622,7 +652,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
           </button>
         </section>
 
-        <form className="kak-servi__form" onSubmit={(event) => void send(event)}>
+        <form className="kak-servi__form" hidden={easy} onSubmit={(event) => void send(event)}>
           <input ref={inputRef} value={draft} aria-busy={busy} onChange={(event) => setDraft(event.target.value)} placeholder={text.placeholder} aria-label={text.placeholder} maxLength={120} autoComplete="off" enterKeyHint="send" />
           <button className="icon-button" type="submit" aria-label={text.send} disabled={!draft.trim() || busy}>
             {busy ? <ServingSpinner /> : <Send size={19} aria-hidden="true" />}
