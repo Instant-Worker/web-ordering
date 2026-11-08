@@ -57,7 +57,7 @@ describe("the draw", () => {
 
   it("reads the preset back from the weights", () => {
     for (const key of ["none", "proof", "steady"] as const) expect(splitKeyOf(SPLIT_PRESETS[key])).toBe(key);
-    expect(splitKeyOf({ control: 30, core: 30, full: 40 })).toBe("none");
+    expect(splitKeyOf({ control: 30, core: 30, full: 40 })).toBe("custom");
   });
 });
 
