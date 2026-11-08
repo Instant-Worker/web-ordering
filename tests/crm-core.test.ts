@@ -783,6 +783,24 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       expect(rows.filter((r) => r.outcome === "purchased")).toHaveLength(1);
     });
 
+    it("counts no new impression for a dish this visit already counted, and returns it without an id (#1050)", async () => {
+      const merchant = await seedMerchant(db, "tayang-sekali");
+      const c = crmDb(db);
+      const d = merchant.dishes;
+      const catalog = Object.entries(d).map(([name, dish]) => ({ id: dish.id, name, price: dish.price, categoryIds: [dish.categoryId], imageUrl: null, available: true }));
+      const cart = [{ dishId: d["Kopi Susu"].id, qty: 1, lineTotal: 28000, optionIds: [] }];
+      for (let k = 0; k < 2; k++) await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08135559100${k}`, lines: [{ dish: "Croissant" }, { dish: "Banana Bread" }], at: at(30 + k) }), at(30 + k), { rewardOnSale: ALWAYS_ON_SALE });
+      const ask = (countedDishIds: string[]) => getRecommendations(c, { merchantId: merchant.merchantId, storeId: merchant.storeIds[0], source: "web", placement: "dish", catalog, cart, limit: 6, countedDishIds, now: at(40) });
+      const first = await ask([]);
+      expect(first.length).toBeGreaterThan(1);
+      expect(first.every((offer) => offer.impressionId)).toBe(true);
+      const second = await ask([first[0].dishId]);
+      expect(second.find((offer) => offer.dishId === first[0].dishId)?.impressionId).toBeNull();
+      expect(second.filter((offer) => offer.dishId !== first[0].dishId).every((offer) => offer.impressionId)).toBe(true);
+      const rows = await c.selectFrom("crm_offer_impressions").select("id").where("merchant_id", "=", merchant.merchantId).where("dish_id", "=", first[0].dishId).execute();
+      expect(rows).toHaveLength(1);
+    });
+
     it("rejects rules that point at dishes outside the merchant's menu", async () => {
       const known = { dishIds: new Set([menu.dishes.Croissant.id]), categoryIds: new Set<string>(), optionIds: new Set<string>() };
       await expect(
