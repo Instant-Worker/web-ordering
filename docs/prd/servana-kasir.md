@@ -17,9 +17,9 @@
 | KSR-07 | Buka tutup toko dan saklar channel | Direncanakan | Belum (endpoint baru) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-08 | Layar pelanggan T2 | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-09 | Struk dan tiket fleksibel: penanda utama, variabel buzzer | Direncanakan | Belum | Belum | Belum | Belum | Sebagian | Belum |
-| KSR-12 | Reset kata sandi kasir oleh manajer atau owner di Studio | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
-| KSR-11 | Login lebih dulu, pasang perangkat di dalam app, kode Studio dibuang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
 | KSR-10 | Uji kesesuaian printer dan pembersihan kode lama | Direncanakan | Belum | Belum | Belum | Belum | Tidak perlu | Belum |
+| KSR-11 | Login lebih dulu, pasang perangkat di dalam app, kode Studio dibuang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
+| KSR-12 | Reset kata sandi kasir oleh manajer atau owner di Studio | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
 
 Gerbang kesiapan UI (`docs/prd/README.md`): alur persona, kasus tepi, panduan, rencana, dan ukuran keberhasilan ada di bagian di bawah dan di rencana; UI baru ditulis setelah papan ditinjau owner. Bagian server dan tes boleh lebih dulu. Persona kasir dan dapur belum ada, perlu dibuat sebagai simulasi.
 

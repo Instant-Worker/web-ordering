@@ -10,7 +10,6 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | Servana Order | The guest-facing web app: QR table, QR takeaway/dine-in, e-menu and kiosk. | Web Ordering, guest web app, Nostro Ordering, ServQR |
 | Servana Studio | The staff web app for menu setup and store configuration, at `/admin`. | Web Admin, back office, dashboard |
 | Servana Counter | The Android cashier app: ordering, payment, printing, stock in/out, open/close tables, table QR. Shown to people as "Servana Kasir" (ADR-110); the technical name stays Counter. | Console, POS app, cashier app |
-| station cetak | Where a ticket prints (Kasir, Dapur, Bar), set per store in Studio; items go to stations by category, and each device pairs to stations locally (ADR-110). | printer profile, printer route |
 
 ## Accounts and setup
 
@@ -33,6 +32,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | dining table | meja | A table in a store, with its QR code. | `dining_tables` | |
 | reservation | reservasi | A guest's booking of a time at a store for a party, with a cancel link; `booked`, `arrived`, `no_show` or `cancelled`. | `reservations`, `store_reservation_settings` | booking |
 | ordering device | perangkat | A kiosk or Servana Counter device registered to a store. | `ordering_devices` | |
+| station cetak | Where a ticket prints (Kasir, Dapur, Bar), set per store in Studio; items go to stations by category, and each device pairs to stations locally (ADR-110). | printer profile, printer route |
 
 ## Menu
 
