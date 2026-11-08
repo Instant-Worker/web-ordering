@@ -82,7 +82,7 @@ describe.skipIf(!testDatabaseUrl)("the report against PostgreSQL", () => {
 
   const session = async (m: Menu, arm: "control" | "core" | "full", at = days(1)) =>
     (await db.insertInto("robot_arm_assignment").values({ merchant_id: m.merchantId, channel: "web", subject_hash: hash(), arm, assigned_at: at }).returning("id").executeTakeFirstOrThrow()).id;
-  const order = (m: Menu, arm: "control" | "core" | "full", total: number, extra: { status?: string; payment?: string; test?: boolean; at?: Date; assignment?: string } = {}) =>
+  const order = (m: Menu, arm: "control" | "core" | "full", total: number, extra: { status?: string; payment?: string; test?: boolean; at?: Date; assignment?: string; via?: boolean } = {}) =>
     db
       .insertInto("orders")
       .values({
@@ -98,6 +98,7 @@ describe.skipIf(!testDatabaseUrl)("the report against PostgreSQL", () => {
         robot_arm: arm,
         robot_assignment_id: extra.assignment ?? null,
         is_test: extra.test ?? false,
+        via_robot: extra.via ?? false,
         test_expires_at: extra.test ? days(-1) : null,
         placed_at: extra.at ?? days(1),
       })
@@ -148,6 +149,22 @@ describe.skipIf(!testDatabaseUrl)("the report against PostgreSQL", () => {
     expect(r.arms.core).toMatchObject({ n: 1, orders: 3, cancelled: 1, mean: 30_000 });
     expect(r.arms.full).toMatchObject({ n: 0, orders: 0 });
     expect(r.verdicts.core.kind).toBe("insufficient");
+  });
+
+  it("counts orders made through the chat in the period, for this merchant only, without test, cancelled or pending ones (ROB-10)", async () => {
+    const m = await seedMerchant(db, "results-via");
+    const other = await seedMerchant(db, "results-via-other");
+    await order(m, "control", 10_000, { via: true });
+    await order(m, "core", 12_000, { via: true, payment: "unpaid" });
+    await order(m, "full", 14_000, { via: true, at: days(20) });
+    await order(m, "core", 16_000, { via: true, test: true });
+    await order(m, "core", 18_000, { via: true, status: "cancelled" });
+    await order(m, "core", 20_000, { via: true, status: "pending_payment", payment: "unpaid" });
+    await order(m, "core", 22_000);
+    await order(other, "core", 24_000, { via: true });
+    expect((await loadResults(db, m.merchantId, 7, now)).viaChat).toBe(2);
+    expect((await loadResults(db, m.merchantId, 30, now)).viaChat).toBe(3);
+    expect((await loadResults(db, other.merchantId, 7, now)).viaChat).toBe(1);
   });
 
   it("reaches back as far as the period says", async () => {

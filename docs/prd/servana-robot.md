@@ -251,11 +251,11 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Issue #1107; server dan tes dulu, UI menunggu papan desain |
-| Kode | Sebagian | Migrasi 0161 `orders.via_robot` (menunggu persetujuan owner), `viaRobot` di input pesanan web dan WhatsApp, `viaKakServi` aditif di daftar dan rincian Counter. Belum: tanda di `OrderBoard`, rincian, tiket dapur, dan Counter Android |
-| Unit test | Sebagian | Parse dan memori tab di `tests/offer-attribution-parse.test.ts`; label di basis data di `tests/offer-link.test.ts` (dijalankan CI) |
-| Desain (Figcraft) | Diminta | Frame «ROB Tanda Counter» belum ada; UI tidak ditulis sebelum ada |
-| Dokumen | Sebagian | Rencana, manual (berlaku setelah UI rilis), kartu ini |
+| Status keseluruhan | Berjalan | Issue #1107; server merge lewat #1127, UI di PR kedua (Counter web, tiket, Hasil); Counter Android menyusul |
+| Kode | Sebagian | #1127 merge: migrasi 0161 `orders.via_robot`, `viaRobot` di input pesanan web dan WhatsApp, `viaKakServi` aditif di daftar dan rincian Counter. PR UI: tanda «Dari Kak Servi» di papan pesanan, daftar, rincian, dan tiket dapur (`DARI KAK SERVI`), penghitung «Pesanan lewat chat Kak Servi» di tab Hasil. Belum: Counter Android membaca `viaKakServi` |
+| Unit test | Sebagian | Parse dan memori tab di `tests/offer-attribution-parse.test.ts`; label di basis data di `tests/offer-link.test.ts` dan hitungan Hasil di `tests/robot-results.test.ts` (dijalankan CI); tiket di `tests/printing.test.ts`; tanda di `tests/via-kak-servi-tag-dom.test.ts` |
+| Desain (Figcraft) | Selesai | Frame «ROB Tanda Counter», «ROB PANDUAN», «ROB TINJAUAN persona» (laporan desain 8 Nov 2026) |
+| Dokumen | Ada | Rencana, manual `docs/manual/ordering/tanda-kak-servi.md`, kartu ini |
 
 **Alur per persona** (simulasi, belum diuji dengan pengguna nyata).
 
@@ -359,3 +359,4 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | ROB-09b: kode filter masukan dan niat baru (issue #1017), plan `docs/plans/2026-11-07-1017-kak-servi-guardrail-filter.md`. |
 | 8 Nov 2026 | ROB-05f: favorit dan «coba menu baru» untuk tamu terverifikasi (issue #1096, migrasi 0158), plan `docs/plans/2026-11-08-1096-kak-servi-favorit-menu-baru.md`. |
 | 8 Nov 2026 | ROB-10: tanda «dari Kak Servi» di Counter dan tiket (issue #1107, migrasi 0161, rencana `docs/plans/2026-11-08-1107-tanda-kak-servi-counter.md`); server dan tes dulu, UI menunggu papan Figcraft sesuai gerbang kesiapan; «Panggil staf» dengan pesan terakhir dipecah ke ROB-10b. |
+| 8 Nov 2026 | ROB-10 UI: tanda «Dari Kak Servi» di Counter web (papan, daftar, rincian), tiket dapur, dan hitungan di tab Hasil, setelah #1127 merge; Counter Android menyusul. |

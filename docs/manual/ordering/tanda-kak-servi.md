@@ -1,6 +1,6 @@
 # Tanda «Dari Kak Servi» pada pesanan
 
-> Berlaku setelah tanda tampil di Counter dan tiket dapur (ROB-10, issue #1107). Sampai itu rilis, halaman ini belum bisa diikuti di layar. Alur di bawah adalah hipotesis dari persona simulasi, belum diuji dengan pengguna nyata.
+> Alur di bawah adalah hipotesis dari persona simulasi, belum diuji dengan pengguna nyata. Counter Android belum menampilkan tanda; di Counter web dan tiket dapur tanda sudah ada.
 
 Untuk: Kasir, Dapur, Manajer toko, Owner.
 
@@ -13,8 +13,8 @@ Tanda tetap ada walau tamu kemudian menghapus item yang ia tambahkan lewat chat.
 ## Cara memakainya
 
 1. **Kasir.** Buka **Pesanan** di Counter. Pesanan dari Kak Servi punya tanda kecil di barisnya. Buka pesanan untuk melihat tanda yang sama di rincian.
-2. **Dapur.** Tanda muncul di tiket. Masak dan tandai pesanan seperti biasa.
-3. **Manajer toko dan Owner.** Hitung pesanan bertanda dari daftar yang sama. Angka kenaikan nilai pesanan ada di tab **Hasil** di Studio, bukan di tanda ini.
+2. **Dapur.** Tiket mencetak baris tebal **DARI KAK SERVI** di bawah nama tamu. Masak dan tandai pesanan seperti biasa.
+3. **Manajer toko dan Owner.** Hitung pesanan bertanda dari daftar yang sama. Jumlah pesanan lewat chat per periode ada di tab **Hasil** di Studio (Kak Servi, Hasil), bersama kenaikan nilai pesanan. Tanda itu sendiri tidak mengubah angka.
 
 ## Bila tanda tidak muncul
 
