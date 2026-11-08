@@ -17,21 +17,21 @@ Balasan Kak Servi di chat web muncul sekaligus dan layar langsung melompat ke ba
 
 ## Desain (Figcraft)
 
-Perilaku gerak dan laju dibahas di Thread Desain. Laju awal 30 kata per detik (`replyReveal` di `src/lib/motion.ts`) adalah nilai awal, mudah diubah desain.
+Papan Figcraft «ROB gerak chat» (`servana-design/fase-berikutnya/README.md`): titik mengetik 400 sampai 900 ms, teks bertahap sekitar 30 karakter per detik per kata, ketuk balon lompat ke akhir, ikut-scroll berhenti bila tamu menggulir lebih dari 24 px ke atas, tombol «Ke pesan terbaru» 44 px, reduced motion fade 120 ms tanpa gulir halus dan titik diam. Angkanya usulan untuk diuji; semuanya di `replyReveal`.
 
 ## Units
 
-1. **Token**: `replyReveal = { wordsPerSecond: 30, tickMs: 100 }` di `src/lib/motion.ts`; satu langkah menampilkan 3 kata.
-2. **Teks bertahap**: `RevealText` di `KakServiChat.tsx`. Seluruh teks sudah ditata sejak awal (bagian yang belum tampil `visibility: hidden`), jadi bagian yang sudah tampil tidak bergeser. Teks bertahap `aria-hidden`; pembaca layar mendapat teks penuh sekali lewat `sr-only` setelah selesai. Berlaku untuk balasan model dan kalimat tawaran; sapaan, ringkasan tambah, dan balasan tanpa model tetap langsung. Reduced motion: pesan tidak diberi `reveal` sama sekali.
+1. **Token**: `replyReveal = { charsPerSecond: 30, typingMinMs: 400, typingMaxMs: 900, typingPerCharMs: 5 }` di `src/lib/motion.ts`; tiap kata menunggu panjangnya / 30 detik.
+2. **Teks bertahap**: `RevealText` di `KakServiChat.tsx`. Seluruh teks sudah ditata sejak awal (bagian yang belum tampil `visibility: hidden`), jadi bagian yang sudah tampil tidak bergeser. Teks bertahap `aria-hidden`; pembaca layar mendapat teks penuh sekali lewat `sr-only` setelah selesai. Berlaku untuk balasan model dan kalimat tawaran; sapaan, ringkasan tambah, dan balasan tanpa model tetap langsung. Reduced motion: tanpa `reveal`; paragraf memudar 120 ms (`motionV2.reducedFade`, lewat Web Animations karena aturan global memotong animasi CSS jadi 1 ms), titik tidak ditampilkan.
 3. **Kartu setelah teks**: kartu hidangan, tawaran, dan tombol «Ubah» menunggu teks selesai. Ketuk teks menampilkan semuanya; mengirim pesan berikutnya menyelesaikan balasan yang sedang berjalan.
-4. **Scroll**: `behavior: "smooth"` (`"auto"` bila reduced motion); mengikuti selama tamu di dekat ujung (48 px). Hanya gerak naik yang menghentikan ikut-scroll (scroll halus sendiri hanya turun). Setelah itu muncul tombol «Ke bawah» (`.kak-servi__down`, sticky di log) yang mengembalikan ikut-scroll dan memindahkan fokus ke log. Tamu yang mengirim pesan kembali diikuti.
+4. **Scroll**: `behavior: "smooth"` (`"auto"` bila reduced motion); mengikuti selama tamu di dekat ujung (24 px). Hanya gerak naik yang menghentikan ikut-scroll (scroll halus sendiri hanya turun). Setelah itu muncul tombol «Ke pesan terbaru» (`.kak-servi__down`, sticky di log) yang mengembalikan ikut-scroll dan memindahkan fokus ke log. Tamu yang mengirim pesan kembali diikuti.
 5. **Tes**: blok baru di `tests/kak-servi-chat-dom.test.ts`: bertahap dengan fake timers, tidak berubah, kartu dan teks pembaca layar setelah selesai, reduced motion langsung penuh dengan scroll `auto`, ketuk untuk lewati, tidak menarik paksa setelah digulir ke atas.
 
 ## Definition of Done
 
-- [ ] Teks tampil 3 kata per 100 ms, bagian yang tampil tidak berubah.
+- [ ] Titik mengetik lalu teks sekitar 30 karakter per detik, bagian yang tampil tidak berubah.
 - [ ] Kartu muncul setelah teks selesai; reduced motion tampil penuh langsung dan scroll tanpa smooth.
-- [ ] Tamu yang menggulir ke atas tidak ditarik; ada tombol «Ke bawah».
+- [ ] Tamu yang menggulir ke atas tidak ditarik; ada tombol «Ke pesan terbaru».
 - [ ] Server, guardrail, tawaran, WhatsApp tidak berubah; tanpa migrasi.
 
 ## Verification

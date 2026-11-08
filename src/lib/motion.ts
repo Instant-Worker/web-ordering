@@ -76,14 +76,17 @@ export function springEasing({ stiffness, damping, mass, duration }: { stiffness
 }
 
 /**
- * Kak Servi's reply on the web chat appears a few words at a time (ROB-03c). The server has already built and checked the whole
- * reply; this is only how fast the page shows it. A starting value a guest can read comfortably: change it here, not in the chat.
+ * Kak Servi's reply on the web chat appears word by word (ROB-03c, Figcraft board "ROB gerak chat"). The server has already built
+ * and checked the whole reply; this is only how fast the page shows it. Starting values to test: change them here, not in the chat.
  */
 export const replyReveal = {
-  /** Words shown per second. */
-  wordsPerSecond: 30,
-  /** ms between two steps; a step shows `wordsPerSecond * tickMs / 1000` words. */
-  tickMs: 100,
+  /** Characters per second on average: each word waits as long as its length takes at this rate. */
+  charsPerSecond: 30,
+  /** ms: the typing dots show at least this long before the first word, and at most `typingMaxMs` for a long reply. */
+  typingMinMs: 400,
+  typingMaxMs: 900,
+  /** ms of extra typing time per character of the reply, between the two limits above. */
+  typingPerCharMs: 5,
 } as const;
 
 /** True on the server and when the visitor asked for less motion, so callers skip the animation. */

@@ -10,7 +10,7 @@ import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
 import { askKakServi, type KakServiAnswer, type KakServiReply } from "@/lib/ordering/kak-servi-chat";
 import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
 import { deepestLevel } from "@/lib/ordering/customization-v2";
-import { motionDuration, prefersReducedMotion, replyReveal } from "@/lib/motion";
+import { motionDuration, motionV2, prefersReducedMotion, replyReveal } from "@/lib/motion";
 import { DEFAULT_AVATAR, type KakServiPersona } from "@/lib/ordering/kak-servi-persona";
 import { track } from "@/lib/telemetry/browser";
 import type { CartLine, MenuItem, SelectedModifierOption } from "@/types/ordering";
@@ -29,12 +29,10 @@ const avatarOf = (persona: KakServiPersona) => persona.avatarUrl ?? DEFAULT_AVAT
 type Added = { item: MenuItem; key: string };
 /** A card in the chat. `dish` is absent for the threshold nudge and the headcount question; `action` is set for the ways that change a cart line or ask (ROB-05c to 05e). */
 type Offer = { offerId: string; way: ChatOfferWay; priceRupiah: number; dish?: MenuItem; action?: OfferAction };
-type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added; offer?: Offer; tone?: "ok" | "error"; reveal?: boolean };
+type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added; offer?: Offer; tone?: "ok" | "error"; reveal?: boolean; fade?: boolean };
 
-/** Words shown per step of the reveal, from the motion tokens. */
-const WORDS_PER_STEP = Math.max(1, Math.round((replyReveal.wordsPerSecond * replyReveal.tickMs) / 1000));
 /** px from the end of the chat within which the guest still counts as following the newest text. */
-const FOLLOW_SLACK_PX = 48;
+const FOLLOW_SLACK_PX = 24;
 
 /** The floating button on the menu page; it opens the chat and gives focus back when the chat closes. */
 export function KakServiButton({ persona, onOpenInMenu, split = false }: { persona: KakServiPersona; onOpenInMenu?: (item: MenuItem) => void; split?: boolean }) {
@@ -249,7 +247,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     const offer = answer && !offersRef.current.stopped ? readOffer(answer) : null;
     if (!answer || !offer) return;
     noteShown(answer);
-    setMessages((current) => [...current, { id: current.length, from: "kak", text: answer.text, offer, reveal: !prefersReducedMotion() }]);
+    setMessages((current) => [...current, { id: current.length, from: "kak", text: answer.text, offer, reveal: !prefersReducedMotion(), fade: prefersReducedMotion() }]);
   }
 
   // The server is asked after the render that holds the new cart line, so it reads the lines and quantities as they are.
@@ -348,7 +346,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     setMessages((current) => {
       const rows: Omit<Message, "id">[] = [
         ...(people === null ? [] : [{ from: "guest" as const, text: text.headcountPeople(people) }]),
-        next && follow ? { from: "kak", text: follow.text, offer: next, reveal: !prefersReducedMotion() } : { from: "kak", text: people === null ? text.offerNoReply : text.headcountThanks },
+        next && follow ? { from: "kak", text: follow.text, offer: next, reveal: !prefersReducedMotion(), fade: prefersReducedMotion() } : { from: "kak", text: people === null ? text.offerNoReply : text.headcountThanks },
       ];
       return [...current.map((message) => (message.id === messageId ? { ...message, offer: undefined } : message)), ...rows.map((row, index) => ({ ...row, id: current.length + index }))];
     });
@@ -484,7 +482,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       setMessages((current) => [
         ...current,
         { id: current.length, from: "guest", text: typed },
-        { id: current.length + 1, from: "kak", text: answerText(result, applied), dishes: applied.pick, reveal: !prefersReducedMotion() },
+        { id: current.length + 1, from: "kak", text: answerText(result, applied), dishes: applied.pick, reveal: !prefersReducedMotion(), fade: prefersReducedMotion() },
       ]);
       return;
     }
@@ -528,6 +526,8 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
                 <p onClick={revealing(message) ? () => finishReveal(message.id) : undefined}>
                   <RevealText text={message.text} done={!revealing(message)} onDone={() => finishReveal(message.id)} />
                 </p>
+              ) : message.fade ? (
+                <FadeP text={message.text} />
               ) : (
                 <p>{message.text}</p>
               )}
@@ -610,8 +610,17 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   );
 }
 
+/** With reduced motion a reply fades in over the reduced-motion fade, with no movement (the global rule would cut a CSS animation to 1 ms). */
+function FadeP({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    ref.current?.animate?.({ opacity: [0, 1] }, { duration: motionV2.reducedFade });
+  }, []);
+  return <p ref={ref}>{text}</p>;
+}
+
 /**
- * A reply shown a few words at a time. The whole text is laid out from the start (the unshown part is invisible), so what is
+ * A reply shown a word at a time. The whole text is laid out from the start (the unshown part is invisible), so what is
  * already visible never moves. Screen readers skip the pieces and get the full text once, when the reveal is over.
  */
 function RevealText({ text, done, onDone }: { text: string; done: boolean; onDone: () => void }) {
@@ -628,12 +637,19 @@ function RevealText({ text, done, onDone }: { text: string; done: boolean; onDon
       onDoneRef.current();
       return;
     }
-    const timer = window.setTimeout(() => setCount((current) => current + WORDS_PER_STEP), replyReveal.tickMs);
+    // The dots first, then each word after the time its length takes at the set rate.
+    const wait = count === 0
+      ? Math.min(replyReveal.typingMaxMs, replyReveal.typingMinMs + text.length * replyReveal.typingPerCharMs)
+      : (chunks[count - 1]!.length * 1000) / replyReveal.charsPerSecond;
+    const timer = window.setTimeout(() => setCount((current) => current + 1), wait);
     return () => window.clearTimeout(timer);
-  }, [count, chunks.length, done]);
+  }, [count, chunks, text.length, done]);
   const shown = finished ? text : chunks.slice(0, count).join("");
   return (
     <>
+      {count === 0 && !finished ? (
+        <span className="kak-servi__dots kak-servi__dots--bubble" aria-hidden="true"><i style={{ "--i": 0 } as CSSProperties} /><i style={{ "--i": 1 } as CSSProperties} /><i style={{ "--i": 2 } as CSSProperties} /></span>
+      ) : null}
       <span aria-hidden="true">
         {shown}
         {finished ? null : <span className="kak-servi__rest">{text.slice(shown.length)}</span>}

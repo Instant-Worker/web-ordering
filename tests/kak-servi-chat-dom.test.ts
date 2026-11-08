@@ -893,42 +893,55 @@ describe("Kak Servi reply shown a few words at a time (ROB-03c)", () => {
     await act(async () => void host.querySelector(".kak-servi__form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   };
   const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  // React schedules the next word after it renders, so a long wait is taken in small steps.
+  const run = async (ms: number) => { for (let spent = 0; spent < ms; spent += 20) await tick(20); };
   const lastP = () => host.querySelector(".kak-servi__message--kak:last-child p")!;
   // The words on screen now (the invisible rest is not counted).
   const shown = () => [...(lastP().querySelector("span[aria-hidden]")?.childNodes ?? [])].filter((node) => node.nodeType === 3).map((node) => node.textContent).join("");
   const card = () => host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish");
-  const wordCount = (value: string) => value.split(/\s+/).filter(Boolean).length;
+  // Board "ROB gerak chat": dots 400 to 900 ms (here 400 + 53 characters * 5 ms), then about 30 characters per second, word by word.
+  const typingMs = 665;
+  const dots = () => lastP().querySelector(".kak-servi__dots");
 
-  it("shows the reply a few words at a time, keeps what is shown, and holds the card and the screen-reader text until the end", async () => {
+  it("shows dots, then the reply word by word at about 30 characters a second, keeps what is shown, and holds the card and the screen-reader text until the end", async () => {
     motion(false);
     answer(choose);
     await open();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await type("mie");
+    await tick(typingMs - 1);
     expect(shown()).toBe("");
-    const seen: string[] = [];
-    for (let step = 0; step < 2; step++) {
-      await tick(100);
-      seen.push(shown());
-      // Nothing can be pressed before the whole text is on screen, and a screen reader is not fed pieces.
-      expect(card()).toBeNull();
-      expect(lastP().querySelector(".sr-only")).toBeNull();
-    }
-    expect(wordCount(seen[0]!)).toBe(3);
-    expect(wordCount(seen[1]!)).toBe(6);
-    expect(seen[1]!.startsWith(seen[0]!)).toBe(true);
+    expect(dots()).not.toBeNull();
+    await tick(1);
+    expect(shown()).toBe("Mie ");
+    expect(dots()).toBeNull();
+    // "Mie " is 4 characters: 133 ms at 30 characters a second.
+    await tick(130);
+    expect(shown()).toBe("Mie ");
+    await tick(5);
+    const second = shown();
+    expect(second).toBe("Mie Pedas ");
+    // Nothing can be pressed before the whole text is on screen, and a screen reader is not fed pieces.
+    expect(card()).toBeNull();
+    expect(lastP().querySelector(".sr-only")).toBeNull();
     // The rest is laid out already (invisible), so the line breaks of what is shown cannot change.
     expect(lastP().textContent).toContain(chooseText);
-    await tick(100);
+    await run(800);
+    expect(shown().startsWith(second)).toBe(true);
+    expect(shown()).not.toBe(chooseText);
+    // The whole 53 characters take about 1.8 s after the dots.
+    await run(2000);
     expect(shown()).toBe(chooseText);
     expect(card()?.textContent).toContain("Mie Pedas");
     expect(lastP().querySelector(".sr-only")?.textContent).toBe(chooseText);
     expect(lastP().querySelector(".kak-servi__rest")).toBeNull();
   });
 
-  it("shows the whole reply and its card at once with reduced motion, and scrolls without smoothing", async () => {
+  it("shows the whole reply and its card at once with reduced motion (a 120 ms fade, still dots), and scrolls without smoothing", async () => {
     motion(true);
     answer(choose);
+    const animate = vi.fn();
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
     await open();
     const log = host.querySelector<HTMLElement>(".kak-servi__log")!;
     const scrollTo = vi.fn();
@@ -936,9 +949,12 @@ describe("Kak Servi reply shown a few words at a time (ROB-03c)", () => {
     await type("mie");
     expect(lastP().textContent).toBe(chooseText);
     expect(lastP().querySelector("span[aria-hidden]")).toBeNull();
+    expect(dots()).toBeNull();
+    expect(animate).toHaveBeenCalledWith({ opacity: [0, 1] }, { duration: 120 });
     expect(card()).not.toBeNull();
     expect(scrollTo).toHaveBeenCalled();
     for (const [options] of scrollTo.mock.calls) expect((options as ScrollToOptions).behavior).toBe("auto");
+    delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
   });
 
   it("tapping the text shows the rest, and sending the next message ends a reply still appearing", async () => {
@@ -947,13 +963,13 @@ describe("Kak Servi reply shown a few words at a time (ROB-03c)", () => {
     await open();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await type("mie");
-    await tick(100);
+    await tick(typingMs + 200);
     await act(async () => void (lastP() as HTMLElement).click());
     expect(shown()).toBe(chooseText);
     expect(card()).not.toBeNull();
     answer(longReply);
     await type("alergi");
-    await tick(100);
+    await tick(typingMs + 200);
     answer(choose);
     await type("mie");
     // The reply cut short by the next message is whole, with its screen-reader text.
@@ -961,7 +977,7 @@ describe("Kak Servi reply shown a few words at a time (ROB-03c)", () => {
     expect(kak.at(-2)?.querySelector(".sr-only")).not.toBeNull();
   });
 
-  it("follows the newest text smoothly, stops when the guest scrolls up and offers 'Ke bawah', and goes back down on request", async () => {
+  it("follows the newest text smoothly, stops when the guest scrolls up and offers 'Ke pesan terbaru', and goes back down on request", async () => {
     motion(false);
     answer(longReply);
     await open();
@@ -984,7 +1000,7 @@ describe("Kak Servi reply shown a few words at a time (ROB-03c)", () => {
     // The guest reads an older message: nothing pulls the chat down any more while the reply goes on.
     await guestScrollsTo(300);
     const down = host.querySelector<HTMLButtonElement>(".kak-servi__down");
-    expect(down?.textContent).toBe("Ke bawah");
+    expect(down?.textContent).toBe("Ke pesan terbaru");
     scrollTo.mockClear();
     await tick(2000);
     expect(scrollTo).not.toHaveBeenCalled();
@@ -999,7 +1015,7 @@ describe("Kak Servi reply shown a few words at a time (ROB-03c)", () => {
     await open();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await type("alergi");
-    await tick(100);
+    await tick(typingMs + 200);
     expect([...lastP().children].every((child) => child.getAttribute("aria-hidden") === "true")).toBe(true);
   });
 });
