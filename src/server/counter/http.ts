@@ -327,6 +327,7 @@ route("POST", "print-jobs/:id/resolve", command("print.resolve", (body, [id]) =>
 
 route("GET", "store-config", async (env, _params, { device }) => ok(await getStoreConfig({ db: env.db, device })));
 route("PATCH", "store-config", command("store.update"));
+route("PUT", "store-config/channels/:channel", command("store.channel", (body, [channel]) => ({ ...body, channel })));
 // Scheduled takeaway (ADR-043): the slots a cashier may give as `scheduledFor` on order.create.
 route("GET", "pickup-slots", async (env, _params, { device }) => ok(await takeawayPickupSlots(env.db, device.storeId, env.now)));
 route("POST", "dishes/:id/availability", command("dish.availability", (body, [id]) => ({ ...body, dishId: id })));

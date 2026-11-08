@@ -14,7 +14,7 @@
 | KSR-04 | Alarm tiket terlambat, Cetak semua yang terlambat, detak perangkat | Server di PR #1148 (migrasi 0166); UI belum | Server: detak, status printer, tiket terlambat, klaim manual. UI belum | Server: `tests/counter-heartbeat.test.ts` (25 tes, matriks izin) | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-05 | Suara pesanan baru khas Servana dan suara terlambat | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-06 | Stok masuk dan keluar di Kasir | Direncanakan | Belum (API siap) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
-| KSR-07 | Buka tutup toko dan saklar channel | Direncanakan | Belum (endpoint baru) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-07 | Buka tutup toko dan saklar channel | Server dalam PR (UI belum) | Server: `PUT store-config/channels/:channel` (`store.channel`), tanpa migrasi; tutup sementara sudah ada (`store.update`). PIN manajer (keputusan 24) belum, ikut PR UI | Ada (matriks izin, audit, skop, offline) | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-08 | Layar pelanggan T2 | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-09 | Struk dan tiket fleksibel: penanda utama, variabel buzzer | Direncanakan | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | KSR-10 | Uji kesesuaian printer dan pembersihan kode lama | Direncanakan | Belum | Belum | Belum | Belum | Tidak perlu | Belum |
@@ -78,7 +78,7 @@ Perangkat mati lalu hidup (tiket lama tidak banjir); dua perangkat satu station 
 1. Dokumen (PR ini): PRD, ADR-110, glosarium, rencana, ROADMAP. Closes #1144.
 2. KSR-02 server: migrasi station cetak dan penugasan per kategori, job per perangkat per station. **Jalur berisiko, perlu kartu persetujuan owner.**
 3. KSR-04 server: detak perangkat, status printer, alarm 10 menit. Kode: `src/server/counter/heartbeat.ts`; `POST devices/heartbeat`, `GET print-jobs/late`, `late` pada `GET print-jobs`, klaim `manual` (`docs/COUNTER_API.md`). Migrasi 0166 menambah kolom di `ordering_devices` (tanpa drop). Tiket terlambat: tiket dapur pertama (bukan cetak ulang) berstatus antre atau gagal sejak 10 menit; klaim `manual:false` (spooler baru) ditolak dengan alasan `late`, klaim `manual:true` butuh `order.create` atau `order.kitchen`, tanpa field (aplikasi lama) tetap diklaim seperti sekarang. UI (alarm, warna, suara, Cetak semua) menyusul di PR layar.
-4. KSR-07 server: endpoint saklar channel di API Counter (izin dan audit).
+4. KSR-07 server: endpoint saklar channel di API Counter (izin dan audit). Dibuka sebagai PR dari cabang `claude/ksr-07-saklar-channel`.
 5. KSR-09: variabel `buzzer`, penanda utama di template, `order_no` wajib.
 6. Studio: Station cetak, pratinjau routing, jumlah perangkat terhubung (setelah gerbang UI).
 7. Counter UI adaptif (KSR-01, 03, 05, 06, 07, 08) dalam PR kecil per layar, cangkang ikut brand.
