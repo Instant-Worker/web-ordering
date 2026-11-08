@@ -80,9 +80,9 @@ describe.skipIf(!testDatabaseUrl)("the report against PostgreSQL", () => {
   let orderNo = 0;
   const hash = () => randomUUID().replaceAll("-", "").repeat(2);
 
-  const session = (m: Menu, arm: "control" | "core" | "full", at = days(1)) =>
-    db.insertInto("robot_arm_assignment").values({ merchant_id: m.merchantId, channel: "web", subject_hash: hash(), arm, assigned_at: at }).execute();
-  const order = (m: Menu, arm: "control" | "core" | "full", total: number, extra: { status?: string; payment?: string; test?: boolean; at?: Date } = {}) =>
+  const session = async (m: Menu, arm: "control" | "core" | "full", at = days(1)) =>
+    (await db.insertInto("robot_arm_assignment").values({ merchant_id: m.merchantId, channel: "web", subject_hash: hash(), arm, assigned_at: at }).returning("id").executeTakeFirstOrThrow()).id;
+  const order = (m: Menu, arm: "control" | "core" | "full", total: number, extra: { status?: string; payment?: string; test?: boolean; at?: Date; assignment?: string } = {}) =>
     db
       .insertInto("orders")
       .values({
@@ -96,6 +96,7 @@ describe.skipIf(!testDatabaseUrl)("the report against PostgreSQL", () => {
         payment_status: extra.payment ?? "paid",
         grand_total: total,
         robot_arm: arm,
+        robot_assignment_id: extra.assignment ?? null,
         is_test: extra.test ?? false,
         test_expires_at: extra.test ? days(-1) : null,
         placed_at: extra.at ?? days(1),
@@ -162,6 +163,23 @@ describe.skipIf(!testDatabaseUrl)("the report against PostgreSQL", () => {
       { way: "together", shown: 1, accepted: 0, declined: 1, notFit: 0 },
     ]);
     expect(r.shownByArm).toEqual({ core: { shown: 2, declined: 1, notFit: 0 }, full: { shown: 1, declined: 0, notFit: 1 } });
+  });
+
+  it("counts a guest assigned before the window who orders inside it, once, and from the first assignment for all", async () => {
+    const m = await seedMerchant(db, "results-late");
+    const early = await session(m, "control", days(20));
+    const fresh = await session(m, "control", days(2));
+    await order(m, "control", 10_000, { assignment: early, at: days(1) });
+    await order(m, "control", 12_000, { assignment: early, at: days(2) });
+    await order(m, "control", 14_000, { assignment: fresh, at: days(1) });
+    const week = await loadResults(db, m.merchantId, 7, now);
+    expect(week.arms.control).toMatchObject({ sessions: 2, orders: 3 });
+    const month = await loadResults(db, m.merchantId, 30, now);
+    expect(month.arms.control.sessions).toBe(2);
+    const all = await loadResults(db, m.merchantId, "all", now);
+    expect(all.since).toEqual(days(20));
+    expect(all.arms.control).toMatchObject({ sessions: 2, orders: 3 });
+    expect((await loadResults(db, (await seedMerchant(db, "results-none")).merchantId, "all", now)).since).toBeNull();
   });
 
   it("is empty for a merchant with nothing", async () => {
