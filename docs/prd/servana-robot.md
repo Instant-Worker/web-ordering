@@ -145,6 +145,8 @@ Rincian dan alasan: ADR-107.
 
 **ROB-03b (disetujui owner 7 Nov 2026, issue #986).** Pilihan wajib dan kustomisasi berjenjang di dalam chat: pola hibrid (lembar yang sama, kartu «mulai dari», ringkasan pilihan di chat dengan «Ubah», porsi berbeda, item lebih dalam dari tiga tingkat dipilih di menu). Kode dan tes ada; rincian, penelusuran per persona (bukan uji pengguna), dan yang belum dikerjakan: `kak-servi-kustomisasi-web.md`. Belum diuji pada tamu sungguhan.
 
+**ROB-03c (issue #1106).** Jumlah dan pilihan yang diketik tamu ("nasi goreng 3 pedas") tidak lagi hilang di chat web. Aksi `choose` dari server kini membawa `qty` dan `options` (id opsi menu yang sudah diperiksa server terhadap menu itu); kartu «Perlu pilihan dulu» membuka lembar dengan jumlah itu dan opsi itu sudah terpilih (`startSelections`), sisanya tetap pilihan bawaan toko. Jumlah eksak ("100 porsi" tetap 100, di atas batas per menu dikatakan, tidak dipotong), ukuran tidak ditebak, pilihan wajib yang tidak diketik tamu tetap dipilih atau ditanyakan tamu, dan tamu masih menekan «Tambah» sendiri. Menu yang sama dengan pilihan berbeda jadi kartu berbeda. Id opsi yang sudah tidak ada di halaman dibiarkan untuk dipilih tamu. Tes: `tests/kak-servi-web-chat.test.ts`, `tests/kak-servi-chat-dom.test.ts`. Belum: catatan ("tanpa bawang") dari kalimat tamu belum dibawa ke lembar (issue #1114).
+
 **Pemilik.** Engineering.
 
 ### ROB-04. Tab Uji coba
@@ -287,6 +289,7 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | PRD dibuat (ROB-00 sampai ROB-07), issue #972, ADR-107. |
 | 7 Nov 2026 | ROB-02b: maksud «hapus item» di pembaca bersama, chat web, dan WhatsApp; issue #1068. |
 | 7 Nov 2026 | ROB-02b: route web Kak Servi memakai model sungguhan, kolam kuota web (migrasi 0149), batas sesi dan alamat; issue #1013. |
+| 8 Nov 2026 | ROB-03c: jumlah dan pilihan dari kalimat tamu terbawa ke lembar opsi di chat web; issue #1106. |
 | 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |
 | 7 Nov 2026 | Owner (jamal umkm): «Saya tidak punya waktu untuk wawancara, kamu langsung decide aja». Wawancara 5 tamu dan 3 pemilik/staf dan pengamatan GoFood/GrabFood tidak dijalankan; R1 sampai R8 final dari benchmark; nada dan batas tawaran dikunci dari benchmark; pengukuran tiga lengan (R2) dan aturan R3 tetap jadi pengaman setelah rilis; persona tetap hipotesis. |
 | 7 Nov 2026 | ROB-09: rancangan guardrail (dokumen), issue #1015, ADR-108 usulan; belum ada kode. |
