@@ -24,7 +24,7 @@ Papan untuk tanda di daftar pesanan Counter dan tiket dapur **belum ada** (20 fr
 
 | Hal | Keputusan | Asumsi? |
 | --- | --- | --- |
-| Penyimpanan | Kolom `orders.via_robot boolean NOT NULL DEFAULT false`, migrasi 0160. Pesanan lama tanpa tanda. | Tidak |
+| Penyimpanan | Kolom `orders.via_robot boolean NOT NULL DEFAULT false`, migrasi 0161. Pesanan lama tanpa tanda. | Tidak |
 | Arti tanda | Tamu menambahkan sesuatu ke keranjang lewat chat di tab ini (web), atau pesanan dibuat dari percakapan WhatsApp yang memakai Kak Servi. Menghapus item lagi tidak mencabut tanda. | Ya: «ada yang ditambah lewat chat» cukup sebagai label staf |
 | Keaslian | Di web tanda adalah klaim peramban. Risikonya hanya label untuk staf: tanpa uang, akses, atau pembagian lengan (lengan dibaca dari penetapan server, bukan dari tanda). Laporan Hasil tidak memakainya. | Tidak |
 | Isi tanda | Hanya boolean. Tanpa nomor telepon, tanpa teks tamu. | Tidak |
@@ -33,7 +33,7 @@ Papan untuk tanda di daftar pesanan Counter dan tiket dapur **belum ada** (20 fr
 
 ## Units
 
-1. **Migrasi 0160** dan `types.ts` (`via_robot: Generated<boolean>`). Perlu persetujuan owner.
+1. **Migrasi 0161** dan `types.ts` (`via_robot: Generated<boolean>`). Perlu persetujuan owner.
 2. **Server**: `GuestOrderInput.viaRobot` (hanya `true` persis yang diterima), ditulis saat insert `orders`; `confirmWaDraft` meneruskan `viaRobot` dari `voice.kakServi`. Tes: `tests/offer-attribution-parse.test.ts` (parse), `tests/offer-link.test.ts` (database: berlabel hanya bila lewat chat; lengan pembanding tanpa chat tidak berlabel).
 3. **Web**: `markKakServiChat` dan `usedKakServi` di `offer-memory.ts`; chat menandai saat jumlah keranjang bertambah selama lembar terbuka; `sendOrder` mengirim `viaRobot`. Tes: `tests/offer-attribution-parse.test.ts` (per slug, tanpa penyimpanan tidak error).
 4. **Kontrak Counter**: `viaKakServi` di `getOrder` dan `listOrders`.

@@ -252,7 +252,7 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #1107; server dan tes dulu, UI menunggu papan desain |
-| Kode | Sebagian | Migrasi 0160 `orders.via_robot` (menunggu persetujuan owner), `viaRobot` di input pesanan web dan WhatsApp, `viaKakServi` aditif di daftar dan rincian Counter. Belum: tanda di `OrderBoard`, rincian, tiket dapur, dan Counter Android |
+| Kode | Sebagian | Migrasi 0161 `orders.via_robot` (menunggu persetujuan owner), `viaRobot` di input pesanan web dan WhatsApp, `viaKakServi` aditif di daftar dan rincian Counter. Belum: tanda di `OrderBoard`, rincian, tiket dapur, dan Counter Android |
 | Unit test | Sebagian | Parse dan memori tab di `tests/offer-attribution-parse.test.ts`; label di basis data di `tests/offer-link.test.ts` (dijalankan CI) |
 | Desain (Figcraft) | Diminta | Frame «ROB Tanda Counter» belum ada; UI tidak ditulis sebelum ada |
 | Dokumen | Sebagian | Rencana, manual (berlaku setelah UI rilis), kartu ini |
@@ -267,7 +267,7 @@ Rincian dan alasan: ADR-107.
 | Manajer atau pemilik | Membandingkan pesanan | Menghitung pesanan bertanda lewat daftar yang sama; tidak ada laporan baru (laporan Hasil tetap ROB-06b) |
 | Tamu | Memesan lewat chat | Tidak ada perubahan yang terlihat dan tidak ada pertanyaan baru |
 
-**Kasus tepi.** Pesanan lama (sebelum 0160): tanpa tanda. Tamu menambah lewat chat lalu menghapus itemnya: tetap bertanda (label staf, bukan klaim penjualan). Tab ditutup atau penyimpanan diblokir: tanpa tanda, pesanan tetap sah. Counter lama: mengabaikan field baru. Pesanan WhatsApp tanpa Kak Servi: tanpa tanda. Pesanan manual kasir: tanpa tanda. Pesanan uji: sama seperti pesanan biasa. Banyak pesanan sekaligus (500 baris): tanda satu boolean, tanpa kueri tambahan. Cabang dan merchant: mengikuti skop kueri pesanan. Tampilan tiap keadaan di Figcraft: belum digambar.
+**Kasus tepi.** Pesanan lama (sebelum 0161): tanpa tanda. Tamu menambah lewat chat lalu menghapus itemnya: tetap bertanda (label staf, bukan klaim penjualan). Tab ditutup atau penyimpanan diblokir: tanpa tanda, pesanan tetap sah. Counter lama: mengabaikan field baru. Pesanan WhatsApp tanpa Kak Servi: tanpa tanda. Pesanan manual kasir: tanpa tanda. Pesanan uji: sama seperti pesanan biasa. Banyak pesanan sekaligus (500 baris): tanda satu boolean, tanpa kueri tambahan. Cabang dan merchant: mengikuti skop kueri pesanan. Tampilan tiap keadaan di Figcraft: belum digambar.
 
 **Kriteria selesai** (bisa diuji).
 - Pesanan yang dibuat setelah menambah item lewat chat bertanda di daftar, rincian, dan tiket; yang lain tidak.
@@ -282,7 +282,7 @@ Rincian dan alasan: ADR-107.
 
 **Dipecah ke issue lanjutan.** ROB-10b: «Panggil staf» menampilkan pesan terakhir tamu. Butuh migrasi `table_service_requests` (tidak punya kolom teks), aturan potong, dan penyaringan nomor kartu, OTP, dan telepon; alur dan kasus tepi dibuat di kartunya sendiri.
 
-**Risiko.** Tanda di web adalah klaim peramban; dampaknya hanya label. **Pemilik.** PM ordering, desain (frame), engineering; persetujuan owner untuk migrasi 0160.
+**Risiko.** Tanda di web adalah klaim peramban; dampaknya hanya label. **Pemilik.** PM ordering, desain (frame), engineering; persetujuan owner untuk migrasi 0161.
 
 ## 9. Risiko dan pertanyaan terbuka
 
@@ -337,4 +337,4 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | ROB-09: rancangan guardrail (dokumen), issue #1015, ADR-108 usulan; belum ada kode. |
 | 7 Nov 2026 | ROB-09b: kode filter masukan dan niat baru (issue #1017), plan `docs/plans/2026-11-07-1017-kak-servi-guardrail-filter.md`. |
 | 8 Nov 2026 | ROB-05f: favorit dan «coba menu baru» untuk tamu terverifikasi (issue #1096, migrasi 0158), plan `docs/plans/2026-11-08-1096-kak-servi-favorit-menu-baru.md`. |
-| 8 Nov 2026 | ROB-10: tanda «dari Kak Servi» di Counter dan tiket (issue #1107, migrasi 0160, rencana `docs/plans/2026-11-08-1107-tanda-kak-servi-counter.md`); server dan tes dulu, UI menunggu papan Figcraft sesuai gerbang kesiapan; «Panggil staf» dengan pesan terakhir dipecah ke ROB-10b. |
+| 8 Nov 2026 | ROB-10: tanda «dari Kak Servi» di Counter dan tiket (issue #1107, migrasi 0161, rencana `docs/plans/2026-11-08-1107-tanda-kak-servi-counter.md`); server dan tes dulu, UI menunggu papan Figcraft sesuai gerbang kesiapan; «Panggil staf» dengan pesan terakhir dipecah ke ROB-10b. |
