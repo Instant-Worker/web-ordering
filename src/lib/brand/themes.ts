@@ -64,6 +64,7 @@ export interface ThemeTemplate {
   structure: ThemeStructure;
   /** Absent for `kustom`, which keeps today's look. */
   detail?: ThemeDetail;
+  /** Copied into the brand's own font when the template is applied; the resolver reads the brand's. */
   displayFont: DisplayFont;
   suggestedColors: BrandColors;
 }
@@ -132,6 +133,8 @@ export interface ThemeIssue {
   need: number;
   /** `adjusted`: shown at a corrected shade. `blocking`: no shade of this colour can be read on it. */
   severity: "adjusted" | "blocking";
+  /** For a blocking issue: the nearest colour text reads on, shown as "Pakai warna ini". */
+  suggestion?: string | null;
 }
 
 const FILL_TEXT = { primary: "onPrimary", secondary: "onSecondary" } as const;
@@ -200,7 +203,7 @@ export function checkColors(colors: BrandColors): { palette: BrandPalette; contr
   for (const token of ["primary", "secondary"] as const) {
     const fill = palette[token];
     if (!textReads(fill)) {
-      issues.push({ token: FILL_TEXT[token], against: fill, ratio: contrast(textOn(fill), fill), need: AA_TEXT, severity: "blocking" });
+      issues.push({ token: FILL_TEXT[token], against: fill, ratio: contrast(textOn(fill), fill), need: AA_TEXT, severity: "blocking", suggestion: suggestPassingColor(fill) });
     }
   }
   return { palette, contrast: { primaryText, accent, onAccent: textOn(accent) }, issues };
@@ -283,4 +286,55 @@ export function resolveThemeSelection(selection: ThemeSelection, store: StoreThe
   }
   const { palette, contrast, issues } = checkColors(colors);
   return { templateKey: template.key, structure, displayFont: selection.displayFont, colors, palette, contrast, issues, fellBack };
+}
+
+/** "Terapkan" dialog choice: the default leaves the merchant's colours alone. */
+export type ApplyScope = "struktur-font" | "struktur-font-warna";
+
+/**
+ * The selection after a template is applied: its structure and font, and its suggested colours only when
+ * the merchant asked for them. Earlier structure changes are dropped; the merchant's colours are not.
+ */
+export function applyTemplateToSelection(selection: ThemeSelection, templateKey: string, scope: ApplyScope): ThemeSelection {
+  const template = getTemplate(templateKey);
+  return {
+    templateKey: template.key,
+    colors: scope === "struktur-font-warna" ? { ...template.suggestedColors } : selection.colors,
+    displayFont: template.displayFont,
+    overrides: {},
+  };
+}
+
+/**
+ * A merchant who changes a structure token after choosing a template is on `kustom`, starting from the
+ * values it had. Overrides equal to the template's own are dropped, so choosing the template's value
+ * back is no change.
+ */
+export function normalizeSelection(selection: ThemeSelection): ThemeSelection {
+  const template = getTemplate(selection.templateKey);
+  const overrides = sanitizeOverrides(selection.overrides);
+  const differing = (Object.keys(overrides) as (keyof ThemeOverrides)[]).filter((k) => overrides[k] !== template.structure[k]);
+  if (differing.length === 0) return { ...selection, templateKey: template.key, overrides: {} };
+  if (template.key === "kustom") return { ...selection, overrides: Object.fromEntries(differing.map((k) => [k, overrides[k]])) };
+  return { ...selection, templateKey: "kustom", overrides: { ...template.structure, ...overrides } };
+}
+
+export interface ApplyPreview {
+  before: ResolvedSelection;
+  after: ResolvedSelection;
+  selection: ThemeSelection;
+  /** The guest would see something different: structure, font, a colour, or a contrast variant. */
+  changed: boolean;
+}
+
+/**
+ * The "before and after" a merchant sees before a template is applied, and the reason for the note in
+ * Studio: nothing is applied or saved here. Computed with the same resolver the guest page will use.
+ */
+export function previewApply(selection: ThemeSelection, templateKey: string, scope: ApplyScope): ApplyPreview {
+  const next = applyTemplateToSelection(selection, templateKey, scope);
+  const before = resolveThemeSelection(selection);
+  const after = resolveThemeSelection(next);
+  const look = (r: ResolvedSelection) => JSON.stringify([r.structure, r.displayFont, r.colors, r.contrast]);
+  return { before, after, selection: next, changed: look(before) !== look(after) };
 }

@@ -523,7 +523,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Dimulai | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1099, 8 Nov 2026 |
-| Progres kode | Sebagian | Issue #1099. Unit 2 (registri template, `validateTheme`, penyelesai tiga lapis, `suggestPassingColor`) di `src/lib/brand/themes.ts`, belum dipakai halaman mana pun; PR terbuka, tanpa migrasi, tanpa UI. Unit 1 (satu penyelesai), 3 (migrasi 0159) dan seterusnya belum. Angka tiap template sudah dari desain (ROB U14, 8 Nov 2026) dan ada di kode dan tes. |
+| Progres kode | Sebagian | Issue #1099. Unit 2 merged lewat #1123 (registri template, `validateTheme`, penyelesai tiga lapis di `src/lib/brand/themes.ts`, belum dipakai halaman mana pun). Unit 3 di PR terbuka: migrasi 0164 `brand_theme` (kolom `theme_*` pada `merchant_brand` dan `brands`, aditif, menunggu persetujuan owner), `src/server/brand/theme.ts` (draf, terapkan, terbit, kembalikan 30 hari), `previewApply` sebelum/sesudah; tampilan tamu tidak berubah. `displayFont` template disalin ke merek saat diterapkan, penyelesai membaca font merek; `suggestPassingColor` dipakai sebagai saran pada isu yang tak bisa disesuaikan. Unit 1, 4, 5 dan seterusnya belum. Angka tiap template sudah dari desain (ROB U14, 8 Nov 2026) dan ada di kode dan tes. |
 | Unit test | Sebagian | `tests/theme-contrast.test.ts`: kontras AA tiap template dan warna ekstrem, jalan jatuh, saran, urutan lapisan |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
