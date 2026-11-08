@@ -135,9 +135,10 @@ Diambil dari `docs/ROADMAP.md` fase 2 dan 3 ("belum mulai"); tidak ada halamanny
 - Edit menu massal seperti spreadsheet.
 - Kiosk self-order.
 - Layar dapur (KDS) dengan timer.
+- Template tema per jenis usaha: baru draf di `docs/manual/ordering/template-tema.md`, ditulis ulang saat UI terbit.
 
 ## Jumlah
 
 - ordering: 18 baris pesanan tamu + 15 baris Counter + 31 baris Studio = 64.
 - crm: 16 baris.
-- belum ada: 6.
+- belum ada: 7.
