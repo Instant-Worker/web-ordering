@@ -47,6 +47,12 @@ export interface Brands {
   receipt_logo_url: string | null;
   secondary_color: Generated<string>;
   tagline: string | null;
+  theme_draft: Json | null;
+  theme_key: Generated<string>;
+  theme_overrides: Generated<Json>;
+  theme_previous: Json | null;
+  theme_previous_at: Timestamp | null;
+  theme_template_version: Generated<number>;
   tiktok: string | null;
   updated_at: Generated<Timestamp>;
   version: Generated<number>;
@@ -1410,6 +1416,12 @@ export interface MerchantBrand {
   receipt_logo_url: string | null;
   secondary_color: Generated<string>;
   tagline: string | null;
+  theme_draft: Json | null;
+  theme_key: Generated<string>;
+  theme_overrides: Generated<Json>;
+  theme_previous: Json | null;
+  theme_previous_at: Timestamp | null;
+  theme_template_version: Generated<number>;
   tiktok: string | null;
   updated_at: Generated<Timestamp>;
   version: Generated<number>;

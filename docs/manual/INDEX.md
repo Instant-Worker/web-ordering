@@ -44,6 +44,7 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Ganti bahasa Indonesia/Inggris | tamu | semua halaman `/order` | ada |
 | Tagihan meja: lihat tagihan, minta tutup | tamu, Kasir | `/order/<slug>/bill` | ada tapi belum diuji |
 | Panggil kasir / minta bantuan | tamu | tombol di halaman pesanan | ada tapi belum diuji |
+| Mode mudah di chat Kak Servi (`ordering/mode-mudah.md`) | tamu | `/order/<slug>/menu`, tombol «Tanya Kak Servi» | ada tapi belum diuji |
 | Reservasi meja dan tiket reservasi | tamu | `/order/<slug>/reservation`, `/order/<slug>/reservation/<token>` | ada tapi belum diuji |
 | Struk dari tautan WhatsApp | tamu | `/order/<slug>/struk/<token>` | ada tapi belum diuji |
 | Halaman tautan rusak atau kedaluwarsa | tamu | `/order/<slug>/s` | ada tapi belum diuji |
@@ -78,6 +79,7 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Pesanan: daftar dan detail | Owner, Manajer toko | `/admin/m/<merchant>/orders`, `/orders/<orderId>` | ada tapi belum diuji |
 | Reservasi | Owner, Manajer toko | `/admin/m/<merchant>/reservations` | ada tapi belum diuji |
 | Tutup sementara (toko berhenti menerima pesanan) | Owner, Manajer toko | `/admin/m/<merchant>/closures` | ada |
+| Dapur: layar antrean dengan timer, kode layar untuk tablet dapur, batas waktu (manual: `docs/manual/kds-layar-dapur.md`) | Dapur, Kasir, Manajer toko | `/admin/m/<merchant>/kds`, `/kds` | ada tapi belum diuji |
 | Menu: daftar, tambah, ubah, sorotan, tag | Owner, Manajer toko | `/admin/m/<merchant>/menu` (+ `/new`, `/<dishId>`, `/highlights`, `/tags`) | ada tapi belum diuji |
 | Impor menu dari berkas | Owner, Manajer toko | `/admin/m/<merchant>/menu/import` | ada tapi belum diuji |
 | Stok: bahan dan ketersediaan (Habis) | Owner, Manajer toko, Kasir | `/admin/m/<merchant>/stock`, `/stock/ingredients` | ada tapi belum diuji |

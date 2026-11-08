@@ -24,6 +24,15 @@ export interface BrandPalette {
   onAccent: string;
   /** True when `primaryText` had to be darkened from what the merchant chose. */
   primaryAdjusted: boolean;
+  /** Dark surfaces (the kitchen screen): never the stored colours themselves, only shades derived from them. */
+  darkBg: string;
+  darkCard: string;
+  darkLine: string;
+  onDark: string;
+  /** The primary lightened until it reads at 7:1 on `darkBg` and `darkCard`. */
+  primaryOnDark: string;
+  /** Secondary text on the dark surfaces, 7:1 on `darkBg` and `darkCard`. */
+  mutedOnDark: string;
 }
 
 export const DEFAULT_BRAND_COLORS: BrandColors = { primary: "#2f5d50", secondary: "#211c18", accent: "#d89245" };
@@ -85,6 +94,44 @@ export function readableOn(color: string, background: string, ratio = AA_TEXT): 
   return "#000000";
 }
 
+export const AAA_TEXT = 7;
+const ON_DARK = "#f6f3ec";
+/** A secondary colour darker than this is the dark surface itself. */
+const DARK_SECONDARY_LUMINANCE = 0.06;
+/** A primary lighter than this tints the dark card less. */
+const BRIGHT_PRIMARY_LUMINANCE = 0.5;
+
+/** The first step of `color` toward `toward` that reaches `ratio` on every surface in `on`. */
+function lightenOn(color: string, toward: string, on: string[], ratio: number): string {
+  const ok = (c: string) => on.every((surface) => contrast(c, surface) >= ratio);
+  if (ok(color)) return color;
+  for (let step = 1; step <= 20; step++) {
+    const shade = mix(color, toward, step * 0.05);
+    if (ok(shade)) return shade;
+  }
+  return toward;
+}
+
+/**
+ * The derived shades for dark surfaces. The merchant's colours are never rejected or rewritten: a
+ * dark secondary becomes the background, otherwise the primary mixed 82% toward black does; the card
+ * and line are tints of that, and only the text shades are adjusted until they read at 7:1.
+ */
+export function darkSurfaces(primary: string, secondary: string) {
+  const darkBg = luminance(secondary) < DARK_SECONDARY_LUMINANCE ? secondary : mix(primary, "#000000", 0.82);
+  const darkCard = mix(darkBg, primary, luminance(primary) > BRIGHT_PRIMARY_LUMINANCE ? 0.14 : 0.22);
+  const darkLine = mix(darkBg, WHITE, 0.18);
+  const surfaces = [darkBg, darkCard];
+  return {
+    darkBg,
+    darkCard,
+    darkLine,
+    onDark: ON_DARK,
+    primaryOnDark: lightenOn(primary, WHITE, surfaces, AAA_TEXT),
+    mutedOnDark: lightenOn(mix(ON_DARK, darkBg, 0.35), ON_DARK, surfaces, AAA_TEXT),
+  };
+}
+
 export function brandPalette(colors: BrandColors): BrandPalette {
   const primary = normalizeHex(colors.primary) ?? DEFAULT_BRAND_COLORS.primary;
   const secondary = normalizeHex(colors.secondary) ?? DEFAULT_BRAND_COLORS.secondary;
@@ -101,6 +148,7 @@ export function brandPalette(colors: BrandColors): BrandPalette {
     accent,
     onAccent: textOn(accent),
     primaryAdjusted: primaryText !== primary,
+    ...darkSurfaces(primary, secondary),
   };
 }
 
@@ -116,6 +164,12 @@ export function brandCssVars(palette: BrandPalette): Record<string, string> {
     "--brand-on-secondary": palette.onSecondary,
     "--brand-accent": palette.accent,
     "--brand-on-accent": palette.onAccent,
+    "--brand-dark-bg": palette.darkBg,
+    "--brand-dark-card": palette.darkCard,
+    "--brand-dark-line": palette.darkLine,
+    "--brand-on-dark": palette.onDark,
+    "--brand-primary-on-dark": palette.primaryOnDark,
+    "--brand-muted-on-dark": palette.mutedOnDark,
   };
 }
 

@@ -1,24 +1,12 @@
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { columnOf, KDS_DEFAULT_LATE_MIN, KDS_DEFAULT_WARN_MIN, thresholdError, type KdsColumn, type KdsThresholds } from "@/lib/kds/rules";
 import { listKitchenItems, updateKitchenStatus, type KitchenStatus } from "@/server/counter/kitchen";
 
 /*
  * Layar dapur (KDS, FASE3-01): tiket per pesanan dari status dapur per item (ADR-014). Tidak ada tabel
  * baru untuk tiket; hanya batas menit per cabang di store_settings (migrasi 0162).
  */
-
-/** ASUMSI: angka contoh desain, belum diuji di dapur sungguhan. Tiap cabang bisa menyetelnya. */
-export const KDS_DEFAULT_WARN_MIN = 8;
-export const KDS_DEFAULT_LATE_MIN = 15;
-const MAX_MIN = 240;
-
-export type KdsColumn = "baru" | "dimasak" | "siap";
-export type TimerLevel = "ok" | "warn" | "late";
-
-export interface KdsThresholds {
-  warnMin: number;
-  lateMin: number;
-}
 
 export interface KdsTicket {
   orderId: string;
@@ -34,27 +22,6 @@ export interface KdsTicket {
 }
 
 type KitchenRow = Awaited<ReturnType<typeof listKitchenItems>>[number];
-
-/** Null bila angka sah; kalau tidak, kalimat yang menjelaskan langkah berikutnya. */
-export function thresholdError(warnMin: number, lateMin: number): string | null {
-  const whole = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_MIN;
-  if (!whole(warnMin) || !whole(lateMin)) return `Isi menit dengan bilangan bulat 1 sampai ${MAX_MIN}.`;
-  if (warnMin >= lateMin) return "Batas TERLAMBAT harus lebih besar dari batas HAMPIR.";
-  return null;
-}
-
-export function timerLevel(arrivedAt: Date, now: Date, limits: KdsThresholds): { seconds: number; level: TimerLevel } {
-  const seconds = Math.max(0, Math.floor((now.getTime() - arrivedAt.getTime()) / 1000));
-  const level = seconds >= limits.lateMin * 60 ? "late" : seconds >= limits.warnMin * 60 ? "warn" : "ok";
-  return { seconds, level };
-}
-
-/** Kolom tiket mengikuti item yang paling belakang. */
-export function columnOf(statuses: readonly (string | null)[]): KdsColumn {
-  if (statuses.some((s) => s === "queued" || s === null)) return "baru";
-  if (statuses.some((s) => s === "preparing")) return "dimasak";
-  return "siap";
-}
 
 /** Tiket tertua dulu. Pesanan terjadwal yang belum dilepas ke dapur tidak tampil. */
 export function buildTickets(rows: readonly KitchenRow[]): KdsTicket[] {
@@ -122,6 +89,9 @@ export async function saveThresholds(db: Kysely<DB>, merchantId: string, storeId
   return null;
 }
 
+export { columnOf, KDS_DEFAULT_LATE_MIN, KDS_DEFAULT_WARN_MIN, thresholdError, timerLevel } from "@/lib/kds/rules";
+export type { KdsColumn, KdsThresholds, TimerLevel } from "@/lib/kds/rules";
+
 const TARGET: Record<KdsColumn, KitchenStatus> = { baru: "preparing", dimasak: "ready", siap: "served" };
 
 /**
@@ -130,7 +100,7 @@ const TARGET: Record<KdsColumn, KitchenStatus> = { baru: "preparing", dimasak: "
  */
 export async function advanceTicket(
   db: Kysely<DB>,
-  input: { merchantId: string; storeId: string; orderId: string; membershipId: string; permissions: ReadonlySet<string>; now?: Date },
+  input: { merchantId: string; storeId: string; orderId: string; membershipId: string | null; screenId?: string; permissions: ReadonlySet<string>; now?: Date },
 ): Promise<{ moved: false } | { moved: true; to: KitchenStatus }> {
   return db.transaction().execute(async (trx) => {
     const items = await trx
@@ -141,6 +111,8 @@ export async function advanceTicket(
       .where("o.store_id", "=", input.storeId)
       .where("o.merchant_id", "=", input.merchantId)
       .where("o.kitchen_awaits_payment", "=", false)
+      // A scheduled order not yet released to the kitchen is not on the board, so a tap cannot move it either.
+      .where((eb) => eb.or([eb("o.kitchen_release_at", "is", null), eb("o.kitchen_released_at", "is not", null)]))
       .where("o.status", "not in", ["cancelled", "expired", "pending_payment"])
       .where("oi.depth", "=", 0)
       .where("oi.kitchen_status", "in", ["queued", "preparing", "ready"])
@@ -152,10 +124,23 @@ export async function advanceTicket(
         db: trx,
         at: input.now ?? new Date(),
         device: { merchantId: input.merchantId, storeId: input.storeId },
-        actor: { membershipId: input.membershipId, permissions: input.permissions },
+        actor: { membershipId: input.membershipId, screenId: input.screenId, permissions: input.permissions },
       },
       { itemIds: items.map((item) => item.id), status: to },
     );
     return { moved: true, to } as const;
   });
+}
+
+/** What the board client receives: plain values only, so it crosses a server action as it is. */
+export interface BoardData {
+  tickets: (Omit<KdsTicket, "arrivedAt"> & { arrivedAt: string })[];
+  thresholds: KdsThresholds;
+  /** The server's clock when this was read, so a tablet with a wrong clock still shows true ages. */
+  serverNow: string;
+}
+
+export async function loadBoardData(db: Kysely<DB>, merchantId: string, storeId: string, now = new Date()): Promise<BoardData> {
+  const { tickets, thresholds } = await loadBoard(db, merchantId, storeId);
+  return { tickets: tickets.map((ticket) => ({ ...ticket, arrivedAt: ticket.arrivedAt.toISOString() })), thresholds, serverNow: now.toISOString() };
 }

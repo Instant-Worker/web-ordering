@@ -7,6 +7,7 @@
 export type StudioNavIcon =
   | "home"
   | "orders"
+  | "kitchen"
   | "reservations"
   | "closures"
   | "menu"
@@ -83,6 +84,7 @@ export function studioNavGroups(
         { href: base, label: "Ringkasan", icon: "home", when: reports },
         { href: `${base}/ringkasan-harian`, label: "Ringkasan WA", icon: "summary", when: reports && Boolean(allow.summary) },
         { href: `${base}/orders`, label: "Pesanan", icon: "orders", when: reports },
+        { href: `${base}/kds`, label: "Dapur", icon: "kitchen", when: can("order.kitchen") || can("payment.take") },
         // Moved up from Lainnya: on a 1366x768 laptop it sat below the fold of the side menu, and its
         // promo, birthday and review tasks are daily ones (#407 persona test).
         { href: `${base}/crm`, label: "Pelanggan", icon: "crm", when: can("crm.read") },

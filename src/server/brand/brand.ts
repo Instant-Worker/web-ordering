@@ -133,7 +133,7 @@ async function refuseLimitedStaff(trx: Transaction<DB>, actor: Actor) {
 }
 
 /** Locks the main brand (`brandId` null, its row created on first use) or one of the merchant's other brands. */
-async function lockBrand(trx: Transaction<DB>, actor: Actor, brandId: string | null) {
+export async function lockBrand(trx: Transaction<DB>, actor: Actor, brandId: string | null) {
   await refuseLimitedStaff(trx, actor);
   if (brandId === null) {
     await trx.insertInto("merchant_brand").values({ merchant_id: actor.merchantId }).onConflict((oc) => oc.doNothing()).execute();
