@@ -417,7 +417,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: () => undefined,
     run: printDocument,
   }),
-  "print.claim": define(object({ jobId: uuid }), {
+  "print.claim": define(object({ jobId: uuid, manual: optional(boolean) }), {
     onlineOnly: true,
     table: "print_jobs",
     recordId: (i) => i.jobId,

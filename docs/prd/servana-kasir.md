@@ -11,7 +11,7 @@
 | KSR-01 | UI adaptif V2 dan T2, nama Servana Kasir, warna brand | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-02 | Station cetak di Studio, penugasan per kategori, pratinjau routing | Server selesai, PR dibuka (bagian server; UI Studio menyusul) | Server: migrasi 0165, API Counter, layanan Studio | Ada (DB: devices-stations, counter-stations, counter-api, print-spooler) | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-03 | Pemasangan lokal, cetak per perangkat, multi printer | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
-| KSR-04 | Alarm tiket terlambat, Cetak semua yang terlambat, detak perangkat | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-04 | Alarm tiket terlambat, Cetak semua yang terlambat, detak perangkat | Server di PR #1148 (migrasi 0166); UI belum | Server: detak, status printer, tiket terlambat, klaim manual. UI belum | Server: `tests/counter-heartbeat.test.ts` (25 tes, matriks izin) | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-05 | Suara pesanan baru khas Servana dan suara terlambat | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-06 | Stok masuk dan keluar di Kasir | Direncanakan | Belum (API siap) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-07 | Buka tutup toko dan saklar channel | Server dalam PR (UI belum) | Server: `PUT store-config/channels/:channel` (`store.channel`), tanpa migrasi; tutup sementara sudah ada (`store.update`). PIN manajer (keputusan 24) belum, ikut PR UI | Ada (matriks izin, audit, skop, offline) | Belum | Belum | Disetujui owner 8 Nov | Belum |
@@ -77,7 +77,7 @@ Perangkat mati lalu hidup (tiket lama tidak banjir); dua perangkat satu station 
 ## 7. Pecahan PR (tiap PR kecil ke main; bagian server dan tes lebih dulu)
 1. Dokumen (PR ini): PRD, ADR-110, glosarium, rencana, ROADMAP. Closes #1144.
 2. KSR-02 server: migrasi station cetak dan penugasan per kategori, job per perangkat per station. **Jalur berisiko, perlu kartu persetujuan owner.**
-3. KSR-04 server: detak perangkat, status printer, alarm 10 menit.
+3. KSR-04 server: detak perangkat, status printer, alarm 10 menit. Kode: `src/server/counter/heartbeat.ts`; `POST devices/heartbeat`, `GET print-jobs/late`, `late` pada `GET print-jobs`, klaim `manual` (`docs/COUNTER_API.md`). Migrasi 0166 menambah kolom di `ordering_devices` (tanpa drop). Tiket terlambat: tiket dapur pertama (bukan cetak ulang) berstatus antre atau gagal sejak 10 menit; klaim `manual:false` (spooler baru) ditolak dengan alasan `late`, klaim `manual:true` butuh `order.create` atau `order.kitchen`, tanpa field (aplikasi lama) tetap diklaim seperti sekarang. UI (alarm, warna, suara, Cetak semua) menyusul di PR layar.
 4. KSR-07 server: endpoint saklar channel di API Counter (izin dan audit). Dibuka sebagai PR dari cabang `claude/ksr-07-saklar-channel`.
 5. KSR-09: variabel `buzzer`, penanda utama di template, `order_no` wajib.
 6. Studio: Station cetak, pratinjau routing, jumlah perangkat terhubung (setelah gerbang UI).
@@ -103,3 +103,4 @@ Perbarui kartu dan `docs/ROADMAP.md` bersama setiap PR dibuka, digabung, atau ke
 - 8 Nov 2026: KSR-09 dikerjakan. Blok template «Penanda utama» (Meja, Buzzer, Antrean; kosong jatuh ke Buzzer, Meja, Antrean), variabel `buzzer`, `station`, `date_long`; `order_no` wajib saat menyimpan template dan dicetak otomatis bila template lama tak memuatnya; footer struk dan tiket memuat tanggal lengkap dan nama station (kosong sampai KSR-02). Tampilan tiket dapur di atas tidak berubah.
 - 8 Nov 2026: dibuat dari diskusi PM ordering dengan owner (keputusan 1 sampai 25). Tanda «dari Kak Servi» (ROB-10 unit 5) dibatalkan di Counter.
 - 8 Nov 2026: KSR-02 (server) dibuka sebagai PR. Persetujuan owner atas migrasi (drop `printers`, `print_routes`, antrean cetak lama) 8 Nov 2026. Aturan «cabang tanpa penugasan» ditambahkan ke keputusan 6.
+- 8 Nov 2026: KSR-04 server (detak perangkat, status printer, tiket terlambat 10 menit) dibuka sebagai PR; UI belum.

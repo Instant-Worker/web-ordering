@@ -1606,6 +1606,8 @@ export interface OrderingDevices {
   default_language: Generated<string>;
   device_token_hash: string | null;
   extra: Generated<Json>;
+  heartbeat_at: Timestamp | null;
+  heartbeat_sent_at: Timestamp | null;
   id: Generated<string>;
   idle_reset_sec: Generated<number>;
   last_seen_at: Timestamp | null;
@@ -1617,6 +1619,7 @@ export interface OrderingDevices {
   payment_terminal_integration_id: string | null;
   payment_terminal_ref: string | null;
   printer_config: Json | null;
+  printer_status: Json | null;
   require_phone: boolean | null;
   status: Generated<string>;
   store_id: string;
