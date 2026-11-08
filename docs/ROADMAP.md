@@ -251,6 +251,8 @@ Setiap item mulai dengan `/team-plan` dan issue sendiri.
 
 **Tujuan:** membuka pasar 100+ outlet. **Gerbang G2:** Fase 2 terbukti dipakai, misalnya order WA masuk Counter tanpa diketik ulang dan settlement tercocokkan.
 
+**Keputusan owner 8 Nov 2026 (#1120):** jangan menunggu Nostro; semua jalur jalan paralel, termasuk KDS. G2 tidak lagi menahan kode Fase 3; ia tinggal ukuran keberhasilan. KDS dikerjakan di #1119 (desain sudah ada di Figcraft). Prediksi penjualan tetap bergantung pada data pesanan sungguhan, jadi baru bisa dibuktikan setelah data masuk.
+
 | ID PRD | Fitur                                                       | Prioritas PRD   | Ketergantungan                                            |
 | ------ | ----------------------------------------------------------- | --------------- | --------------------------------------------------------- |
 | A2     | Prediksi penjualan per jam dan saran produksi/belanja bahan | P0              | Resep/BOM (sudah, #150)                                   |

@@ -26,6 +26,17 @@ Fase 3 (jaringan besar) baru punya PRD untuk dua kandidat (`fase-3.md`); peta aw
 
 Tiap fitur punya satu kartu dengan ID tetap (`ORD2-01`, `CRM1-03`, dst.) dan tabel dimensi: **status keseluruhan, progres kode (issue, PR, migrasi, ADR), unit test, automation/E2E, QA manual, desain (Figcraft), deploy dan uji prod, dokumen**. Di bawah tabel: keputusan produk, risiko, pertanyaan terbuka, langkah berikutnya, pemilik. Rujuk fitur lewat ID itu di PR, issue, dan pesan.
 
+## Gerbang kesiapan sebelum UI ditulis (owner, 8 Nov 2026)
+
+Owner: desain dan rencana yang terpenting; desain harus mudah dipakai semua persona dengan panduan yang jelas. Engineering tidak menulis UI sebuah kartu sebelum kartu itu memenuhi semua poin ini (bagian server dan tes boleh jalan lebih dulu):
+
+1. **Alur per persona:** langkah tiap persona yang memakai fitur (pemilik, manajer, kasir, tamu terburu-buru, tamu sepuh, tamu yang mengetik singkat, sesuai yang relevan). Persona adalah simulasi sampai diuji dengan pengguna nyata; tulis begitu.
+2. **Kasus tepi:** kosong, error, offline, izin kurang, data besar, konflik, dan pembatalan, dengan tampilan masing-masing di Figcraft.
+3. **Kriteria selesai** yang bisa diuji, termasuk aksesibilitas (nama, fokus, kontras, target sentuh 44 px, reduced motion).
+4. **Panduan pengguna:** teks bantuan di layar (keadaan kosong, petunjuk di titik keputusan, pesan error yang menjelaskan langkah berikutnya) dan satu halaman manual di `docs/manual/`. Teks mengikuti `docs/CONTENT_STANDARDS.md`.
+5. **Rencana** di `docs/plans/` yang menautkan papan Figcraft, memecah ke PR kecil, dan menandai jalur berisiko (migrasi butuh persetujuan owner).
+6. **Cara mengukur:** apa yang diamati setelah rilis untuk tahu fitur itu mudah dipakai (misalnya tingkat selesai tugas, ketuk per tugas, pertanyaan ke staf).
+
 ## Sumber status
 
 Status diambil dari: `origin/main`, PR dan issue di GitHub, berkas tes di `tests/` dan `e2e/`, laporan QA di `/mnt/project-files/servana-qa/` (`flow/00-daftar-flow.md`, `laporan/`), rencana di `docs/plans/`, ADR di `docs/DECISIONS.md`. Riset persona (1000 persona, **simulasi**, bukan survei nyata) di `/mnt/project-files/servana-prd/`. Selalu sebut "simulasi" saat mengutipnya.
