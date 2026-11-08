@@ -6,8 +6,9 @@ import { consumeRate } from "@/server/limits";
 import { decodeEntryRequest } from "@/server/order/menu";
 import { ENTRY_COOKIE } from "@/server/order/page-data";
 import { GuestOrderError, findEntry, findMerchant } from "@/server/order/place";
-import { MAX_CART_DISHES, offerForWeb, recordOfferEvent } from "@/server/robot/offer-service";
-import type { OfferWay } from "@/server/robot/offers";
+import { CHAT_OFFER_WAYS } from "@/lib/ordering/kak-servi-offer";
+import { MAX_CART_DISHES, MAX_LINE_OPTIONS, answerHeadcount, offerForWeb, recordOfferEvent } from "@/server/robot/offer-service";
+import { MAX_LINE_QUANTITY, type CartLineInput } from "@/server/robot/offers";
 import { resolveSession, SESSION_COOKIE, setSessionCookie } from "@/server/robot/web-session";
 import { captureServerError } from "@/server/telemetry/posthog";
 
@@ -16,11 +17,21 @@ import { captureServerError } from "@/server/telemetry/posthog";
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const WAYS: readonly OfferWay[] = ["complement", "together", "context"];
 const EVENTS = ["accepted", "declined", "not_fit"] as const;
 
 const problem = (status: number, code: string, message: string) => NextResponse.json({ error: { code, message } }, { status });
 const uuids = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && UUID.test(v)).slice(0, MAX_CART_DISHES) : []);
+
+/** Lines of the cart as sent: a dish id, the option ids picked, a quantity of 1 to 99. Anything else in a line is dropped. */
+function cartLines(value: unknown): CartLineInput[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_CART_DISHES).flatMap((line): CartLineInput[] => {
+    const raw = typeof line === "object" && line !== null ? (line as Record<string, unknown>) : {};
+    const dishId = typeof raw.dishId === "string" && UUID.test(raw.dishId) ? raw.dishId : null;
+    const quantity = typeof raw.quantity === "number" && Number.isInteger(raw.quantity) && raw.quantity >= 1 && raw.quantity <= MAX_LINE_QUANTITY ? raw.quantity : null;
+    return dishId && quantity ? [{ dishId, optionIds: uuids(raw.optionIds).slice(0, MAX_LINE_OPTIONS), quantity }] : [];
+  });
+}
 
 export async function POST(request: NextRequest, ctx: { params: Promise<{ tenantSlug: string }> }) {
   if (!process.env.DATABASE_URL) return problem(503, "no_database", "Pemesanan online belum aktif di server ini.");
@@ -51,17 +62,25 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       const ok = await recordOfferEvent(db, { merchantId: merchant.id, storeId: entry.storeId, sessionId: session.sessionId, offerId, event });
       return setSessionCookie(ok ? NextResponse.json({ ok: true }) : problem(404, "not_found", "Tawaran tidak ditemukan."), session, tenantSlug);
     }
-    const offer = await offerForWeb(db, {
+    const offerRequest = {
       merchantId: merchant.id,
       storeId: entry.storeId,
       channel,
       sessionId: session.sessionId,
       cartDishIds: uuids(raw.cartDishIds),
+      cartLines: cartLines(raw.cartLines),
       shown: uuids(raw.shown),
       stopped: raw.stopped === true,
-      notFit: WAYS.filter((way) => Array.isArray(raw.notFit) && raw.notFit.includes(way)),
-      lang: raw.lang === "en" ? "en" : "id",
-    });
+      notFit: CHAT_OFFER_WAYS.filter((way) => Array.isArray(raw.notFit) && raw.notFit.includes(way)),
+      lang: raw.lang === "en" ? ("en" as const) : ("id" as const),
+    };
+    if (raw.op === "headcount") {
+      const offerId = typeof raw.offerId === "string" && UUID.test(raw.offerId) ? raw.offerId : null;
+      const people = typeof raw.people === "number" && Number.isInteger(raw.people) && raw.people >= 1 && raw.people <= 5 ? raw.people : null;
+      if (!offerId || !people) return problem(400, "invalid_input", "Permintaan tidak valid.");
+      return setSessionCookie(NextResponse.json({ offer: await answerHeadcount(db, { ...offerRequest, offerId, people }) }), session, tenantSlug);
+    }
+    const offer = await offerForWeb(db, offerRequest);
     return setSessionCookie(NextResponse.json({ offer }), session, tenantSlug);
   } catch (error) {
     if (error instanceof GuestOrderError) return problem(error.status, error.code, error.message);

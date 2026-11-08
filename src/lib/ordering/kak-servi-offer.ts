@@ -1,9 +1,12 @@
+import type { CartLine } from "@/types/ordering";
 import { readArm, writeArm } from "./offer-memory";
 
 /** At most this many offers in one conversation (ADR-107). The server's offer engine uses the same number. */
 export const OFFERS_PER_CONVERSATION = 2;
 
-export type ChatOfferWay = "complement" | "together" | "context";
+/** The ways the chat shows. The server decides which run; the chat only reports the ones the guest marked "tidak pas". */
+export const CHAT_OFFER_WAYS = ["complement", "together", "context", "upsize", "threshold", "headcount"] as const;
+export type ChatOfferWay = (typeof CHAT_OFFER_WAYS)[number];
 
 /** What the chat remembers about offers: the dishes it showed, ways the guest marked "tidak pas", and a plain "tidak". The server decides what to offer; this only lets the chat ask for less. */
 export interface OfferState {
@@ -39,12 +42,32 @@ export function declinesMore(text: string): boolean {
 /** What the server returns for an offer: the dish and price are read from the database, the text is its fixed template. */
 export interface ServerOffer {
   offerId: string;
-  dishId: string;
+  /** Null for the threshold nudge and the headcount question. For a size step or extra portions it is the dish already in the cart. */
+  dishId: string | null;
   way: ChatOfferWay;
   name: string;
   priceRupiah: number;
   text: string;
   reason: "together" | null;
+  action?: OfferAction;
+}
+
+/**
+ * What a card does besides adding a dish (ROB-05c to 05e). `upsize`: swap the option of one cart line, the price being the
+ * server's difference per item. `portion`: add that many to the line. `nudge`: text only. `question`: ask "Untuk berapa orang?".
+ * Each changes the cart only when the guest presses the card's button.
+ */
+export type OfferAction =
+  | { kind: "upsize"; groupId: string; fromOptionId: string; optionId: string; optionName: string }
+  | { kind: "portion"; addQuantity: number }
+  | { kind: "nudge" }
+  | { kind: "question" };
+
+/** A cart line as the server needs it: the dish, the first-level options picked, how many. */
+export interface OfferLine {
+  dishId: string;
+  optionIds: string[];
+  quantity: number;
 }
 
 /**
@@ -66,13 +89,31 @@ export async function settleArm(merchantSlug: string): Promise<"control" | "core
   }
 }
 
+/** The cart as the server reads it: per line the dish, the first-level options picked, and the quantity. */
+export function offerLines(lines: readonly CartLine[]): OfferLine[] {
+  return lines.map((line) => ({
+    dishId: line.menuItemId,
+    optionIds: line.selectedModifierOptions.filter((option) => !option.parentOptionIds?.length).map((option) => option.modifierOptionId),
+    quantity: line.quantity,
+  }));
+}
+
 /** Asks the server for the next offer after an add. Any failure is "no offer": the chat never waits on it. */
-export async function askOffer(merchantSlug: string, input: { channel: "dine_in" | "takeaway"; cartDishIds: string[]; state: OfferState; lang: "id" | "en" }): Promise<ServerOffer | null> {
+export async function askOffer(merchantSlug: string, input: { channel: "dine_in" | "takeaway"; cartDishIds: string[]; cartLines: OfferLine[]; state: OfferState; lang: "id" | "en" }): Promise<ServerOffer | null> {
+  return postOffer(merchantSlug, { op: "next", channel: input.channel, cartDishIds: input.cartDishIds, cartLines: input.cartLines, shown: input.state.shown, stopped: input.state.stopped, notFit: input.state.notFit, lang: input.lang });
+}
+
+/** Tells the server how many people the guest chose (5 stands for 5 or more) and gets the portions the cart lacks, or null. */
+export async function answerHeadcount(merchantSlug: string, input: { offerId: string; people: number; channel: "dine_in" | "takeaway"; cartDishIds: string[]; cartLines: OfferLine[]; state: OfferState; lang: "id" | "en" }): Promise<ServerOffer | null> {
+  return postOffer(merchantSlug, { op: "headcount", offerId: input.offerId, people: input.people, channel: input.channel, cartDishIds: input.cartDishIds, cartLines: input.cartLines, shown: input.state.shown, stopped: input.state.stopped, notFit: input.state.notFit, lang: input.lang });
+}
+
+async function postOffer(merchantSlug: string, payload: Record<string, unknown>): Promise<ServerOffer | null> {
   try {
     const response = await fetch(`/order/${encodeURIComponent(merchantSlug)}/kak-servi/offer`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ op: "next", channel: input.channel, cartDishIds: input.cartDishIds, shown: input.state.shown, stopped: input.state.stopped, notFit: input.state.notFit, lang: input.lang }),
+      body: JSON.stringify(payload),
       cache: "no-store",
     });
     if (!response.ok) return null;

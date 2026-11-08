@@ -2109,10 +2109,11 @@ export interface RobotOfferExcludedCategories {
 }
 
 export interface RobotOfferLog {
+  answer: number | null;
   arm: string | null;
   channel: string;
   created_at: Generated<Timestamp>;
-  dish_id: string;
+  dish_id: string | null;
   event: string;
   id: Generated<string>;
   merchant_id: string;
@@ -2150,6 +2151,8 @@ export interface RobotSettings {
   merchant_id: string;
   offer_level: Generated<string>;
   offer_ways_off: Generated<string[]>;
+  threshold_reward: string | null;
+  threshold_rupiah: number | null;
   updated_at: Generated<Timestamp>;
 }
 

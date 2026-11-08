@@ -6,13 +6,13 @@ import type { OfferWay } from "./offers";
 import { decide, welchLift, type ArmFigures, type Lift, type Verdict } from "./results-stats";
 
 /**
- * The data of the Hasil report (ROB-06b, ADR-107), read only. Everything is scoped by `merchant_id` and takes no
- * migration. Sessions come from `robot_arm_assignment` (a guest counts once, when first drawn), orders from
- * `orders.robot_arm`. Test orders never count. A paid order is `payment_status = 'paid'` and not cancelled or refunded;
- * its value is the grand total the guest pays, in whole rupiah.
+ * The data of the Hasil report (ROB-06b, ADR-107), read only. Everything is scoped by `merchant_id`. Sessions come
+ * from `robot_arm_assignment`: a guest counts once, when drawn inside the period or when ordering inside it (the
+ * order carries `orders.robot_assignment_id`, migration 0155); orders come from `orders.robot_arm`. Test orders never count.
+ * A paid order is `payment_status = 'paid'` and not cancelled or refunded; its value is the grand total the guest pays, in whole rupiah.
  *
  * Limit: an assignment has no branch, so the report covers the whole merchant; a branch filter would need a
- * `store_id` on `robot_arm_assignment` (migration 0155).
+ * `store_id` on `robot_arm_assignment` (a new migration).
  */
 
 export const PERIODS = [7, 30] as const;
