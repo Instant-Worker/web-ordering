@@ -107,6 +107,17 @@ Perlu frame desain tambahan («menunggu desain»): indikator koneksi dan umur da
 - `advanceTicket` menolak tiket yang `kitchen_release_at`-nya di masa depan (dikerjakan, dengan tes DB).
 - Tidak ada migrasi baru di PR UI, jadi tidak ada kartu persetujuan owner tambahan; 0162 sudah di main.
 
+## Warna brand di KDS (permintaan owner, 8 Nov 2026)
+
+KDS mengikuti warna brand cabang, bukan hijau tetap. Desain: bagian «Warna brand di semua sistem» dan frame «ROB WARNA BRAND» (`servana-design/fase-berikutnya/README.md`).
+
+- `src/lib/brand/palette.ts` mendapat turunan gelap: `darkBg` (warna kedua bila luminansinya di bawah 0,06, selain itu utama dicampur 82% hitam), `darkCard` (darkBg + 22% utama, 14% bila utama terang), `darkLine` (darkBg + 18% putih), `onDark` #f6f3ec, `primaryOnDark` (utama dicerahkan sampai 7:1 di darkBg dan darkCard), `mutedOnDark` (7:1 di keduanya). Diekspor sebagai `--brand-dark-*`, `--brand-on-dark`, `--brand-primary-on-dark`, `--brand-muted-on-dark`. Warna tersimpan tidak pernah diubah atau ditolak; hanya turunan yang disesuaikan.
+- Papan memakai merek cabang (`getStoreBrand`). Permukaan, garis, teks, judul kolom, tanda «Baru», dan tombol aksi (utama yang dicerahkan, teks gelap) mengikuti brand. Warna status (HAMPIR, TERLAMBAT, tiket terlambat, tombol konfirmasi jingga) tetap dan selalu disertai teks; pada tiket terlambat teks sekunder memakai teks penuh karena permukaannya warna status.
+- Struk printer dikecualikan (hitam putih).
+- Tes: `tests/brand-dark.test.ts` (rumus) dan `tests/kds-contrast.test.ts` (sepuluh brand sulit: putih, hitam, kuning, merah mirip status, hijau mirip status, biru tua, abu, dua warna hampir sama, kedua terang): teks 7:1 di permukaan turunan, warna status 4.5:1, warna tersimpan tidak berubah.
+- Di luar PR ini: Studio mengikuti brand, Counter Android, pratinjau multi-permukaan di halaman Brand (temuan desain, PR terpisah).
+- Catatan: warna status HAMPIR dan TERLAMBAT dicerahkan sedikit (#ffd37a, #ffb3a8) agar tetap 4.5:1 di kartu yang terang pada brand putih.
+
 ## Units
 
 1. **Migrasi 0162 dan tipe**: `store_settings.kds_warn_min`, `kds_late_min` (rentang 1 sampai 240, berpasangan, warn < late); `src/server/db/types.ts` diperbarui sama dengan keluaran `npm run db:types`. Tes: `tests/kds-board-db.test.ts`.

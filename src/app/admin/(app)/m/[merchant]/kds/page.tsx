@@ -3,8 +3,10 @@ import { headers } from "next/headers";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { CopyText } from "@/components/admin/CopyText";
 import { KdsBoard } from "@/components/kds/KdsBoard";
+import { brandCssVars } from "@/lib/brand/palette";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
+import { getStoreBrand } from "@/server/brand/read";
 import { getDb } from "@/server/db/client";
 import { canUseKds, loadBoardData, loadThresholds } from "@/server/kds/board";
 import { listScreens, type KdsScreenRow } from "@/server/kds/screens";
@@ -74,7 +76,8 @@ export default async function KitchenPage({
 
   const canView = canUseKds(access.permissions, store.id, reach, access.viaPlatform);
   const now = new Date();
-  const [initial, thresholds, screens, address] = await Promise.all([
+  const [brand, initial, thresholds, screens, address] = await Promise.all([
+    getStoreBrand(db, access.merchantId, store.id),
     canView ? loadBoardData(db, access.merchantId, store.id) : Promise.resolve(null),
     loadThresholds(db, access.merchantId, store.id),
     canManage ? listScreens(db, access.merchantId, store.id, now) : Promise.resolve([]),
@@ -108,6 +111,7 @@ export default async function KitchenPage({
           variant="studio"
           initial={initial}
           storeName={store.name}
+          brandVars={brand ? brandCssVars(brand.palette) : undefined}
           load={loadStaffBoard.bind(null, slug, store.id)}
           advance={advanceStaffTicket.bind(null, slug, store.id)}
         />

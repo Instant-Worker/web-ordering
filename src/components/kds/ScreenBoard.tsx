@@ -4,7 +4,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { KdsBoard, type AdvanceResult, type BoardState } from "./KdsBoard";
 
 /** A paired kitchen screen: the board, reading and moving tickets through /api/kds with the screen's cookie. */
-export function ScreenBoard({ initial, storeName }: { initial: BoardState; storeName: string }) {
+export function ScreenBoard({ initial, storeName, brandVars }: { initial: BoardState; storeName: string; brandVars?: Record<string, string> }) {
   const load = useCallback(async (): Promise<BoardState> => {
     const response = await fetch("/api/kds/board", { cache: "no-store" });
     // A disabled or re-paired screen goes back to the pairing page instead of retrying forever.
@@ -30,7 +30,7 @@ export function ScreenBoard({ initial, storeName }: { initial: BoardState; store
     return response.json();
   }, []);
 
-  return <KdsBoard variant="screen" initial={initial} storeName={storeName} load={load} advance={advance} />;
+  return <KdsBoard variant="screen" initial={initial} storeName={storeName} load={load} advance={advance} brandVars={brandVars} />;
 }
 
 /** The one-time pairing form of a tablet. On success the page reloads onto the board. */

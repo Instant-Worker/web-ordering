@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Maximize2, Minimize2, RefreshCw, Volume2, VolumeX } from "lucide-react";
 import { columnOf, timerLevel, type KdsColumn, type KdsThresholds } from "@/lib/kds/rules";
 import { createChime, type AudioContextLike } from "@/lib/kds/chime";
@@ -33,6 +33,8 @@ interface Props {
   load: () => Promise<BoardState>;
   /** Moves one ticket a step. */
   advance: (orderId: string) => Promise<AdvanceResult>;
+  /** The store brand's `--brand-*` variables; the board derives its dark surfaces from them. */
+  brandVars?: Record<string, string>;
   /** Studio shows the board inside its page; a paired screen fills the display. */
   variant: "studio" | "screen";
 }
@@ -100,7 +102,7 @@ function reloadOnce() {
   window.location.reload();
 }
 
-export function KdsBoard({ initial, storeName, load, advance, variant }: Props) {
+export function KdsBoard({ initial, storeName, load, advance, variant, brandVars }: Props) {
   const [board, setBoard] = useState(initial);
   const [lastOkAt, setLastOkAt] = useState(() => Date.now());
   const [failures, setFailures] = useState(0);
@@ -272,7 +274,7 @@ export function KdsBoard({ initial, storeName, load, advance, variant }: Props) 
   const connectionText = { online: "Tersambung", retrying: "Mencoba menyambung lagi", offline: "Putus" }[connection];
 
   return (
-    <div ref={root} className="kds" data-variant={variant} data-fullscreen={fullscreen || undefined}>
+    <div ref={root} className="kds" data-variant={variant} data-fullscreen={fullscreen || undefined} style={brandVars as CSSProperties}>
       <header className="kds-bar">
         <div className="kds-title">
           <h1>Dapur</h1>

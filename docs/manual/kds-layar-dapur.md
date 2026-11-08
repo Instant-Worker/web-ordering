@@ -24,6 +24,10 @@ Layar hanya bisa membuka antrean dapur cabang itu dan memajukan tiket. Layar tid
 - Untuk memajukan tiket, ketuk tombolnya (misalnya **Mulai masak**), lalu ketuk lagi saat tombolnya berubah menjadi **Ya, mulai masak**. Langkah ini tidak bisa dibatalkan, jadi layar meminta ketukan kedua. Bila tidak diketuk dalam beberapa detik, tombol kembali seperti semula.
 - Pesanan yang dijadwalkan baru tampil saat sudah dilepas ke dapur. Pesanan "bayar di kasir" baru tampil sesudah dibayar.
 
+## Warna layar
+
+Layar dapur memakai warna brand cabang (diatur di halaman Brand), dalam versi gelap yang dihitung otomatis supaya mudah dibaca. Warna yang Anda simpan tidak berubah. Tanda HAMPIR dan TERLAMBAT selalu memakai warna dan tulisan yang sama di semua toko.
+
 ## Agar layar tetap menyala
 
 - **Layar tidak tidur:** layar mencoba menahan tablet tetap menyala. Bila tablet atau peramban tidak mengizinkan, layar menampilkan petunjuk. Atur juga di tablet: pengaturan layar, waktu tidur ke yang terpanjang atau "tidak pernah" saat dicolok pengisi daya. Biarkan tablet tercolok.

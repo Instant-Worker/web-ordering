@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import "@/components/kds/kds.css";
 import { PairForm, ScreenBoard } from "@/components/kds/ScreenBoard";
+import { brandCssVars } from "@/lib/brand/palette";
+import { getStoreBrand } from "@/server/brand/read";
 import { getDb } from "@/server/db/client";
 import { loadBoardData } from "@/server/kds/board";
 import { KDS_COOKIE, authenticateScreen } from "@/server/kds/screens";
@@ -30,6 +32,9 @@ export default async function KitchenScreenPage() {
     );
   }
 
-  const initial = await loadBoardData(getDb(), screen.merchantId, screen.storeId);
-  return <ScreenBoard initial={initial} storeName={screen.storeName} />;
+  const [initial, brand] = await Promise.all([
+    loadBoardData(getDb(), screen.merchantId, screen.storeId),
+    getStoreBrand(getDb(), screen.merchantId, screen.storeId),
+  ]);
+  return <ScreenBoard initial={initial} storeName={screen.storeName} brandVars={brand ? brandCssVars(brand.palette) : undefined} />;
 }

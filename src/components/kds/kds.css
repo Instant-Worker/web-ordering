@@ -1,16 +1,21 @@
 /* Layar dapur (KDS). Gelap supaya nyaman dilihat sepanjang hari dari jarak satu meter. Teks 4.5:1 ke atas, tombol 56 px. */
 .kds {
-  --kds-bg: #16140f;
-  --kds-surface: #221f19;
-  --kds-border: #4a443a;
-  --kds-ink: #f5f1e8;
-  --kds-muted: #cfc8b8;
-  --kds-warn: #ffc857;
-  --kds-late: #ff9b8f;
+  /* Surfaces and text follow the merchant's brand through shades derived for dark screens (palette.ts, 7:1 text);
+     the fallbacks are the default brand's. Status colours below never follow the brand. */
+  --kds-bg: var(--brand-dark-bg, #16140f);
+  --kds-surface: var(--brand-dark-card, #221f19);
+  --kds-border: var(--brand-dark-line, #4a443a);
+  --kds-ink: var(--brand-on-dark, #f6f3ec);
+  --kds-muted: var(--brand-muted-on-dark, #cfc8b8);
+  --kds-brand: var(--brand-primary-on-dark, #8fdcb0);
+  /* The action button is the brand lightened for dark screens, with dark text: at least 7:1 on the board for any brand. */
+  --kds-action: var(--brand-primary-on-dark, #8fdcb0);
+  --kds-on-action: #1b1a18;
+  --kds-warn: #ffd37a;
+  --kds-late: #ffb3a8;
   --kds-late-bg: #3d1a16;
   --kds-ok: #8fdcb0;
   --kds-focus: #ffe08a;
-  --kds-action: #2f7d5b;
   --kds-action-armed: #b34a00;
   background: var(--kds-bg);
   color: var(--kds-ink);
@@ -150,6 +155,8 @@
 }
 .kds-col h2 {
   margin: 0 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 3px solid var(--kds-brand);
   font-size: 22px;
 }
 .kds-col h2 span {
@@ -183,10 +190,12 @@
 .kds-ticket[data-level="late"] {
   border-color: var(--kds-late);
   background: var(--kds-late-bg);
+  /* The late surface is a fixed status colour, so secondary text there is the full ink, not the brand's softer shade. */
+  --kds-muted: var(--kds-ink);
 }
 .kds-ticket[data-new="true"] {
   border-style: dashed;
-  border-color: var(--kds-ok);
+  border-color: var(--kds-brand);
 }
 .kds-ticket-head {
   display: flex;
@@ -234,7 +243,7 @@
   border: 0;
   border-radius: 10px;
   background: var(--kds-action);
-  color: #fff;
+  color: var(--kds-on-action);
   font: inherit;
   font-size: 20px;
   font-weight: 700;
@@ -242,6 +251,7 @@
 }
 .kds-action[data-armed] {
   background: var(--kds-action-armed);
+  color: #fff;
 }
 .kds-action:disabled {
   background: var(--kds-border);

@@ -28,6 +28,7 @@ Fase 3 membuka pasar 100+ outlet. Gerbang G2: Fase 2 terbukti dipakai, yaitu Nos
 - **Sudah ada:** status dapur per item di Counter, WebSocket, tiket dapur.
 - **Cakupan usulan:** daftar pesanan terbuka per cabang urut waktu, timer per pesanan, tandai item siap, filter per stasiun (ASUMSI: stasiun belum ada di model data).
 - **Layar selalu menyala (owner, 8 Nov 2026):** wake lock dengan cadangan, layar penuh, sambung ulang dengan umur data, pulih lewat kode layar per cabang tanpa login ulang (memakai `ordering_devices` bertipe `kitchen_display`, tanpa migrasi baru), pewaktu bersih untuk berhari-hari, suara yang dapat dimatikan. Frame tambahan «menunggu desain»: indikator koneksi, ajakan ketuk awal suara, petunjuk layar tidak tidur, halaman kode layar. Rincian di rencana.
+- **Warna brand (owner, 8 Nov 2026):** KDS memakai turunan gelap dari warna brand cabang (`darkBg`, `darkCard`, `darkLine`, `primaryOnDark` 7:1 di `palette.ts`); warna status tetap; struk printer hitam putih. Rincian di rencana.
 - **Keputusan rencana (8 Nov 2026):** KDS berupa halaman Studio per cabang dan halaman `/kds` untuk tablet, tanpa tabel tiket baru; stasiun tidak masuk PR pertama (ASUMSI, lihat rencana).
 - **Di luar cakupan:** pengurutan otomatis antar stasiun, integrasi printer baru.
 - **Pertanyaan terbuka:** apakah Nostro memakai layar tambahan di dapur? Perangkat apa? Perlu jawaban owner sebelum desain.
