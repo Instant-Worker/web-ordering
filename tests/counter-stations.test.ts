@@ -255,6 +255,33 @@ describe.skipIf(!testDatabaseUrl)("Print stations through the Counter API agains
     expect(data(await call(tillA, "kasir", "GET", `orders/${clean.order.id}`)).noStation).toBeFalsy();
   });
 
+  it("prints one ordinary ticket at the Kasir while the store has assigned nothing, and the slip starts with the first assignment", async () => {
+    const saved = await db.selectFrom("print_station_routes").selectAll().where("store_id", "=", STORE).execute();
+    await db.deleteFrom("print_station_routes").where("store_id", "=", STORE).execute();
+    try {
+      const zero = data(await order(tillA, [dish["Kopi uji"], dish["Roti uji"]]));
+      expect(zero.unassignedItemIds).toEqual([]);
+      const jobs = await jobsOf(zero.order.id);
+      expect(jobs.map((j) => [j.station, j.is_unassigned])).toEqual([["Kasir", false]]);
+      const [ticket] = zero.printJobs;
+      expect(ticket.document.station).toBe("Kasir");
+      expect(ticket.document.unassigned).toBeUndefined();
+      expect(ticket.document.items.map((i: { name: string }) => i.name).sort()).toEqual(["Kopi uji", "Roti uji"]);
+      expect(data(await call(tillA, "kasir", "GET", `orders/${zero.order.id}`)).noStation).toBeFalsy();
+
+      // One assignment: the items without a station are told apart from then on.
+      await db.insertInto("print_station_routes").values(saved.filter((r) => r.station_id === station.bar)).execute();
+      const one = data(await order(tillA, [dish["Kopi uji"], dish["Roti uji"]]));
+      expect(one.unassignedItemIds).toHaveLength(1);
+      expect((await jobsOf(one.order.id)).map((j) => [j.station, j.is_unassigned])).toEqual([["Bar", false], ["Kasir", true]]);
+      expect(data(await call(tillA, "kasir", "GET", `orders/${one.order.id}`)).noStation).toBe(true);
+    } finally {
+      await db.deleteFrom("print_station_routes").where("store_id", "=", STORE).execute();
+      await db.insertInto("print_station_routes").values(saved).execute();
+      await db.updateTable("print_jobs").set({ status: "cancelled" }).where("store_id", "=", STORE).where("status", "=", "queued").execute();
+    }
+  });
+
   it("prints on every device that holds the station, and a device sees and claims only its own jobs", async () => {
     // Till B also holds the Bar: a drink prints at both on purpose.
     data(await call(tillB, "owner", "PUT", "device/stations", { body: { stationIds: [station.bar] } }));

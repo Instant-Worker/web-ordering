@@ -50,6 +50,24 @@ export async function stationHolders(db: Db, merchantId: string, storeId: string
   return holders;
 }
 
+/**
+ * Whether the store has assigned any category or dish to an active station. Until it has, nothing is
+ * "without a station": every item prints on one ordinary ticket at the Kasir station (owner, 8 Nov 2026).
+ */
+export async function storeHasAssignments(db: Db, merchantId: string, storeId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom("print_station_routes as r")
+    .innerJoin("print_stations as s", "s.id", "r.station_id")
+    .select("r.station_id")
+    .where("s.merchant_id", "=", merchantId)
+    .where("r.merchant_id", "=", merchantId)
+    .where("r.store_id", "=", storeId)
+    .where("s.is_active", "=", true)
+    .limit(1)
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
 /** The stations each dish goes to now, by the rule in `print_stations_for_dish` (migration 0165). */
 export async function stationsForDishes(db: Db, merchantId: string, storeId: string, dishIds: readonly string[]): Promise<Map<string, string[]>> {
   const unique = [...new Set(dishIds)];

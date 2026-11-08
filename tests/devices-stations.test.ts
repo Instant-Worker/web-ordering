@@ -256,13 +256,19 @@ describe.skipIf(!testDatabaseUrl)("Counter devices and print stations from Studi
     await db.insertInto("category_dishes").values({ category_id: cat["Cold · Coffee"], dish_id: dish["Chicken with Balckpaper Sauce"] }).execute();
     expect((await stations.previewRouting(db, owner.merchantId, null, tebet, dish["Chicken with Balckpaper Sauce"]))!.stations.map((s) => s.name).sort()).toEqual(["Bar", "Dapur Panas"]);
     await db.deleteFrom("category_dishes").where("category_id", "=", cat["Cold · Coffee"]).where("dish_id", "=", dish["Chicken with Balckpaper Sauce"]).execute();
-    // No assignment anywhere: the item is unassigned and its slip goes to the Kasir station.
+    // A store that assigned nothing yet has no item "without a station": one ordinary ticket at the Kasir, no flag in Studio.
     const none = await stations.previewRouting(db, owner.merchantId, null, kemang, dish["Spaghetti Aglio Olio"]);
-    expect(none).toMatchObject({ unassigned: true, stationsWithoutDevice: ["Kasir"] });
+    expect(none).toMatchObject({ unassigned: false, stationsWithoutDevice: [] });
     expect(none!.stations.map((s) => s.name)).toEqual(["Kasir"]);
-    expect((await stations.dishesWithoutStation(db, owner.merchantId, null, kemang)).map((d) => d.name).sort()).toEqual(
-      ["Chicken with Balckpaper Sauce", "Iced Caffe Latte", "Spaghetti Aglio Olio"],
-    );
+    expect(await stations.dishesWithoutStation(db, owner.merchantId, null, kemang)).toEqual([]);
+    // Once it assigns one category, the rest are without a station: the slip and the flag start.
+    const kemangBar = await stationIdByName(kemang, "Bar");
+    await stations.setStationRoutes(db, owner, kemang, kemangBar, [cat.Pasta], []);
+    expect(await stations.previewRouting(db, owner.merchantId, null, kemang, dish["Spaghetti Aglio Olio"])).toMatchObject({ unassigned: false });
+    expect(await stations.previewRouting(db, owner.merchantId, null, kemang, dish["Iced Caffe Latte"])).toMatchObject({ unassigned: true, stationsWithoutDevice: [] });
+    expect((await stations.dishesWithoutStation(db, owner.merchantId, null, kemang)).map((d) => d.name).sort()).toEqual(["Chicken with Balckpaper Sauce", "Iced Caffe Latte"]);
+    await stations.setStationRoutes(db, owner, kemang, kemangBar, [], []);
+    expect(await stations.dishesWithoutStation(db, owner.merchantId, null, kemang)).toEqual([]);
     expect(await stations.dishesWithoutStation(db, owner.merchantId, null, tebet)).toEqual([]);
     // A dish of another merchant is not previewed.
     expect(await stations.previewRouting(db, owner.merchantId, null, tebet, randomUUID())).toBeNull();

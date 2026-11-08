@@ -2,7 +2,7 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
-import { activeStations, stationHolders } from "@/server/printing/stations";
+import { activeStations, stationHolders, storeHasAssignments } from "@/server/printing/stations";
 import { DeviceConfigError, bumpStoreVersion, checkStore, storeVisible } from "./devices";
 
 /**
@@ -211,7 +211,7 @@ export async function setStationRoutes(
 export interface RoutingPreview {
   dishId: string;
   stations: { id: string; name: string; deviceIds: string[] }[];
-  /** No station: the item prints on the "TANPA STATION" slip at the Kasir station. */
+  /** No station, in a store that assigns: the item prints on the "TANPA STATION" slip at the Kasir station. */
   unassigned: boolean;
   /** Stations (or the Kasir station, for an unassigned item) that no device prints for yet. */
   stationsWithoutDevice: string[];
@@ -230,8 +230,10 @@ export async function previewRouting(db: Db, merchantId: string, membershipId: s
     .executeTakeFirst();
   if (!dish) return null;
   const [stations, holders] = await Promise.all([activeStations(db, merchantId, storeId), stationHolders(db, merchantId, storeId)]);
-  const unassigned = dish.station_ids.length === 0;
-  const targets = unassigned ? stations.filter((s) => s.isCashier) : stations.filter((s) => dish.station_ids.includes(s.id));
+  // Nothing assigned in the store yet: no item is "without a station"; the order is one ticket at the Kasir station.
+  const noStation = dish.station_ids.length === 0;
+  const unassigned = noStation && (await storeHasAssignments(db, merchantId, storeId));
+  const targets = noStation ? stations.filter((s) => s.isCashier) : stations.filter((s) => dish.station_ids.includes(s.id));
   return {
     dishId,
     stations: targets.map((s) => ({ id: s.id, name: s.name, deviceIds: holders.get(s.id) ?? [] })),
@@ -240,9 +242,9 @@ export async function previewRouting(db: Db, merchantId: string, membershipId: s
   };
 }
 
-/** Dishes that go to no station, for Studio to flag. Items of the menu only, not customization options. */
+/** Dishes that go to no station, for Studio to flag; none while the store has assigned nothing at all. Items of the menu only, not customization options. */
 export async function dishesWithoutStation(db: Db, merchantId: string, membershipId: string | null, storeId: string): Promise<{ id: string; name: string }[]> {
-  if (!(await storeVisible(db, merchantId, membershipId, storeId))) return [];
+  if (!(await storeVisible(db, merchantId, membershipId, storeId)) || !(await storeHasAssignments(db, merchantId, storeId))) return [];
   return db
     .selectFrom("dishes")
     .select(["id", "name"])

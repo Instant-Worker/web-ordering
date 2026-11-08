@@ -11,7 +11,7 @@ import { getTableSession } from "./tables";
 import { getStoreBrand } from "@/server/brand/read";
 import { getReceiptTemplate, resolveReceiptTemplate } from "@/server/receipts/store";
 import { loadPrintSettings } from "@/server/printing/settings";
-import { activeStations, routeToStations, stationHolders, stationsForDishes, UNASSIGNED_TITLE, type StationRow } from "@/server/printing/stations";
+import { activeStations, routeToStations, stationHolders, stationsForDishes, storeHasAssignments, UNASSIGNED_TITLE, type StationRow } from "@/server/printing/stations";
 import { createHash } from "node:crypto";
 
 /*
@@ -93,7 +93,8 @@ function documentTarget(holders: ReadonlyMap<string, string[]>, stationId: strin
 
 /**
  * Which station each item goes to: the stations read when its order was made; an item of an order from
- * before the snapshot is read now. Items of no station come back as `unassigned`.
+ * before the snapshot is read now. Items of no station come back as `unassigned`, unless the store has
+ * assigned nothing at all (then every item goes to the Kasir station).
  */
 export async function routeKitchenItems(
   db: Kysely<DB>,
@@ -102,6 +103,12 @@ export async function routeKitchenItems(
   items: readonly { id: string; dishId: string; stationIds: readonly string[] | null }[],
   stations: readonly StationRow[],
 ): Promise<{ byStation: Map<string, string[]>; unassigned: string[] }> {
+  // A store that has assigned nothing yet has no "item without a station": the whole order is one ordinary
+  // ticket at the Kasir station. The separate slip starts once the store assigns at least one category or dish.
+  const cashier = stations.find((s) => s.isCashier);
+  if (cashier && !(await storeHasAssignments(db, merchantId, storeId))) {
+    return { byStation: items.length ? new Map([[cashier.id, items.map((i) => i.id)]]) : new Map(), unassigned: [] };
+  }
   const unread = items.filter((i) => i.stationIds === null);
   const live = unread.length ? await stationsForDishes(db, merchantId, storeId, unread.map((i) => i.dishId)) : new Map<string, string[]>();
   return routeToStations(
