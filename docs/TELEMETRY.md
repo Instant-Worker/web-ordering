@@ -261,9 +261,11 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `counter.command_rejected` | command properties plus `error_code` | The server refused a command. A `server_error` also goes to Sentry. |
 | `counter.cashier_signed_in` | `merchant_id`, `store_id`, `device_id`, `role` | A cashier signed in on a device. |
 | `counter.cashier_sign_in_failed` | `error_code` | Sign-in on a device was refused. |
+| `counter.device_enrolled` | `merchant_id`, `store_id`, `device_id` | A manager paired a new device inside the app (KSR-11). |
+| `counter.device_enroll_refused` | `error_code` | A pairing sign-in or pairing call was refused (wrong credentials, no permission, rate limit, expired). |
 | `counter.cashier_signed_out` | `merchant_id`, `store_id`, `device_id` | A cashier signed out. |
 | `counter.sync_pushed` | `merchant_id`, `store_id`, `device_id`, `commands`, `applied`, `rejected`, `app_version` | An offline queue was sent to the server. |
-| `counter.screen_viewed` | `screen` (`sell`, `orders`, `reservations`, `tables`, `prints`, `shift`, `pair`, `signin`) | A tab or gate shows (browser). |
+| `counter.screen_viewed` | `screen` (`sell`, `orders`, `reservations`, `tables`, `prints`, `shift`, `pair`, `setup`, `signin`) | A tab or gate shows (browser). |
 | `counter.connection_changed` | `online` | The app went offline or came back (browser). |
 
 Command events are keyed by the cashier's user id. The Counter browser code tags its events with the merchant, store and device but does not identify the cashier, since the snapshot carries only a membership id.

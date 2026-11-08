@@ -4,13 +4,12 @@ import {
   printThroughShell,
   type NativePrintOutcome,
   type NativePrinterStatus,
-  type PrinterConnection,
-  type PrinterDriver,
   type PrinterTarget,
   type ServanaCounterNative,
 } from "./bridge";
 import { isPrintDocument } from "./documents";
 import { printerError, type PrinterErrorCode, type PrinterErrorInfo } from "./errors";
+import { builtinPrinter, type LocalPrinterConfig } from "./local-setup";
 
 /*
  * Drives the print jobs of one Counter device (ADR-022). The rules that keep a ticket from being lost
@@ -47,32 +46,6 @@ export interface SpoolerJob {
   /** The "TANPA STATION" slip. */
   isUnassigned?: boolean;
 }
-
-/**
- * The printer this device prints with (ADR-110: the device decides, not the server). Until the local
- * setup screen (KSR-03) the app uses the built-in printer of a Sunmi device.
- */
-export interface LocalPrinter {
-  driver: PrinterDriver;
-  connection: PrinterConnection;
-  address: string | null;
-  paperWidthMm: 58 | 80;
-  copies: number;
-  /** The cash drawer hangs off this printer: it opens for a cash receipt from the Kasir station. */
-  opensDrawer: boolean;
-  /** Count a job whose bytes were all written as printed; plain ESC/POS printers cannot confirm. */
-  acceptUnconfirmed: boolean;
-}
-
-export const DEFAULT_LOCAL_PRINTER: LocalPrinter = {
-  driver: "sunmi",
-  connection: "sunmi_builtin",
-  address: null,
-  paperWidthMm: 58,
-  copies: 1,
-  opensDrawer: true,
-  acceptUnconfirmed: false,
-};
 
 export type ClaimResult = { claimed: true; attempt: number; job: SpoolerJob } | { claimed: false; reason: string; job: SpoolerJob };
 
@@ -133,8 +106,12 @@ export interface SpoolerAlert {
 
 export interface SpoolerOptions {
   deviceId: string;
-  /** This device's printer; read for every job, so a change applies at once. */
-  printer?: () => LocalPrinter;
+  /**
+   * The printer of this device that prints a job (ADR-110: the device decides, not the server); read for
+   * every job, so a change applies at once. Null: no printer serves the job's station, and the cashier is
+   * told. Without it every job goes to the Sunmi built-in printer.
+   */
+  printerFor?: (job: SpoolerJob) => LocalPrinterConfig | null;
   api: SpoolerApi;
   bridge: ServanaCounterNative | null;
   journal: JournalStore;
@@ -161,14 +138,11 @@ export const RETRY_DELAYS_MS = [1_000, 3_000, 10_000, 30_000, 60_000] as const;
 /** How often a printer that needs fixing (paper, cover…) is asked whether it is ready again. */
 export const STATUS_POLL_MS = 5_000;
 
-function toTarget(printer: LocalPrinter): PrinterTarget {
+function toTarget(printer: LocalPrinterConfig): PrinterTarget {
   return { driver: printer.driver, connection: printer.connection, address: printer.address, paperWidthMm: printer.paperWidthMm };
 }
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** One job at a time per physical printer keeps tickets in order; this device drives one for now. */
-const PRINTER_KEY = "local";
 
 export class PrintSpooler {
   private readonly now: () => number;
@@ -176,6 +150,7 @@ export class PrintSpooler {
   private readonly clearTimer: (handle: unknown) => void;
   private readonly alerts = new Map<string, SpoolerAlert>();
   private readonly retries = new Map<string, { count: number; timer: unknown; pending: boolean }>();
+  /** One job at a time per printer keeps tickets in order; two printers print side by side. */
   private readonly busyPrinters = new Set<string>();
   private readonly inFlight = new Set<string>();
   /** Every start() still running, so stop() can wait for them. */
@@ -299,22 +274,27 @@ export class PrintSpooler {
 
   private async run(job: SpoolerJob): Promise<void> {
     if (this.stopped || this.inFlight.has(job.id)) return;
-    if (this.busyPrinters.has(PRINTER_KEY)) {
+    const printer = this.printerFor(job);
+    if (!printer) {
+      // Nothing is claimed: the job stays queued for this device until a printer is set up for its station.
+      this.setAlert(job, "error", "no_printer", "", null);
+      return;
+    }
+    if (this.busyPrinters.has(printer.id)) {
       this.passedOver = true;
       return;
     }
     this.inFlight.add(job.id);
-    // One job at a time per printer keeps tickets in order.
-    this.busyPrinters.add(PRINTER_KEY);
+    this.busyPrinters.add(printer.id);
     try {
       if (job.status !== "printing") {
-        const blocked = await this.checkPrinter(job);
+        const blocked = await this.checkPrinter(job, printer);
         if (blocked) return;
       }
-      await this.claimAndPrint(job, this.opts.newId());
+      await this.claimAndPrint(job, printer, this.opts.newId());
     } finally {
       this.inFlight.delete(job.id);
-      this.busyPrinters.delete(PRINTER_KEY);
+      this.busyPrinters.delete(printer.id);
       // The next ticket for this printer starts now, not at the next event or poll.
       if (this.passedOver && !this.stopped) {
         this.passedOver = false;
@@ -323,12 +303,12 @@ export class PrintSpooler {
     }
   }
 
-  /** Asks the printer for its state first, so a job is not sent to a printer that cannot print it. */
-  private printer(): LocalPrinter {
-    return this.opts.printer?.() ?? DEFAULT_LOCAL_PRINTER;
+  private printerFor(job: SpoolerJob): LocalPrinterConfig | null {
+    return this.opts.printerFor ? this.opts.printerFor(job) : builtinPrinter();
   }
 
-  private async checkPrinter(job: SpoolerJob): Promise<boolean> {
+  /** Asks the printer for its state first, so a job is not sent to a printer that cannot print it. */
+  private async checkPrinter(job: SpoolerJob, printer: LocalPrinterConfig): Promise<boolean> {
     const bridge = this.opts.bridge;
     if (!bridge) {
       this.setAlert(job, "error", "unsupported", "Tidak berjalan di aplikasi Servana Counter.", null);
@@ -336,7 +316,7 @@ export class PrintSpooler {
     }
     let status: NativePrinterStatus;
     try {
-      status = await bridge.status(toTarget(this.printer()));
+      status = await bridge.status(toTarget(printer));
     } catch (error) {
       status = { ready: false, problems: ["unknown"], detail: errorMessage(error) };
     }
@@ -351,7 +331,7 @@ export class PrintSpooler {
     return true;
   }
 
-  private async claimAndPrint(job: SpoolerJob, claimKey: string): Promise<void> {
+  private async claimAndPrint(job: SpoolerJob, printer: LocalPrinterConfig, claimKey: string): Promise<void> {
     await this.opts.journal.save({ jobId: job.id, stage: "claiming", claimKey, job: journalJob(job) });
     let claim: ClaimResult;
     try {
@@ -372,7 +352,6 @@ export class PrintSpooler {
       await this.finish(current, claim.attempt, { outcome: "failed", code: "invalid_job", detail: "Isi cetakan tidak dikenali." });
       return;
     }
-    const printer = this.printer();
     const request = buildPrintRequest(current.document, toTarget(printer), {
       copies: printer.copies,
       timeZone: this.opts.timeZone,

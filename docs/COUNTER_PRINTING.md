@@ -22,6 +22,23 @@ Every `print` call must:
 2. Send all copies as one job and wait for the completion signal.
 3. Time out on its own before the two-minute server lease runs out. 60 seconds is a sensible cap.
 
+## Printers on one device (KSR-03)
+
+The server knows stations, not printers (ADR-110). Which printer prints a station's job is the device's own setting, kept in the device's local storage under `servana.counter.print-setup` and never sent to the server. `src/lib/printing/local-setup.ts` holds the rules.
+
+- A device may have up to six printers, for example the built-in Sunmi printer and a LAN printer in the kitchen. Each has a name, a driver and connection, an address, the paper width (58 or 80 mm), copies, whether it opens the cash drawer, and whether a job whose bytes were all written counts as printed (`acceptUnconfirmed`).
+- Each printer serves some stations (or every station the device holds) and one or both kinds of paper: customer documents (`receipt`, `bill`, `table_qr`, `shift_report`) and kitchen paper (everything else).
+- A job goes to the first printer that serves its station and its kind. A job without a station goes only to a printer that serves every station.
+- When no printer serves a job, the spooler claims nothing, shows the alert `no_printer` ("Belum ada printer untuk station ini") and the job stays queued for this device. It prints as soon as a printer is set up. The setup screen also warns before that happens: it lists each station of this device that has no printer for a kind of paper.
+- The spooler runs one job at a time per printer and lets two printers print side by side, so a kitchen printer without paper does not hold back the bar printer.
+- A device with nothing saved prints on the built-in printer when the shell says it has one (Sunmi, iMin). Any other device starts with no printer and asks for one.
+- "Cetak uji" prints the conformance sheet below on one printer. It claims no job on the server.
+- Pairing the device again clears the setup, because another store's stations mean nothing here.
+
+## Conformance sheet (KSR-10)
+
+`src/lib/printing/conformance.ts` builds one sheet that goes through the same path as a ticket on every printer we support. The procedure, the expected result for each printer and the table of results are in `docs/qa/kesesuaian-printer.md`. The sheet's ESC/POS bytes are pinned by a hash in `tests/printer-conformance.test.ts`: when you change the sheet or the encoder, print the new sheet on the real printers again before you update the hash. The same test checks that the status codes in the tables below exist in `errors.ts`.
+
 ## One driver interface
 
 Every printer is driven the same way: connect, read the status, send, close. A driver implements only those four steps for its SDK. The shell's shared `PrintRunner` turns them into `print`, `status` and `openDrawer`, so the one rule above is written once and a new printer is one new class.

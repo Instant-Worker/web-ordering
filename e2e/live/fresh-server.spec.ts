@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { counterApi, counterRp, counterTokens, openSheet, rp, save } from "../helpers";
+import { counterApi, counterRp, counterTokens, rp, save } from "../helpers";
 
 /*
  * A smoke test for a deployed Servana, from an empty database to loyalty points, through the real
@@ -30,8 +30,6 @@ let browser: Browser;
 let owner: Page;
 let counter: Page;
 let slug = "";
-let storeId = "";
-let pairingCode = "";
 let orderNo = "";
 
 const studio = (path = "") => `/admin/m/${slug}${path}`;
@@ -86,7 +84,6 @@ test("Studio: a new Owner signs up and sets up a store for orders paid at the co
   await owner.goto(studio("/stores"));
   await owner.getByRole("link", { name: OWNER.business }).first().click();
   await expect(owner).toHaveURL(/\/stores\/[0-9a-f-]{36}$/);
-  storeId = new URL(owner.url()).pathname.split("/").pop()!;
   for (const [name, button] of [
     ["Makan di tempat", "Simpan makan di tempat"],
     ["Bawa pulang", "Simpan bawa pulang"],
@@ -99,27 +96,18 @@ test("Studio: a new Owner signs up and sets up a store for orders paid at the co
   const methods = owner.getByRole("form", { name: "Metode untuk semua toko" });
   await methods.getByLabel("Bayar di kasir").check({ force: true });
   await save(methods, "Simpan metode");
-
-  // A Counter tablet.
-  await owner.goto(studio(`/stores/${storeId}/devices`));
-  await openSheet(owner, "Tambah perangkat");
-  const device = owner.getByRole("form", { name: "Perangkat baru" });
-  await device.getByLabel("Nama").fill("Kasir uji");
-  await device.getByLabel("Kode").fill("UJI-01");
-  await device.getByRole("button", { name: "Buat kode pemasangan" }).click();
-  const code = owner.getByLabel("Kode pemasangan Kasir uji");
-  await expect(code).toHaveText(/^[A-Z2-9]{8}$/);
-  pairingCode = (await code.textContent())!.trim();
 });
 
 test("Counter: the Owner pairs the tablet, signs in and opens a shift", async () => {
   await counter.goto("/counter");
-  await counter.getByLabel("Kode pairing").fill(pairingCode);
-  await counter.getByRole("button", { name: "Hubungkan" }).click();
-  await expect(counter.getByRole("heading", { name: "Masuk sebagai kasir" })).toBeVisible();
+  // The tablet is paired inside the app by the Owner; there is no code.
   await counter.getByLabel("Email").fill(OWNER.email);
   await counter.getByLabel("Kata sandi").fill(OWNER.password);
-  await counter.getByRole("button", { name: "Masuk" }).click();
+  await counter.getByRole("button", { name: "Masuk", exact: true }).click();
+  await counter.getByLabel(/^Nama perangkat/).fill("Kasir uji");
+  await counter.getByRole("button", { name: "Pasang perangkat" }).click();
+  await expect(counter.getByRole("heading", { name: "Atur cetak perangkat ini" })).toBeVisible();
+  await counter.getByRole("button", { name: /^Selesai/ }).click();
   await expect(counter.getByRole("heading", { name: "Buka shift" })).toBeVisible();
   await counter.getByLabel("Kas awal", { exact: true }).fill("100000");
   await counter.getByRole("button", { name: "Buka shift" }).click();

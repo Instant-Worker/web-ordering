@@ -4,11 +4,11 @@ import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashPassword } from "@/server/auth/password";
-import { pairDevice, registerCounterDevice } from "@/server/counter/auth";
 import { handleCounterRequest } from "@/server/counter/http";
 import { DEVICE_ALIVE_SEC, LATE_TICKET_SEC, lateTickets, listConnectedDevices } from "@/server/counter/heartbeat";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import { registerCounterDevice } from "./counter-device";
 
 // The Counter routes use the shared rate limiter, which is marked server-only.
 vi.mock("server-only", () => ({}));
@@ -97,8 +97,7 @@ describe.skipIf(!url)("Detak perangkat Servana Kasir (KSR-04)", () => {
 
     const pair = async (merchantId: string, storeId: string, code: string) => {
       const registered = await registerCounterDevice(db, { merchantId, storeId, code, name: code }, T0);
-      const paired = await pairDevice(db, { pairingCode: registered.pairingCode, appVersion: "1.0.0" }, T0);
-      return { id: registered.deviceId, token: paired.deviceToken };
+      return { id: registered.deviceId, token: registered.deviceToken };
     };
     dev.a = await pair(m.a, store.a, "POS-01");
     dev.a2 = await pair(m.a, store.a, "POS-02");
