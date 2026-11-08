@@ -126,7 +126,15 @@ export function buildPrintRequest(
   target: PrinterTarget,
   opts: { copies: number; timeZone: string; openDrawer?: boolean; acceptUnconfirmed?: boolean },
 ): NativePrintRequest {
-  const blocks = layoutDocument(document, { paperWidthMm: target.paperWidthMm, timeZone: opts.timeZone });
+  return buildBlocksRequest(layoutDocument(document, { paperWidthMm: target.paperWidthMm, timeZone: opts.timeZone }), target, opts);
+}
+
+/** The same for blocks laid out already (the printer conformance sheet). */
+export function buildBlocksRequest(
+  blocks: Block[],
+  target: PrinterTarget,
+  opts: { copies: number; openDrawer?: boolean; acceptUnconfirmed?: boolean },
+): NativePrintRequest {
   const openDrawer = Boolean(opts.openDrawer);
   return {
     ...target,

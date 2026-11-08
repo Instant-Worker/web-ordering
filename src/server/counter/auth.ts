@@ -1,4 +1,3 @@
-import { randomInt } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { LOCKOUT_MESSAGE } from "@/server/auth/policy";
@@ -9,17 +8,14 @@ import { CounterError } from "./errors";
 
 /*
  * Two credentials guard the Counter API (ADR-017):
- *  - the device token, given once when the device is paired,
+ *  - the device token, given once when the device is paired inside the app (`enroll.ts`, ADR-110),
  *  - the cashier session token, from signing in with email and password on that device.
  * Only SHA-256 hashes of both are stored. A session works only on the device it was made on.
  */
 
-export const PAIRING_TTL_MS = 24 * 60 * 60 * 1000;
 /** Long enough for a double shift; the app signs in again after it. */
 const COUNTER_SESSION_TTL_MS = 18 * 60 * 60 * 1000;
 const SESSION_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
-// No 0/O or 1/I/L, so a code read aloud or typed on a till is not misread.
-const PAIRING_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 export interface CounterDevice {
   id: string;
@@ -42,32 +38,6 @@ export interface CounterActor {
   email: string;
   roleName: string;
   permissions: ReadonlySet<string>;
-}
-
-export function newPairingCode(): string {
-  let code = "";
-  for (let i = 0; i < 8; i++) code += PAIRING_ALPHABET[randomInt(PAIRING_ALPHABET.length)];
-  return code;
-}
-
-/** A fresh pairing code for a kitchen display screen (KDS), e.g. a replaced tablet. The old token stops working. */
-export async function resetDevicePairing(
-  db: Kysely<DB>,
-  input: { merchantId: string; deviceId: string },
-  now = new Date(),
-): Promise<{ pairingCode: string; expiresAt: Date }> {
-  const pairingCode = newPairingCode();
-  const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
-  const updated = await db
-    .updateTable("ordering_devices")
-    .set({ pairing_code: pairingCode, pairing_expires_at: expiresAt, device_token_hash: null, status: "pending" })
-    .where("id", "=", input.deviceId)
-    .where("type", "=", "kitchen_display")
-    .where("store_id", "in", db.selectFrom("stores").select("id").where("merchant_id", "=", input.merchantId))
-    .executeTakeFirst();
-  if (Number(updated.numUpdatedRows) === 0) throw new CounterError("not_found", "Perangkat tidak ditemukan.");
-  await revokeDeviceSessions(db, input.deviceId, now);
-  return { pairingCode, expiresAt };
 }
 
 export async function revokeDeviceSessions(db: Kysely<DB>, deviceId: string, now = new Date()): Promise<void> {
@@ -214,6 +184,16 @@ export async function signIn(
   }
   if (!actor) throw new CounterError("forbidden", "Akun ini tidak punya akses kasir di toko ini.");
 
+  return createCounterSession(db, device, actor, now);
+}
+
+/** A cashier session on a device for an actor `loadActor` has already accepted. */
+export async function createCounterSession(
+  db: Kysely<DB>,
+  device: Pick<CounterDevice, "id">,
+  actor: Omit<CounterActor, "sessionId">,
+  now = new Date(),
+): Promise<{ sessionToken: string; expiresAt: Date; actor: CounterActor }> {
   const sessionToken = newSessionToken();
   const expiresAt = new Date(now.getTime() + COUNTER_SESSION_TTL_MS);
   const session = await db

@@ -13,7 +13,7 @@ import type { PaymentChannel, ServiceMode } from "@/types/ordering";
 export type TelemetryService = "order" | "studio" | "counter" | "crm" | "pos" | "site" | "platform";
 
 /** How a guest reached the menu: a table's QR code, or a store link (takeaway QR, plain menu link). */
-type OrderEntryKind = "table" | "store";
+export type OrderEntryKind = "table" | "store";
 /** Which WhatsApp button on the public site was pressed. */
 export type SiteCtaPlacement = "header" | "hero" | "float" | "start" | "contact" | "cta_band" | "product_hero" | "integrations" | "pricing" | "legal";
 
@@ -36,7 +36,7 @@ interface CartTotals {
 }
 
 /** Every Studio or CRM change made from a Studio form. */
-interface StaffActionProps {
+export interface StaffActionProps {
   merchant_id: string;
   store_id?: string;
   /** The row the change is about (dish, store, voucher…), when there is one. */
@@ -64,7 +64,7 @@ export interface CounterCommandProps {
   reprint?: boolean;
 }
 
-type EventCatalog = {
+export type EventCatalog = {
   // ------------------------------------------------------------------ Servana Order (browser)
   "order.visit_started": { entry: OrderEntryKind; service_mode: ServiceMode | null; locale: string; dish_count: number; category_count: number };
   "order.dish_viewed": { dish_id: string; dish_name: string; category_id: string; price_rupiah: number; available: boolean; source: DishOpenSource };
@@ -133,6 +133,8 @@ type EventCatalog = {
   "studio.action_denied": StaffActionProps & { action: StudioAction | CrmAction };
   "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
   "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu" | "draft_message" | "pick_promo"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
+  /** A bulk menu edit was applied or undone. Counts only: no item names, no prices. */
+  "studio.menu_bulk_summary": { merchant_id: string; source: "table" | "paste" | "csv" | "ai" | "undo"; row_count: number; change_count: number; field_count: number; store_count: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
   /** "Ceritakan usaha" was answered (#159). Only the chosen options, never the store name. */
   "studio.onboarding_profile_saved": { merchant_id: string; business_type: string; store_band: string; guest_channels: string };
@@ -157,6 +159,7 @@ export const STUDIO_ACTIONS = [
   "customization_group_created", "customization_group_updated", "customization_group_deleted", "customization_group_unshared", "customization_group_moved", "customization_groups_reused",
   "customization_option_added", "customization_option_updated", "customization_option_removed", "customization_option_moved",
   "suggested_group_added", "store_prices_saved",
+  "menu_bulk_previewed", "menu_bulk_applied", "menu_bulk_undone", "menu_ai_suggestion_discarded",
   "dish_photo_uploaded", "dish_photo_made_primary", "dish_photo_deleted",
   "featured_dishes_saved", "dish_pairings_saved", "menu_schedule_saved",
   "menu_tag_created", "menu_tag_updated", "menu_tag_moved", "menu_tag_deleted", "dish_tags_saved",
@@ -273,13 +276,15 @@ interface CounterDeviceProps {
 }
 
 /** Counter tabs, plus the pairing and sign-in gates. */
-type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "prints" | "shift" | "settings" | "pair" | "signin";
+export type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "prints" | "shift" | "settings" | "pair" | "setup" | "signin";
 
 type CounterEvents = CounterCommandEvents & {
   "counter.command_rejected": CounterCommandProps & { error_code: string };
   "counter.cashier_signed_in": CounterDeviceProps & { role: string };
   "counter.cashier_sign_in_failed": { error_code: string };
   "counter.cashier_signed_out": CounterDeviceProps;
+  "counter.device_enrolled": CounterDeviceProps;
+  "counter.device_enroll_refused": { error_code: string };
   "counter.sync_pushed": CounterDeviceProps & { commands: number; applied: number; rejected: number; app_version: string | null };
   // browser, inside the Counter app
   "counter.screen_viewed": { screen: CounterScreen };

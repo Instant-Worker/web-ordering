@@ -1,7 +1,8 @@
 import "server-only";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { printerError } from "@/lib/printing/errors";
-import { resetDevicePairing, revokeDeviceSessions } from "@/server/counter/auth";
+import { revokeDeviceSessions } from "@/server/counter/auth";
+import { resetDevicePairing } from "@/server/kds/screens";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";

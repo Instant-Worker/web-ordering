@@ -18,7 +18,7 @@ import { formatRupiah, layoutDocument, renderText } from "@/lib/printing/layout"
 import { createPreviewBridge, type PreviewTicket } from "@/lib/printing/preview";
 import { PrintSpooler } from "@/lib/printing/spooler";
 import { hashPassword } from "@/server/auth/password";
-import { resetDevicePairing } from "@/server/counter/auth";
+import { resetDevicePairing } from "@/server/kds/screens";
 import { handleCounterRequest } from "@/server/counter/http";
 import { savePrintStation, setStationRoutes } from "@/server/stores/print-stations";
 import { holdStations, registerCounterDevice } from "./counter-device";

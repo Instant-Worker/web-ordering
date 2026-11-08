@@ -110,5 +110,9 @@ export function describeHistoryRow(row: HistoryRow): string {
     if (!after) return text(before?.name) ? `${text(before?.name)} dikeluarkan dari grup` : "Pilihan dikeluarkan";
     return "Pilihan diubah";
   }
+  if (row.tableName === "menu_bulk_edit") {
+    const rows = typeof after?.rowCount === "number" ? ` (${after.rowCount} item)` : "";
+    return after?.source === "undo" ? `Perubahan massal dibatalkan${rows}` : `Diubah massal${rows}`;
+  }
   return "Diubah";
 }

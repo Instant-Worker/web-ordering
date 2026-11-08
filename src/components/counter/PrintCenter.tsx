@@ -8,8 +8,8 @@ import { timeOf } from "./format";
 
 /*
  * Everything about printing in one place: problems that need the cashier (paper out, printer off, a
- * ticket that may or may not have printed), the queue, the stations this device prints for, and the
- * on-screen preview printer for a browser without the Android shell.
+ * ticket that may or may not have printed), the queue, and the on-screen preview printer for a browser
+ * without the Android shell. The stations and printers of the device are in `PrinterSetup`.
  */
 
 const JOB_LABEL: Record<string, string> = {
@@ -138,8 +138,6 @@ export function PrintCenter() {
     setPrinting(null);
   }
   const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
-  const heldIds = new Set(snapshot?.printStations.heldStationIds ?? []);
-  const stations = (snapshot?.printStations.stations ?? []).filter((s) => heldIds.has(s.id));
   const alerted = new Set(alerts.map((a) => a.jobId));
   const queue = printJobs.filter((j) => !alerted.has(j.id));
 
@@ -187,24 +185,6 @@ export function PrintCenter() {
                 </li>
               );
             })}
-          </ul>
-        )}
-      </section>
-
-      <section className="c-card">
-        <h2>Station di perangkat ini</h2>
-        {stations.length === 0 ? (
-          <p className="c-muted">Perangkat ini belum memegang station. Minta manajer memasangkannya.</p>
-        ) : (
-          <ul className="c-rows">
-            {stations.map((st) => (
-              <li key={st.id} className="c-row c-row-flat">
-                <span className="c-row-main">
-                  <strong>{st.name}</strong>
-                  <span>{st.isCashier ? "Struk, bill, dan tiket tanpa station" : "Tiket dapur"}</span>
-                </span>
-              </li>
-            ))}
           </ul>
         )}
       </section>

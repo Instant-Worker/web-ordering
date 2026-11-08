@@ -4,7 +4,9 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { queueAvailabilityNotices } from "@/server/counter/printing";
 import { accessibleStoreIds } from "@/server/stores/access";
+import { isUuid } from "../validation";
 import { MenuError, audit, friendlyDbError, updateDishIn, type Actor, type DishInput } from "../service";
+import type { BulkContext } from "./table";
 import { checkBulkPermissions, parseBulkOps, type BulkActor, type BulkRowOp, type BulkSource, type RowIssue, type RowStatus } from "./ops";
 
 /**
@@ -49,10 +51,7 @@ export interface ExpectedRow {
   changes: { field: ChangeField; storeId?: string; channel?: string; before: unknown }[];
 }
 
-export interface BulkContext {
-  /** Permission codes of the signed-in role. */
-  permissions: ReadonlySet<string>;
-}
+export type { BulkContext };
 
 interface DishState {
   id: string;
@@ -67,7 +66,7 @@ interface DishState {
   categoryIds: string[];
 }
 
-interface State {
+export interface State {
   dishes: Map<string, DishState>;
   /** `${storeId}:${channel}` the actor may change, per store. */
   allowedChannels: Set<string>;
@@ -83,15 +82,15 @@ interface State {
 type Db = Kysely<DB> | Transaction<DB>;
 
 const stable = (value: unknown): string => JSON.stringify(value, (_key, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v));
-const same = (a: unknown, b: unknown) => stable(a) === stable(b);
-const changeKey = (c: { field: string; storeId?: string; channel?: string }) => `${c.field}|${c.storeId ?? ""}|${c.channel ?? ""}`;
+export const same = (a: unknown, b: unknown) => stable(a) === stable(b);
+export const changeKey = (c: { field: string; storeId?: string; channel?: string }) => `${c.field}|${c.storeId ?? ""}|${c.channel ?? ""}`;
 const sortedIds = (ids: string[]) => [...ids].sort();
 
-async function actorScope(db: Db, actor: Actor, context: BulkContext): Promise<BulkActor> {
+export async function actorScope(db: Db, actor: Actor, context: BulkContext): Promise<BulkActor> {
   return { permissions: context.permissions, storeScope: await accessibleStoreIds(db, actor.merchantId, actor.membershipId) };
 }
 
-async function loadState(db: Db, actor: Actor, ops: readonly BulkRowOp[], scope: BulkActor, lock: boolean): Promise<State> {
+export async function loadState(db: Db, actor: Actor, ops: readonly BulkRowOp[], scope: BulkActor, lock: boolean): Promise<State> {
   const dishIds = ops.map((op) => op.dishId);
   let dishQuery = db
     .selectFrom("dishes")
@@ -190,11 +189,11 @@ async function loadState(db: Db, actor: Actor, ops: readonly BulkRowOp[], scope:
   return { dishes, allowedChannels, storeRows, ownedCategories, order, skuOwner, pluOwner };
 }
 
-const issue = (rowRef: string, column: string | null, code: RowIssue["code"], message: string): RowIssue => ({ rowRef, column, code, message });
+export const issue = (rowRef: string, column: string | null, code: RowIssue["code"], message: string): RowIssue => ({ rowRef, column, code, message });
 const rupiah = (n: number) => `Rp${n.toLocaleString("id-ID")}`;
 
 /** Computes every row against the current state. Pure: no database access. */
-function computeRows(ops: readonly BulkRowOp[], state: State): PreviewRow[] {
+export function computeRows(ops: readonly BulkRowOp[], state: State): PreviewRow[] {
   const skuClaims = new Map<string, string>();
   const pluClaims = new Map<string, string>();
   return ops.map((op) => {
@@ -303,7 +302,7 @@ function summarise(rows: readonly PreviewRow[]): BulkPreview["summary"] {
   return { total: rows.length, ...count, changes, byField };
 }
 
-function authorise(ops: readonly BulkRowOp[], scope: BulkActor): void {
+export function authorise(ops: readonly BulkRowOp[], scope: BulkActor): void {
   const allowed = checkBulkPermissions(ops, scope);
   if (!allowed.ok) throw new MenuError(allowed.error);
 }
@@ -330,7 +329,7 @@ export interface ApplyResult {
   alreadyApplied: boolean;
 }
 
-interface AppliedRow {
+export interface AppliedRow {
   rowRef: string;
   dishId: string;
   dishName: string;
@@ -346,7 +345,7 @@ async function findBatch(db: Db, actor: Actor, key: string) {
     .executeTakeFirst();
 }
 
-async function lastChange(db: Db, actor: Actor, dishId: string): Promise<RowIssue["conflict"]> {
+export async function lastChange(db: Db, actor: Actor, dishId: string): Promise<RowIssue["conflict"]> {
   const row = await db
     .selectFrom("settings_audit_log as a")
     .leftJoin("memberships as m", (join) => join.onRef("m.id", "=", "a.changed_by").onRef("m.merchant_id", "=", "a.merchant_id"))
@@ -360,96 +359,137 @@ async function lastChange(db: Db, actor: Actor, dishId: string): Promise<RowIssu
   return row ? { by: row.full_name, at: new Date(row.created_at).toISOString() } : undefined;
 }
 
+type Notices = Map<string, { dishName: string; changes: { channel: string; isAvailable: boolean }[] }[]>;
+
+/**
+ * Writes the ready rows, each in its own savepoint. `moved` says a row changed since it was reviewed (it is then
+ * reported, not written). Shared by Terapkan and by the undo, so there is one write path.
+ */
+export async function writeRows(
+  trx: Transaction<DB>,
+  actor: Actor,
+  context: BulkContext,
+  ops: readonly BulkRowOp[],
+  state: State,
+  rows: readonly PreviewRow[],
+  moved: (row: PreviewRow) => boolean,
+): Promise<{ applied: AppliedRow[]; conflicts: RowIssue[]; skipped: number; skippedRows: RowIssue[] }> {
+  const conflicts: RowIssue[] = [];
+  const skippedRows: RowIssue[] = [];
+  const applied: AppliedRow[] = [];
+  const notices: Notices = new Map();
+  let skipped = 0;
+  for (const [index, row] of rows.entries()) {
+    const op = ops[index];
+    if (row.status !== "ready") {
+      skipped += 1;
+      skippedRows.push(...(row.issues.length ? row.issues : [issue(row.rowRef, null, "unchanged", "Tidak ada yang berubah.")]));
+      continue;
+    }
+    if (moved(row)) {
+      conflicts.push({ ...issue(row.rowRef, null, "stale", "Item ini berubah sejak Anda meninjau. Tinjau lagi."), conflict: await lastChange(trx, actor, row.dishId!) });
+      continue;
+    }
+    const name = `bulk_row_${index}`;
+    await sql`savepoint ${sql.id(name)}`.execute(trx);
+    try {
+      await writeRow(trx, actor, context, op, row, state, notices);
+      await sql`release savepoint ${sql.id(name)}`.execute(trx);
+      applied.push({ rowRef: row.rowRef, dishId: row.dishId!, dishName: row.dishName!, changes: row.changes });
+    } catch (error) {
+      await sql`rollback to savepoint ${sql.id(name)}`.execute(trx);
+      const pg = error as { code?: string; constraint?: string };
+      const known = error instanceof MenuError || pg.constraint === "dishes_sku_uq" || pg.constraint === "dishes_plu_uq";
+      if (!known) throw error;
+      const message = error instanceof MenuError ? error.message : pg.constraint === "dishes_sku_uq" ? "Kode kasir (SKU) sudah dipakai item lain." : "Kode kasir (PLU) sudah dipakai item lain.";
+      conflicts.push(issue(row.rowRef, null, pg.constraint ? "duplicate_code" : "bad_value", message));
+    }
+  }
+  await sendNotices(trx, actor, notices);
+  return { applied, conflicts, skipped, skippedRows };
+}
+
 /**
  * Applies the reviewed operations. Each row is written inside its own savepoint: a row that moved since the review
  * (its old value differs) or that the database refuses is reported and left alone, the others are written. A row that
  * is wrong, not found, unchanged or still waiting for a check is never written. The same idempotency key returns the
- * first result without writing again.
+ * first result without writing again. An AI suggestion is applied by its id (`suggestionId`): its saved operations are
+ * the ones applied, and the saved draft becomes the batch.
  */
 export async function applyBulk(
   db: Kysely<DB>,
   actor: Actor,
   context: BulkContext,
-  input: { source: BulkSource; ops: unknown; expected: ExpectedRow[]; previewHash: string; idempotencyKey: string },
+  input: { source: BulkSource; ops: unknown; expected: ExpectedRow[]; previewHash: string; idempotencyKey: string; suggestionId?: string },
 ): Promise<ApplyResult> {
-  const parsed = parseBulkOps(input.ops, input.source);
-  if (!parsed.ok) throw new MenuError(parsed.error);
-  const ops = parsed.value;
-  if (input.source === "ai") throw new MenuError("Saran AI diterapkan dari layar saran, bukan dari sini.");
-  if (!input.idempotencyKey || input.idempotencyKey.length > 100) throw new MenuError("Kunci penerapan tidak dikenali. Muat ulang halaman.");
-  if (hashOf(ops, input.expected) !== input.previewHash) throw new MenuError("Perubahan berbeda dari yang ditinjau. Tinjau perubahan lagi.");
-  const seen = await findBatch(db, actor, input.idempotencyKey);
+  const isAi = input.source === "ai";
+  if (isAi && (!input.suggestionId || !isUuid(input.suggestionId))) throw new MenuError("Saran AI tidak ditemukan. Muat ulang halaman.");
+  const key = isAi ? `ai:${input.suggestionId}` : input.idempotencyKey;
+  if (!key || key.length > 100) throw new MenuError("Kunci penerapan tidak dikenali. Muat ulang halaman.");
+  const seen = await findBatch(db, actor, key);
   if (seen) return replay(seen);
   try {
     return await db.transaction().execute(async (trx) => {
+      let rawOps: unknown = input.ops;
+      if (isAi) {
+        const draft = await trx
+          .selectFrom("menu_bulk_batches")
+          .select(["id", "ops", "status", "expires_at"])
+          .where("merchant_id", "=", actor.merchantId)
+          .where("id", "=", input.suggestionId!)
+          .where("source", "=", "ai")
+          .forUpdate()
+          .executeTakeFirst();
+        if (!draft) throw new MenuError("Saran AI tidak ditemukan. Muat ulang halaman.");
+        if (draft.status === "applied") return replay({ id: draft.id, row_count: 0 });
+        if (draft.status !== "draft") throw new MenuError("Saran AI ini sudah dibuang.");
+        if (!draft.expires_at || new Date(draft.expires_at) < new Date()) throw new MenuError("Saran AI ini sudah kedaluwarsa. Minta saran baru.");
+        rawOps = draft.ops;
+      }
+      const parsed = parseBulkOps(rawOps, input.source);
+      if (!parsed.ok) throw new MenuError(parsed.error);
+      const ops = parsed.value;
+      if (hashOf(ops, input.expected) !== input.previewHash) throw new MenuError("Perubahan berbeda dari yang ditinjau. Tinjau perubahan lagi.");
       const scope = await actorScope(trx, actor, context);
       authorise(ops, scope);
       const state = await loadState(trx, actor, ops, scope, true);
       // A second call with the same key waited on the row locks above; the first one has finished by now.
-      const first = await findBatch(trx, actor, input.idempotencyKey);
+      const first = await findBatch(trx, actor, key);
       if (first) return replay(first);
       const rows = computeRows(ops, state);
       const expected = new Map(input.expected.map((row) => [row.rowRef, new Map(row.changes.map((c) => [changeKey(c), c.before]))]));
-      const conflicts: RowIssue[] = [];
-      const applied: AppliedRow[] = [];
-      const notices = new Map<string, { dishName: string; changes: { channel: string; isAvailable: boolean }[] }[]>();
-      let skipped = 0;
-      for (const [index, row] of rows.entries()) {
-        const op = ops[index];
-        if (row.status !== "ready") {
-          skipped += 1;
-          continue;
-        }
+      const { applied, conflicts, skipped } = await writeRows(trx, actor, context, ops, state, rows, (row) => {
         const reviewed = expected.get(row.rowRef);
-        const moved = !reviewed || row.changes.some((c) => !reviewed.has(changeKey(c)) || !same(reviewed.get(changeKey(c)), c.before));
-        if (moved) {
-          conflicts.push({ ...issue(row.rowRef, null, "stale", "Item ini berubah sejak Anda meninjau. Tinjau lagi."), conflict: await lastChange(trx, actor, row.dishId!) });
-          continue;
-        }
-        const name = `bulk_row_${index}`;
-        await sql`savepoint ${sql.id(name)}`.execute(trx);
-        try {
-          await writeRow(trx, actor, context, op, row, state, notices);
-          await sql`release savepoint ${sql.id(name)}`.execute(trx);
-          applied.push({ rowRef: row.rowRef, dishId: row.dishId!, dishName: row.dishName!, changes: row.changes });
-        } catch (error) {
-          await sql`rollback to savepoint ${sql.id(name)}`.execute(trx);
-          const pg = error as { code?: string; constraint?: string };
-          const known = error instanceof MenuError || pg.constraint === "dishes_sku_uq" || pg.constraint === "dishes_plu_uq";
-          if (!known) throw error;
-          const message = error instanceof MenuError ? error.message : pg.constraint === "dishes_sku_uq" ? "Kode kasir (SKU) sudah dipakai item lain." : "Kode kasir (PLU) sudah dipakai item lain.";
-          conflicts.push(issue(row.rowRef, null, pg.constraint ? "duplicate_code" : "bad_value", message));
-        }
-      }
+        return !reviewed || row.changes.some((c) => !reviewed.has(changeKey(c)) || !same(reviewed.get(changeKey(c)), c.before));
+      });
       if (applied.length === 0) throw new MenuError(conflicts.length ? "Tidak ada baris yang bisa diterapkan. Tinjau lagi." : "Tidak ada baris yang bisa diterapkan.");
-      await sendNotices(trx, actor, notices);
-      const batchId = randomUUID();
       const changeCount = applied.reduce((n, row) => n + row.changes.length, 0);
-      await trx
-        .insertInto("menu_bulk_batches")
-        .values({
-          id: batchId,
-          merchant_id: actor.merchantId,
-          created_by: actor.membershipId,
-          source: input.source,
-          status: "applied",
-          idempotency_key: input.idempotencyKey,
-          ops: JSON.stringify(ops),
-          issues: conflicts.length ? JSON.stringify(conflicts) : null,
-          preview_hash: input.previewHash,
-          applied_ops: JSON.stringify(applied),
-          row_count: applied.length,
-          change_count: changeCount,
-          applied_at: new Date(),
-          applied_by: actor.membershipId,
-        })
-        .execute();
+      const done = {
+        status: "applied",
+        issues: conflicts.length ? JSON.stringify(conflicts) : null,
+        preview_hash: input.previewHash,
+        applied_ops: JSON.stringify(applied),
+        row_count: applied.length,
+        change_count: changeCount,
+        applied_at: new Date(),
+        applied_by: actor.membershipId,
+      };
+      let batchId: string;
+      if (isAi) {
+        // The draft becomes the batch, once: only a row still a draft is updated.
+        const updated = await trx.updateTable("menu_bulk_batches").set({ ...done, idempotency_key: key, expires_at: null }).where("id", "=", input.suggestionId!).where("merchant_id", "=", actor.merchantId).where("status", "=", "draft").returning("id").executeTakeFirst();
+        if (!updated) throw new MenuError("Saran AI ini sudah diterapkan atau dibuang.");
+        batchId = updated.id;
+      } else {
+        batchId = randomUUID();
+        await trx.insertInto("menu_bulk_batches").values({ id: batchId, merchant_id: actor.merchantId, created_by: actor.membershipId, source: input.source, idempotency_key: key, ops: JSON.stringify(ops), ...done }).execute();
+      }
       await audit(trx, actor, "menu_bulk_edit", batchId, undefined, { source: input.source, rowCount: applied.length, changeCount });
       return { batchId, applied: applied.length, conflicts, skipped, alreadyApplied: false };
     });
   } catch (error) {
     if ((error as { constraint?: string }).constraint === "menu_bulk_batches_idempotency_uq") {
-      const first = await findBatch(db, actor, input.idempotencyKey);
+      const first = await findBatch(db, actor, key);
       if (first) return replay(first);
     }
     friendlyDbError(error);
@@ -467,7 +507,7 @@ async function writeRow(
   op: BulkRowOp,
   row: PreviewRow,
   state: State,
-  notices: Map<string, { dishName: string; changes: { channel: string; isAvailable: boolean }[] }[]>,
+  notices: Notices,
 ): Promise<void> {
   const dish = state.dishes.get(op.dishId)!;
   const patch = op.dish ?? {};

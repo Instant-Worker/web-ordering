@@ -39,7 +39,6 @@ const POINTS = Math.floor(TOTAL / 10_000);
 let browser: Browser;
 let owner: Page;
 let counter: Page;
-let pairingCode = "";
 let orderNo = "";
 
 /** The Owner signed in on the same tablet, for the kitchen steps Rina's Kasir role may not do. */
@@ -146,17 +145,6 @@ test("Studio: the Owner sets up the store for orders paid at the counter", async
     for (const [option] of group.options) await expect(article).toContainText(option);
   }
 
-  // A Counter tablet for the front till.
-  await owner.goto(studio(`/stores/${STORE_ID}/devices`));
-  await openSheet(owner, "Tambah perangkat");
-  const device = owner.getByRole("form", { name: "Perangkat baru" });
-  await device.getByLabel("Nama", { exact: true }).fill(DEVICE.name);
-  await device.getByRole("textbox", { name: /Kode Nama singkat/ }).fill(DEVICE.code);
-  await device.getByRole("button", { name: "Buat kode pasang" }).click();
-  const code = owner.getByLabel(`Kode pasang ${DEVICE.name}`);
-  await expect(code).toHaveText(/^[A-Z2-9]{8}$/);
-  pairingCode = (await code.textContent())!.trim();
-
   // A cashier, invited by link (no email is sent) and joining with her own password.
   await owner.goto(studio("/staff"));
   const invite = owner.getByRole("form", { name: "Undang staf" });
@@ -181,9 +169,17 @@ test("Studio: the Owner sets up the store for orders paid at the counter", async
 
 test("Counter: the cashier pairs the tablet, signs in and opens a shift", async () => {
   await counter.goto("/counter");
-  await expect(counter.getByRole("heading", { name: "Hubungkan perangkat ini" })).toBeVisible();
-  await counter.getByLabel("Kode pasang", { exact: true }).fill(pairingCode);
-  await counter.getByRole("button", { name: "Hubungkan" }).click();
+  // A cashier cannot pair a tablet: the Owner does it inside the app, then the cashier signs in on it.
+  await expect(counter.getByRole("heading", { name: "Pasang perangkat ini" })).toBeVisible();
+  await counter.getByLabel("Email").fill(OWNER.email);
+  await counter.getByLabel("Kata sandi").fill(OWNER.password);
+  await counter.getByRole("button", { name: "Masuk", exact: true }).click();
+  await counter.getByLabel(/^Nama perangkat/).fill(DEVICE.name);
+  await counter.getByRole("button", { name: "Pasang perangkat" }).click();
+  await expect(counter.getByRole("heading", { name: "Atur cetak perangkat ini" })).toBeVisible();
+  await counter.getByRole("button", { name: /^Selesai/ }).click();
+  await counter.evaluate(() => localStorage.removeItem("servana.counter.session"));
+  await counter.reload();
 
   await expect(counter.getByRole("heading", { name: "Masuk sebagai kasir" })).toBeVisible();
   await counter.getByLabel("Email").fill(CASHIER.email);
