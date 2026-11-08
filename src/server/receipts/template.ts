@@ -34,7 +34,7 @@ async function requireMerchantWide(db: Db, actor: Actor) {
  * longer uses are deleted.
  */
 export async function saveReceiptTemplate(db: Kysely<DB>, actor: Actor, input: unknown, expectedVersion: number): Promise<number> {
-  const blocks = parseTemplate(input);
+  const blocks = parseTemplate(input, { requireOrderNo: true });
   return db.transaction().execute(async (trx) => {
     await requireMerchantWide(trx, actor);
     const current = await trx

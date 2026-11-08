@@ -16,7 +16,7 @@ import type {
   VoidTicketDocument,
 } from "./documents";
 import { scaleRaster } from "./raster";
-import { DEFAULT_RECEIPT_TEMPLATE, fillLine, fillText, resolvedBlocks, type ResolvedTemplateBlock } from "./template";
+import { DEFAULT_RECEIPT_TEMPLATE, fillLine, fillText, mainMarkText, resolvedBlocks, usesOrderNo, type ResolvedTemplateBlock } from "./template";
 
 /*
  * Lays a print document out as fixed-width blocks for a thermal printer. The same blocks feed the
@@ -89,6 +89,17 @@ export function formatDateTime(iso: string | null, timeZone: string): string {
       .map((p) => [p.type, p.value]),
   );
   return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
+}
+
+const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+/** "8 November 2026 13:05": the full date for footers (ADR-110). */
+export function formatLongDateTime(iso: string | null, timeZone: string): string {
+  const short = formatDateTime(iso, timeZone);
+  if (!short) return "";
+  const [day, month, rest] = short.split("/");
+  const [year, time] = rest.split(" ");
+  return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year} ${time}`;
 }
 
 function formatQty(qty: number): string {
@@ -250,7 +261,10 @@ export function receiptValues(doc: ReceiptDocument, opts: LayoutOptions): Record
     footer: doc.footer ?? "",
     order_no: doc.orderNo,
     queue_number: doc.queueNumber ?? "",
+    buzzer: doc.buzzerNumber ? String(doc.buzzerNumber) : "",
+    station: doc.stationName ?? "",
     datetime: placed,
+    date_long: formatLongDateTime(doc.placedAt, opts.timeZone),
     date: placed.slice(0, 10),
     time: placed.slice(11),
     channel: doc.tableCode ? `${channel} · Meja ${doc.tableCode}` : channel,
@@ -278,6 +292,7 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
     resolvedBlocks(doc.template) ?? DEFAULT_RECEIPT_TEMPLATE.filter((b): b is Exclude<typeof b, { type: "image" }> => b.type !== "image");
   const values = receiptValues(doc, opts);
   const hasPayments = blocks.some((b) => b.type === "payments");
+  const hasOrderNo = usesOrderNo(blocks);
   const markAt = blocks.findIndex((b) => b.type === "divider" || b.type === "row" || b.type === "items");
   // The guest's answers (room, bed) go with the order details: before the divider that opens the item
   // list, or before the list itself. Every template has an item list.
@@ -288,6 +303,8 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
     if (index === Math.max(markAt, 0)) {
       reprintMark(sheet, doc.reprint);
       if (doc.cancelled) sheet.text("*** DIBATALKAN ***", { align: "center", bold: true });
+      // The order number cannot be left off the paper, even by a template saved before that rule.
+      if (!hasOrderNo) sheet.text(`No ${doc.orderNo}`, { bold: true });
     }
     if (index === answersAt) for (const answer of doc.formAnswers ?? []) sheet.text(`${answer.label}: ${answer.value}`);
     switch (block.type) {
@@ -337,6 +354,11 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
         if (doc.cancelled) cancelRefunds(sheet, doc);
         if (doc.outstanding > 0) sheet.row("BELUM DIBAYAR", formatRupiah(doc.outstanding), { bold: true });
         break;
+      case "marker": {
+        const mark = mainMarkText(block.mark, { buzzer: values.buzzer, table: values.table, queue: values.queue_number });
+        if (mark) sheet.text(mark, { align: "center", bold: true, size: "large" });
+        break;
+      }
       case "qr": {
         const data = fillText(block.data, values).join(" ").trim();
         if (data) sheet.qr(data, opts.paperWidthMm >= 80 ? QR_MODULE[block.size] + 1 : QR_MODULE[block.size]);
@@ -378,6 +400,8 @@ function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOpt
     sheet.text(`Catatan: ${doc.orderNote}`, { bold: true });
   }
   sheet.rule("=");
+  sheet.text(doc.station, { align: "center", size: "small" });
+  sheet.text(formatLongDateTime(doc.placedAt, opts.timeZone), { align: "center", size: "small" });
   sheet.cut();
 }
 

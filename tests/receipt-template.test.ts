@@ -124,6 +124,72 @@ describe("receipt template rules", () => {
     // Empty ones (no table, no queue number) drop their line.
     expect(out).not.toContain("table=");
     expect(out).not.toContain("queue_number=");
+    expect(out).not.toContain("buzzer=");
+    expect(out).not.toContain("station=");
+    const full = renderText(layoutDocument({ ...doc, buzzerNumber: 7, stationName: "Kasir", template: [...texts, ...core] }, opts), 58);
+    expect(full).toContain("buzzer=7");
+    expect(full).toContain("station=Kasir");
+    expect(full).toContain("date_long=26 September 2026 13:05");
+  });
+
+  it("refuses to save a receipt without the order number, but still loads one stored before the rule", () => {
+    const noNumber = [block({ type: "text", text: "Terima kasih", align: "center", size: "normal", bold: false }, "t"), ...core];
+    expect(() => parseTemplate(noNumber, { requireOrderNo: true })).toThrow(/nomor pesanan/);
+    expect(parseTemplate(noNumber)).toHaveLength(3);
+    const row = block({ type: "row", left: "No {{order_no}}", right: "", size: "normal", bold: false }, "r");
+    expect(parseTemplate([row, ...core], { requireOrderNo: true })).toHaveLength(3);
+    expect(parseTemplate(DEFAULT_RECEIPT_TEMPLATE, { requireOrderNo: true }).length).toBeGreaterThan(5);
+  });
+});
+
+describe("main mark and footer", () => {
+  const withMark = (mark: "table" | "buzzer" | "queue", extra: Partial<ReceiptDocument> = {}) =>
+    layoutDocument({ ...doc, ...extra, template: [block({ type: "marker", mark }, "m"), ...core] }, opts);
+
+  it("prints the chosen mark large and centred, and falls back to Buzzer, Meja, Antrean", () => {
+    const all = { buzzerNumber: 7, tableCode: "T3", queueNumber: "12" };
+    for (const [mark, text] of [["table", "MEJA T3"], ["buzzer", "BUZZER 7"], ["queue", "ANTREAN 12"]] as const) {
+      expect(withMark(mark, all)[0]).toMatchObject({ type: "text", text, size: "large", bold: true, align: "center" });
+    }
+    expect(withMark("queue", { buzzerNumber: 7, tableCode: "T3" })[0]).toMatchObject({ text: "BUZZER 7" });
+    expect(withMark("queue", { tableCode: "T3" })[0]).toMatchObject({ text: "MEJA T3" });
+    expect(withMark("table", { queueNumber: "12" })[0]).toMatchObject({ text: "ANTREAN 12" });
+    // Nothing to show: the mark prints nothing.
+    expect(withMark("buzzer").some((b) => b.type === "text" && b.size === "large")).toBe(false);
+  });
+
+  it("keeps the mark black on white: only bold and size, no colour", () => {
+    for (const b of withMark("buzzer", { buzzerNumber: 7 })) expect(Object.keys(b)).not.toContain("color");
+  });
+
+  it("parses the marker block and falls back on an unknown choice", () => {
+    expect(parseTemplate([{ id: "m", type: "marker", mark: "buzzer" }, ...core])[0]).toEqual({ id: "m", type: "marker", mark: "buzzer" });
+    expect(parseTemplate([{ id: "m", type: "marker", mark: "huruf" }, ...core])[0]).toMatchObject({ mark: "queue" });
+  });
+
+  it("prints the order number even when the template has no order_no", () => {
+    const text = renderText(layoutDocument({ ...doc, template: core }, opts), 58);
+    expect(text).toContain("No A001");
+    const once = renderText(layoutDocument({ ...doc, template: [block({ type: "text", text: "{{order_no}}", align: "left", size: "normal", bold: false }, "n"), ...core] }, opts), 58);
+    expect(once.match(/A001/g)).toHaveLength(1);
+  });
+
+  it("puts the full date and the station name in the footer of the default receipt", () => {
+    const text = renderText(layoutDocument({ ...doc, stationName: "Kasir" }, opts), 58);
+    expect(text.trimEnd().split("\n").slice(-6)).toEqual(expect.arrayContaining([expect.stringContaining("Kasir"), expect.stringContaining("26 September 2026 13:05")]));
+    // No station yet: only the date line.
+    expect(renderText(layoutDocument(doc, opts), 58)).not.toMatch(/\bKasir\b.*\n.*26 September/);
+    expect(renderText(layoutDocument(doc, opts), 58)).toContain("26 September 2026 13:05");
+  });
+
+  it("puts the station and the full date at the foot of a kitchen ticket", () => {
+    const ticket = {
+      kind: "kitchen_ticket" as const, station: "Bar", reprint: false, orderNo: "A002", queueNumber: null, buzzerNumber: 7, channel: "dine_in",
+      tableCode: "T3", customerName: null, placedAt: "2026-09-26T06:05:00.000Z", orderNote: null, items: [{ qty: 1, name: "Kopi", note: null, options: [] }],
+    };
+    const text = renderText(layoutDocument(ticket, opts), 58);
+    expect(text).toContain("BUZZER 7");
+    expect(text).toMatch(/Bar\n\s*26 September 2026 13:05/);
   });
 });
 

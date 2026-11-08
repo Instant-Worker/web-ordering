@@ -16,7 +16,7 @@
 | KSR-06 | Stok masuk dan keluar di Kasir | Direncanakan | Belum (API siap) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-07 | Buka tutup toko dan saklar channel | Direncanakan | Belum (endpoint baru) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-08 | Layar pelanggan T2 | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
-| KSR-09 | Struk dan tiket fleksibel: penanda utama, variabel buzzer | Direncanakan | Belum | Belum | Belum | Belum | Sebagian | Belum |
+| KSR-09 | Struk dan tiket fleksibel: penanda utama, variabel buzzer | Kode dibuka (PR) | Struk: blok «Penanda utama», variabel `buzzer`, `station`, `date_long`, `order_no` wajib saat simpan, footer tanggal lengkap dan station; tiket: footer. Belum: pilihan penanda per tiket, nama station (menunggu KSR-02) | Ada | Tidak perlu | Belum | Sebagian | Belum |
 | KSR-10 | Uji kesesuaian printer dan pembersihan kode lama | Direncanakan | Belum | Belum | Belum | Belum | Tidak perlu | Belum |
 | KSR-11 | Login lebih dulu, pasang perangkat di dalam app, kode Studio dibuang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
 | KSR-12 | Reset kata sandi kasir oleh manajer atau owner di Studio, lewat tautan atur ulang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
@@ -99,4 +99,5 @@ Desain Servana Kasir disetujui owner 8 Nov 2026 (lembar «Counter», termasuk lo
 Perbarui kartu dan `docs/ROADMAP.md` bersama setiap PR dibuka, digabung, atau keputusan berubah; cantumkan ID KSR di judul issue dan PR.
 
 ## 11. Riwayat
+- 8 Nov 2026: KSR-09 dikerjakan. Blok template «Penanda utama» (Meja, Buzzer, Antrean; kosong jatuh ke Buzzer, Meja, Antrean), variabel `buzzer`, `station`, `date_long`; `order_no` wajib saat menyimpan template dan dicetak otomatis bila template lama tak memuatnya; footer struk dan tiket memuat tanggal lengkap dan nama station (kosong sampai KSR-02). Tampilan tiket dapur di atas tidak berubah.
 - 8 Nov 2026: dibuat dari diskusi PM ordering dengan owner (keputusan 1 sampai 25). Tanda «dari Kak Servi» (ROB-10 unit 5) dibatalkan di Counter.
