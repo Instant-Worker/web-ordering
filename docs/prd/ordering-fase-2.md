@@ -529,13 +529,15 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 **Keputusan dan aturan produk**
 
 - Hanya foto asli milik merchant; AI tidak membuat foto makanan.
-- Template tema adalah daftar di kode (bukan tabel DB) dengan penimpaan per merek di database; cabang yang berbeda memakai merek lain (ADR-049). Menerapkan template menyalin nilainya, jadi merchant yang ada tidak berubah (rencana #1099, usulan engineering, belum disetujui owner).
+- Template awal: kafe, warung, restoran (PM, owner mendelegasikan ke praktik terbaik, 8 Nov 2026). Template adalah daftar di kode (bukan tabel DB); merchant menyimpan template dan penimpaan di database.
+- Heks bebas boleh bila lolos kontras WCAG; yang gagal ditolak dengan saran warna terdekat yang lolos.
+- Warna per cabang adalah penimpa per toko di atas merek merchant, tanpa merek baru. Pembaruan template tidak menjalar sendiri; merchant memilih «Perbarui».
 - Setiap tema lolos pemeriksaan kontras WCAG AA di CI dan saat dimuat; yang gagal jatuh ke template lalu ke tampilan sekarang.
 
 **Pertanyaan terbuka**
 
 - Prioritas terhadap item lain.
-- Daftar jenis usaha dan jumlah template rilis pertama (desain Figcraft); heks bebas untuk kanvas dan tinta atau hanya pilihan template; warna per cabang tanpa merek baru. Rinci di rencana #1099.
+- Nilai warna tiap template dan jenis usaha sesudah kafe, warung, restoran (desain Figcraft). Rinci di rencana #1099.
 
 **Langkah berikutnya**
 
