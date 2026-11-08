@@ -158,7 +158,7 @@ interface Voice {
   merchantName: string;
 }
 
-async function voiceFor(db: Db, env: Env, merchantId: string | null, storeId: string | null): Promise<Voice> {
+export async function voiceFor(db: Db, env: Env, merchantId: string | null, storeId: string | null): Promise<Voice> {
   if (!merchantId) return { tone: "santai", enabled: false, aiEnabled: false, kakServi: false, base: { branch: "" }, merchantName: "" };
   const [merchant, settings, store, names, robot] = await Promise.all([
     db.selectFrom("merchants").select(["name", "slug"]).where("id", "=", merchantId).executeTakeFirstOrThrow(),

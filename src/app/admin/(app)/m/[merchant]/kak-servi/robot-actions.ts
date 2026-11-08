@@ -7,7 +7,7 @@ import { BrandImageError } from "@/server/brand/images";
 import { getObjectStorage } from "@/server/storage/object-storage";
 import { getOrderInterpreter } from "@/server/ai/order-agent";
 import { getDb } from "@/server/db/client";
-import { refreshMenuBook } from "@/server/order/wa/menu-book-store";
+import { refreshMenuBook, saveMenuBookSetting } from "@/server/order/wa/menu-book-store";
 import { isUuid } from "@/server/menu/validation";
 import { deleteBundle, saveBundle } from "@/server/robot/bundles";
 import { parseCap, requestMoreQuota, saveStoreQuotas, type QuotaChannel } from "@/server/robot/quota";
@@ -142,5 +142,15 @@ export async function buildMenuBookAction(slug: string, storeId: string): Promis
     const result = await refreshMenuBook(getDb(), getObjectStorage(), { merchantId: access.merchantId, storeId, force: true });
     if (result.outcome === "skipped") throw new RobotSettingsError("Cabang ini belum punya cara pesan untuk tamu.");
     if (result.outcome === "failed") throw new RobotSettingsError(result.error ?? "Buku menu gagal dibuat.");
+  });
+}
+
+/** Saves the style of one branch's menu book (A to D) and, for style D, the dish shown large. It applies to the next book. */
+export async function saveMenuBookStyleAction(slug: string, storeId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return run("robot_menu_book_style_saved", slug, "", async ({ access }) => {
+    if (!isUuid(storeId)) throw new RobotSettingsError("Cabang tidak ditemukan.");
+    const featured = formData.get("featuredDishId");
+    const result = await saveMenuBookSetting(getDb(), access.merchantId, storeId, { style: String(formData.get("style") ?? ""), featuredDishId: typeof featured === "string" && isUuid(featured) ? featured : null });
+    if (!result.ok) throw new RobotSettingsError(result.error);
   });
 }

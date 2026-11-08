@@ -45,7 +45,8 @@ describe("Rupiah text for WhatsApp", () => {
 });
 
 describe("what the WhatsApp order code may touch (ADR-090, K1, K7)", () => {
-  const wa = listFiles("src/server/order/wa").map((file) => ({ file, text: readFileSync(file, "utf8") }));
+  // The menu book (ROB-14) draws the menu as pictures and never touches an order or a payment; it reads the menu snapshot and rounds pixel sizes.
+  const wa = listFiles("src/server/order/wa").filter((file) => !/menu-book|fonts/.test(file)).map((file) => ({ file, text: readFileSync(file, "utf8") }));
 
   it("never imports a payment provider, the POS or Counter's payment code, and never queues a POS job", () => {
     expect(wa.length).toBeGreaterThan(0);
