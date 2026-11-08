@@ -100,6 +100,10 @@ export type TextKey =
   | "hapusbanyak"
   | "sepi"
   | "sepiakhir"
+  | "bukumenu"
+  | "menuteks"
+  | "menulink"
+  | "menusisa"
   | "hapustidakjelas"
   | "hapuskosong"
   | "jumlahbesar"
@@ -356,6 +360,28 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
     santai: (v) => `Belum ada balasan, jadi sesi pesan ini kami tutup dulu ya, Kak. Pesanan yang belum selesai tidak dilanjutkan. Mau pesan lagi? Tulis saja pesanannya. Terima kasih sudah mampir ke ${v.branch}.`,
     formal: (v) => `Karena belum ada balasan, sesi pemesanan ini kami akhiri. Pesanan yang belum selesai tidak dilanjutkan. Jika ingin memesan lagi, silakan tulis pesanan Anda. Terima kasih telah mengunjungi ${v.branch}.`,
     english: (v) => `We have not heard back, so we are closing this order session. The unfinished order is not kept. To order again, just write your order. Thank you for visiting ${v.branch}.`,
+  },
+  // The menu book (ROB-14): the caption of its first picture, and the plain text sent when the pictures cannot be. Engineering text until the board writes it.
+  bukumenu: {
+    santai: (v) => `Ini buku menu ${v.branch}, Kak. Balas nama menu yang mau dipesan, misalnya «kopi susu 2».`,
+    formal: (v) => `Berikut buku menu ${v.branch}. Silakan balas dengan nama menu yang ingin dipesan, misalnya «kopi susu 2».`,
+    english: (v) => `Here is the menu of ${v.branch}. Reply with what you would like, for example "kopi susu 2".`,
+  },
+  menuteks: {
+    santai: (v) => `Buku menu bergambarnya belum bisa kami kirim, Kak.${v.menuUrl ? ` Menu lengkap ada di ${v.menuUrl}` : ""} Balas nama menu yang mau dipesan.`,
+    formal: (v) => `Buku menu bergambar belum dapat kami kirim.${v.menuUrl ? ` Menu lengkap tersedia di ${v.menuUrl}` : ""} Silakan balas dengan nama menu yang ingin dipesan.`,
+    english: (v) => `We could not send the picture menu.${v.menuUrl ? ` The full menu is at ${v.menuUrl}` : ""} Reply with what you would like to order.`,
+  },
+  // Only the link: no book yet, or it was just sent. `menusisa`: the book was cut or only part of it arrived.
+  menulink: {
+    santai: (v) => `${v.menuUrl ? `Menu lengkap ada di ${v.menuUrl}.` : "Menunya belum bisa kami kirim lewat chat."} Balas nama menu yang mau dipesan, Kak.`,
+    formal: (v) => `${v.menuUrl ? `Menu lengkap tersedia di ${v.menuUrl}.` : "Menu belum dapat kami kirim melalui chat."} Silakan balas dengan nama menu yang ingin dipesan.`,
+    english: (v) => `${v.menuUrl ? `The full menu is at ${v.menuUrl}.` : "We cannot send the menu in this chat yet."} Reply with what you would like to order.`,
+  },
+  menusisa: {
+    santai: (v) => `Masih ada halaman menu yang tidak ikut terkirim di sini, Kak.${v.menuUrl ? ` Menu lengkapnya ada di ${v.menuUrl}` : ""}`,
+    formal: (v) => `Masih ada halaman menu yang tidak ikut terkirim.${v.menuUrl ? ` Menu lengkap tersedia di ${v.menuUrl}` : ""}`,
+    english: (v) => `Some menu pages did not come through here.${v.menuUrl ? ` The full menu is at ${v.menuUrl}` : ""}`,
   },
   jumlahbesar: {
     santai: (v) => `Pesan lewat chat maksimal ${v.max} per menu, Kak. Untuk jumlah lebih banyak, staf ${v.branch} yang bantu. Mohon tunggu sebentar ya.`,

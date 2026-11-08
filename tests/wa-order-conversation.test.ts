@@ -42,8 +42,13 @@ class Capture implements MessageSender {
   readonly channels = ["whatsapp"] as const;
   sent: OutgoingMessage[] = [];
   failTo: string | null = null;
+  /** A picture cannot be sent (OpenWA refuses the media), text still can. */
+  failImages = false;
+  /** Only this picture is refused. */
+  failUrl: string | null = null;
   async send(message: OutgoingMessage) {
     if (message.to === this.failTo) throw new Error("down");
+    if (message.image && (this.failImages || message.image.url === this.failUrl)) throw new Error("media refused");
     this.sent.push(message);
     return { providerMessageId: `wa-${this.sent.length}` };
   }
@@ -62,6 +67,14 @@ describe("the order commands are registered in the one keyword list (K5, K6)", (
     // YA and LANJUT are CRM's, "yes" is nobody's, and a word inside a sentence is not a command.
     for (const text of ["YA", "LANJUT", "yes", "iya benar", "benar benar", "tolong batal ya", "ok"]) expect(isOrderCommand(classify(text)), text).toBe(false);
     expect(duplicateWords()).toEqual([]);
+  });
+});
+
+describe("what asks for the menu book (ROB-14)", () => {
+  it("takes a short ask for the menu and not knowing what to order, and nothing else", async () => {
+    const { asksForMenu } = await import("@/server/order/wa/conversation");
+    for (const text of ["menu", "Menu dong", "lihat menu", "kirim menunya ya", "ada menu apa", "bingung mau pesan apa", "gak tau mau makan apa", "belum tau mau pilih apa"]) expect(asksForMenu(text), text).toBe(true);
+    for (const text of ["nasi goreng 1", "mau pesan 2 nasi goreng", "menu ayam geprek 2", "ambil sendiri. 1x Es Teh", "bingung mau bayar pakai apa", "aku bingung mau pulang"]) expect(asksForMenu(text), text).toBe(false);
   });
 });
 
@@ -230,6 +243,106 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
 
   afterAll(async () => {
     await db?.destroy();
+  });
+
+  describe("the menu book in the chat (ROB-14)", () => {
+    const PAGES = [1, 2, 3].map((n) => ({ key: `menu-books/x/${n}.png`, url: `https://img.example.com/menu-books/x/${n}.png`, kind: n === 1 ? "cover" : "menu" }));
+    const setBook = (pages: unknown[] | null) =>
+      pages === null
+        ? db.deleteFrom("menu_books").where("store_id", "=", STORE).execute()
+        : db.insertInto("menu_books").values({ merchant_id: MERCHANT, store_id: STORE, status: "ok", pages: JSON.stringify(pages) }).onConflict((oc) => oc.columns(["merchant_id", "store_id"]).doUpdateSet({ status: "ok", pages: JSON.stringify(pages) })).execute();
+    // The other tests expect a greeting with nothing after it.
+    afterAll(() => setBook(null));
+    const pictures = (number: string) => capture.sent.filter((m) => m.to === number && m.image).map((m) => ({ url: m.image!.url, caption: m.body }));
+
+    it("sends the pages in order after the greeting, once; the first carries the words, the rest their number", async () => {
+      await setBook(PAGES);
+      const number = peer();
+      const first = await talk(number, "PESAN NOSTRO-TBT");
+      expect(first[0]).toBe("Halo Kak! Mau pesan dari Nostro Cafe Tebet ya. Diambil sendiri atau makan di tempat?");
+      expect(pictures(number).map((p) => p.url)).toEqual(PAGES.map((p) => p.url));
+      expect(pictures(number).map((p) => p.caption)).toEqual(["Ini buku menu Nostro Cafe Tebet, Kak. Balas nama menu yang mau dipesan, misalnya «kopi susu 2».", "2/3", "3/3"]);
+      // The same chat starting again soon does not get the book a second time.
+      await talk(number, "PESAN NOSTRO-TBT");
+      expect(pictures(number)).toHaveLength(3);
+    });
+
+    it("sends it again when the guest asks for the menu, but only the link when asked twice within 2 minutes", async () => {
+      await setBook(PAGES);
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      capture.sent = [];
+      const at = new Date(clock + 3 * 60_000);
+      clock = at.getTime();
+      await talk(number, "lihat menu dong", { at });
+      expect(pictures(number)).toHaveLength(3);
+      const again = await talk(number, "menu");
+      expect(again.join("\n")).toContain("https://servana.test/order/nostro-cafe");
+      expect(again.join("\n")).not.toContain("belum bisa kami kirim");
+      expect(pictures(number)).toHaveLength(3);
+      await talk(number, "bingung mau pesan apa", { at: new Date(clock + 3 * 60_000) });
+      expect(pictures(number)).toHaveLength(6);
+      // A dish's name is not a request for the book.
+      capture.sent = [];
+      await talk(number, "ambil sendiri. 1x Es Teh");
+      expect(pictures(number)).toEqual([]);
+    });
+
+    it("answers with the menu's link when there is no book", async () => {
+      await setBook(null);
+      const number = peer();
+      expect((await talk(number, "PESAN NOSTRO-TBT")).join("\n")).not.toContain("https://servana.test/order/nostro-cafe");
+      const answer = await talk(number, "menu");
+      expect(answer.join("\n")).toContain("https://servana.test/order/nostro-cafe");
+      expect(pictures(number)).toEqual([]);
+    });
+
+    it("cuts a long book at 10 pages, numbers them by the whole book, and says where the rest is", async () => {
+      const long = Array.from({ length: 12 }, (_, n) => ({ key: `menu-books/x/${n + 1}.png`, url: `https://img.example.com/menu-books/x/${n + 1}.png`, kind: "menu" }));
+      await setBook(long);
+      const number = peer();
+      const texts = await talk(number, "PESAN NOSTRO-TBT");
+      expect(pictures(number)).toHaveLength(10);
+      expect(pictures(number)[9].caption).toBe("10/12");
+      expect(texts.join("\n")).toContain("Menu lengkapnya ada di https://servana.test/order/nostro-cafe");
+    });
+
+    it("drops the pages after one that failed for good, and tells the guest the rest is not here when some arrived", async () => {
+      await setBook(PAGES);
+      const number = peer();
+      capture.failUrl = PAGES[1].url;
+      try {
+        await talk(number, "PESAN NOSTRO-TBT");
+        for (let step = 1; step <= 6; step++) await runWaOrderQueue(db, deps(), new Date(clock + step * 120_000));
+      } finally {
+        capture.failUrl = null;
+      }
+      expect(pictures(number).map((p) => p.url)).toEqual([PAGES[0].url]);
+      expect((await jobs(number)).filter((job) => job.template_key === "menu_book").map((job) => job.status)).toEqual(["sent", "failed", "skipped"]);
+      const texts = capture.sent.filter((m) => m.to === number && !m.image).map((m) => m.body);
+      expect(texts.filter((text) => text.includes("tidak ikut terkirim"))).toHaveLength(1);
+      expect(texts.join("\n")).not.toContain("belum bisa kami kirim");
+    });
+
+    it("sends the menu's link as text, once, when the pictures cannot be sent, and the chat goes on", async () => {
+      await setBook(PAGES);
+      const number = peer();
+      capture.failImages = true;
+      try {
+        await talk(number, "PESAN NOSTRO-TBT");
+        for (let step = 1; step <= 6; step++) await runWaOrderQueue(db, deps(), new Date(clock + step * 120_000));
+      } finally {
+        capture.failImages = false;
+      }
+      const texts = capture.sent.filter((m) => m.to === number && !m.image).map((m) => m.body);
+      expect(texts.filter((text) => text.includes("Buku menu bergambarnya belum bisa kami kirim"))).toHaveLength(1);
+      expect(pictures(number)).toEqual([]);
+      const book = (await jobs(number)).filter((job) => job.template_key === "menu_book");
+      // The first page failed for good; the pages after it were dropped, not sent out of order.
+      expect(book.map((job) => job.status)).toEqual(["failed", "skipped", "skipped"]);
+      clock += 13 * 60_000;
+      expect(await talk(number, "ambil sendiri. 1x Es Teh")).toEqual(["Atas nama siapa, Kak?"]);
+    });
   });
 
   describe("the quiet session (ROB-14b)", () => {

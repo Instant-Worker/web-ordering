@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HttpRequest, HttpResponse, HttpTransport } from "@/server/crm/providers/http";
 import { configuredSender, otpSendingAvailable, senderModes, whatsAppProvider } from "@/server/crm/providers";
-import { OpenWaSessionDown, OpenWaWhatsAppSender, openWaChatId, openWaConfig, openWaPayload, openWaRetryable, openWaSessionReady, otpText } from "@/server/crm/providers/openwa";
+import { OpenWaSessionDown, OpenWaWhatsAppSender, openWaChatId, openWaConfig, openWaImagePayload, openWaPayload, openWaRetryable, openWaSessionReady, otpText } from "@/server/crm/providers/openwa";
 import { ProviderError, type OutgoingMessage } from "@/server/crm/sender";
 
 vi.mock("server-only", () => ({}));
@@ -94,6 +94,17 @@ describe("OpenWA adapter", () => {
     const log = JSON.stringify(result.log);
     expect(log).not.toContain(KEY);
     expect(log).not.toContain("482913");
+  });
+
+  it("sends a picture to the send-image route with the address and the body as caption, and refuses an address that is not https", async () => {
+    const { transport, calls } = recorder({ status: 201, body: JSON.stringify({ messageId: "true_6281234567890@c.us_3EB1", timestamp: 1 }) });
+    const picture = message({ body: "Ini buku menu", image: { url: "https://img.example.com/menu-books/a-1.png" } });
+    const result = await new OpenWaWhatsAppSender(config, transport).send(picture);
+    expect(result.providerMessageId).toBe("true_6281234567890@c.us_3EB1");
+    expect(calls[0].url).toBe(`http://openwa:2785/api/sessions/${env.OPENWA_SESSION_ID}/messages/send-image`);
+    expect(JSON.parse(calls[0].body as string)).toEqual({ chatId: openWaChatId(picture.to), url: "https://img.example.com/menu-books/a-1.png", caption: "Ini buku menu" });
+    expect(openWaImagePayload({ ...picture, body: "  ", image: { url: "https://x.test/a.png" } }).caption).toBeUndefined();
+    expect(() => openWaImagePayload({ ...picture, image: { url: "http://x.test/a.png" } })).toThrow(ProviderError);
   });
 
   it("classes refusals: a session not connected (409), 429 and 5xx retry; 400, 401, 403 and an unknown outcome are final", async () => {

@@ -17,6 +17,9 @@ import { fetchTransport, parseJson, providerLog, retryableStatus, scrubSecrets, 
  * - Errors are { statusCode, message, code? }. 409 means the session is not connected yet (retry),
  *   except code IDEMPOTENCY_OUTCOME_UNKNOWN: an earlier try may have sent it, so it is never retried.
  *   400 is a session never started or a number not on WhatsApp.
+ * - A picture (`message.image`): POST .../messages/send-image with { chatId, url, caption } (openapi.json 0.29.1,
+ *   `SendMediaMessageDto`; the gateway fetches the public address itself). Same answer and errors as send-text.
+ *   ASSUMPTION until the first send on the owner's instance: the answer carries `messageId`, as send-text does.
  * - Free text: there are no approved templates, so the body Servana rendered is sent as it is, and a
  *   verification code goes as a short text of its own.
  *
@@ -79,6 +82,13 @@ export function openWaPayload(message: OutgoingMessage): { chatId: string; text:
   return { chatId: openWaChatId(message.to), text, linkPreview: false };
 }
 
+/** The JSON body of one picture: the caption is the message's body, cut to WhatsApp's 1024. Exported for tests. */
+export function openWaImagePayload(message: OutgoingMessage & { image: { url: string } }): { chatId: string; url: string; caption?: string } {
+  if (!/^https:\/\//i.test(message.image.url)) throw new ProviderError("Alamat gambar WhatsApp harus https.", false);
+  const caption = message.body.trim().slice(0, 1024);
+  return { chatId: openWaChatId(message.to), url: message.image.url, ...(caption ? { caption } : {}) };
+}
+
 function openWaReason(json: Record<string, unknown> | null, status: number): string {
   const message = json?.message;
   if (Array.isArray(message)) return message.map(String).join("; ");
@@ -118,7 +128,7 @@ export class OpenWaWhatsAppSender implements MessageSender {
     const secrets = [this.config.apiKey, message.otp?.code ?? ""];
     const request: HttpRequest = {
       method: "POST",
-      url: `${this.config.baseUrl}/api/sessions/${encodeURIComponent(this.config.sessionId)}/messages/send-text`,
+      url: `${this.config.baseUrl}/api/sessions/${encodeURIComponent(this.config.sessionId)}/messages/${message.image ? "send-image" : "send-text"}`,
       headers: {
         "x-api-key": this.config.apiKey,
         "content-type": "application/json",
@@ -126,7 +136,7 @@ export class OpenWaWhatsAppSender implements MessageSender {
         // The queue row id: a retry after a lost answer replays the first send instead of sending twice.
         "idempotency-key": message.id,
       },
-      body: JSON.stringify(openWaPayload(message)),
+      body: JSON.stringify(message.image ? openWaImagePayload({ ...message, image: message.image }) : openWaPayload(message)),
     };
     let response: HttpResponse;
     try {
