@@ -147,6 +147,8 @@ Rincian dan alasan: ADR-107.
 
 **ROB-03c (issue #1106).** Jumlah dan pilihan yang diketik tamu ("nasi goreng 3 pedas") tidak lagi hilang di chat web. Aksi `choose` dari server kini membawa `qty` dan `options` (id opsi menu yang sudah diperiksa server terhadap menu itu); kartu «Perlu pilihan dulu» membuka lembar dengan jumlah itu dan opsi itu sudah terpilih (`startSelections`), sisanya tetap pilihan bawaan toko. Jumlah eksak ("100 porsi" tetap 100, di atas batas per menu dikatakan, tidak dipotong), ukuran tidak ditebak, pilihan wajib yang tidak diketik tamu tetap dipilih atau ditanyakan tamu, dan tamu masih menekan «Tambah» sendiri. Menu yang sama dengan pilihan berbeda jadi kartu berbeda. Id opsi yang sudah tidak ada di halaman dibiarkan untuk dipilih tamu. Tes: `tests/kak-servi-web-chat.test.ts`, `tests/kak-servi-chat-dom.test.ts`. Belum: catatan ("tanpa bawang") dari kalimat tamu belum dibawa ke lembar (issue #1114).
 
+**ROB-03c (permintaan owner 8 Nov 2026, issue #1102).** Balasan di chat web tampil bertahap, sekitar 30 karakter per detik per kata, titik mengetik 400 sampai 900 ms dulu (papan Figcraft «ROB gerak chat», `replyReveal` di `src/lib/motion.ts`, angka usulan yang diuji). Server tetap menyusun dan memeriksa balasan penuh; klien hanya menampilkannya. Kartu dan tombol muncul setelah teks selesai; reduced motion tampil langsung; scroll halus dan tidak menarik tamu yang menggulir ke atas («Ke pesan terbaru»); teks penuh dibacakan sekali. Rencana: `docs/plans/2026-11-08-1102-kak-servi-balasan-bertahap.md`. QA perlu cek di 390 px dengan dan tanpa reduced motion.
+
 **Pemilik.** Engineering.
 
 ### ROB-04. Tab Uji coba

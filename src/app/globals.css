@@ -4666,6 +4666,11 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .kak-servi__typing { display: inline-flex; align-items: center; gap: 8px; animation: fade-in var(--motion-fast) var(--ease-enter) both; }
 .kak-servi__dots { display: inline-flex; gap: 4px; }
 .kak-servi__dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .35; animation: kak-dot var(--motion-ambient) var(--ease-standard) infinite; animation-delay: calc(var(--i, 0) * var(--motion-stagger) * 3); }
+.kak-servi__rest { visibility: hidden; }
+.kak-servi__message p { position: relative; }
+.kak-servi__dots--bubble { position: absolute; top: 18px; left: 12px; color: var(--tenant-muted-ink, #6b5d55); }
+.kak-servi__log:focus { outline: none; }
+.kak-servi__down { position: sticky; bottom: 0; justify-self: center; min-width: 44px; min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgb(20 17 15 / 18%); border-radius: 999px; background: white; box-shadow: 0 6px 18px rgb(20 17 15 / 16%); font-weight: 700; font-size: .85rem; cursor: pointer; animation: fade-in var(--motion-fast) var(--ease-enter) both; }
 .kak-servi__cart-count { display: inline-block; animation: cart-bump var(--motion-base) var(--ease-pop); }
 .kak-servi__header button, .kak-servi__actions button, .kak-servi__chips button, .kak-servi__menu-link, .kak-servi__offer-actions > button, .kak-servi__staff, .kak-servi__form .icon-button, .kak-servi__cart .primary-button {
   transition: transform var(--motion-press) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
