@@ -75,6 +75,17 @@ export function springEasing({ stiffness, damping, mass, duration }: { stiffness
   return `linear(${[...points, "1"].join(", ")})`;
 }
 
+/**
+ * Kak Servi's reply on the web chat appears a few words at a time (ROB-03c). The server has already built and checked the whole
+ * reply; this is only how fast the page shows it. A starting value a guest can read comfortably: change it here, not in the chat.
+ */
+export const replyReveal = {
+  /** Words shown per second. */
+  wordsPerSecond: 30,
+  /** ms between two steps; a step shows `wordsPerSecond * tickMs / 1000` words. */
+  tickMs: 100,
+} as const;
+
 /** True on the server and when the visitor asked for less motion, so callers skip the animation. */
 export function prefersReducedMotion() {
   return typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;

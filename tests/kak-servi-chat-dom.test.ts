@@ -853,3 +853,153 @@ describe("offer rules in the browser", () => {
   });
 });
 
+
+describe("Kak Servi reply shown a few words at a time (ROB-03c)", () => {
+  let root: Root;
+  let host: HTMLElement;
+  const reply = (extra: Record<string, unknown>) => ({ kind: "reply", reply: "order", actions: [], unmatched: [], unavailable: [], overLimit: [], ...extra });
+  const longReply = reply({ reply: "allergy" });
+  const choose = reply({ actions: [{ type: "choose", dishId: "picky", name: "Mie Pedas" }] });
+  const chooseText = "Mie Pedas perlu pilihan dulu, silakan pilih di bawah.";
+  const answer = (body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body))));
+  const motion = (reduced: boolean) => vi.stubGlobal("matchMedia", () => ({ matches: reduced, addEventListener() {}, removeEventListener() {} }));
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function open() {
+    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
+    await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean }) => ReactNode, { kakServi: true }))));
+    await act(async () => void host.querySelector<HTMLButtonElement>(".kak-servi-fab")!.click());
+  }
+  const type = async (value: string) => {
+    const field = host.querySelector<HTMLInputElement>(".kak-servi__form input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => void host.querySelector(".kak-servi__form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  };
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const lastP = () => host.querySelector(".kak-servi__message--kak:last-child p")!;
+  // The words on screen now (the invisible rest is not counted).
+  const shown = () => [...(lastP().querySelector("span[aria-hidden]")?.childNodes ?? [])].filter((node) => node.nodeType === 3).map((node) => node.textContent).join("");
+  const card = () => host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish");
+  const wordCount = (value: string) => value.split(/\s+/).filter(Boolean).length;
+
+  it("shows the reply a few words at a time, keeps what is shown, and holds the card and the screen-reader text until the end", async () => {
+    motion(false);
+    answer(choose);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await type("mie");
+    expect(shown()).toBe("");
+    const seen: string[] = [];
+    for (let step = 0; step < 2; step++) {
+      await tick(100);
+      seen.push(shown());
+      // Nothing can be pressed before the whole text is on screen, and a screen reader is not fed pieces.
+      expect(card()).toBeNull();
+      expect(lastP().querySelector(".sr-only")).toBeNull();
+    }
+    expect(wordCount(seen[0]!)).toBe(3);
+    expect(wordCount(seen[1]!)).toBe(6);
+    expect(seen[1]!.startsWith(seen[0]!)).toBe(true);
+    // The rest is laid out already (invisible), so the line breaks of what is shown cannot change.
+    expect(lastP().textContent).toContain(chooseText);
+    await tick(100);
+    expect(shown()).toBe(chooseText);
+    expect(card()?.textContent).toContain("Mie Pedas");
+    expect(lastP().querySelector(".sr-only")?.textContent).toBe(chooseText);
+    expect(lastP().querySelector(".kak-servi__rest")).toBeNull();
+  });
+
+  it("shows the whole reply and its card at once with reduced motion, and scrolls without smoothing", async () => {
+    motion(true);
+    answer(choose);
+    await open();
+    const log = host.querySelector<HTMLElement>(".kak-servi__log")!;
+    const scrollTo = vi.fn();
+    log.scrollTo = scrollTo as unknown as typeof log.scrollTo;
+    await type("mie");
+    expect(lastP().textContent).toBe(chooseText);
+    expect(lastP().querySelector("span[aria-hidden]")).toBeNull();
+    expect(card()).not.toBeNull();
+    expect(scrollTo).toHaveBeenCalled();
+    for (const [options] of scrollTo.mock.calls) expect((options as ScrollToOptions).behavior).toBe("auto");
+  });
+
+  it("tapping the text shows the rest, and sending the next message ends a reply still appearing", async () => {
+    motion(false);
+    answer(choose);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await type("mie");
+    await tick(100);
+    await act(async () => void (lastP() as HTMLElement).click());
+    expect(shown()).toBe(chooseText);
+    expect(card()).not.toBeNull();
+    answer(longReply);
+    await type("alergi");
+    await tick(100);
+    answer(choose);
+    await type("mie");
+    // The reply cut short by the next message is whole, with its screen-reader text.
+    const kak = [...host.querySelectorAll(".kak-servi__message--kak p")];
+    expect(kak.at(-2)?.querySelector(".sr-only")).not.toBeNull();
+  });
+
+  it("follows the newest text smoothly, stops when the guest scrolls up and offers 'Ke bawah', and goes back down on request", async () => {
+    motion(false);
+    answer(longReply);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const log = host.querySelector<HTMLElement>(".kak-servi__log")!;
+    const metrics = { scrollTop: 900 };
+    Object.defineProperty(log, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(log, "clientHeight", { configurable: true, value: 100 });
+    Object.defineProperty(log, "scrollTop", { configurable: true, get: () => metrics.scrollTop, set: (value: number) => void (metrics.scrollTop = value) });
+    const scrollTo = vi.fn();
+    log.scrollTo = scrollTo as unknown as typeof log.scrollTo;
+    const guestScrollsTo = async (top: number) => {
+      metrics.scrollTop = top;
+      await act(async () => void log.dispatchEvent(new Event("scroll")));
+    };
+    await guestScrollsTo(900);
+    await type("alergi");
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: "smooth" });
+    expect(host.querySelector(".kak-servi__down")).toBeNull();
+    // The guest reads an older message: nothing pulls the chat down any more while the reply goes on.
+    await guestScrollsTo(300);
+    const down = host.querySelector<HTMLButtonElement>(".kak-servi__down");
+    expect(down?.textContent).toBe("Ke bawah");
+    scrollTo.mockClear();
+    await tick(2000);
+    expect(scrollTo).not.toHaveBeenCalled();
+    await act(async () => void down!.click());
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: "smooth" });
+    expect(host.querySelector(".kak-servi__down")).toBeNull();
+  });
+
+  it("keeps the pieces out of the live region: only aria-hidden text until the reply is whole", async () => {
+    motion(false);
+    answer(longReply);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await type("alergi");
+    await tick(100);
+    expect([...lastP().children].every((child) => child.getAttribute("aria-hidden") === "true")).toBe(true);
+  });
+});

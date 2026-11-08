@@ -145,6 +145,8 @@ Rincian dan alasan: ADR-107.
 
 **ROB-03b (disetujui owner 7 Nov 2026, issue #986).** Pilihan wajib dan kustomisasi berjenjang di dalam chat: pola hibrid (lembar yang sama, kartu «mulai dari», ringkasan pilihan di chat dengan «Ubah», porsi berbeda, item lebih dalam dari tiga tingkat dipilih di menu). Kode dan tes ada; rincian, penelusuran per persona (bukan uji pengguna), dan yang belum dikerjakan: `kak-servi-kustomisasi-web.md`. Belum diuji pada tamu sungguhan.
 
+**ROB-03c (permintaan owner 8 Nov 2026, issue #1102).** Balasan di chat web tampil bertahap, 30 kata per detik (`replyReveal` di `src/lib/motion.ts`, nilai awal yang bisa diubah desain). Server tetap menyusun dan memeriksa balasan penuh; klien hanya menampilkannya. Kartu dan tombol muncul setelah teks selesai; reduced motion tampil langsung; scroll halus dan tidak menarik tamu yang menggulir ke atas («Ke bawah»); teks penuh dibacakan sekali. Rencana: `docs/plans/2026-11-08-1102-kak-servi-balasan-bertahap.md`. QA perlu cek di 390 px dengan dan tanpa reduced motion.
+
 **Pemilik.** Engineering.
 
 ### ROB-04. Tab Uji coba

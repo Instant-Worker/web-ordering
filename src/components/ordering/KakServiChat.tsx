@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
 import { exceedsMaxQty, findPlainLine, formatIdr, getCartLineUnitPrice, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sendTableRequest } from "@/lib/ordering/table-service";
 import { answerHeadcount, askOffer, declinesMore, offerLines, settleArm, shownKey, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferAction, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
@@ -10,7 +10,7 @@ import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
 import { askKakServi, type KakServiAnswer, type KakServiReply } from "@/lib/ordering/kak-servi-chat";
 import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
 import { deepestLevel } from "@/lib/ordering/customization-v2";
-import { motionDuration, prefersReducedMotion } from "@/lib/motion";
+import { motionDuration, prefersReducedMotion, replyReveal } from "@/lib/motion";
 import { DEFAULT_AVATAR, type KakServiPersona } from "@/lib/ordering/kak-servi-persona";
 import { track } from "@/lib/telemetry/browser";
 import type { CartLine, MenuItem, SelectedModifierOption } from "@/types/ordering";
@@ -29,7 +29,12 @@ const avatarOf = (persona: KakServiPersona) => persona.avatarUrl ?? DEFAULT_AVAT
 type Added = { item: MenuItem; key: string };
 /** A card in the chat. `dish` is absent for the threshold nudge and the headcount question; `action` is set for the ways that change a cart line or ask (ROB-05c to 05e). */
 type Offer = { offerId: string; way: ChatOfferWay; priceRupiah: number; dish?: MenuItem; action?: OfferAction };
-type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added; offer?: Offer; tone?: "ok" | "error" };
+type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added; offer?: Offer; tone?: "ok" | "error"; reveal?: boolean };
+
+/** Words shown per step of the reveal, from the motion tokens. */
+const WORDS_PER_STEP = Math.max(1, Math.round((replyReveal.wordsPerSecond * replyReveal.tickMs) / 1000));
+/** px from the end of the chat within which the guest still counts as following the newest text. */
+const FOLLOW_SLACK_PX = 48;
 
 /** The floating button on the menu page; it opens the chat and gives focus back when the chat closes. */
 export function KakServiButton({ persona, onOpenInMenu, split = false }: { persona: KakServiPersona; onOpenInMenu?: (item: MenuItem) => void; split?: boolean }) {
@@ -99,6 +104,11 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   }, []);
   // True while a message waits for the server, and after the model was unavailable (the chat then searches the menu by name).
   const [busy, setBusy] = useState(false);
+  // Replies still appearing word by word hold back their cards. The guest following the newest text is carried down smoothly; one who scrolled up is left alone and offered "Ke bawah".
+  const [doneIds, setDoneIds] = useState<number[]>([]);
+  const [away, setAway] = useState(false);
+  const followRef = useRef(true);
+  const lastTopRef = useRef(0);
   const [offline, setOffline] = useState(false);
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   const [editLine, setEditLine] = useState<CartLine | undefined>(undefined);
@@ -162,8 +172,37 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   }, [busy, activeItem]);
 
   useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [messages]);
+    const log = logRef.current;
+    if (log && followRef.current) log.scrollTo({ top: log.scrollHeight, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }, [messages, doneIds, busy]);
+
+  // Only a move up stops the following; the smooth scroll itself only ever moves down.
+  function onLogScroll() {
+    const log = logRef.current;
+    if (!log) return;
+    const nearEnd = log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_SLACK_PX;
+    if (nearEnd) {
+      followRef.current = true;
+      setAway(false);
+    } else if (log.scrollTop < lastTopRef.current - 1) {
+      followRef.current = false;
+      setAway(true);
+    }
+    lastTopRef.current = log.scrollTop;
+  }
+
+  function scrollToEnd() {
+    const log = logRef.current;
+    followRef.current = true;
+    setAway(false);
+    log?.scrollTo({ top: log.scrollHeight, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    log?.focus({ preventScroll: true });
+  }
+
+  function finishReveal(id: number) {
+    setDoneIds((current) => (current.includes(id) ? current : [...current, id]));
+  }
+  const revealing = (message: Message) => Boolean(message.reveal) && !doneIds.includes(message.id);
 
   function openSheet(item: MenuItem, line?: CartLine, rowId: number | null = null) {
     addedRef.current = false;
@@ -210,7 +249,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     const offer = answer && !offersRef.current.stopped ? readOffer(answer) : null;
     if (!answer || !offer) return;
     noteShown(answer);
-    setMessages((current) => [...current, { id: current.length, from: "kak", text: answer.text, offer }]);
+    setMessages((current) => [...current, { id: current.length, from: "kak", text: answer.text, offer, reveal: !prefersReducedMotion() }]);
   }
 
   // The server is asked after the render that holds the new cart line, so it reads the lines and quantities as they are.
@@ -309,7 +348,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     setMessages((current) => {
       const rows: Omit<Message, "id">[] = [
         ...(people === null ? [] : [{ from: "guest" as const, text: text.headcountPeople(people) }]),
-        next && follow ? { from: "kak", text: follow.text, offer: next } : { from: "kak", text: people === null ? text.offerNoReply : text.headcountThanks },
+        next && follow ? { from: "kak", text: follow.text, offer: next, reveal: !prefersReducedMotion() } : { from: "kak", text: people === null ? text.offerNoReply : text.headcountThanks },
       ];
       return [...current.map((message) => (message.id === messageId ? { ...message, offer: undefined } : message)), ...rows.map((row, index) => ({ ...row, id: current.length + index }))];
     });
@@ -431,6 +470,9 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     const typed = draft.trim();
     if (!typed || busy) return;
     setDraft("");
+    // A new message from the guest ends any reply still appearing and brings the chat back to the end.
+    setDoneIds(messages.filter((message) => message.reveal).map((message) => message.id));
+    followRef.current = true;
     // A typed "tidak" or "itu saja" ends offers for this conversation, like the card's «Tidak».
     if (declinesMore(typed)) setOffers((current) => ({ ...current, stopped: true }));
     setBusy(true);
@@ -442,7 +484,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       setMessages((current) => [
         ...current,
         { id: current.length, from: "guest", text: typed },
-        { id: current.length + 1, from: "kak", text: answerText(result, applied), dishes: applied.pick },
+        { id: current.length + 1, from: "kak", text: answerText(result, applied), dishes: applied.pick, reveal: !prefersReducedMotion() },
       ]);
       return;
     }
@@ -477,15 +519,22 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
         </header>
         {offline ? <p className="kak-servi__sample" role="status">{text.offline}</p> : null}
 
-        <div ref={logRef} className="kak-servi__log" role="log" aria-live="polite" aria-label={text.messages(persona.name)}>
+        <div ref={logRef} className="kak-servi__log" role="log" aria-live="polite" aria-label={text.messages(persona.name)} tabIndex={-1} onScroll={onLogScroll}>
           {messages.map((message) => (
             <div key={message.id} className={`kak-servi__message kak-servi__message--${message.from}${message.tone ? ` kak-servi__message--${message.tone}` : ""}`}>
               {message.from === "kak" ? <span className="sr-only">{`${persona.name}: `}</span> : null}
-              <p>{message.text}</p>
-              {message.dishes?.map((dish, index) => (
+              {message.reveal ? (
+                // Tapping the text shows the rest at once.
+                <p onClick={revealing(message) ? () => finishReveal(message.id) : undefined}>
+                  <RevealText text={message.text} done={!revealing(message)} onDone={() => finishReveal(message.id)} />
+                </p>
+              ) : (
+                <p>{message.text}</p>
+              )}
+              {revealing(message) ? null : message.dishes?.map((dish, index) => (
                 <DishCard key={dish.id} index={index} dish={dish} onCustomize={(item) => openSheet(item)} onAdded={(item) => setAskFor({ item })} onOpenInMenu={onOpenInMenu} />
               ))}
-              {message.offer ? (
+              {message.offer && !revealing(message) ? (
                 <OfferCard
                   offer={message.offer}
                   leaving={leavingIds.includes(message.id)}
@@ -497,7 +546,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
                   onNotFit={() => answerOffer(message.id, message.offer!, "not_fit")}
                 />
               ) : null}
-              {message.added ? (
+              {message.added && !revealing(message) ? (
                 <div className="kak-servi__actions">
                   <button type="button" onClick={() => changeChoices(message.id, message.added!)} aria-label={text.changeFor(message.added.item.name)}>
                     {text.change}
@@ -514,6 +563,12 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
               <span className="kak-servi__dots" aria-hidden="true"><i style={{ "--i": 0 } as CSSProperties} /><i style={{ "--i": 1 } as CSSProperties} /><i style={{ "--i": 2 } as CSSProperties} /></span>
               {text.thinking(persona.name)}
             </p>
+          ) : null}
+          {away ? (
+            <button type="button" className="kak-servi__down" onClick={scrollToEnd}>
+              <ArrowDown size={16} aria-hidden="true" />
+              {text.scrollDown}
+            </button>
           ) : null}
         </div>
 
@@ -552,6 +607,39 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
         />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * A reply shown a few words at a time. The whole text is laid out from the start (the unshown part is invisible), so what is
+ * already visible never moves. Screen readers skip the pieces and get the full text once, when the reveal is over.
+ */
+function RevealText({ text, done, onDone }: { text: string; done: boolean; onDone: () => void }) {
+  const chunks = useMemo(() => text.match(/\s*\S+\s*/g) ?? [text], [text]);
+  const [count, setCount] = useState(0);
+  const onDoneRef = useRef(onDone);
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  });
+  const finished = done || count >= chunks.length;
+  useEffect(() => {
+    if (done) return;
+    if (count >= chunks.length) {
+      onDoneRef.current();
+      return;
+    }
+    const timer = window.setTimeout(() => setCount((current) => current + WORDS_PER_STEP), replyReveal.tickMs);
+    return () => window.clearTimeout(timer);
+  }, [count, chunks.length, done]);
+  const shown = finished ? text : chunks.slice(0, count).join("");
+  return (
+    <>
+      <span aria-hidden="true">
+        {shown}
+        {finished ? null : <span className="kak-servi__rest">{text.slice(shown.length)}</span>}
+      </span>
+      {done ? <span className="sr-only">{text}</span> : null}
+    </>
   );
 }
 
