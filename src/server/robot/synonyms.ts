@@ -46,7 +46,11 @@ function swapWords(part: string, usable: readonly { own: string[]; name: string[
   // One pass: a word that came from a swap is never read as a synonym again.
   for (let i = 0; i < words.length; ) {
     const hit = hitAt(i);
-    if (hit) {
+    if (hit && hit.name.every((word, k) => words[i + k] === word)) {
+      // The guest already wrote the whole name ("es teh manis" for the synonym "es teh"): keep it, so no word is doubled.
+      out.push(...hit.name);
+      i += hit.name.length;
+    } else if (hit) {
       out.push(...hit.name);
       i += hit.own.length;
     } else out.push(words[i++]!);

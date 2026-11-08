@@ -323,18 +323,18 @@ Issue #1108 (dari uji QA 8 Nov 2026, hipotesis). Kalimat singkat seperti «nasgo
 
 | Dimensi | Status |
 | --- | --- |
-| Status keseluruhan | Sebagian: sinonim di server dikerjakan; Studio, chip cepat dan desain belum |
+| Status keseluruhan | Sebagian: sinonim di server (#1124) dan isian Studio (PR ini) dikerjakan; chip cepat sudah di main (ROB-11b, #1132) |
 | Progres kode | Tabel `dish_synonyms` (migrasi 0159, menunggu persetujuan owner), `src/server/robot/synonyms.ts`, dipakai `answerWebChat` sebelum pembaca. PR: lihat riwayat di bawah |
 | Unit test | `tests/robot-synonyms.test.ts` (kata utuh, sinonim terpanjang dulu, menu yang tidak dijual cabang diabaikan) |
-| Desain (Figcraft) | Belum ada frame; menunggu papan untuk isian sinonim di Studio dan baris chip |
-| Dokumen | Kartu ini |
+| Desain (Figcraft) | Papan «Kak Servi #1108 sinonim dan chip cepat», frame «ROB PANDUAN» dan «ROB TINJAUAN persona» |
+| Dokumen | Rencana `docs/plans/2026-11-08-1108-kak-servi-nama-lain-studio.md` (alur persona, kasus tepi, cara mengukur); panduan `docs/manual/ordering/kak-servi-nama-lain.md` |
 
 **Sudah (server, tanpa keputusan visual).** Sinonim disimpan per merchant dan per menu (`UNIQUE (merchant_id, synonym_norm)`: kata yang sama untuk dua menu ditolak, bukan ditebak). Sebelum pembaca dipanggil, server mengganti sinonim kata utuh dengan nama menu bila menu itu aktif, bukan «tidak dijual di sini», dan ada di katalog cabang. Model tidak menebak sinonim. Tanpa baris sinonim perilaku tidak berubah. WhatsApp belum memakainya.
 
-**Belum, menunggu desain dan gerbang kesiapan fitur baru (docs/prd/README.md):**
+**Isian Studio (PR ini, tanpa migrasi).** Bagian «Nama lain untuk Kak Servi» di halaman menu (`menu.write`): `src/server/menu/synonyms.ts` menolak lebih dari 8, di luar 2 sampai 40 karakter, kata yang dipakai menu lain, dan nama menu (sendiri atau lain); semua berskop `merchant_id`, dengan log audit. Nama lain yang mengawali nama menu ("es teh" untuk "Es Teh Manis") boleh; `applySynonyms` tidak menggandakan kata bila tamu menulis nama lengkap. Tes: `tests/menu-synonyms.test.ts`, `tests/menu-synonyms-db.test.ts`.
+
+**Belum:**
 - WhatsApp belum memakai sinonim: hanya `answerWebChat` (chat web) yang menukar sinonim sebelum pembaca. Pembaca WhatsApp (`src/server/order/wa/conversation.ts`) belum, jadi "nasgor" di WhatsApp masih bisa `unclear`.
-- Isian sinonim per menu di Studio (aksi server dengan skop merchant, validasi 2 sampai 40 karakter, tolak duplikat).
-- Chip cepat dari menu terlaris cabang: satu kueri baru (pesanan lunas per cabang, skop merchant dan cabang), dan baris chip di `KakServiChat.tsx` yang sekarang hanya punya chip «favorit». Tanpa data terlaris, chip tidak tampil; tidak ada menu atau harga yang dikarang.
 - Alur per persona, kasus tepi, kriteria selesai termasuk aksesibilitas, panduan pengguna, rencana yang menaut papan Figcraft, dan cara mengukur kemudahan (misalnya turunnya proporsi balasan `unclear` untuk kalimat singkat).
 
 ### ROB-11b. Chip cepat dari menu terlaris (issue #1108)

@@ -41,7 +41,7 @@ Tidak ada UI baru di layar kasir (lihat perubahan arah). Tab Hasil memakai halam
 2. **Server**: `GuestOrderInput.viaRobot` (hanya `true` persis yang diterima), ditulis saat insert `orders`; `confirmWaDraft` meneruskan `viaRobot` dari `voice.kakServi`. Tes: `tests/offer-attribution-parse.test.ts` (parse), `tests/offer-link.test.ts` (database: berlabel hanya bila lewat chat; lengan pembanding tanpa chat tidak berlabel).
 3. **Web**: `markKakServiChat` dan `usedKakServi` di `offer-memory.ts`; chat menandai saat jumlah keranjang bertambah selama lembar terbuka; `sendOrder` mengirim `viaRobot`. Tes: `tests/offer-attribution-parse.test.ts` (per slug, tanpa penyimpanan tidak error).
 4. **Kontrak Counter**: `viaKakServi` di `getOrder` dan `listOrders`.
-5. **Hasil**: `viaChat` di `loadResults` dan satu baris di tab Hasil. Tes: `tests/robot-results.test.ts` (CI).
+5. **Hasil** (dipakai): `viaChat` di `loadResults` dan satu baris di tab Hasil. Tes: `tests/robot-results.test.ts` (CI). **UI dibatalkan 8 Nov 2026** (owner memutuskan tanda tidak ditampilkan di Counter, lihat KSR-00 dan ADR-110; field `viaKakServi` di API tetap).
 6. **Dokumen**: kartu ROB-10, ROADMAP, halaman manual `docs/manual/ordering/tanda-kak-servi.md`, rencana ini.
 
 ## Di luar PR ini
