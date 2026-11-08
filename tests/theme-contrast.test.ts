@@ -11,7 +11,6 @@ import {
   resolveThemeSelection,
   sanitizeOverrides,
   suggestPassingColor,
-  validateTheme,
 } from "@/lib/brand/themes";
 
 vi.mock("server-only", () => ({}));
@@ -29,10 +28,13 @@ function expectReadable(r: ReturnType<typeof resolveThemeSelection>) {
     expect(contrast(shade.primaryText, surface)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(shade.accent, surface)).toBeGreaterThanOrEqual(AA_GRAPHIC);
   }
-  expect(contrast(palette.onPrimary, palette.primary)).toBeGreaterThanOrEqual(4.5);
-  expect(contrast(palette.onSecondary, palette.secondary)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(shade.onPrimary, shade.primary)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(shade.onSecondary, shade.secondary)).toBeGreaterThanOrEqual(4.5);
   expect(contrast(shade.onAccent, shade.accent)).toBeGreaterThanOrEqual(4.5);
-  expect(r.issues.filter((i) => i.severity === "blocking")).toEqual([]);
+  // The saved colours are exactly what the merchant chose (or the template's when it was no colour).
+  expect(palette.primary).toBe(r.colors.primary);
+  expect(palette.secondary).toBe(r.colors.secondary);
+  expect(palette.accent).toBe(r.colors.accent);
 }
 
 describe("theme templates", () => {
@@ -106,24 +108,15 @@ describe("extreme merchant colours", () => {
     expect(r.issues.some((i) => i.token === "primaryText" && i.severity === "adjusted")).toBe(true);
   });
 
-  it("replaces a colour no text reads on with the template's suggestion", () => {
+  it("keeps a colour no text reads on as chosen, warns, and gives buttons a nearby shade", () => {
     const r = resolveThemeSelection(selectionWith("#777777"));
-    expect(r.fellBack).toBe(true);
-    const { primary, secondary } = getTemplate("kafe").suggestedColors;
-    expect(r.colors).toMatchObject({ primary, secondary, accent: "#777777" });
-    expect(r.issues.map((i) => i.severity)).not.toContain("blocking");
-  });
-
-  it("falls to the default when the template's suggestion fails too", () => {
-    const broken = { ...getTemplate("kafe"), suggestedColors: { primary: "#777777", secondary: "#777777", accent: "#777777" } };
-    const spy = vi.spyOn(THEME_TEMPLATES, "find").mockReturnValue(broken);
-    try {
-      const r = resolveThemeSelection(selectionWith("#777777"));
-      expect(r.colors.primary).toBe(DEFAULT_BRAND_COLORS.primary);
-      expectReadable(r);
-    } finally {
-      spy.mockRestore();
-    }
+    expect(r.fellBack).toBe(false);
+    expect(r.colors).toEqual({ primary: "#777777", secondary: "#777777", accent: "#777777" });
+    expect(r.palette.primary).toBe("#777777");
+    expect(r.contrast.primary).not.toBe("#777777");
+    const warning = r.issues.find((i) => i.token === "onPrimary");
+    expect(warning).toMatchObject({ severity: "warning", suggestion: r.contrast.primary });
+    expectReadable(r);
   });
 
   it("falls back on a value that is not a hex colour", () => {
@@ -133,12 +126,11 @@ describe("extreme merchant colours", () => {
   });
 });
 
-describe("validateTheme", () => {
-  it("refuses only what cannot be adjusted, and says which token", () => {
-    expect(validateTheme(selectionWith("#ffff00")).ok).toBe(true);
-    const bad = validateTheme(selectionWith("#777777"));
-    expect(bad.ok).toBe(false);
-    expect(bad.issues.filter((i) => i.severity === "blocking").map((i) => i.token)).toEqual(["onPrimary", "onSecondary"]);
+describe("warnings", () => {
+  it("name the token, and a readable colour has none", () => {
+    expect(checkColors({ ...DEFAULT_BRAND_COLORS, primary: "#ffff00" }).issues.some((i) => i.severity === "warning")).toBe(false);
+    const warned = checkColors({ primary: "#777777", secondary: "#7a7a7a", accent: "#d89245" }).issues.filter((i) => i.severity === "warning");
+    expect(warned.map((i) => i.token)).toEqual(["onPrimary", "onSecondary"]);
   });
 });
 

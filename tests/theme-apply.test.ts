@@ -55,10 +55,10 @@ describe("changing a structure token after choosing a template", () => {
 });
 
 describe("a colour no text can be read on", () => {
-  it("is blocking and comes with a suggestion that passes", () => {
-    const blocking = checkColors({ ...DEFAULT_BRAND_COLORS, primary: "#777777" }).issues.find((i) => i.severity === "blocking");
-    expect(blocking?.token).toBe("onPrimary");
-    expect(blocking?.suggestion).toMatch(/^#[0-9a-f]{6}$/);
-    expect(checkColors({ ...DEFAULT_BRAND_COLORS, primary: blocking?.suggestion as string }).issues.filter((i) => i.severity === "blocking")).toEqual([]);
+  it("is a warning and comes with a suggestion that passes", () => {
+    const warned = checkColors({ ...DEFAULT_BRAND_COLORS, primary: "#777777" }).issues.find((i) => i.severity === "warning");
+    expect(warned?.token).toBe("onPrimary");
+    expect(warned?.suggestion).toMatch(/^#[0-9a-f]{6}$/);
+    expect(checkColors({ ...DEFAULT_BRAND_COLORS, primary: warned?.suggestion as string }).issues.filter((i) => i.severity === "warning")).toEqual([]);
   });
 });

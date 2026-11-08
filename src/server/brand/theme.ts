@@ -8,7 +8,7 @@ import {
   normalizeSelection,
   resolveThemeSelection,
   sanitizeOverrides,
-  validateTheme,
+  checkColors,
   type ApplyScope,
   type ResolvedSelection,
   type ThemeIssue,
@@ -46,7 +46,10 @@ export interface ThemeEditorState {
   canRevertUntil: Date | null;
 }
 
-export type ThemeResult = { ok: true; issues: ThemeIssue[] } | { ok: false; issues: ThemeIssue[] };
+/** A colour that no text reads on is saved as chosen; the issues carry the warning and its suggestion. */
+export interface ThemeResult {
+  issues: ThemeIssue[];
+}
 
 const hexColors = (c: unknown): BrandColors | null => {
   if (typeof c !== "object" || c === null) return null;
@@ -145,8 +148,6 @@ export async function saveThemeDraft(
   now = new Date(),
 ): Promise<ThemeResult> {
   const next = normalizeSelection(selection);
-  const verdict = validateTheme(next);
-  if (!verdict.ok) return { ok: false, issues: verdict.issues };
   await db.transaction().execute(async (trx) => {
     const row = await lockSaved(trx, actor, brandId, expectedVersion);
     await writeRow(trx, actor, brandId, {
@@ -154,7 +155,7 @@ export async function saveThemeDraft(
       ...expiredPrevious(row, now),
     });
   });
-  return { ok: true, issues: verdict.issues };
+  return { issues: checkColors(next.colors).issues };
 }
 
 /** Puts a template in the draft and keeps a copy of the live state for "Kembalikan". Nothing goes live. */
@@ -172,14 +173,12 @@ export async function applyTemplate(
     const row = await lockSaved(trx, actor, brandId, expectedVersion);
     const live = liveOf(row);
     const next = applyTemplateToSelection(live, templateKey, scope);
-    const verdict = validateTheme(next);
-    if (!verdict.ok) return { ok: false as const, issues: verdict.issues };
     await writeRow(trx, actor, brandId, {
       theme_draft: JSON.stringify(toStored(next, getTemplate(templateKey).version, row.version)),
       theme_previous: JSON.stringify(toStored(live, live.templateVersion, row.version)),
       theme_previous_at: now,
     });
-    return { ok: true as const, issues: verdict.issues };
+    return { issues: checkColors(next.colors).issues };
   });
 }
 
@@ -213,7 +212,6 @@ export async function publishTheme(db: Kysely<DB>, actor: Actor, brandId: string
     const draft = parseStored(row.theme_draft);
     if (!draft) throw new BrandError("Tidak ada draf tema untuk diterbitkan.");
     if (draft.baseVersion !== row.version) throw new BrandError("Brand berubah sejak draf ini dibuat. Terapkan template lagi.");
-    if (!validateTheme(draft).ok) throw new BrandError("Warna di draf ini tidak bisa dibaca di atas teks. Ubah warnanya lalu terbitkan lagi.");
     const old = { theme_key: row.theme_key, theme_overrides: row.theme_overrides, primary_color: row.primary_color, secondary_color: row.secondary_color, accent_color: row.accent_color, display_font: row.display_font };
     const values = {
       theme_key: draft.templateKey,

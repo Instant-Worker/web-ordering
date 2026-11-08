@@ -70,7 +70,7 @@ describe.skipIf(!testDatabaseUrl)("brand theme against PostgreSQL", () => {
     const before = await guestLook();
     const { version } = await row();
     const result = await theme.applyTemplate(db, owner, null, "restoran", "struktur-font", version);
-    expect(result.ok).toBe(true);
+    expect(result.issues).toEqual(expect.any(Array));
     const stored = await row();
     expect(stored.theme_key).toBe("kustom");
     expect(stored.primary_color).toBe("#1f5c4b");
@@ -102,15 +102,16 @@ describe.skipIf(!testDatabaseUrl)("brand theme against PostgreSQL", () => {
   it("moves to kustom when a structure token changes after choosing a template", async () => {
     const { version } = await row();
     const result = await theme.saveThemeDraft(db, owner, null, { templateKey: "kafe", colors: { primary: "#1f5c4b", secondary: "#211c18", accent: "#d89245" }, displayFont: "warm", overrides: { radius: 10 } }, version);
-    expect(result.ok).toBe(true);
+    expect(result.issues).toEqual(expect.any(Array));
     expect((await row()).theme_draft).toMatchObject({ templateKey: "kustom", overrides: { radius: 10, cardLayout: "daftar" } });
   });
 
-  it("refuses a draft whose colour no text can be read on, with a suggestion", async () => {
+  it("saves a draft whose colour no text reads on exactly as chosen, with a warning and a suggestion", async () => {
     const { version } = await row();
     const result = await theme.saveThemeDraft(db, owner, null, { templateKey: "kafe", colors: { primary: "#777777", secondary: "#211c18", accent: "#d89245" }, displayFont: "warm" }, version);
-    expect(result.ok).toBe(false);
-    expect(result.issues.find((i) => i.severity === "blocking")?.suggestion).toMatch(/^#/);
+    expect(result.issues.find((i) => i.severity === "warning")?.suggestion).toMatch(/^#/);
+    expect((await row()).theme_draft).toMatchObject({ colors: { primary: "#777777" } });
+    await theme.discardThemeDraft(db, owner, null);
   });
 
   it("refuses to publish a draft made before the brand changed", async () => {
@@ -162,7 +163,7 @@ describe.skipIf(!testDatabaseUrl)("brand theme against PostgreSQL", () => {
     const state = await theme.getThemeEditor(db, owner, extra);
     expect(state?.live.templateKey).toBe("kustom");
     const result = await theme.applyTemplate(db, owner, extra, "kafe", "struktur-font", state?.version ?? 1);
-    expect(result.ok).toBe(true);
+    expect(result.issues).toEqual(expect.any(Array));
     expect(await theme.publishTheme(db, owner, extra, state?.version ?? 1)).toBe((state?.version ?? 1) + 1);
     expect((await row()).theme_key).toBe("restoran");
   });
