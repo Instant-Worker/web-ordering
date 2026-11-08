@@ -46,6 +46,10 @@ Lihat `docs/prd/servana-kasir.md` bagian 4 (keputusan 1 sampai 25) dan ADR-110.
 - [ ] Kode lama (peran printer, `print_routes`) dibuang.
 - [ ] Uji kesesuaian printer lulus di V2, T2, Epson, dan ESC/POS generik.
 
+## Pembagian uji (owner, 8 Nov 2026)
+
+Uji perangkat Sunmi nyata (printer, laci kas, layar kedua, kecerahan, daya, detak dengan layar mati) adalah urusan owner. Yang kami uji sendiri: tampilan dan perilaku di ukuran layar V2 (360x640, tegak) dan T (1280x800, mendatar) dengan Playwright (emulasi viewport): tiap layar tanpa luapan, target sentuh 56 px, kontras, kontras dengan tiga warna brand ekstrem, tangkapan layar untuk ditinjau owner dan desainer. Emulasi tidak menggantikan perangkat asli.
+
 ## Verification
 
 Dokumen saja: `npx prettier --check` pada berkas yang berubah. Kode tiap unit: tsc, eslint, vitest; uji perangkat nyata untuk printer dan layar kedua.
