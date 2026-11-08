@@ -354,3 +354,60 @@ export function previewApply(selection: ThemeSelection, templateKey: string, sco
   const look = (r: ResolvedSelection) => JSON.stringify([r.structure, r.displayFont, r.colors, r.contrast]);
   return { before, after, selection: next, changed: look(before) !== look(after) };
 }
+
+const PAD_Y = { rapat: [10, 22, 8], biasa: [16, 26, 10], lega: [22, 30, 14] } as const satisfies Record<Density, readonly number[]>;
+
+/**
+ * The `--theme-*` variables Servana Order reads for a brand's template (U14). Every one has a fallback in
+ * `globals.css` equal to today's value, and a brand on `kustom` with no changes gets none, so a merchant
+ * that picked nothing sees no difference. The merchant's colours are not here: they travel as `--brand-*`.
+ */
+export function themeCssVars(resolved: ResolvedSelection): Record<string, string> {
+  const base = THEME_TEMPLATES[0];
+  const { structure } = resolved;
+  if (resolved.templateKey === "kustom" && (Object.keys(structure) as (keyof ThemeStructure)[]).every((k) => structure[k] === base.structure[k])) return {};
+  const detail = getTemplate(resolved.templateKey).detail;
+  const [padY, padBottom, cardPadY] = PAD_Y[structure.density];
+  const px = (n: number) => `${n}px`;
+  const vars: Record<string, string> = { "--theme-radius": px(structure.radius) };
+  if (detail) {
+    vars["--theme-button-radius"] = px(detail.buttonRadius);
+    vars["--theme-gap"] = px(detail.gap);
+    vars["--theme-cover-h"] = px(detail.coverHeight);
+  }
+  if (structure.cardLayout === "daftar") {
+    const square = detail?.photo.shape === "persegi" ? detail.photo : null;
+    vars["--theme-row-pad"] = `${px(padY)} 0`;
+    vars["--theme-row-pad-bottom"] = px(padBottom);
+    if (square) {
+      Object.assign(vars, {
+        "--theme-open-cols": `1fr ${px(square.size)}`,
+        "--theme-photo-w": px(square.size),
+        "--theme-photo-h": px(square.size),
+        "--theme-photo-radius": px(square.radius ?? 16),
+        "--theme-action-top": px(square.size - 6),
+      });
+    }
+    return vars;
+  }
+  // Cards: one column (foto-lebar) or two (kisi), the photo on top and the add control below it.
+  const wide = detail?.photo.shape === "lebar" ? detail.photo.size : structure.cardLayout === "kisi" ? 96 : 150;
+  return Object.assign(vars, {
+    "--theme-list-cols": structure.cardLayout === "kisi" ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)",
+    "--theme-open-cols": "minmax(0, 1fr)",
+    "--theme-row-rule": "0",
+    "--theme-card-shadow": "inset 0 0 0 1px #eee7e0",
+    "--theme-card-pad": `0 ${px(10)} ${px(cardPadY)}`,
+    "--theme-row-pad": `${px(cardPadY)} 0 0`,
+    "--theme-row-pad-bottom": "0",
+    "--theme-mark-left": "0",
+    "--theme-photo-order": "-1",
+    "--theme-photo-w": "100%",
+    "--theme-photo-h": px(wide),
+    "--theme-photo-radius": px(Math.max(structure.radius - 2, 4)),
+    "--theme-action-pos": "static",
+    "--theme-action-justify": "flex-end",
+    "--theme-action-w": "auto",
+    "--theme-action-pad": `${px(cardPadY)} 0 0`,
+  });
+}

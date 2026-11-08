@@ -1280,3 +1280,14 @@ Launch at one Nostro store with instrumentation, staff playbook, and an incident
 - **Cleanup.** No device is active (owner, 2026-11-08), so the old tables and code are deleted with no compatibility path and no data migration: `print_routes`, server-side printer roles and drivers, the pairing-code columns, `devices/pair`, `counter:register-device`, the pairing code view in Studio, and their tests and docs. The new station tables are created in the same migration. Dropping tables needs the owner's approval card on that PR.
 - **Not changed.** One printer driver contract for escpos, sunmi, epson, star and imin; sign-in with email and password (ADR-010); the Kak Servi tag is not shown in Counter.
 - **Numbering.** ADR-109 is the last on `origin/main` (2026-11-08). Check the open PRs before merging.
+
+### ADR-111: A theme template sets the guest menu's structure only; the brand's colours stay the merchant's (owner, 8 Nov 2026, issue #1099)
+
+Amends ADR-023 and ADR-049.
+
+- **What a template is.** A list in code (`src/lib/brand/themes.ts`: Kustom, Kafe, Warung, Restoran), not a table. It sets card layout, density, corner radius, heading font and header style, and may suggest three colours. It never sets photos, menu, prices, allergy labels, touch sizes or the order flow. It is a different thing from the brand (name, logo, colours, font).
+- **Colours.** The merchant's saved colours always win. A template colour is used only when the merchant ticks "Pakai juga saran warna", it goes into the draft only, and the saved colour is never rewritten. Text and controls read through derived variants (`checkColors().contrast`); a colour no text reads on is a warning with a suggestion, never a refusal.
+- **Draft and publish.** One draft per brand, published by a person; guests see only what is published. One previous copy can be restored for 30 days. A template's new version reaches a brand only when the merchant picks "Perbarui".
+- **Guest delivery.** Published structure reaches Servana Order and Studio previews as `--theme-*` custom properties next to `--brand-*`. Kustom with no changes emits none, so existing merchants render as before.
+- **Where the brand shows.** Studio, kitchen screen, Counter and digital receipts follow the brand colours; the thermal printer receipt stays black and white and status colours never follow the brand.
+- **Deferred.** Colours per store (Unit 7) need their own migration and design frames.

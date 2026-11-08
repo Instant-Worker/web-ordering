@@ -2,6 +2,7 @@ import "server-only";
 import type { Kysely } from "kysely";
 import { brandCssVars, displayFontVar } from "@/lib/brand/palette";
 import { listBrands, type Brand } from "@/server/brand/read";
+import { brandThemeVars } from "@/server/brand/theme-vars";
 import type { DB } from "@/server/db/types";
 import type { TenantTheme } from "@/types/ordering";
 import { guestColors } from "./menu";
@@ -45,6 +46,7 @@ export function guestBrandStyle(brand: Brand, baseTheme: TenantTheme): Record<st
     "--tenant-accent": theme.accent,
     ...brandCssVars(palette),
     ...displayFontVar(brand.displayFont),
+    ...brandThemeVars(brand),
   };
 }
 

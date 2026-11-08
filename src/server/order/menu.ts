@@ -5,6 +5,7 @@ import { webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
 import { getStoreBrand, type Brand } from "@/server/brand/read";
+import { brandThemeVars } from "@/server/brand/theme-vars";
 import type { Kysely } from "kysely";
 import { toArtKind } from "@/lib/menu/art-kind";
 import type { DB } from "@/server/db/types";
@@ -846,7 +847,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
             whatsapp: brand.whatsapp,
             websiteUrl: brand.websiteUrl,
             mapsUrl: brand.mapsUrl,
-            cssVars: { ...brandCssVars(palette), ...displayFontVar(brand.displayFont) },
+            cssVars: { ...brandCssVars(palette), ...displayFontVar(brand.displayFont), ...brandThemeVars(brand) },
           }
         : undefined,
     },
