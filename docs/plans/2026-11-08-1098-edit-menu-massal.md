@@ -199,7 +199,39 @@ Setiap unit satu PR yang menuju `main`, berurutan (tidak bertumpuk, `git.md` P4)
 5. **Undo, riwayat, saran AI.** `bulk/undo.ts`, `listBulkBatches`, `describeHistoryRow` untuk `menu_bulk_edit`. Tes: `tests/menu-bulk-undo.test.ts` (balik penuh; baris yang berubah lagi dilewati; undo ganda; undo balik; `undoLastDishChange` membaca baris batch), tes penjaga `tests/menu-bulk-ai-guard.test.ts` yang memindai `src/server/ai` agar tidak mengimpor `applyBulkDraft` dan sudah pernah gagal (T4). `createAiSuggestion` dan kawan-kawannya: hanya ketersediaan dan kategori, tolak harga/nama/urutan/hapus, kedaluwarsa 7 hari, terapkan hanya lewat `applyBulk`.
 6. **Server action, izin Studio, telemetri.** `menu/bulk/actions.ts` (`previewBulkAction`, `applyBulkAction`, `discardAiSuggestionAction`, `undoBulkBatchAction`), entri `StudioAction` dan peristiwa baru. Tes: `tests/menu-bulk-actions.test.ts` (tanpa izin: pesan dan `action_denied`; galat input: `action_rejected`; sukses: `trackStaffAction` dan `revalidatePath`). Aksi baru dipasang oleh PR UI sesudah papan Figcraft selesai.
 
-Di luar rencana ini: PR UI (tabel, mode kartu HP, pratinjau, tempel, riwayat), menunggu desain; pembuat draf AI (ROB/menu) tidak termasuk (Keputusan PM 5).
+7. **Layar Studio.** `menu/table/page.tsx` (halaman «Edit menu massal», tautan dari halaman Menu), `BulkMenuTable`, `BulkReview`, `BulkPaste`, `BulkHistory` di `src/components/admin/`, `src/lib/menu/bulk-edits.ts` (model sel yang diubah, pembuat operasi, kalimat perubahan), `bulk-menu.css`. Lihat «Layar (unit 7)».
+
+Percepatan owner (8 Nov 2026): aturan «PR kecil» ditiadakan untuk putaran ini; unit 3, 5, 6 dan 7 digabung dalam satu PR ke `main`. Urutan commit tetap per unit supaya bisa ditinjau berurutan.
+
+Di luar rencana ini: pembuat draf AI (ROB/menu) tidak termasuk (Keputusan PM 5).
+
+## Layar (unit 7)
+
+Papan «ROB U1» (9 frame). Semua yang tampil di layar sudah punya tes server di unit sebelumnya; layar tidak punya aturan sendiri, hanya memanggil `previewBulkAction`, `applyBulkAction` dan kawan-kawannya.
+
+### Alur per persona
+
+- **Pemilik kafe 1 sampai 5 outlet (izin penuh).** Menu → «Edit massal» → centang beberapa item → «Ubah harga» (naik 10 %, pembulatan 100) → contoh hasil → «Tinjau perubahan» (setiap baris «tadinya» → baru) → «Terapkan N item» → pesan «N item disimpan» → Riwayat → «Batalkan» bila salah. Tidak ada yang tersimpan sebelum Terapkan.
+- **Manajer toko (hanya `menu.availability`, dibatasi cabang).** Kolom lain tampil sebagai teks. Memilih cabang, mengubah «Tersedia» atau «Habis» per sel atau lewat «Tandai habis» untuk item terpilih, meninjau, menerapkan. Kolom tingkat merchant tidak bisa disunting dan server menolaknya juga.
+- **Pemilik di ponsel.** Tampilan Tabel hanya baca; tampilan Kartu memuat harga, ketersediaan, kategori dan aktif per item dengan target sentuh 40 px. Ubah harga dan tinjau memakai panel yang sama.
+- **Pemilik yang punya spreadsheet.** «Tempel dari spreadsheet» → cocokkan kolom → status tiap baris (Siap, Perlu dicek, Salah, Dilewati) → «Tinjau perubahan».
+- **Pemilik membuka saran AI.** Riwayat dan saran → «Buka dan tinjau» → layar tinjau berlabel «Saran AI» → Terapkan atau «Buang saran».
+
+### Kasus tepi yang ditangani
+
+Offline (tombol simpan nonaktif, perubahan tetap di layar); dua orang mengubah item yang sama (baris `stale`, siapa dan kapan); sebagian gagal (baris lain tersimpan, yang gagal dirinci); terapkan dua kali (kunci idempotensi per percobaan, hasil «sudah tersimpan»); Rp0 dan harga di bawah Rp1.000 (kotak «Saya sudah memeriksa» per item sebelum ikut); filter tanpa hasil; tanpa izin (kolom jadi teks, halaman memberi tahu bila tidak ada izin sama sekali); keluar dengan perubahan belum tersimpan (peringatan `beforeunload`); buang semua dengan konfirmasi; undo yang sebagian dilewati.
+
+### Aksesibilitas (frontend.md)
+
+Setiap sel punya nama yang menyebut kolom dan item; panah, Tab, Enter dan Esc berpindah antar sel; setiap perubahan diumumkan lewat wilayah `aria-live` dan perubahan tampil sebagai kalimat «diubah dari … menjadi …» di tinjau; status selalu kata, bukan hanya warna; sel yang diubah berbingkai kuning dan memuat teks «tadinya»; fokus terlihat 3 px; target sentuh 40 px; gerak berkurang dihormati; tidak ada gulir horizontal halaman di 390 px (tabel menggulir di dalam wadahnya, tampilan Kartu dipakai di bawah 720 px).
+
+### Pengukuran
+
+Sasaran ujian pengguna: pemilik menaikkan harga 10 menu sebesar 10 % dalam kurang dari 3 menit tanpa bantuan, nol galat simpan, dan «Tinjau perubahan» terbuka pada 100 % penyimpanan (dihitung dari `menu_bulk_previewed` terhadap `menu_bulk_applied`; terapkan tidak bisa dijalankan tanpa pratinjau). Peristiwa ada di `docs/TELEMETRY.md`.
+
+### Manual
+
+`docs/manual/ordering/edit-menu-massal.md`, ditulis dari layar ini dan terdaftar di `docs/manual/INDEX.md`.
 
 ## Asumsi
 

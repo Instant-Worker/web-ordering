@@ -133,6 +133,8 @@ export type EventCatalog = {
   "studio.action_denied": StaffActionProps & { action: StudioAction | CrmAction };
   "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
   "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu" | "draft_message" | "pick_promo"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
+  /** A bulk menu edit was applied or undone. Counts only: no item names, no prices. */
+  "studio.menu_bulk_summary": { merchant_id: string; source: "table" | "paste" | "csv" | "ai" | "undo"; row_count: number; change_count: number; field_count: number; store_count: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
   /** "Ceritakan usaha" was answered (#159). Only the chosen options, never the store name. */
   "studio.onboarding_profile_saved": { merchant_id: string; business_type: string; store_band: string; guest_channels: string };
@@ -157,6 +159,7 @@ export const STUDIO_ACTIONS = [
   "customization_group_created", "customization_group_updated", "customization_group_deleted", "customization_group_unshared", "customization_group_moved", "customization_groups_reused",
   "customization_option_added", "customization_option_updated", "customization_option_removed", "customization_option_moved",
   "suggested_group_added", "store_prices_saved",
+  "menu_bulk_previewed", "menu_bulk_applied", "menu_bulk_undone", "menu_ai_suggestion_discarded",
   "dish_photo_uploaded", "dish_photo_made_primary", "dish_photo_deleted",
   "featured_dishes_saved", "dish_pairings_saved", "menu_schedule_saved",
   "menu_tag_created", "menu_tag_updated", "menu_tag_moved", "menu_tag_deleted", "dish_tags_saved",
