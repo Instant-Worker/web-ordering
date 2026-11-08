@@ -1,5 +1,6 @@
 import "server-only";
 import type { Kysely } from "kysely";
+import { applySynonyms, loadSynonyms } from "@/server/robot/synonyms";
 import { loadCatalog, dishPrice, isDishAvailable, type Catalog } from "@/server/counter/catalog";
 import type { DB } from "@/server/db/types";
 import { consumeRate } from "@/server/limits";
@@ -153,7 +154,7 @@ export async function answerWebChat(db: Kysely<DB>, input: WebChatInput): Promis
   const catalog = await loadCatalog(db, merchantId, storeId);
   let reading: Interpretation;
   try {
-    reading = await input.reader(text, { catalog, storeId });
+    reading = await input.reader(applySynonyms(text, await loadSynonyms(db, merchantId), catalog), { catalog, storeId });
   } catch (error) {
     await refundWebReply(db, merchantId, storeId, period, now);
     console.error("kak servi reader failed", error instanceof Error ? error.message.slice(0, 200) : "unknown");
