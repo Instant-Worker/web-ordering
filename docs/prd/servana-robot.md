@@ -259,6 +259,25 @@ Rincian dan alasan: ADR-107.
 | Dokumen | Ada | `docs/manual/ordering/kak-servi-periksa.md`, `docs/plans/2026-11-08-1109-kak-servi-periksa.md` |
 
 **Cara mengukur.** Merchant baru sampai baris wajib Periksa Siap dalam 10 menit tanpa bantuan (stopwatch pada sesi QA; persona simulasi sampai ada pengguna nyata); jumlah pertanyaan ke staf soal tombol yang tidak tampil. Ambang usulan. **Pemilik.** Engineering.
+### ROB-11. Sinonim menu per merchant dan chip cepat
+
+Issue #1108 (dari uji QA 8 Nov 2026, hipotesis). Kalimat singkat seperti «nasgor 2» atau «ice tea» sering `unclear` karena sinonim lokal belum dikenal.
+
+| Dimensi | Status |
+| --- | --- |
+| Status keseluruhan | Sebagian: sinonim di server dikerjakan; Studio, chip cepat dan desain belum |
+| Progres kode | Tabel `dish_synonyms` (migrasi 0159, menunggu persetujuan owner), `src/server/robot/synonyms.ts`, dipakai `answerWebChat` sebelum pembaca. PR: lihat riwayat di bawah |
+| Unit test | `tests/robot-synonyms.test.ts` (kata utuh, sinonim terpanjang dulu, menu yang tidak dijual cabang diabaikan) |
+| Desain (Figcraft) | Belum ada frame; menunggu papan untuk isian sinonim di Studio dan baris chip |
+| Dokumen | Kartu ini |
+
+**Sudah (server, tanpa keputusan visual).** Sinonim disimpan per merchant dan per menu (`UNIQUE (merchant_id, synonym_norm)`: kata yang sama untuk dua menu ditolak, bukan ditebak). Sebelum pembaca dipanggil, server mengganti sinonim kata utuh dengan nama menu bila menu itu aktif, bukan «tidak dijual di sini», dan ada di katalog cabang. Model tidak menebak sinonim. Tanpa baris sinonim perilaku tidak berubah. WhatsApp belum memakainya.
+
+**Belum, menunggu desain dan gerbang kesiapan fitur baru (docs/prd/README.md):**
+- WhatsApp belum memakai sinonim: hanya `answerWebChat` (chat web) yang menukar sinonim sebelum pembaca. Pembaca WhatsApp (`src/server/order/wa/conversation.ts`) belum, jadi "nasgor" di WhatsApp masih bisa `unclear`.
+- Isian sinonim per menu di Studio (aksi server dengan skop merchant, validasi 2 sampai 40 karakter, tolak duplikat).
+- Chip cepat dari menu terlaris cabang: satu kueri baru (pesanan lunas per cabang, skop merchant dan cabang), dan baris chip di `KakServiChat.tsx` yang sekarang hanya punya chip «favorit». Tanpa data terlaris, chip tidak tampil; tidak ada menu atau harga yang dikarang.
+- Alur per persona, kasus tepi, kriteria selesai termasuk aksesibilitas, panduan pengguna, rencana yang menaut papan Figcraft, dan cara mengukur kemudahan (misalnya turunnya proporsi balasan `unclear` untuk kalimat singkat).
 
 ## 9. Risiko dan pertanyaan terbuka
 
@@ -308,6 +327,7 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | ROB-02b: maksud «hapus item» di pembaca bersama, chat web, dan WhatsApp; issue #1068. |
 | 7 Nov 2026 | ROB-02b: route web Kak Servi memakai model sungguhan, kolam kuota web (migrasi 0149), batas sesi dan alamat; issue #1013. |
 | 8 Nov 2026 | ROB-03c: jumlah dan pilihan dari kalimat tamu terbawa ke lembar opsi di chat web; issue #1106. |
+| 8 Nov 2026 | ROB-11: sinonim menu per merchant di server (migrasi 0159) dipakai sebelum pembaca; Studio, chip cepat dan desain menunggu; issue #1108. |
 | 8 Nov 2026 | ROB-03c: catatan minor Hermes (bagian dari #972): «bom»/«peledak» dengan beli/jual kena restricted_topic, satu helper pengembalian fokus di chat web, jumlah awal dari chat dijepit ke sisa ruang keranjang. |
 | 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |
 | 7 Nov 2026 | Owner (jamal umkm): «Saya tidak punya waktu untuk wawancara, kamu langsung decide aja». Wawancara 5 tamu dan 3 pemilik/staf dan pengamatan GoFood/GrabFood tidak dijalankan; R1 sampai R8 final dari benchmark; nada dan batas tawaran dikunci dari benchmark; pengukuran tiga lengan (R2) dan aturan R3 tetap jadi pengaman setelah rilis; persona tetap hipotesis. |

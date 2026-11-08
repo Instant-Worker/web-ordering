@@ -1,5 +1,5 @@
 import { requirePermission } from "./auth";
-import type { CounterContext } from "./context";
+import type { KitchenContext } from "./context";
 import { CounterError } from "./errors";
 import { setOrderStatus } from "./orders";
 
@@ -14,7 +14,7 @@ const FOLLOWS_ITEMS = ["placed", "sent_to_pos", "preparing", "ready"];
 
 export type KitchenStatus = "preparing" | "ready" | "served";
 
-export async function updateKitchenStatus(ctx: CounterContext, input: { itemIds: string[]; status: KitchenStatus }) {
+export async function updateKitchenStatus(ctx: KitchenContext, input: { itemIds: string[]; status: KitchenStatus }) {
   // The kitchen moves items, and so does the cashier of a small store who cooks and hands orders over
   // from the order board: taking payments (`payment.take`) is enough for that (ADR-014, #157).
   if (!ctx.actor.permissions.has("payment.take")) requirePermission(ctx.actor, "order.kitchen");
@@ -66,7 +66,7 @@ export function nextOrderStatus(
   return order.status;
 }
 
-export async function syncOrderWithItems(ctx: CounterContext, orderId: string) {
+export async function syncOrderWithItems(ctx: KitchenContext, orderId: string) {
   const order = await ctx.db
     .selectFrom("orders")
     .select(["status", "payment_status", "grand_total", "table_session_id"])
@@ -86,7 +86,7 @@ export async function syncOrderWithItems(ctx: CounterContext, orderId: string) {
 
 /** Items the kitchen still has to finish, oldest order first, with their customizations as text. */
 export async function listKitchenItems(
-  ctx: Pick<CounterContext, "db" | "device">,
+  ctx: Pick<KitchenContext, "db" | "device">,
   filter: { orderIds?: string[]; statuses?: string[] } = {},
 ) {
   let query = ctx.db
@@ -107,6 +107,9 @@ export async function listKitchenItems(
       "o.queue_number",
       "o.channel",
       "o.placed_at",
+      "o.paid_at",
+      "o.kitchen_release_at",
+      "o.kitchen_released_at",
       "o.notes as order_note",
       "t.code as table_code",
     ])
@@ -154,6 +157,9 @@ export async function listKitchenItems(
     channel: row.channel,
     tableCode: row.table_code,
     placedAt: row.placed_at,
+    paidAt: row.paid_at,
+    kitchenReleaseAt: row.kitchen_release_at,
+    kitchenReleasedAt: row.kitchen_released_at,
     name: row.name_snapshot,
     qty: row.qty,
     note: row.note,
