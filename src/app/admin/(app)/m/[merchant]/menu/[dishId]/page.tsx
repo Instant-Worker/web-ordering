@@ -75,11 +75,13 @@ import {
   sellAtStoreAction,
   setPrimaryPhotoAction,
   updateDishAction,
+  saveDishSynonymsAction,
   updateGroupAction,
   undoDishChangeAction,
   updateOptionAction,
   uploadPhotoAction,
 } from "../actions";
+import { MAX_SYNONYMS, listDishSynonyms } from "@/server/menu/synonyms";
 import { dishHistory, undoableDishChange } from "@/server/menu/history";
 import { PermissionNotice } from "@/components/admin/PermissionNotice";
 
@@ -847,6 +849,7 @@ export default async function DishPage({
     dishHistory(db, access.merchantId, dish.id),
     permissions.canWrite ? undoableDishChange(db, access.merchantId, dish.id, { canChangePrice: permissions.canPrice }) : null,
   ]);
+  const synonyms = dish.kind === "item" ? await listDishSynonyms(db, access.merchantId, dish.id) : [];
   const aiEnabled = getMenuAssistant() !== null && (await aiAssistEnabled(context));
   // R-STU-5-13 (#449): branches where a required choice ran out, so guests there cannot order this
   // item; and, for a choice, the items it is part of that it leaves unorderable. A handful of parents
@@ -1287,6 +1290,38 @@ export default async function DishPage({
               />
             </fieldset>
           </AutoSaveForm>
+        </section>
+      )}
+
+      {dish.kind === "item" && (
+        <section aria-labelledby="synonyms-title" className="admin-panel">
+          <h2 id="synonyms-title">Nama lain untuk Kak Servi</h2>
+          <p className="admin-muted" id="synonyms-help">
+            Kata yang biasa dipakai tamu untuk {dish.name}, misalnya singkatannya. Kalau tamu menulisnya di chat Kak Servi,
+            Kak Servi membacanya sebagai {dish.name}. Pisahkan dengan koma, paling banyak {MAX_SYNONYMS}. Satu kata hanya
+            boleh untuk satu menu. Nama yang diawali nama menu ini, seperti &quot;es teh&quot; untuk &quot;Es Teh Manis&quot;,
+            boleh dan tetap aman: tamu yang menulis nama lengkap tidak jadi ganda. Berlaku di chat web; WhatsApp belum.
+          </p>
+          <ActionForm action={saveDishSynonymsAction.bind(null, slug, dish.id)} className="admin-form">
+            <fieldset disabled={disabled} className="admin-fieldset">
+              <label htmlFor="dish-synonyms">Nama lain</label>
+              <textarea
+                id="dish-synonyms"
+                name="synonyms"
+                rows={2}
+                maxLength={400}
+                defaultValue={synonyms.join(", ")}
+                aria-describedby="synonyms-help"
+                autoComplete="off"
+                placeholder="Contoh: nasgor, nasi goreng biasa"
+              />
+              {permissions.canWrite && (
+                <div>
+                  <SubmitButton>Simpan nama lain</SubmitButton>
+                </div>
+              )}
+            </fieldset>
+          </ActionForm>
         </section>
       )}
 
