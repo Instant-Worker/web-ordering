@@ -379,7 +379,6 @@ function kitchenItems(sheet: Sheet, items: readonly KitchenItem[], indent: numbe
 }
 
 function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOptions) {
-  sheet.text(doc.station.toUpperCase(), { align: "center", bold: true });
   reprintMark(sheet, doc.reprint);
   sheet.text(doc.queueNumber ?? doc.orderNo, { align: "center", bold: true, size: "large" });
   if (doc.queueNumber) sheet.text(doc.orderNo, { align: "center" });
@@ -392,7 +391,6 @@ function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOpt
   if (doc.customerName) sheet.text(doc.customerName, { align: "center" });
   // Where the order goes (room, bed): bold, so the runner reads it at a glance.
   for (const answer of doc.formAnswers ?? []) sheet.text(`${answer.label}: ${answer.value}`, { align: "center", bold: true });
-  sheet.text(formatDateTime(doc.placedAt, opts.timeZone), { align: "center" });
   sheet.rule("=");
   kitchenItems(sheet, doc.items, 0, "tall");
   if (doc.orderNote) {
@@ -400,8 +398,8 @@ function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOpt
     sheet.text(`Catatan: ${doc.orderNote}`, { bold: true });
   }
   sheet.rule("=");
-  sheet.text(doc.station, { align: "center", size: "small" });
-  sheet.text(formatLongDateTime(doc.placedAt, opts.timeZone), { align: "center", size: "small" });
+  sheet.text(doc.station, { align: "center", bold: true });
+  sheet.text(formatLongDateTime(doc.placedAt, opts.timeZone), { align: "center" });
   sheet.cut();
 }
 

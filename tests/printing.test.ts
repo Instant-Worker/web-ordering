@@ -212,10 +212,8 @@ describe("layout", () => {
     };
     const blocks = layoutDocument(ticket, { paperWidthMm: 58, timeZone: "Asia/Jakarta" });
     expect(renderText(blocks, 58)).toMatchInlineSnapshot(`
-      "              BAR
-                  A 0 0 2
+      "            A 0 0 2
                   MEJA T3
-              26/09/2026 13:05
       ================================
       2 x Kopi Susu Nostro
         + Oat milk
@@ -255,13 +253,11 @@ describe("layout", () => {
     };
     const blocks = layoutDocument(ticket, { paperWidthMm: 58, timeZone: "Asia/Jakarta" });
     expect(renderText(blocks, 58)).toMatchInlineSnapshot(`
-      "             DAPUR
-               R S P - 0 1 4
+      "         R S P - 0 1 4
                 ROOM SERVICE
                   Bu Rina
              Nomor kamar: 1205
                 Nomor bed: B
-              26/09/2026 13:05
       ================================
       1 x Nasi Goreng Nostro
       ================================

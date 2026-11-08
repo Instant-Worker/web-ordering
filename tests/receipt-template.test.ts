@@ -63,7 +63,8 @@ const doc: ReceiptDocument = {
 
 const opts = { paperWidthMm: 58 as const, timeZone: "Asia/Jakarta" };
 const block = (b: Partial<TemplateBlock> & Pick<TemplateBlock, "type">, id: string) => ({ id, ...b }) as TemplateBlock;
-const core = [block({ type: "items", size: "normal", showOptions: true, showNotes: true }, "items"), block({ type: "totals", totalSize: "tall" }, "totals")];
+const bare = [block({ type: "items", size: "normal", showOptions: true, showNotes: true }, "items"), block({ type: "totals", totalSize: "tall" }, "totals")];
+const core = [...bare, block({ type: "row", left: "No {{order_no}}", right: "", size: "normal", bold: false }, "no")];
 
 /** A black square in the middle of a white field, as greyscale pixels. */
 function square(size: number): Uint8Array {
@@ -85,7 +86,7 @@ describe("receipt template rules", () => {
     expect(() => parseTemplate([core[1]])).toThrow(/daftar pesanan/);
     expect(() => parseTemplate([core[0]])).toThrow(/total/);
     expect(() => parseTemplate([...core, { ...core[0], id: "items2" }])).toThrow(/satu kali/);
-    expect(parseTemplate(core)).toHaveLength(2);
+    expect(parseTemplate(core)).toHaveLength(3);
     expect(parseTemplate(DEFAULT_RECEIPT_TEMPLATE)).toEqual(DEFAULT_RECEIPT_TEMPLATE);
   });
 
@@ -111,7 +112,7 @@ describe("receipt template rules", () => {
     expect(new Set(TEMPLATE_VARIABLES.map((v) => v.key)).size).toBe(TEMPLATE_VARIABLES.length);
     const lines = TEMPLATE_VARIABLES.map((v) => `${v.key}={{${v.key}}}`);
     const texts = [lines.slice(0, 11), lines.slice(11)].map((part, i) => block({ type: "text", text: part.join("\n"), size: "small" }, `vars${i}`));
-    expect(parseTemplate([...texts, ...core])).toHaveLength(4);
+    expect(parseTemplate([...texts, ...core])).toHaveLength(5);
     const out = renderText(layoutDocument({ ...doc, template: [...texts, ...core] }, opts), 58);
     expect(out).toContain("order_no=A001");
     expect(out).toContain("datetime=26/09/2026 13:05");
@@ -133,11 +134,13 @@ describe("receipt template rules", () => {
   });
 
   it("refuses to save a receipt without the order number, but still loads one stored before the rule", () => {
-    const noNumber = [block({ type: "text", text: "Terima kasih", align: "center", size: "normal", bold: false }, "t"), ...core];
+    const noNumber = [block({ type: "text", text: "Terima kasih", align: "center", size: "normal", bold: false }, "t"), ...bare];
     expect(() => parseTemplate(noNumber, { requireOrderNo: true })).toThrow(/nomor pesanan/);
     expect(parseTemplate(noNumber)).toHaveLength(3);
+    const qr = block({ type: "qr", data: "https://x.id/{{order_no}}", size: "small" }, "q");
+    expect(parseTemplate([qr, ...bare], { requireOrderNo: true })).toHaveLength(3);
     const row = block({ type: "row", left: "No {{order_no}}", right: "", size: "normal", bold: false }, "r");
-    expect(parseTemplate([row, ...core], { requireOrderNo: true })).toHaveLength(3);
+    expect(parseTemplate([row, ...bare], { requireOrderNo: true })).toHaveLength(3);
     expect(parseTemplate(DEFAULT_RECEIPT_TEMPLATE, { requireOrderNo: true }).length).toBeGreaterThan(5);
   });
 });
@@ -168,9 +171,9 @@ describe("main mark and footer", () => {
   });
 
   it("prints the order number even when the template has no order_no", () => {
-    const text = renderText(layoutDocument({ ...doc, template: core }, opts), 58);
+    const text = renderText(layoutDocument({ ...doc, template: bare }, opts), 58);
     expect(text).toContain("No A001");
-    const once = renderText(layoutDocument({ ...doc, template: [block({ type: "text", text: "{{order_no}}", align: "left", size: "normal", bold: false }, "n"), ...core] }, opts), 58);
+    const once = renderText(layoutDocument({ ...doc, template: [block({ type: "text", text: "{{order_no}}", align: "left", size: "normal", bold: false }, "n"), ...bare] }, opts), 58);
     expect(once.match(/A001/g)).toHaveLength(1);
   });
 
@@ -190,6 +193,8 @@ describe("main mark and footer", () => {
     const text = renderText(layoutDocument(ticket, opts), 58);
     expect(text).toContain("BUZZER 7");
     expect(text).toMatch(/Bar\n\s*26 September 2026 13:05/);
+    expect(text.match(/Bar/g)).toHaveLength(1);
+    expect(text).not.toContain("26/09/2026");
   });
 });
 
@@ -374,7 +379,7 @@ describe.skipIf(!testDatabaseUrl)("receipt templates against PostgreSQL", () => 
     expect(await receipts.saveReceiptTemplate(db, owner, [...mine, block({ type: "payments" }, "pay")], 1)).toBe(2);
     const saved = await receipts.getReceiptTemplate(db, owner.merchantId);
     expect(saved).toMatchObject({ version: 2, custom: true });
-    expect(saved.blocks.map((b) => b.id)).toEqual(["hi", "items", "totals", "pay"]);
+    expect(saved.blocks.map((b) => b.id)).toEqual(["hi", "items", "totals", "no", "pay"]);
     // The other merchant still prints the default.
     expect((await receipts.getReceiptTemplate(db, other.merchantId)).custom).toBe(false);
     const log = await db.selectFrom("settings_audit_log").select("new_value").where("table_name", "=", "receipt_templates").execute();
@@ -384,7 +389,7 @@ describe.skipIf(!testDatabaseUrl)("receipt templates against PostgreSQL", () => 
   it("keeps staff limited to some stores and bad templates out", async () => {
     await expect(receipts.saveReceiptTemplate(db, limited, core, 2)).rejects.toThrow(/toko tertentu/);
     await expect(receipts.uploadReceiptImage(db, limited, await photo(), "photo")).rejects.toThrow(/toko tertentu/);
-    await expect(receipts.saveReceiptTemplate(db, owner, [core[0]], 2)).rejects.toThrow(/total/);
+    await expect(receipts.saveReceiptTemplate(db, owner, [core[0], core[2]], 2)).rejects.toThrow(/total/);
     await expect(receipts.uploadReceiptImage(db, owner, new Uint8Array([1, 2, 3]), "photo")).rejects.toThrow(/bukan gambar/);
   });
 

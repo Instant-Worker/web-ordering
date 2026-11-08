@@ -225,8 +225,8 @@ function checkRequired(blocks: readonly { type: string }[]) {
 /** The order number prints on every receipt and cannot be taken out (ADR-110). */
 export function usesOrderNo(blocks: readonly { type: string }[]): boolean {
   return blocks.some((b) => {
-    const t = b as Partial<{ text: string; left: string; right: string }>;
-    return [t.text, t.left, t.right].some((text) => typeof text === "string" && variablesIn(text).includes("order_no"));
+    const t = b as Partial<{ text: string; left: string; right: string; data: string }>;
+    return [t.text, t.left, t.right, t.data].some((text) => typeof text === "string" && variablesIn(text).includes("order_no"));
   });
 }
 
@@ -251,7 +251,7 @@ export function parseTemplate(input: unknown, opts: { requireOrderNo?: boolean }
   checkRequired(blocks);
   // Only when saving: a template stored before this rule still loads, and the layout adds the number.
   if (opts.requireOrderNo && !usesOrderNo(blocks)) {
-    throw new TemplateError("Struk harus memuat nomor pesanan. Tambahkan variabel {{order_no}} di satu teks atau baris.");
+    throw new TemplateError("Struk harus memuat nomor pesanan. Tambahkan variabel {{order_no}} di satu teks, baris, atau isi QR.");
   }
   return blocks;
 }
