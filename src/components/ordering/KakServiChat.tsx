@@ -75,7 +75,7 @@ export function KakServiButton({ persona, onOpenInMenu, split = false }: { perso
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
 function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPersona; onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
-  const { tenant, menu, entry, cart, copy, locale, addCartLine, updateLineQuantity, updateLineChoices, removeLine } = useOrder();
+  const { tenant, menu, entry, cart, copy, locale, addCartLine, updateLineQuantity, updateLineNote, updateLineChoices, removeLine } = useOrder();
   const text = copy.kakServi;
   // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026), and only where the branch's call-waiter switch is on.
   const canCallStaff = useCanCallStaff();
@@ -126,10 +126,10 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   const inputRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef(close);
   // The cart as it is when the answer arrives, not as it was when the guest sent the message.
-  const cartRef = useRef({ lines: cart.lines, addCartLine, updateLineQuantity, removeLine });
+  const cartRef = useRef({ lines: cart.lines, addCartLine, updateLineQuantity, updateLineNote, removeLine });
   useEffect(() => {
     closeRef.current = close;
-    cartRef.current = { lines: cart.lines, addCartLine, updateLineQuantity, removeLine };
+    cartRef.current = { lines: cart.lines, addCartLine, updateLineQuantity, updateLineNote, removeLine };
     offersRef.current = offers;
   });
 
@@ -450,8 +450,13 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       const now = cartRef.current;
       // The guest's own words ride along only where the store lets guests write notes (the server would refuse them otherwise).
       const note = entry.itemNotes !== false ? action.note ?? "" : "";
-      const plain = action.type === "set" ? now.lines.find((line) => line.menuItemId === item.id && !line.selectedModifierOptions.length && line.note === note) : undefined;
-      if (plain) now.updateLineQuantity(plain.id, action.qty);
+      // "Set" makes the dish's plain line this many: the line with the same note, else the one with none (it takes the note), so "kopi jadi 3 tanpa gula" never adds on top of "2 kopi".
+      const plainOf = (match: (line: { note: string }) => boolean) => now.lines.find((line) => line.menuItemId === item.id && !line.selectedModifierOptions.length && match(line));
+      const plain = action.type === "set" ? plainOf((line) => line.note === note) ?? (note ? plainOf((line) => !line.note) : undefined) : undefined;
+      if (plain) {
+        if (note && plain.note !== note) now.updateLineNote(plain.id, note);
+        now.updateLineQuantity(plain.id, action.qty);
+      }
       else now.addCartLine({ tenantId: tenant.id, menuSnapshotId: menu.id, menuItemId: item.id, menuItemName: item.name, basePriceRupiah: item.priceRupiah, quantity: action.qty, selectedModifierOptions: [], note });
       done.push(action.type === "set" ? text.setSummary(item.name, action.qty) : text.addedSummary(`${action.qty}× ${item.name} · ${formatIdr(action.unitPriceRupiah * action.qty)}`));
     }

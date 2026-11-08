@@ -880,6 +880,16 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
     expect(lastKak()).toContain("jadi 5");
   });
 
+  it("sets the plain line's quantity and gives it the new note, never adding on top (#1114 review)", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 2, unitPriceRupiah: 8000 }] }));
+    await open();
+    await type("2 es teh");
+    answer(reply({ actions: [{ type: "set", dishId: "plain", name: "Es Teh Manis", qty: 3, unitPriceRupiah: 8000, note: "tanpa es" }] }));
+    await type("es teh jadi 3 tanpa es");
+    expect(cart()).toContain("3 item");
+    expect(cart()).not.toContain("5 item");
+  });
+
   it("removes the dish's one cart line by the server's remove action, with the name from the server", async () => {
     answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 2, unitPriceRupiah: 8000 }] }));
     await open();
