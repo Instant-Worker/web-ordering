@@ -5,7 +5,7 @@ import { splitKeyOf, type SplitKey } from "@/server/robot/arms";
 import { BUILT_WAYS, getExcludedCategoryIds, getRobotSettings, type OfferLevel } from "@/server/robot/settings";
 import { requireWaOrderAccess } from "../access";
 import { BundlesSection } from "./BundlesSection";
-import { saveOfferRulesAction } from "../robot-actions";
+import { saveOfferRulesAction, saveWaKakServiAction } from "../robot-actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Kak Servi · Aturan tawaran · Servana Studio" };
@@ -24,7 +24,7 @@ const WAYS: { value: (typeof BUILT_WAYS)[number]; label: string; hint: string }[
   { value: "bundle", label: "Paket hemat", hint: "Untuk paket yang Anda buat di bagian Paket hemat di bawah: menawarkan paket bila keranjang sudah berisi semua itemnya dan harga paket lebih murah. Hanya di tingkat Aktif." },
   { value: "upsize", label: "Naik ukuran atau tingkat", hint: "Untuk menu di keranjang yang punya grup pilihan wajib bernama ukuran, size, porsi, tingkat, atau level: menawarkan satu tingkat di atasnya dengan selisih harga dari menu. Hanya di tingkat Aktif." },
   { value: "threshold", label: "Dorongan ke ambang", hint: "Hanya muncul bila ambang dan hadiah di bawah sudah diisi. Hanya di tingkat Aktif." },
-  { value: "headcount", label: "Tanya jumlah orang", hint: "Satu pertanyaan «Untuk berapa orang?» sekali per percakapan. Jawabannya hanya mengusulkan tambahan porsi; keranjang tidak berubah tanpa persetujuan tamu. Hanya di tingkat Aktif." },
+  { value: "headcount", label: "Tanya jumlah orang", hint: "Satu pertanyaan «Untuk berapa orang?» sekali per percakapan. Jawabannya hanya mengusulkan tambahan porsi; keranjang tidak berubah tanpa persetujuan tamu. Hanya di tingkat Aktif dan hanya di web." },
 ];
 
 /** The random split that proves the offers work: Kak Servi's guests are drawn once into three groups (ROB-06a). */
@@ -115,6 +115,23 @@ export default async function KakServiOffersPage({ params }: { params: Promise<{
               ))
             )}
           </fieldset>
+          {wholeMerchant && (
+            <div className="reports-actions">
+              <SubmitButton>Simpan</SubmitButton>
+            </div>
+          )}
+        </ActionForm>
+      </section>
+      <section className="crm-card crm-section crm-rise" aria-labelledby="robot-wa">
+        <h2 id="robot-wa">Di WhatsApp</h2>
+        <p className="admin-muted">
+          Menyalakan ini mengubah pesan yang diterima tamu: sapaan menyebut nama Kak Servi sebagai asisten AI, dan di bawah ringkasan pesanan bisa muncul satu tawaran yang dijawab dengan YA atau TIDAK. BENAR, GANTI, TAMBAH, dan STAF bekerja seperti biasa. Aturan di atas berlaku sama: tingkat, cara, kategori, dan pembagian acak. Tanpa pertanyaan jumlah orang. Mati sampai Anda menyalakannya.
+        </p>
+        <ActionForm action={saveWaKakServiAction.bind(null, slug)} className="summary-form" aria-label="Kak Servi di WhatsApp">
+          <label className="summary-switch">
+            <input type="checkbox" name="waEnabled" defaultChecked={settings.waEnabled} disabled={!wholeMerchant} />
+            <span>Kak Servi menyapa dan menawarkan di WhatsApp</span>
+          </label>
           {wholeMerchant && (
             <div className="reports-actions">
               <SubmitButton>Simpan</SubmitButton>

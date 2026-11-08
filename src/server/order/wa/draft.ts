@@ -330,7 +330,7 @@ async function requote(db: Kysely<DB>, draft: WaDraft, now: Date, clearReplaces:
  * asks again. The idempotency key `wa:<draft>:<version>` makes a repeated or simultaneous "BENAR" one order.
  * The order is always paid at the counter; it reaches the POS only when Counter has it paid in full.
  */
-export async function confirmWaDraft(db: Kysely<DB>, input: { merchantId: string; draftId: string; version: number }, now: Date): Promise<ConfirmResult> {
+export async function confirmWaDraft(db: Kysely<DB>, input: { merchantId: string; draftId: string; version: number; robotArmAssignmentId?: string | null }, now: Date): Promise<ConfirmResult> {
   const draft = await loadWaDraft(db, input.merchantId, input.draftId);
   if (!draft) return { ok: false, code: "not_found", message: "Pesanan tidak ditemukan." };
   const key = `wa:${draft.id}:${input.version}`;
@@ -341,7 +341,7 @@ export async function confirmWaDraft(db: Kysely<DB>, input: { merchantId: string
   if (draft.status === "placed") {
     // A repeat of the confirmation that already went through gets that order back, never a second one.
     if (draft.version !== input.version) return { ok: false, code: "stale", message: "Pesanan sudah berubah. Baca ringkasan terbaru dulu." };
-    const again = await place(db, slug, entry, draft, key, asTest, now);
+    const again = await place(db, slug, entry, draft, key, asTest, now, input.robotArmAssignmentId);
     return { ok: true, order: again.order, created: false, replacedOrderId: null, previousKept: false };
   }
   if (draft.status !== "awaiting_confirm" || draft.shownTotal === null) return { ok: false, code: "not_open", message: "Tidak ada pesanan yang menunggu konfirmasi." };
@@ -360,7 +360,7 @@ export async function confirmWaDraft(db: Kysely<DB>, input: { merchantId: string
   try {
     const quote = await quoteLines(db, draft, draft.lines, now);
     if (quote.grandTotal !== draft.shownTotal) throw new GuestOrderError("price_changed", "Harga berubah.");
-    const placed = await place(db, slug, entry, draft, key, asTest, now);
+    const placed = await place(db, slug, entry, draft, key, asTest, now, input.robotArmAssignmentId);
     await db
       .updateTable("wa_order_drafts")
       .set({ status: "placed", order_id: placed.order.id, updated_at: now })
@@ -389,7 +389,7 @@ export async function confirmWaDraft(db: Kysely<DB>, input: { merchantId: string
   }
 }
 
-async function place(db: Kysely<DB>, slug: string, entry: { kind: "chosen"; storeCode: string }, draft: WaDraft, key: string, asTest: boolean, now: Date) {
+async function place(db: Kysely<DB>, slug: string, entry: { kind: "chosen"; storeCode: string }, draft: WaDraft, key: string, asTest: boolean, now: Date, robotArmAssignmentId?: string | null) {
   const input: GuestOrderInput = {
     idempotencyKey: key,
     channel: draft.orderChannel,
@@ -404,6 +404,7 @@ async function place(db: Kysely<DB>, slug: string, entry: { kind: "chosen"; stor
     formAnswers: {},
     storeId: draft.storeId,
     scheduledFor: null,
+    robotArmAssignmentId,
   };
   return placeGuestOrder(db, slug, entry, input, now, { whatsapp: { asTest } });
 }

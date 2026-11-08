@@ -8,7 +8,7 @@ import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-f
 vi.mock("server-only", () => ({}));
 const { listStoreQuotas, openQuotaRequest, parseCap, requestMoreQuota, saveStoreQuotas } = await import("@/server/robot/quota");
 const { resetAiQuota } = await import("@/server/order/wa/quota-status");
-const { DEFAULT_NAME, getExcludedCategoryIds, getRobotSettings, isWebEnabled, listStoreWeb, kakServiPersona, saveCharacter, saveOfferRules, saveWebSwitches, setRobotAvatar } = await import("@/server/robot/settings");
+const { DEFAULT_NAME, getExcludedCategoryIds, getRobotSettings, isWebEnabled, listStoreWeb, kakServiPersona, saveCharacter, saveOfferRules, saveWaEnabled, saveWebSwitches, setRobotAvatar } = await import("@/server/robot/settings");
 
 /* Kak Servi settings (ROB-01b, ADR-107). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
 describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () => {
@@ -26,7 +26,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
   });
 
   it("reads everything off for a merchant with no row", async () => {
-    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: DEFAULT_NAME, avatarUrl: null, offerLevel: "off", waysOff: [], arms: { control: 0, core: 0, full: 100 }, threshold: null });
+    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: DEFAULT_NAME, avatarUrl: null, offerLevel: "off", waysOff: [], arms: { control: 0, core: 0, full: 100 }, threshold: null, waEnabled: false });
     expect(await getExcludedCategoryIds(db, a.merchantId)).toEqual([]);
     for (const s of await listStoreWeb(db, a.merchantId)) expect(s.webEnabled).toBe(false);
     expect(await isWebEnabled(db, a.merchantId, a.storeIds[0]!)).toBe(false);
@@ -95,12 +95,23 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
   it("saves the offer level and replaces the excluded categories; the name stays", async () => {
     const [c1, c2] = [...new Set(Object.values(a.dishes).map((d) => d.categoryId))];
     await saveOfferRules(db, a.merchantId, "soft", [c1!, c2!, c1!]);
-    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: "Kak Nia", avatarUrl: null, offerLevel: "soft", waysOff: [], arms: { control: 0, core: 0, full: 100 }, threshold: null });
+    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: "Kak Nia", avatarUrl: null, offerLevel: "soft", waysOff: [], arms: { control: 0, core: 0, full: 100 }, threshold: null, waEnabled: false });
     expect((await getExcludedCategoryIds(db, a.merchantId)).sort()).toEqual([c1!, c2!].sort());
     await saveOfferRules(db, a.merchantId, "active", [c2!]);
     expect(await getExcludedCategoryIds(db, a.merchantId)).toEqual([c2]);
     await saveOfferRules(db, a.merchantId, "off", []);
     expect(await getExcludedCategoryIds(db, a.merchantId)).toEqual([]);
+  });
+
+  it("keeps Kak Servi off in WhatsApp until the merchant turns it on; saving the offer rules does not turn it on, and it is the merchant's own", async () => {
+    expect((await getRobotSettings(db, b.merchantId)).waEnabled).toBe(false);
+    await saveWaEnabled(db, b.merchantId, true);
+    expect((await getRobotSettings(db, b.merchantId)).waEnabled).toBe(true);
+    await saveOfferRules(db, b.merchantId, "soft", []);
+    expect(await getRobotSettings(db, b.merchantId)).toMatchObject({ waEnabled: true, offerLevel: "soft" });
+    expect((await getRobotSettings(db, a.merchantId)).waEnabled).toBe(false);
+    await saveWaEnabled(db, b.merchantId, false);
+    expect((await getRobotSettings(db, b.merchantId)).waEnabled).toBe(false);
   });
 
   it("refuses an unknown level and a category of another merchant, and changes nothing", async () => {

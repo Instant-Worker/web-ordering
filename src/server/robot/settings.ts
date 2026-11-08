@@ -66,11 +66,13 @@ export interface RobotSettings {
   arms: ArmWeights;
   /** The threshold nudge's amount and reward; null while the merchant has not set both (ROB-05d). */
   threshold: OfferThreshold | null;
+  /** Kak Servi in the WhatsApp order chat (ROB-05g): the greeting names the assistant and offers may follow an order summary. Off until the merchant turns it on. */
+  waEnabled: boolean;
 }
 
 /** A merchant with no row has the default name and offers nothing. */
 export async function getRobotSettings(db: Kysely<DB>, merchantId: string): Promise<RobotSettings> {
-  const row = await db.selectFrom("robot_settings").select(["display_name", "avatar_url", "offer_level", "offer_ways_off", "arm_control_pct", "arm_core_pct", "arm_full_pct", "threshold_rupiah", "threshold_reward"]).where("merchant_id", "=", merchantId).executeTakeFirst();
+  const row = await db.selectFrom("robot_settings").select(["display_name", "avatar_url", "offer_level", "offer_ways_off", "arm_control_pct", "arm_core_pct", "arm_full_pct", "threshold_rupiah", "threshold_reward", "wa_enabled"]).where("merchant_id", "=", merchantId).executeTakeFirst();
   return {
     displayName: row?.display_name ?? DEFAULT_NAME,
     avatarUrl: row?.avatar_url ?? null,
@@ -78,7 +80,17 @@ export async function getRobotSettings(db: Kysely<DB>, merchantId: string): Prom
     waysOff: row?.offer_ways_off ?? [],
     arms: row ? { control: row.arm_control_pct, core: row.arm_core_pct, full: row.arm_full_pct } : SPLIT_PRESETS.none,
     threshold: row?.threshold_rupiah && row.threshold_reward ? { rupiah: row.threshold_rupiah, reward: row.threshold_reward } : null,
+    waEnabled: row?.wa_enabled ?? false,
   };
+}
+
+/** Turns Kak Servi's name and offers in the WhatsApp order chat on or off for the merchant. */
+export async function saveWaEnabled(db: Kysely<DB>, merchantId: string, on: boolean, now = new Date()): Promise<void> {
+  await db
+    .insertInto("robot_settings")
+    .values({ merchant_id: merchantId, wa_enabled: on, updated_at: now })
+    .onConflict((oc) => oc.column("merchant_id").doUpdateSet({ wa_enabled: on, updated_at: now }))
+    .execute();
 }
 
 /** The name and picture guests see, for the one merchant. */

@@ -7,7 +7,7 @@ import { unsubscribeSecret } from "@/server/crm/unsubscribe-token";
 import { listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
 import { localClock, rangesContain } from "@/server/stores/hours";
 import { shownKey, type OfferAction } from "@/lib/ordering/kak-servi-offer";
-import { assignArm, splitActive, waysForArm, type Arm } from "./arms";
+import { assignArm, splitActive, waysForArm, type Arm, type Assignment } from "./arms";
 import {
   MAX_LINE_QUANTITY,
   OFFERS_PER_CONVERSATION,
@@ -19,6 +19,7 @@ import {
   contextCandidates,
   enabledWays,
   offerText,
+  waOfferText,
   portionCandidates,
   questionCandidates,
   thresholdCandidates,
@@ -53,7 +54,9 @@ export interface OfferRequest {
   merchantId: string;
   storeId: string;
   channel: "dine_in" | "takeaway";
-  /** The anonymous session cookie; only a keyed hash of it is stored. */
+  /** Where the guest is: the web chat (the default) or the WhatsApp order chat (ROB-05g). Decides the switch that must be on, the log's channel and the subject's hash. */
+  via?: "web" | "wa";
+  /** The anonymous session cookie, or on WhatsApp the guest's number; only a keyed hash of it is stored. */
   sessionId: string;
   /** Dishes in the cart, including the one just added. */
   cartDishIds: readonly string[];
@@ -66,6 +69,8 @@ export interface OfferRequest {
   /** A hint from the browser, joined with the "tidak pas" the log holds for the session. */
   notFit: readonly OfferWay[];
   lang: "id" | "en";
+  /** The tone to write in, when the caller knows it: the WhatsApp chat's own, which can be English. Without it the language and the merchant's tone decide. */
+  tone?: OfferTone;
   now?: Date;
 }
 
@@ -98,7 +103,7 @@ export function subjectHash(channel: "web" | "wa", merchantId: string, subject: 
  * an offer with no dish; the headcount question is apart), whether the question was asked, and the ways marked "tidak pas".
  * The server's own record, which the browser's list cannot shrink.
  */
-async function sessionHistory(db: Kysely<DB>, merchantId: string, storeId: string, subject: string, now: Date): Promise<{ shown: string[]; questionAsked: boolean; notFit: OfferWay[] }> {
+async function sessionHistory(db: Kysely<DB>, merchantId: string, storeId: string, subject: string, now: Date): Promise<{ shown: string[]; questionAsked: boolean; notFit: OfferWay[]; declined: boolean }> {
   const rows = await db
     .selectFrom("robot_offer_log")
     .select(["event", "dish_id", "way"])
@@ -106,7 +111,7 @@ async function sessionHistory(db: Kysely<DB>, merchantId: string, storeId: strin
     .where("store_id", "=", storeId)
     .where("subject_hash", "=", subject)
     .where("created_at", ">", new Date(now.getTime() - SESSION_MS))
-    .where("event", "in", ["shown", "not_fit"])
+    .where("event", "in", ["shown", "not_fit", "declined"])
     .execute();
   const shownRows = rows.filter((r) => r.event === "shown");
   const isQuestion = (r: { way: string; dish_id: string | null }) => r.way === "headcount" && r.dish_id === null;
@@ -114,6 +119,7 @@ async function sessionHistory(db: Kysely<DB>, merchantId: string, storeId: strin
     shown: [...new Set(shownRows.filter((r) => !isQuestion(r)).map((r) => shownKey(r.way, r.dish_id)))],
     questionAsked: shownRows.some(isQuestion),
     notFit: [...new Set(rows.filter((r) => r.event === "not_fit").map((r) => r.way as OfferWay))],
+    declined: rows.some((r) => r.event === "declined"),
   };
 }
 
@@ -167,6 +173,7 @@ async function toneFor(db: Kysely<DB>, merchantId: string, lang: "id" | "en"): P
 
 interface Prepared {
   subject: string;
+  via: "web" | "wa";
   arm: Arm | null;
   settings: RobotSettings;
   armWays: ReadonlySet<OfferWay>;
@@ -190,18 +197,22 @@ interface Prepared {
 async function prepare(db: Kysely<DB>, req: OfferRequest, skip: (history: { shown: string[]; questionAsked: boolean }, ways: ReadonlySet<OfferWay>) => boolean): Promise<Prepared | null> {
   const now = req.now ?? new Date();
   const { merchantId, storeId } = req;
-  const subject = subjectHash("web", merchantId, req.sessionId);
+  const via = req.via ?? "web";
+  const subject = subjectHash(via, merchantId, req.sessionId);
   // Without the secret nothing can be logged, so nothing is offered.
   if (!subject) return null;
   const settings = await getRobotSettings(db, merchantId);
   // The cap and the "tidak pas" come from the log; what the browser sent only adds to them.
   const history = await sessionHistory(db, merchantId, storeId, subject, now);
   const shown = [...new Set([...history.shown, ...req.shown])];
+  // WhatsApp has no headcount question: its answer is a bare number, which that chat reads for its own questions. A guest who said TIDAK is not offered more (the web chat keeps that in the browser).
   const ways = enabledWays(settings.offerLevel, settings.waysOff, [...new Set([...history.notFit, ...req.notFit])]);
-  // The cheap exits come first: a level of "off", a stop, the caller's own, or a branch whose chat is off cost no further query.
-  if (req.stopped || ways.size === 0 || skip({ shown, questionAsked: history.questionAsked }, ways) || !(await isWebEnabled(db, merchantId, storeId))) return null;
-  // The random split (ROB-06a): assigned once, here if the arm route has not done it. Control sees nothing; core only the supplementary ways. The browser has no say.
-  const arm: Arm | null = splitActive(settings.offerLevel, settings.arms) ? (await assignArm(db, { merchantId, channel: "web", subjectHash: subject, weights: settings.arms, now })).arm : null;
+  if (via === "wa") ways.delete("headcount");
+  const stopped = req.stopped || (via === "wa" && history.declined);
+  // The cheap exits come first: a level of "off", a stop, the caller's own, or a chat that is off cost no further query.
+  if (stopped || ways.size === 0 || skip({ shown, questionAsked: history.questionAsked }, ways) || !(via === "wa" ? settings.waEnabled : await isWebEnabled(db, merchantId, storeId))) return null;
+  // The random split (ROB-06a): assigned once, here if the arm route (web) or the order summary (WhatsApp) has not done it. Control sees nothing; core only the supplementary ways. The guest has no say.
+  const arm: Arm | null = splitActive(settings.offerLevel, settings.arms) ? (await assignArm(db, { merchantId, channel: via, subjectHash: subject, weights: settings.arms, now })).arm : null;
   if (arm === "control") return null;
   const armWays = arm ? waysForArm(arm, ways) : ways;
   if (armWays.size === 0) return null;
@@ -221,7 +232,7 @@ async function prepare(db: Kysely<DB>, req: OfferRequest, skip: (history: { show
     .filter((line) => catalog.dishes.has(line.dishId) && !hasRepeatedPick(line))
     .map((line) => ({ dishId: line.dishId, options: line.options.slice(0, MAX_LINE_OPTIONS), noted: line.noted, quantity: Math.min(Math.max(Math.trunc(line.quantity) || 1, 1), MAX_LINE_QUANTITY) }));
   const cartDishIds = new Set([...new Set([...req.cartDishIds, ...lines.map((l) => l.dishId)])].slice(0, MAX_CART_DISHES).filter((id) => catalog.dishes.has(id)));
-  return { subject, arm, settings, armWays, shown, questionAsked: history.questionAsked, catalog, lines, cartDishIds, timezone: store.timezone, excluded, rules, bundles, schedules };
+  return { subject, via, arm, settings, armWays, shown, questionAsked: history.questionAsked, catalog, lines, cartDishIds, timezone: store.timezone, excluded, rules, bundles, schedules };
 }
 
 /** The hard-rule context for `chooseOffer`, with the schedule as at placement: some category of the dish must be on schedule, and the dish itself. */
@@ -266,7 +277,7 @@ async function show(db: Kysely<DB>, req: OfferRequest, p: Prepared, offer: Offer
       store_id: req.storeId,
       way: offer.way,
       dish_id: offer.dishId,
-      channel: "web",
+      channel: p.via,
       subject_hash: p.subject,
       event: "shown",
       price_rupiah: offer.price,
@@ -281,7 +292,7 @@ async function show(db: Kysely<DB>, req: OfferRequest, p: Prepared, offer: Offer
     way: offer.way,
     name: offer.name,
     priceRupiah: offer.price,
-    text: offerText(await toneFor(db, req.merchantId, req.lang), offer),
+    text: (p.via === "wa" ? waOfferText : offerText)(req.tone ?? (await toneFor(db, req.merchantId, req.lang)), offer),
     reason: offer.way === "together" ? "together" : null,
     ...(action ? { action } : {}),
   };
@@ -304,8 +315,15 @@ export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<Sh
     ...(armWays.has("threshold") ? thresholdCandidates(p.settings.threshold, cartSubtotal(p.catalog, p.lines, req.channel)) : []),
     ...(armWays.has("headcount") && p.cartDishIds.size > 0 ? questionCandidates() : []),
   ];
-  const offer = chooseOffer(candidates, contextOf(req, p, now));
+  // WhatsApp adds a plain portion: a dish that asks for a choice is left to the menu, as the web chat opens its sheet for it.
+  const needsChoice = (dishId: string) => p.catalog.groupsByDish.get(dishId)?.some((group) => group.minSelect > 0) === true;
+  const offer = chooseOffer(p.via === "wa" ? candidates.filter((c) => c.detail || !needsChoice(c.dishId)) : candidates, contextOf(req, p, now));
   return offer ? show(db, req, p, offer, now) : null;
+}
+
+/** The one offer under a WhatsApp order summary, or null (ROB-05g). Same engine and rules as the web chat, with the guest's number in place of the session. Logs the offer as shown. */
+export function offerForWa(db: Kysely<DB>, req: Omit<OfferRequest, "via" | "shown" | "stopped" | "notFit">): Promise<ShownOffer | null> {
+  return offerForWeb(db, { ...req, via: "wa", shown: [], stopped: false, notFit: [] });
 }
 
 /**
@@ -353,12 +371,24 @@ export async function armForWeb(db: Kysely<DB>, input: { merchantId: string; sto
   return { split: true, arm: assignment.arm, assignmentId: assignment.id };
 }
 
+/**
+ * The arm of a WhatsApp number (ROB-05g): the same split as the web, drawn once from the keyed hash of the number and written down. Null while Kak Servi is
+ * off on WhatsApp for the merchant or no split is in force, in which case nothing is assigned and the order is not stamped. Assigns on the first call.
+ */
+export async function armForWa(db: Kysely<DB>, input: { merchantId: string; peer: string; now?: Date }): Promise<Assignment | null> {
+  const subject = subjectHash("wa", input.merchantId, input.peer);
+  const settings = await getRobotSettings(db, input.merchantId);
+  if (!subject || !settings.waEnabled || !splitActive(settings.offerLevel, settings.arms)) return null;
+  return assignArm(db, { merchantId: input.merchantId, channel: "wa", subjectHash: subject, weights: settings.arms, now: input.now });
+}
+
 /** Logs what the guest did with an offer the same session was shown. Returns false for an offer that is not this session's; repeating an event changes nothing. */
 export async function recordOfferEvent(
   db: Kysely<DB>,
-  input: { merchantId: string; storeId: string; sessionId: string; offerId: string; event: Exclude<LogEvent, "shown">; now?: Date },
+  input: { merchantId: string; storeId: string; sessionId: string; offerId: string; event: Exclude<LogEvent, "shown">; via?: "web" | "wa"; now?: Date },
 ): Promise<boolean> {
-  const subject = subjectHash("web", input.merchantId, input.sessionId);
+  const via = input.via ?? "web";
+  const subject = subjectHash(via, input.merchantId, input.sessionId);
   if (!subject) return false;
   const shown = await db
     .selectFrom("robot_offer_log")
@@ -377,7 +407,7 @@ export async function recordOfferEvent(
       store_id: input.storeId,
       way: shown.way,
       dish_id: shown.dish_id,
-      channel: "web",
+      channel: via,
       subject_hash: shown.subject_hash,
       event: input.event,
       price_rupiah: shown.price_rupiah,
