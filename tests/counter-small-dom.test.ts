@@ -146,10 +146,10 @@ describe("the pairing screen (#456)", () => {
     expect(counter.pair).not.toHaveBeenCalled();
   });
 
-  it("points to the menu Studio really has", () => {
+  it("tells the cashier to sign in to pair the device (KSR-11), without a Studio menu path", () => {
     act(() => root!.render(createElement(PairScreen)));
     const lead = host.querySelector(".c-gate-card > p")!.textContent;
-    expect(lead).toBe("Masukkan kode pasang dari Servana Studio › Cabang › (nama cabang) › tab Kasir. Kode hanya berlaku sekali.");
-    expect(lead).not.toContain("Toko");
+    expect(lead).toBe("Perangkat ini belum dipasang. Masuk dengan akun manajer atau pemilik toko untuk memasangnya ke cabang.");
+    expect(lead).not.toContain("Studio");
   });
 });

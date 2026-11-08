@@ -31,6 +31,8 @@ class FakeServer implements SpoolerApi {
   jobs = new Map<string, FakeJob>();
   private results = new Map<string, unknown>();
   failNext: { claim?: number; report?: number } = {};
+  /** Every claim the server received, with the `manual` flag it carried (KSR-04). */
+  claims: { jobId: string; manual: boolean }[] = [];
   now = 0;
 
   add(job: Partial<SpoolerJob> & { document: unknown }) {
@@ -82,7 +84,10 @@ class FakeServer implements SpoolerApi {
     return [...this.jobs.values()].filter((j) => ["queued", "failed", "printing", "uncertain"].includes(j.status)).map((j) => this.view(j.id));
   }
 
-  async claim(jobId: string, key: string): Promise<ClaimResult> {
+  async claim(jobId: string, key: string, manual: boolean): Promise<ClaimResult> {
+    this.claims.push({ jobId, manual });
+    // A late kitchen ticket is claimed only on a person's word (the server's rule, KSR-04).
+    if (!manual && (this.jobs.get(jobId) as SpoolerJob | undefined)?.late) return { claimed: false, reason: "late", job: this.view(jobId) };
     if (this.failNext.claim) {
       this.failNext.claim--;
       // The claim went through but the answer was lost on the way back.
@@ -252,6 +257,52 @@ beforeEach(() => {
 });
 
 describe("print spooler", () => {
+  it("never prints a late ticket by itself, and prints it, flagged manual, when a person taps (KSR-04)", async () => {
+    const printer = new FakePrinter();
+    const { spooler } = device("POS-01", printer);
+    const id = server.add({ document: ticket("A001"), late: true });
+    const fresh = server.add({ document: ticket("A002") });
+    await spooler.sync();
+    await settle();
+    // The ordinary ticket printed with `manual: false`; the late one was not even claimed.
+    expect(printer.paper).toEqual(["BAR"]);
+    expect(server.jobs.get(fresh)).toMatchObject({ status: "printed" });
+    expect(server.jobs.get(id)).toMatchObject({ status: "queued", attempts: 0 });
+    expect(server.claims).toEqual([{ jobId: fresh, manual: false }]);
+    // Polling again does not try it either.
+    await spooler.sync();
+    await settle();
+    expect(server.claims).toHaveLength(1);
+    // "Cetak" on the row: the claim says manual and the ticket comes out once.
+    await spooler.retryNow(server.view(id));
+    await settle();
+    expect(server.claims.at(-1)).toEqual({ jobId: id, manual: true });
+    expect(server.jobs.get(id)).toMatchObject({ status: "printed", attempts: 1 });
+    expect(printer.paper).toEqual(["BAR", "BAR"]);
+  });
+
+  it("prints a late ticket that waited behind another one when a person asked for both (Cetak semua yang terlambat)", async () => {
+    const printer = new FakePrinter();
+    const { spooler } = device("POS-01", printer);
+    const first = server.add({ document: ticket("A001"), late: true });
+    const second = server.add({ document: ticket("A002"), late: true });
+    // The second tap lands while the printer is busy with the first; the next sync picks it up, still as a person's request.
+    await Promise.all([spooler.retryNow(server.view(first)), spooler.retryNow(server.view(second))]);
+    await spooler.sync();
+    await settle();
+    expect(server.jobs.get(first)).toMatchObject({ status: "printed" });
+    expect(server.jobs.get(second)).toMatchObject({ status: "printed" });
+    expect(server.claims.every((c) => c.manual)).toBe(true);
+    expect(printer.paper).toHaveLength(2);
+  });
+
+  it("reports the printer's state for the heartbeat, or nothing without the shell", async () => {
+    const printer = new FakePrinter();
+    printer.statuses = [{ ready: false, problems: ["paper_out"] }];
+    expect(await device("POS-01", printer).spooler.printerStatus(builtinPrinter())).toEqual({ ready: false, problems: ["paper_out"] });
+    expect(await device("POS-02", null).spooler.printerStatus(builtinPrinter())).toBeNull();
+  });
+
   it("claims, prints once and reports", async () => {
     const printer = new FakePrinter();
     const { spooler, journal } = device("POS-01", printer);
@@ -426,7 +477,7 @@ describe("print spooler", () => {
     const journal = new MemoryJournal();
     const id = server.add({ document: ticket("A001") });
     // The first app claimed the job and handed it to the printer, then died before the answer.
-    const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`)) as Extract<ClaimResult, { claimed: true }>;
+    const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`, false)) as Extract<ClaimResult, { claimed: true }>;
     await journal.save({ jobId: id, stage: "sending", attempt: claim.attempt, job: journalJob(claim.job) });
 
     const { spooler } = device("POS-01", printer, journal);
@@ -442,7 +493,7 @@ describe("print spooler", () => {
     const printer = new FakePrinter();
     const journal = new MemoryJournal();
     const id = server.add({ document: ticket("A001") });
-    const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`)) as Extract<ClaimResult, { claimed: true }>;
+    const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`, false)) as Extract<ClaimResult, { claimed: true }>;
     await journal.save({ jobId: id, stage: "sending", attempt: claim.attempt, job: journalJob(claim.job) });
     // The journal's answer is held, so recovery is mid-way when stop() is called.
     let answer!: () => void;
@@ -476,7 +527,7 @@ describe("print spooler", () => {
     const journal = new MemoryJournal();
     const id = server.add({ document: ticket("A001") });
     const claimKey = `POS-01|x|${randomUUID()}`;
-    await server.claim(id, claimKey);
+    await server.claim(id, claimKey, false);
     await journal.save({ jobId: id, stage: "claiming", claimKey, job: journalJob(server.view(id)) });
 
     const { spooler } = device("POS-01", printer, journal);

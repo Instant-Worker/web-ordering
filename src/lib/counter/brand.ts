@@ -5,6 +5,12 @@
  * cannot inject CSS or load from elsewhere, and keeps its own defaults for anything missing.
  */
 
+import { AA_TEXT, contrast, readableOn } from "@/lib/brand/palette";
+
+/** The surfaces the brand colours sit on in counter.css: the card, and the ink of the dark rail. */
+const SURFACE = "#ffffff";
+const INK = "#1f1b17";
+
 export interface CounterBrand {
   name: string | null;
   /** Square mark for the navigation rail, else the logo. */
@@ -50,17 +56,26 @@ export function readBrand(raw: unknown): CounterBrand {
   };
 }
 
-/** CSS custom properties for the `.counter` root; only the colours the merchant set. */
+/**
+ * CSS custom properties for the `.counter` root; only the colours the merchant set, and only as far as
+ * they stay readable (KSR-01, WCAG AA 4.5:1). Studio already works the palette out for contrast, but
+ * Counter checks again, because an old snapshot or a hand-edited palette must never leave a button, a link
+ * or a badge unreadable on a till: a pair that fails is dropped (the default stays) or, for the shades of
+ * one colour, darkened until it reads. Status colours (late, error, success) are never brand colours.
+ */
 export function brandVars(brand: CounterBrand): Record<string, string> {
   const { primary, primaryStrong, primaryText, onPrimary, accent } = brand.colors;
   const vars: Record<string, string> = {};
   // The brand fill and its text colour go together, or the default pair stays.
-  if (primary && onPrimary) {
+  if (primary && onPrimary && contrast(primary, onPrimary) >= AA_TEXT) {
     vars["--c-brand"] = primary;
     vars["--c-on-brand"] = onPrimary;
-    if (primaryStrong) vars["--c-brand-strong"] = primaryStrong;
-    if (primaryText) vars["--c-brand-text"] = primaryText;
+    // Hover and pressed shade, under the same text colour.
+    vars["--c-brand-strong"] = primaryStrong && contrast(primaryStrong, onPrimary) >= AA_TEXT ? primaryStrong : primary;
+    // Brand-coloured text and links on white.
+    vars["--c-brand-text"] = primaryText && contrast(primaryText, SURFACE) >= AA_TEXT ? primaryText : readableOn(primary, SURFACE);
   }
-  if (accent) vars["--c-accent"] = accent;
+  // The accent carries the dark ink (badges), so it must read under it.
+  if (accent && contrast(accent, INK) >= AA_TEXT) vars["--c-accent"] = accent;
   return vars;
 }

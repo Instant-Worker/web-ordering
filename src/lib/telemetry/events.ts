@@ -276,7 +276,7 @@ interface CounterDeviceProps {
 }
 
 /** Counter tabs, plus the pairing and sign-in gates. */
-export type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "prints" | "shift" | "settings" | "pair" | "setup" | "signin";
+export type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "prints" | "shift" | "settings" | "manage" | "pair" | "setup" | "signin";
 
 type CounterEvents = CounterCommandEvents & {
   "counter.command_rejected": CounterCommandProps & { error_code: string };

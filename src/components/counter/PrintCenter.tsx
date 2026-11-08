@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { minutesSince } from "@/lib/counter/late";
 import { holdsIncoming } from "@/lib/counter/sounds";
 import type { SpoolerAlert, SpoolerJob } from "@/lib/printing/spooler";
 import { useCounter } from "./CounterProvider";
 import { timeOf } from "./format";
+import { useNow } from "./useNow";
 
 /*
  * Everything about printing in one place: problems that need the cashier (paper out, printer off, a
@@ -32,15 +34,6 @@ const JOB_STATUS: Record<string, { label: string; tone: string }> = {
 
 export function jobLabel(type: string): string {
   return JOB_LABEL[type] ?? type;
-}
-
-function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), ms);
-    return () => window.clearInterval(timer);
-  }, [ms]);
-  return now;
 }
 
 export function AlertCard({ alert, job }: { alert: SpoolerAlert; job: SpoolerJob | undefined }) {
@@ -139,6 +132,7 @@ export function PrintCenter() {
   }
   const tz = snapshot?.store.timezone ?? "Asia/Jakarta";
   const alerted = new Set(alerts.map((a) => a.jobId));
+  const now = useNow(30_000);
   const queue = printJobs.filter((j) => !alerted.has(j.id));
 
   return (
@@ -151,7 +145,7 @@ export function PrintCenter() {
         </section>
       ) : (
         <p className="c-ok-line" role="status">
-          Semua cetakan lancar.
+          Printer tidak melaporkan masalah.
         </p>
       )}
 
@@ -163,8 +157,9 @@ export function PrintCenter() {
           <ul className="c-rows">
             {queue.map((job, i) => {
               const status = JOB_STATUS[job.status] ?? { label: job.status, tone: "" };
+              const lateMinutes = job.late ? minutesSince(job.createdAt ?? null, now) : 0;
               return (
-                <li key={job.id} className="c-row" style={{ "--i": i } as React.CSSProperties}>
+                <li key={job.id} className={`c-row${job.late ? " c-row-late" : ""}`} style={{ "--i": i } as React.CSSProperties}>
                   <span className="c-row-main">
                     <strong>
                       {jobLabel(job.type)}
@@ -174,9 +169,10 @@ export function PrintCenter() {
                       {job.station?.name ?? "Riwayat"}{job.isUnassigned ? " · tanpa station" : ""}
                       {job.attempts > 1 ? ` · percobaan ke-${job.attempts}` : ""}
                     </span>
+                    {job.late ? <span className="c-late-tag">Terlambat{lateMinutes > 0 ? ` ${lateMinutes} menit` : ""}, belum dicetak</span> : null}
                   </span>
-                  {held(job) ? (
-                    <button type="button" className="c-btn c-btn-primary" disabled={printing === job.id} onClick={() => void printHeld(job)}>
+                  {held(job) || job.late ? (
+                    <button type="button" className="c-btn c-btn-primary" disabled={printing === job.id} aria-label={`Cetak ${jobLabel(job.type).toLowerCase()} · ${job.station?.name ?? "tanpa station"}`} onClick={() => void printHeld(job)}>
                       Cetak
                     </button>
                   ) : (

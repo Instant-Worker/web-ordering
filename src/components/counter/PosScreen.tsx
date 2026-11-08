@@ -26,6 +26,7 @@ import { useCounter } from "./CounterProvider";
 import { DishSheet, newDraft, type DishDraft } from "./DishSheet";
 import { PaySheet, type PayTarget } from "./PaySheet";
 import { Sheet } from "./Sheet";
+import { useWide } from "./useWide";
 import { IconSearch, IconSell } from "./icons";
 import { CHANNEL_LABEL, rupiah } from "./format";
 import { formatPercent } from "@/lib/counter/percent";
@@ -58,6 +59,9 @@ export function PosScreen() {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<{ draft: DishDraft; key: string | null } | null>(null);
   const [tableId, setTableId] = useState<string>("");
+  // On the handheld the customer's name and number fold away, so the cart keeps room for its lines (KSR-01).
+  const wide = useWide();
+  const [customerOpen, setCustomerOpen] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [discount, setDiscount] = useState<CartDiscount | null>(null);
@@ -74,6 +78,8 @@ export function PosScreen() {
   // A member's number, so CRM credits the points; stored as E.164, and a typo blocks the order instead of losing them.
   const phone = customerPhone.trim() ? normalizeMobilePhone(customerPhone) : null;
   const phoneInvalid = customerPhone.trim() !== "" && phone === null;
+  // A wrong number is never hidden: the field opens by itself so its error can be read.
+  const showCustomer = wide || customerOpen || phoneInvalid;
 
   const totals = useMemo(
     () => (snapshot && menu ? cartTotals(snapshot, menu, lines, channel, discount) : null),
@@ -356,29 +362,44 @@ export function PosScreen() {
                 </select>
               </label>
             ) : null}
-            <label className="c-field c-field-compact">
-              <span>Nama pelanggan</span>
-              <input className="c-input" value={customerName} maxLength={80} onChange={(e) => setCustomerName(e.target.value)} placeholder="Opsional" />
-            </label>
-            <label className="c-field c-field-compact">
-              <span>No. HP pelanggan (poin atau stempel)</span>
-              <input
-                className="c-input"
-                type="tel"
-                inputMode="tel"
-                value={customerPhone}
-                maxLength={20}
-                onChange={(e) => setCustomerPhone(e.target.value)}
-                placeholder="Opsional"
-                aria-invalid={phoneInvalid || undefined}
-                aria-describedby={phoneInvalid ? "pos-phone-error" : undefined}
-              />
-              {phoneInvalid ? (
-                <small id="pos-phone-error" className="c-field-error">
-                  Nomor HP belum benar, misalnya 0812 3456 7890.
-                </small>
-              ) : null}
-            </label>
+            {!wide ? (
+              <button
+                type="button"
+                className="c-btn c-btn-ghost c-cart-more"
+                aria-expanded={showCustomer}
+                aria-controls="pos-customer"
+                aria-label={`Nama dan no. HP pelanggan${customerName || customerPhone ? ", terisi" : ""}`}
+                onClick={() => setCustomerOpen((open) => !open)}
+              >
+                Pelanggan{customerName || customerPhone ? " ✓" : ""}
+                <span aria-hidden="true">{showCustomer ? "▴" : "▾"}</span>
+              </button>
+            ) : null}
+            <div id="pos-customer" className="c-cart-customer" hidden={!showCustomer}>
+              <label className="c-field c-field-compact">
+                <span>Nama pelanggan</span>
+                <input className="c-input" value={customerName} maxLength={80} onChange={(e) => setCustomerName(e.target.value)} placeholder="Opsional" />
+              </label>
+              <label className="c-field c-field-compact">
+                <span>No. HP pelanggan (poin atau stempel)</span>
+                <input
+                  className="c-input"
+                  type="tel"
+                  inputMode="tel"
+                  value={customerPhone}
+                  maxLength={20}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder="Opsional"
+                  aria-invalid={phoneInvalid || undefined}
+                  aria-describedby={phoneInvalid ? "pos-phone-error" : undefined}
+                />
+                {phoneInvalid ? (
+                  <small id="pos-phone-error" className="c-field-error">
+                    Nomor HP belum benar, misalnya 0812 3456 7890.
+                  </small>
+                ) : null}
+              </label>
+            </div>
           </div>
         </div>
 
@@ -434,60 +455,64 @@ export function PosScreen() {
           </ul>
         )}
 
-        <dl className="c-totals">
-          <div>
-            <dt>Subtotal</dt>
-            <dd>{rupiah(totals.subtotal)}</dd>
+        <div className="c-cart-foot">
+          <dl className="c-totals">
+            {totals.subtotal !== totals.grandTotal ? (
+              <div>
+                <dt>Subtotal</dt>
+                <dd>{rupiah(totals.subtotal)}</dd>
+              </div>
+            ) : null}
+            {totals.discountTotal ? (
+              <div>
+                <dt>Diskon</dt>
+                <dd>−{rupiah(totals.discountTotal)}</dd>
+              </div>
+            ) : null}
+            {totals.charges.map((charge) => (
+              <div key={charge.code}>
+                <dt>
+                  {charge.name}
+                  {charge.isInclusive ? " (termasuk)" : ""}
+                </dt>
+                <dd>{rupiah(charge.amount)}</dd>
+              </div>
+            ))}
+            {totals.roundingAmount ? (
+              <div>
+                <dt>Pembulatan</dt>
+                <dd>{rupiah(totals.roundingAmount)}</dd>
+              </div>
+            ) : null}
+            <div className="c-grand">
+              <dt>Total</dt>
+              <dd aria-live="polite">{rupiah(totals.grandTotal)}</dd>
+            </div>
+          </dl>
+          <div className="c-cart-actions">
+            {canDiscount ? (
+              <button type="button" className="c-btn c-btn-ghost" disabled={!lines.length} onClick={() => setDiscountOpen(true)}>
+                {discount ? "Ubah diskon" : "Diskon"}
+              </button>
+            ) : (
+              <span />
+            )}
+            {onTable ? (
+              <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || busy || phoneInvalid} onClick={sendWithoutPaying}>
+                {busy ? <ServingSpinner /> : null}
+                Kirim ke meja {table?.code}
+              </button>
+            ) : (
+              <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || totals.grandTotal <= 0 || phoneInvalid} onClick={() => setPaying(true)}>
+                Bayar {rupiah(totals.grandTotal)}
+              </button>
+            )}
+            {!onTable ? (
+              <button type="button" className="c-btn c-btn-quiet c-span" disabled={!lines.length || busy || phoneInvalid} onClick={sendWithoutPaying}>
+                Simpan, bayar nanti
+              </button>
+            ) : null}
           </div>
-          {totals.discountTotal ? (
-            <div>
-              <dt>Diskon</dt>
-              <dd>−{rupiah(totals.discountTotal)}</dd>
-            </div>
-          ) : null}
-          {totals.charges.map((charge) => (
-            <div key={charge.code}>
-              <dt>
-                {charge.name}
-                {charge.isInclusive ? " (termasuk)" : ""}
-              </dt>
-              <dd>{rupiah(charge.amount)}</dd>
-            </div>
-          ))}
-          {totals.roundingAmount ? (
-            <div>
-              <dt>Pembulatan</dt>
-              <dd>{rupiah(totals.roundingAmount)}</dd>
-            </div>
-          ) : null}
-          <div className="c-grand">
-            <dt>Total</dt>
-            <dd aria-live="polite">{rupiah(totals.grandTotal)}</dd>
-          </div>
-        </dl>
-        <div className="c-cart-actions">
-          {canDiscount ? (
-            <button type="button" className="c-btn c-btn-ghost" disabled={!lines.length} onClick={() => setDiscountOpen(true)}>
-              {discount ? "Ubah diskon" : "Diskon"}
-            </button>
-          ) : (
-            <span />
-          )}
-          {onTable ? (
-            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || busy || phoneInvalid} onClick={sendWithoutPaying}>
-              {busy ? <ServingSpinner /> : null}
-              Kirim ke meja {table?.code}
-            </button>
-          ) : (
-            <button type="button" className="c-btn c-btn-primary c-btn-xl" disabled={!lines.length || totals.grandTotal <= 0 || phoneInvalid} onClick={() => setPaying(true)}>
-              Bayar {rupiah(totals.grandTotal)}
-            </button>
-          )}
-          {!onTable ? (
-            <button type="button" className="c-btn c-btn-quiet c-span" disabled={!lines.length || busy || phoneInvalid} onClick={sendWithoutPaying}>
-              Simpan, bayar nanti
-            </button>
-          ) : null}
         </div>
       </section>
 

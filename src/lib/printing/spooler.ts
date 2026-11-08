@@ -45,6 +45,8 @@ export interface SpoolerJob {
   targetDeviceId?: string | null;
   /** The "TANPA STATION" slip. */
   isUnassigned?: boolean;
+  /** A first kitchen ticket still waiting 10 minutes after it was queued (KSR-04): the app never prints it by itself. */
+  late?: boolean;
 }
 
 export type ClaimResult = { claimed: true; attempt: number; job: SpoolerJob } | { claimed: false; reason: string; job: SpoolerJob };
@@ -59,7 +61,8 @@ export interface PrintReport {
 /** The Counter API calls the spooler needs. Each write takes the idempotency key it must reuse on retry. */
 export interface SpoolerApi {
   listJobs(): Promise<SpoolerJob[]>;
-  claim(jobId: string, idempotencyKey: string): Promise<ClaimResult>;
+  /** `manual` is true when a person tapped Cetak; a late kitchen ticket is claimed only then (KSR-04). */
+  claim(jobId: string, idempotencyKey: string, manual: boolean): Promise<ClaimResult>;
   report(jobId: string, report: PrintReport, idempotencyKey: string): Promise<unknown>;
   resolve(
     jobId: string,
@@ -153,6 +156,8 @@ export class PrintSpooler {
   /** One job at a time per printer keeps tickets in order; two printers print side by side. */
   private readonly busyPrinters = new Set<string>();
   private readonly inFlight = new Set<string>();
+  /** Jobs a person asked to print (KSR-04): their claim says `manual: true`, which a late ticket needs. */
+  private readonly manual = new Set<string>();
   /** Every start() still running, so stop() can wait for them. */
   private readonly running = new Set<Promise<void>>();
   private readonly listeners = new Set<(alerts: SpoolerAlert[]) => void>();
@@ -200,7 +205,7 @@ export class PrintSpooler {
         // job is claimed afresh (with a fresh lease) instead of printing on a claim of unknown age.
         let claim: ClaimResult;
         try {
-          claim = await this.opts.api.claim(entry.job.id, entry.claimKey);
+          claim = await this.opts.api.claim(entry.job.id, entry.claimKey, false);
         } catch {
           continue;
         }
@@ -239,6 +244,9 @@ export class PrintSpooler {
       else if (job.status === "printing" && job.claimedByDevice === this.opts.deviceId && !this.inFlight.has(job.id)) {
         // This device held it but has no journal entry: claiming again turns it uncertain on the server.
         void this.start(job);
+      } else if (job.late && !this.manual.has(job.id)) {
+        // A late ticket is printed by a person ("Cetak" or "Cetak semua yang terlambat"), never by the spooler.
+        continue;
       } else if (job.status === "queued" && !job.requestedByDevice && this.opts.holdIncoming?.(job)) {
         // Held for the cashier: it stays in the queue until someone taps "Cetak".
         continue;
@@ -253,7 +261,19 @@ export class PrintSpooler {
   /** The cashier taps "Coba lagi" on a job that did not print. */
   retryNow(job: SpoolerJob): Promise<void> {
     this.cancelRetry(job.id);
+    this.manual.add(job.id);
     return this.start(job);
+  }
+
+  /** One printer's state for the device heartbeat (KSR-04); null without the Android shell. */
+  async printerStatus(printer: LocalPrinterConfig): Promise<NativePrinterStatus | null> {
+    const bridge = this.opts.bridge;
+    if (!bridge) return null;
+    try {
+      return await bridge.status(toTarget(printer));
+    } catch (error) {
+      return { ready: false, problems: ["unknown"], detail: errorMessage(error) };
+    }
   }
 
   /** The cashier decides on an uncertain or stuck job. */
@@ -335,11 +355,12 @@ export class PrintSpooler {
     await this.opts.journal.save({ jobId: job.id, stage: "claiming", claimKey, job: journalJob(job) });
     let claim: ClaimResult;
     try {
-      claim = await this.opts.api.claim(job.id, claimKey);
+      claim = await this.opts.api.claim(job.id, claimKey, this.manual.has(job.id));
     } catch {
       // No answer: keep the journal entry and try the same claim key on the next sync or restart.
       return;
     }
+    this.manual.delete(job.id);
     if (!claim.claimed) {
       await this.opts.journal.remove(job.id);
       if (claim.reason === "uncertain") this.setAlert(claim.job, "decision", claim.job.errorCode ?? "unknown", claim.job.error ?? "", null);

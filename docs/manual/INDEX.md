@@ -66,6 +66,7 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Kas masuk/keluar dan tutup shift | Kasir | `/counter` → Shift | ada tapi belum diuji |
 | Cetak: antrean cetak, printer, hasil printer | Kasir | `/counter` → Pengaturan → Cetak | ada tapi belum diuji |
 | Papan pesanan, suara, dan pengaturan layar kasir | Kasir | `/counter` → Pengaturan | ada tapi belum diuji |
+| Tiket dapur terlambat, Cetak semua yang terlambat, stok masuk dan keluar, tutup toko dan saklar cara pesan (manual: `docs/manual/ordering/servana-kasir-tiket-stok-toko.md`) | Kasir, Dapur, Manajer toko | `/counter` → spanduk, Kelola, Pengaturan | ada tapi belum diuji (Playwright emulasi, bukan e2e penuh) |
 | Tutup hari | Kasir, Manajer toko | `/counter` (tutup hari) | ada tapi belum diuji |
 | Struk WhatsApp ke tamu | Kasir | `/counter` (setelah bayar) | ada tapi belum diuji |
 
@@ -142,6 +143,6 @@ Diambil dari `docs/ROADMAP.md` fase 2 dan 3 ("belum mulai"); tidak ada halamanny
 
 ## Jumlah
 
-- ordering: 18 baris pesanan tamu + 15 baris Counter + 31 baris Studio = 64.
+- ordering: 18 baris pesanan tamu + 16 baris Counter + 31 baris Studio = 65.
 - crm: 16 baris.
 - belum ada: 7.

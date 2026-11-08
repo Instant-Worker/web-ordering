@@ -310,3 +310,25 @@ export interface ServiceRequestView {
   lastRequestedAt: string;
   resolvedAt: string | null;
 }
+
+/** A way of ordering at the store that Servana Kasir can switch (KSR-07): `PUT store-config/channels/:channel`. */
+export type StoreChannel = "dine_in" | "takeaway" | "delivery";
+
+/** The parts of `GET store-config` the Kelola screen reads (and every answer of the two writes below it). */
+export interface StoreConfigView {
+  isPaused: boolean;
+  pausedUntil: string | null;
+  channels: { channel: StoreChannel; isEnabled: boolean; paymentTiming: string }[];
+}
+
+/** One dish that tracks stock, from `GET stock` (KSR-06). Quantities are numbers here, decimal strings when written. */
+export interface StockItem {
+  dishId: string;
+  name: string;
+  qtyOnHand: number;
+  lowStockAt: number | null;
+  autoSoldOut: boolean;
+  isLow: boolean;
+  isSoldOut: boolean;
+  updatedAt: string | null;
+}

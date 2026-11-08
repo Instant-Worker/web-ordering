@@ -36,3 +36,4 @@ pnpm-debug.log*
 /playwright-report
 /reports/e2e
 /jobs/
+/reports/counter-ui

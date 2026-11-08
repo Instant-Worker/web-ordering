@@ -20,6 +20,7 @@ import type { EnrollResult, EnrollStart } from "@/lib/counter/enroll";
 import { indexMenu, type MenuIndex } from "@/lib/counter/cart";
 import { coalesce } from "@/lib/counter/coalesce";
 import { CounterLive, liveUrl, type LiveState } from "@/lib/counter/live";
+import { DEFAULT_HEARTBEAT_SECONDS, LATE_ALARM_MS, NO_LATE, printerReport, readHeartbeat, type LateTickets, type PrinterReport } from "@/lib/counter/late";
 import {
   DEFAULT_SOUND_SETTINGS,
   holdsIncoming,
@@ -90,8 +91,14 @@ interface CounterState {
   syncPrints(): Promise<void>;
   resolvePrint(job: SpoolerJob, outcome: "printed" | "reprint" | "cancel"): Promise<void>;
   retryPrint(job: SpoolerJob): Promise<void>;
-  /** Prints a ticket held because auto print is off. */
+  /** Prints a ticket held because auto print is off, or a late one: a person tapped it (`manual: true`). */
   printNow(job: SpoolerJob): Promise<void>;
+  /** Kitchen tickets unprinted for 10 minutes, as the server counts them (KSR-04); read with every device heartbeat. */
+  late: LateTickets;
+  /** "Cetak semua yang terlambat": prints every late ticket of this device, oldest first. Resolves with how many were sent to the printer. */
+  printLate(): Promise<number>;
+  /** The last device heartbeat (KSR-04): when it went through and the printer state it carried. */
+  heartbeat: { at: number; ok: boolean; printer: PrinterReport | null } | null;
   setPreviewEnabled(on: boolean): void;
   clearPreview(): void;
   notify(tone: Notice["tone"], text: string): void;
@@ -156,6 +163,9 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   const knownRequests = useRef<Set<string> | null>(null);
   const [alerts, setAlerts] = useState<SpoolerAlert[]>([]);
   const [printJobs, setPrintJobs] = useState<SpoolerJob[]>([]);
+  const printJobsRef = useRef<SpoolerJob[]>([]);
+  const [late, setLate] = useState<LateTickets>(NO_LATE);
+  const [heartbeat, setHeartbeat] = useState<CounterState["heartbeat"]>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [previewEnabled, setPreviewState] = useState(false);
   const [previewTickets, setPreviewTickets] = useState<PreviewTicket[]>([]);
@@ -193,6 +203,9 @@ export function CounterProvider({ children }: { children: ReactNode }) {
       return DEFAULT_SOUND_SETTINGS;
     }
   });
+  useEffect(() => {
+    printJobsRef.current = printJobs;
+  }, [printJobs]);
   const soundsRef = useRef(sounds);
   useEffect(() => {
     soundsRef.current = sounds;
@@ -508,6 +521,68 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     };
   }, [online, phase, refresh]);
 
+
+  // Device heartbeat (KSR-04): every 30 seconds the server learns this device is alive and what its printer
+  // says, and answers with the late kitchen tickets. A missed beat is only a missed beat: the next one tries again.
+  useEffect(() => {
+    if (phase !== "ready" || !online) return;
+    let cancelled = false;
+    let timer: number | null = null;
+    let appVersion = "web";
+    let reports: PrinterReport[] = [];
+    const beat = async () => {
+      let printer: PrinterReport | null = null;
+      reports = [];
+      try {
+        const bridge = hasShell ? nativeBridge() : null;
+        if (bridge && appVersion === "web") appVersion = `shell-${(await bridge.capabilities()).shellVersion}`.slice(0, 40);
+        for (const config of setupRef.current.printers) {
+          const report = printerReport(config.name.slice(0, 60), (await spoolerRef.current?.printerStatus(config)) ?? null);
+          if (report) reports.push(report);
+        }
+        // The screen shows one line: the first printer with a problem, else the first.
+        printer = reports.find((r) => r.state !== "ok") ?? reports[0] ?? null;
+      } catch {
+        // The printer could not be asked: the beat goes without it.
+      }
+      let next = DEFAULT_HEARTBEAT_SECONDS;
+      try {
+        const answer = readHeartbeat(
+          await client.send("POST", "devices/heartbeat", { sentAt: new Date().toISOString(), appVersion, ...(reports.length ? { printers: reports } : {}) }),
+        );
+        if (cancelled) return;
+        if (answer) {
+          next = answer.intervalSeconds;
+          setLate((before) => (before.count === answer.lateTickets.count && before.jobIds.join() === answer.lateTickets.jobIds.join() ? before : answer.lateTickets));
+          setHeartbeat({ at: Date.now(), ok: true, printer });
+          // The queue shows which tickets are late; read it again when the set changes.
+          if (answer.lateTickets.count > 0) void printSyncRef.current?.().catch(() => undefined);
+        }
+      } catch {
+        if (!cancelled) setHeartbeat((before) => ({ at: before?.at ?? Date.now(), ok: false, printer }));
+      }
+      if (!cancelled) timer = window.setTimeout(() => void beat(), next * 1000);
+    };
+    void beat();
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [phase, online, hasShell, client]);
+
+  // A late kitchen ticket rings when it first appears and then once a minute while any is left (KSR-05).
+  const hasLate = phase === "ready" && late.count > 0;
+  useEffect(() => {
+    if (!hasLate) return;
+    const ring = () => {
+      const settings = soundsRef.current;
+      if (settings.lateEnabled) playSound("late", settings.volume);
+    };
+    ring();
+    const repeat = window.setInterval(ring, LATE_ALARM_MS);
+    return () => window.clearInterval(repeat);
+  }, [hasLate]);
+
   const syncPrints = useCallback(async () => {
     await printSyncRef.current?.();
   }, []);
@@ -677,6 +752,22 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     async printNow(job) {
       await spoolerRef.current?.retryNow(job);
       setPrintJobs(await client.get<SpoolerJob[]>("print-jobs"));
+    },
+    late: phase === "ready" ? late : NO_LATE,
+    heartbeat: phase === "ready" ? heartbeat : null,
+    async printLate() {
+      const spooler = spoolerRef.current;
+      if (!spooler) return 0;
+      // The server's list decides what is late; the queue only supplies the jobs this device can print.
+      const wanted = new Set(late.jobIds);
+      const jobs = printJobsRef.current
+        .filter((job) => (job.late || wanted.has(job.id)) && (job.status === "queued" || job.status === "failed"))
+        .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+      for (const job of jobs) await spooler.retryNow(job);
+      // Whatever the printer was busy with is picked up now, still as a person's request.
+      await printSyncRef.current?.();
+      setPrintJobs(await client.get<SpoolerJob[]>("print-jobs"));
+      return jobs.length;
     },
     setPreviewEnabled(on) {
       try {
