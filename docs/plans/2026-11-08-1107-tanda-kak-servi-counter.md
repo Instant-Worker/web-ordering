@@ -48,7 +48,7 @@ Papan untuk tanda di daftar pesanan Counter dan tiket dapur **belum ada** (20 fr
 2. **Server**: `GuestOrderInput.viaRobot` (hanya `true` persis yang diterima), ditulis saat insert `orders`; `confirmWaDraft` meneruskan `viaRobot` dari `voice.kakServi`. Tes: `tests/offer-attribution-parse.test.ts` (parse), `tests/offer-link.test.ts` (database: berlabel hanya bila lewat chat; lengan pembanding tanpa chat tidak berlabel).
 3. **Web**: `markKakServiChat` dan `usedKakServi` di `offer-memory.ts`; chat menandai saat jumlah keranjang bertambah selama lembar terbuka; `sendOrder` mengirim `viaRobot`. Tes: `tests/offer-attribution-parse.test.ts` (per slug, tanpa penyimpanan tidak error).
 4. **Kontrak Counter**: `viaKakServi` di `getOrder` dan `listOrders`.
-5. **UI (menunggu papan Figcraft, tidak dikerjakan di PR ini)**: tanda di `OrderBoard`, rincian, dan tiket dapur; Counter Android membaca `viaKakServi`.
+5. **UI (dibatalkan 8 Nov 2026: owner memutuskan tanda tidak ditampilkan di Counter, lihat KSR-00 dan ADR-110; field `viaKakServi` di API tetap)**: tanda di `OrderBoard`, rincian, dan tiket dapur; Counter Android membaca `viaKakServi`.
 6. **Dokumen**: kartu ROB-10, ROADMAP, halaman manual `docs/manual/ordering/tanda-kak-servi.md`, rencana ini.
 
 ## Di luar PR ini
