@@ -85,9 +85,11 @@ export async function saveDishSynonyms(db: Kysely<DB>, actor: Actor, dishId: str
       const before = await trx.selectFrom("dish_synonyms").select("synonym").where("merchant_id", "=", actor.merchantId).where("dish_id", "=", dishId).orderBy("created_at").execute();
       await trx.deleteFrom("dish_synonyms").where("merchant_id", "=", actor.merchantId).where("dish_id", "=", dishId).execute();
       if (parsed.length) {
+        // One statement gives every row the same now(), and the id that breaks the tie is random: a millisecond apart keeps the order the merchant typed.
+        const start = Date.now();
         await trx
           .insertInto("dish_synonyms")
-          .values(parsed.map((p) => ({ merchant_id: actor.merchantId, dish_id: dishId, synonym: p.synonym, synonym_norm: p.norm })))
+          .values(parsed.map((p, index) => ({ merchant_id: actor.merchantId, dish_id: dishId, synonym: p.synonym, synonym_norm: p.norm, created_at: new Date(start + index) })))
           .execute();
       }
       await audit(trx, actor, "dish_synonyms", dishId, before.map((row) => row.synonym), parsed.map((p) => p.synonym));
