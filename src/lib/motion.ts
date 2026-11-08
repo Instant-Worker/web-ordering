@@ -82,6 +82,8 @@ export function springEasing({ stiffness, damping, mass, duration }: { stiffness
 export const replyReveal = {
   /** Characters per second on average: each word waits as long as its length takes at this rate. */
   charsPerSecond: 30,
+  /** ms: a long reply speeds up so that all its words are shown within this time (about 200 characters at the rate above). */
+  maxRevealMs: 6000,
   /** ms: the typing dots show at least this long before the first word, and at most `typingMaxMs` for a long reply. */
   typingMinMs: 400,
   typingMaxMs: 900,

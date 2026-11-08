@@ -644,10 +644,11 @@ function RevealText({ text, done, onDone }: { text: string; done: boolean; onDon
       onDoneRef.current();
       return;
     }
-    // The dots first, then each word after the time its length takes at the set rate.
+    // The dots first, then each word after the time its length takes at the set rate (faster for a long reply, so it ends within maxRevealMs).
+    const rate = Math.max(replyReveal.charsPerSecond, (text.length * 1000) / replyReveal.maxRevealMs);
     const wait = count === 0
       ? Math.min(replyReveal.typingMaxMs, replyReveal.typingMinMs + text.length * replyReveal.typingPerCharMs)
-      : (chunks[count - 1]!.length * 1000) / replyReveal.charsPerSecond;
+      : (chunks[count - 1]!.length * 1000) / rate;
     const timer = window.setTimeout(() => setCount((current) => current + 1), wait);
     return () => window.clearTimeout(timer);
   }, [count, chunks, text.length, done]);
