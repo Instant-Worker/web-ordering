@@ -11,7 +11,7 @@ import { isUuid } from "@/server/menu/validation";
 import { deleteBundle, saveBundle } from "@/server/robot/bundles";
 import { parseCap, requestMoreQuota, saveStoreQuotas, type QuotaChannel } from "@/server/robot/quota";
 import { ReaderError, runTrial, trialsLeft, type TrialResult } from "@/server/robot/trial";
-import { RobotSettingsError, saveCharacter, saveOfferRules, setRobotAvatar, saveWebSwitches } from "@/server/robot/settings";
+import { RobotSettingsError, saveCharacter, saveOfferRules, saveWaEnabled, setRobotAvatar, saveWebSwitches } from "@/server/robot/settings";
 import { trackStaffAction, trackStaffActionRejected } from "@/server/telemetry/staff";
 import { requireWaOrderWrite } from "./access";
 
@@ -60,6 +60,11 @@ export async function saveOfferRulesAction(slug: string, _prev: ActionState, for
   const categoryIds = formData.getAll("excluded").filter((v): v is string => typeof v === "string" && isUuid(v));
   const ways = formData.getAll("ways").filter((v): v is string => typeof v === "string");
   return run("robot_offers_saved", slug, "/tawaran", ({ access }) => saveOfferRules(getDb(), access.merchantId, formData.get("offerLevel"), categoryIds, ways, formData.get("split") ?? undefined, { rupiah: formData.get("thresholdRupiah"), reward: formData.get("thresholdReward") }));
+}
+
+/** Kak Servi's name and offers in the WhatsApp order chat, on or off for the merchant (ROB-05g). */
+export async function saveWaKakServiAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return run("robot_wa_saved", slug, "/tawaran", ({ access }) => saveWaEnabled(getDb(), access.merchantId, formData.get("waEnabled") === "on"));
 }
 
 export async function saveBundleAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {

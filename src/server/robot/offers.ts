@@ -302,34 +302,52 @@ export function chooseOffer(candidates: readonly OfferCandidate[], ctx: OfferCon
 
 export type OfferTone = "santai" | "formal" | "english";
 
-/** The wording of an offer: fixed per tone, only the dish's name and the rupiah from the database (and the merchant's own reward text). No claim about ingredients, health or halal. */
-export function offerText(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail">): string {
+const SKIP: Record<OfferTone, string> = { santai: "Kalau tidak, lanjut saja.", formal: "Jika tidak, abaikan saja.", english: "If not, just carry on." };
+
+/** The ask of an offer, fixed per tone: only the dish's name and the rupiah from the database (and the merchant's own reward text). No claim about ingredients, health or halal. */
+function offerAsk(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail">): string {
   const price = waRupiah(offer.price);
   const { name, detail } = offer;
   if (detail?.kind === "question") return tone === "english" ? "How many people is this for?" : "Untuk berapa orang?";
   if (detail?.kind === "threshold") {
-    if (tone === "formal") return `Tambahkan ${price} lagi untuk mendapatkan ${detail.reward}. Jika tidak, abaikan saja.`;
-    if (tone === "english") return `Add ${price} more to get ${detail.reward}. If not, just carry on.`;
-    return `Tambah ${price} lagi, dapat ${detail.reward}, Kak. Kalau tidak, lanjut saja.`;
+    if (tone === "formal") return `Tambahkan ${price} lagi untuk mendapatkan ${detail.reward}.`;
+    if (tone === "english") return `Add ${price} more to get ${detail.reward}.`;
+    return `Tambah ${price} lagi, dapat ${detail.reward}, Kak.`;
   }
   if (detail?.kind === "upsize") {
-    if (tone === "formal") return `Apakah Anda ingin menaikkan ${name} ke ${detail.optionName}? Selisihnya ${price} per item. Jika tidak, abaikan saja.`;
-    if (tone === "english") return `Go up to ${detail.optionName} for ${name}? It is ${price} more per item. If not, just carry on.`;
-    return `Naik ke ${detail.optionName} untuk ${name}, Kak? Selisihnya ${price} per item. Kalau tidak, lanjut saja.`;
+    if (tone === "formal") return `Apakah Anda ingin menaikkan ${name} ke ${detail.optionName}? Selisihnya ${price} per item.`;
+    if (tone === "english") return `Go up to ${detail.optionName} for ${name}? It is ${price} more per item.`;
+    return `Naik ke ${detail.optionName} untuk ${name}, Kak? Selisihnya ${price} per item.`;
   }
   if (detail?.kind === "bundle") {
     const list = detail.componentNames.length > 1 ? `${detail.componentNames.slice(0, -1).join(", ")} ${tone === "english" ? "and" : "dan"} ${detail.componentNames.at(-1)}` : (detail.componentNames[0] ?? "");
-    if (tone === "formal") return `Apakah Anda ingin mengganti ${list} dengan ${name}? Anda hemat ${price}. Jika tidak, abaikan saja.`;
-    if (tone === "english") return `Swap ${list} for ${name}? You save ${price}. If not, just carry on.`;
-    return `Ganti ${list} jadi ${name}, Kak? Hemat ${price}. Kalau tidak, lanjut saja.`;
+    if (tone === "formal") return `Apakah Anda ingin mengganti ${list} dengan ${name}? Anda hemat ${price}.`;
+    if (tone === "english") return `Swap ${list} for ${name}? You save ${price}.`;
+    return `Ganti ${list} jadi ${name}, Kak? Hemat ${price}.`;
   }
   if (detail?.kind === "portion") {
     const { people, addQuantity } = detail;
-    if (tone === "formal") return `Untuk ${people} orang, apakah Anda ingin menambah ${addQuantity} ${name} lagi (${price})? Jika tidak, abaikan saja.`;
-    if (tone === "english") return `For ${people} people, add ${addQuantity} more ${name} (${price})? If not, just carry on.`;
-    return `Untuk ${people} orang, tambah ${addQuantity} ${name} lagi (${price}), Kak? Kalau tidak, lanjut saja.`;
+    if (tone === "formal") return `Untuk ${people} orang, apakah Anda ingin menambah ${addQuantity} ${name} lagi (${price})?`;
+    if (tone === "english") return `For ${people} people, add ${addQuantity} more ${name} (${price})?`;
+    return `Untuk ${people} orang, tambah ${addQuantity} ${name} lagi (${price}), Kak?`;
   }
-  if (tone === "formal") return `Apakah Anda ingin menambahkan ${name} (${price})? Jika tidak, abaikan saja.`;
-  if (tone === "english") return `Want to add ${name} (${price})? If not, just carry on.`;
-  return `Sekalian ${name} (${price}), Kak? Kalau tidak, lanjut saja.`;
+  if (tone === "formal") return `Apakah Anda ingin menambahkan ${name} (${price})?`;
+  if (tone === "english") return `Want to add ${name} (${price})?`;
+  return `Sekalian ${name} (${price}), Kak?`;
+}
+
+/** The wording of an offer in the web chat: the ask, then the line that lets the guest pass. The headcount question has no pass line. */
+export function offerText(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail">): string {
+  const ask = offerAsk(tone, offer);
+  return offer.detail?.kind === "question" ? ask : `${ask} ${SKIP[tone]}`;
+}
+
+const WA_REPLY: Record<OfferTone, string> = { santai: "Balas *YA* kalau mau, atau *TIDAK*.", formal: "Jika berkenan, balas *YA*. Jika tidak, balas *TIDAK*.", english: "Reply *YA* if you want it, or *TIDAK*." };
+
+/**
+ * The wording of an offer on WhatsApp (ROB-05g): the same ask, then the words the guest answers with, as there is no button. A dish, a size step
+ * or a package ends with YA or TIDAK; the threshold nudge asks for nothing and keeps its pass line. WhatsApp has no headcount question.
+ */
+export function waOfferText(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail">): string {
+  return offer.detail?.kind === "threshold" ? offerText(tone, offer) : `${offerAsk(tone, offer)} ${WA_REPLY[tone]}`;
 }

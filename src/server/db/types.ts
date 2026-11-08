@@ -2168,6 +2168,7 @@ export interface RobotSettings {
   threshold_reward: string | null;
   threshold_rupiah: number | null;
   updated_at: Generated<Timestamp>;
+  wa_enabled: Generated<boolean>;
 }
 
 export interface RobotStoreSettings {
@@ -2617,6 +2618,7 @@ export interface WaOrderConversations {
   needs_staff_since: Timestamp | null;
   order_channel: string | null;
   peer: string;
+  pending_offer: Json | null;
   pending_text: string | null;
   staff_notified_at: Timestamp | null;
   store_id: string | null;

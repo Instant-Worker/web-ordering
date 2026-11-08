@@ -25,6 +25,8 @@ export interface TextVars {
   branch: string;
   /** What the guest is called; empty until asked. */
   name?: string | null;
+  /** The assistant's name from Studio's Karakter tab, set only while the merchant has Kak Servi on in WhatsApp (ROB-05g): the greeting then introduces it. */
+  assistant?: string;
   /** The merchant's public menu page. */
   menuUrl?: string;
   /** The branch's phone, if it has one. */
@@ -98,7 +100,8 @@ export type TextKey =
   | "hapusbanyak"
   | "hapustidakjelas"
   | "hapuskosong"
-  | "jumlahbesar";
+  | "jumlahbesar"
+  | "tawarantolak";
 
 const lines = (...parts: (string | false | null | undefined)[]) => parts.filter((p): p is string => typeof p === "string").join("\n");
 const hon = (tone: Tone, name?: string | null) => (tone === "santai" ? (name ? `Kak ${name}` : "Kak") : tone === "formal" ? (name ? `Bapak/Ibu ${name}` : "Bapak/Ibu") : (name ?? ""));
@@ -114,9 +117,9 @@ const menuOrder = (tone: Tone, v: TextVars) => (v.menuUrl ? (tone === "english" 
 type Maker = (v: TextVars) => string;
 const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
   sapa: {
-    santai: (v) => `Halo Kak! Mau pesan dari ${v.branch} ya. Diambil sendiri atau makan di tempat?`,
-    formal: (v) => `Selamat datang di ${v.branch}. Pesanan akan diambil sendiri atau makan di tempat?`,
-    english: (v) => `Hi! Ordering from ${v.branch}. Pickup or dine-in?`,
+    santai: (v) => (v.assistant ? `Halo Kak! Aku ${v.assistant}, asisten AI ${v.branch}. Mau pesan ya? Diambil sendiri atau makan di tempat?` : `Halo Kak! Mau pesan dari ${v.branch} ya. Diambil sendiri atau makan di tempat?`),
+    formal: (v) => (v.assistant ? `Selamat datang di ${v.branch}. Saya ${v.assistant}, asisten AI yang membantu pesanan Anda. Pesanan akan diambil sendiri atau makan di tempat?` : `Selamat datang di ${v.branch}. Pesanan akan diambil sendiri atau makan di tempat?`),
+    english: (v) => (v.assistant ? `Hi! I am ${v.assistant}, the AI assistant for ${v.branch}. Pickup or dine-in?` : `Hi! Ordering from ${v.branch}. Pickup or dine-in?`),
   },
   nama: {
     santai: () => "Atas nama siapa, Kak?",
@@ -334,6 +337,12 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
     santai: () => "Semua item sudah dihapus, Kak, jadi pesanannya kosong. Mau pesan lagi? Tulis saja pesanannya.",
     formal: () => "Seluruh item sudah dihapus sehingga pesanan kosong. Jika ingin memesan lagi, silakan tulis pesanan Anda.",
     english: () => "Everything was removed, so the order is empty. To order again, just write your order.",
+  },
+  // The guest said no to Kak Servi's offer (ROB-05g). Engineering text until the board writes it. The summary above is still the one BENAR confirms.
+  tawarantolak: {
+    santai: () => "Siap, Kak. Pesanan di atas tetap sama. Kalau sudah betul, balas *BENAR*.",
+    formal: () => "Baik. Pesanan di atas tidak berubah. Jika sudah sesuai, balas *BENAR*.",
+    english: () => "Okay. The order above stays as it is. If it is right, reply *BENAR* or *CONFIRM*.",
   },
   jumlahbesar: {
     santai: (v) => `Pesan lewat chat maksimal ${v.max} per menu, Kak. Untuk jumlah lebih banyak, staf ${v.branch} yang bantu. Mohon tunggu sebentar ya.`,

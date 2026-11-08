@@ -198,7 +198,7 @@ export const STUDIO_ACTIONS = [
   // order by WhatsApp settings
   "wa_order_saved", "wa_order_staff_added", "wa_order_staff_removed", "wa_order_handed_back", "wa_number_requested", "wa_number_cancelled",
   // Kak Servi settings
-  "robot_character_saved", "robot_avatar_saved", "robot_offers_saved", "robot_bundle_saved", "robot_bundle_removed", "robot_web_saved", "robot_quota_saved", "robot_quota_requested", "robot_trial_run",
+  "robot_character_saved", "robot_avatar_saved", "robot_offers_saved", "robot_wa_saved", "robot_bundle_saved", "robot_bundle_removed", "robot_web_saved", "robot_quota_saved", "robot_quota_requested", "robot_trial_run",
 ] as const;
 export type StudioAction = (typeof STUDIO_ACTIONS)[number];
 type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionProps };
