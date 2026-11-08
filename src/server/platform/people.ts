@@ -468,7 +468,7 @@ export async function redeemPasswordReset(db: Kysely<DB>, token: string, passwor
       .forUpdate(["l"])
       .executeTakeFirst();
     if (!link || link.used_at || link.revoked_at || link.disabled_at) throw new PlatformError("Link ganti password tidak berlaku.");
-    if (new Date(link.expires_at) <= now) throw new PlatformError("Link ganti password sudah kedaluwarsa. Minta link baru ke admin Servana.");
+    if (new Date(link.expires_at) <= now) throw new PlatformError("Link ganti password sudah kedaluwarsa. Minta link baru ke manajer atau admin Servana.");
     await trx
       .updateTable("users")
       .set({ password_hash: passwordHash, password_changed_at: now, updated_at: now })
