@@ -2,8 +2,14 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const state = vi.hoisted(() => ({ ask: undefined as Record<string, unknown> | undefined, event: undefined as Record<string, unknown> | undefined, answer: undefined as Record<string, unknown> | undefined, allowed: true, known: true }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+const state = vi.hoisted(() => ({ ask: undefined as Record<string, unknown> | undefined, event: undefined as Record<string, unknown> | undefined, answer: undefined as Record<string, unknown> | undefined, allowed: true, known: true, member: undefined as string | undefined, asked: [] as unknown[][] }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => (name === "servana_member" && state.member ? { value: state.member } : undefined) }) }));
+vi.mock("@/server/robot/guest-history", () => ({
+  verifiedCustomerOfSession: async (...args: unknown[]) => {
+    state.asked.push(args);
+    return "customer-1";
+  },
+}));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
 vi.mock("@/server/limits", () => ({ consumeRate: async () => state.allowed }));
 vi.mock("@/server/telemetry/posthog", () => ({ captureServerError: () => undefined }));
@@ -37,16 +43,27 @@ const call = (body: unknown) =>
 describe("POST kak-servi/offer route (ROB-05a)", () => {
   beforeEach(() => {
     process.env.DATABASE_URL = "postgres://unused";
-    state.ask = state.event = state.answer = undefined;
+    state.ask = state.event = state.answer = state.member = undefined;
+    state.asked = [];
     state.allowed = true;
     state.known = true;
   });
 
   it("takes the branch from the guest's link and passes only well-formed ids and known ways, the engine decides the rest", async () => {
-    const response = await call({ op: "next", merchantId: "other", storeId: "other", cartDishIds: [ID, "x", 5], shown: [ID], stopped: true, notFit: ["context", "favourite", "upsize"], lang: "en" });
+    const response = await call({ op: "next", merchantId: "other", storeId: "other", cartDishIds: [ID, "x", 5], shown: [ID], stopped: true, notFit: ["context", "bogus", "upsize"], lang: "en" });
     expect(await response.json()).toEqual({ offer: null });
     expect(state.ask).toMatchObject({ merchantId: "m1", storeId: "s1", cartDishIds: [ID], shown: [ID], stopped: true, notFit: ["context", "upsize"], lang: "en" });
     expect(response.headers.get("set-cookie")).toMatch(/kak_servi_session=.*HttpOnly/i);
+  });
+
+  it("lets the engine ask who the guest is only through the member cookie, never from the request body", async () => {
+    state.member = "svg_cookie-token";
+    await call({ op: "next", customerId: "customer-9", verifiedCustomer: "customer-9", memberToken: "svg_body-token" });
+    const resolve = state.ask?.verifiedCustomer as () => Promise<string | null>;
+    expect(state.asked).toEqual([]);
+    expect(await resolve()).toBe("customer-1");
+    expect(state.asked).toEqual([[expect.anything(), "m1", "svg_cookie-token", expect.any(Date)]]);
+    expect(state.ask).not.toHaveProperty("customerId");
   });
 
   it("passes cart lines with a dish id, well-formed option ids and a quantity of 1 to 99, and drops the rest", async () => {

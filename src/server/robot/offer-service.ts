@@ -18,6 +18,8 @@ import {
   complementCandidates,
   contextCandidates,
   enabledWays,
+  favouriteCandidates,
+  newDishCandidates,
   offerText,
   waOfferText,
   portionCandidates,
@@ -32,6 +34,7 @@ import {
   type OfferWay,
 } from "./offers";
 import { listBundles, type Bundle } from "./bundles";
+import { guestDishes } from "./guest-history";
 import { getExcludedCategoryIds, getRobotSettings, isWebEnabled, type RobotSettings } from "./settings";
 
 /**
@@ -69,6 +72,11 @@ export interface OfferRequest {
   /** A hint from the browser, joined with the "tidak pas" the log holds for the session. */
   notFit: readonly OfferWay[];
   lang: "id" | "en";
+  /**
+   * Asks the server who the guest is when, and only when, a way that reads order history may run: the member whose number a code proved, or null
+   * (`verifiedCustomerOfSession`, `verifiedCustomerOfPhone`). Never from the browser. Without it the favourite and new-dish ways do not run.
+   */
+  verifiedCustomer?: () => Promise<string | null>;
   /** The tone to write in, when the caller knows it: the WhatsApp chat's own, which can be English. Without it the language and the merchant's tone decide. */
   tone?: OfferTone;
   now?: Date;
@@ -298,6 +306,16 @@ async function show(db: Kysely<DB>, req: OfferRequest, p: Prepared, offer: Offer
   };
 }
 
+/** ROB-05f: the guest's favourites and the dishes new to them, only for a guest whose number a code proved; nothing is read for anyone else. */
+async function historyCandidates(db: Kysely<DB>, req: OfferRequest, ways: ReadonlySet<OfferWay>, now: Date): Promise<OfferCandidate[]> {
+  const wantFavourites = ways.has("favourite");
+  const wantNew = ways.has("newdish");
+  const customerId = (wantFavourites || wantNew) && req.verifiedCustomer ? await req.verifiedCustomer() : null;
+  if (!customerId) return [];
+  const dishes = await guestDishes(db, { merchantId: req.merchantId, storeId: req.storeId, customerId, now, wantFavourites, wantNew });
+  return [...favouriteCandidates(dishes.favourites), ...newDishCandidates(dishes.newDishes)];
+}
+
 /** The one offer for the web chat after the guest added something, or null. Logs the offer as shown. */
 export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<ShownOffer | null> {
   const now = req.now ?? new Date();
@@ -313,6 +331,7 @@ export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<Sh
     ...(armWays.has("bundle") ? bundleCandidates(p.bundles, p.catalog, p.lines, req.channel) : []),
     ...(armWays.has("upsize") ? upsizeCandidates(p.catalog, p.lines, req.channel) : []),
     ...(armWays.has("threshold") ? thresholdCandidates(p.settings.threshold, cartSubtotal(p.catalog, p.lines, req.channel)) : []),
+    ...(await historyCandidates(db, req, armWays, now)),
     ...(armWays.has("headcount") && p.cartDishIds.size > 0 ? questionCandidates() : []),
   ];
   // WhatsApp adds a plain portion: a dish that asks for a choice is left to the menu, as the web chat opens its sheet for it.

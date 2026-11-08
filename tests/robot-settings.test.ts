@@ -125,6 +125,14 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     expect(await getExcludedCategoryIds(db, b.merchantId)).toEqual([]);
   });
 
+  it("keeps a switch for favourite and newdish: ticked by default when saving all ways, off when left unticked (ROB-05f)", async () => {
+    await saveOfferRules(db, a.merchantId, "active", []);
+    expect((await getRobotSettings(db, a.merchantId)).waysOff).toEqual([]);
+    await saveOfferRules(db, a.merchantId, "active", [], ["complement", "newdish"]);
+    expect((await getRobotSettings(db, a.merchantId)).waysOff).toEqual(["together", "context", "bundle", "upsize", "threshold", "headcount", "favourite"]);
+    await saveOfferRules(db, a.merchantId, "soft", []);
+  });
+
   it("switches the web chat per branch, and ignores branches that are not the merchant's", async () => {
     const [s1, s2] = a.storeIds;
     await saveWebSwitches(db, a.merchantId, new Set([s1!, b.storeIds[0]!]), new Set([s1!]));

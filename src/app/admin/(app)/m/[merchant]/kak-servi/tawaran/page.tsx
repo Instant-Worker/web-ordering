@@ -13,7 +13,7 @@ export const metadata = { title: "Kak Servi · Aturan tawaran · Servana Studio"
 const LEVELS: { value: OfferLevel; label: string; hint: string }[] = [
   { value: "off", label: "Mati", hint: "Kak Servi tidak menawarkan apa pun." },
   { value: "soft", label: "Halus", hint: "Menawarkan pelengkap dari aturan pasangan menu dan menu yang sering dipesan bareng." },
-  { value: "active", label: "Aktif", hint: "Menambah menu yang sering dipesan pada jam dan jenis pesanan itu, paket hemat, ajakan naik ukuran, dorongan ke ambang, dan pertanyaan jumlah orang. Tetap paling banyak satu tawaran per giliran dan dua per percakapan." },
+  { value: "active", label: "Aktif", hint: "Menambah menu yang sering dipesan pada jam dan jenis pesanan itu, paket hemat, ajakan naik ukuran, dorongan ke ambang, pertanyaan jumlah orang, serta menu favorit dan menu baru untuk tamu terverifikasi. Tetap paling banyak satu tawaran per giliran dan dua per percakapan." },
 ];
 
 /** The ways with their own switch. A way runs only when the level above allows it and its box is ticked. */
@@ -25,6 +25,8 @@ const WAYS: { value: (typeof BUILT_WAYS)[number]; label: string; hint: string }[
   { value: "upsize", label: "Naik ukuran atau tingkat", hint: "Untuk menu di keranjang yang punya grup pilihan wajib bernama ukuran, size, porsi, tingkat, atau level: menawarkan satu tingkat di atasnya dengan selisih harga dari menu. Hanya di tingkat Aktif." },
   { value: "threshold", label: "Dorongan ke ambang", hint: "Hanya muncul bila ambang dan hadiah di bawah sudah diisi. Hanya di tingkat Aktif." },
   { value: "headcount", label: "Tanya jumlah orang", hint: "Satu pertanyaan «Untuk berapa orang?» sekali per percakapan. Jawabannya hanya mengusulkan tambahan porsi; keranjang tidak berubah tanpa persetujuan tamu. Hanya di tingkat Aktif dan hanya di web." },
+  { value: "favourite", label: "Menu favorit", hint: "Menu yang tamu ini pesan sedikitnya dua kali di cabang ini dalam 180 hari terakhir. Hanya untuk tamu yang nomornya sudah dibuktikan dengan kode WhatsApp; tamu yang hanya mengetik nomor tidak mendapat tawaran ini. Hanya di tingkat Aktif." },
+  { value: "newdish", label: "Coba menu baru", hint: "Menu yang ditambahkan dalam 30 hari terakhir, setelah pesanan pertama tamu, dan belum pernah dipesan tamu itu. Hanya untuk tamu yang nomornya sudah dibuktikan dengan kode WhatsApp. Hanya di tingkat Aktif." },
 ];
 
 /** The random split that proves the offers work: Kak Servi's guests are drawn once into three groups (ROB-06a). */
