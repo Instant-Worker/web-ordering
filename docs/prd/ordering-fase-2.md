@@ -523,8 +523,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Dimulai | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1099, 8 Nov 2026 |
-| Progres kode | Belum | Issue #1099. Brand per merchant lewat `--brand-*` sudah ada; engineering mengaudit dan menulis rencana. |
-| Unit test | Belum | - |
+| Progres kode | Sebagian | Issue #1099. Unit 2 (registri template, `validateTheme`, penyelesai tiga lapis, `suggestPassingColor`) di `src/lib/brand/themes.ts`, belum dipakai halaman mana pun; PR terbuka, tanpa migrasi, tanpa UI. Unit 1 (satu penyelesai), 3 (migrasi 0159) dan seterusnya belum. Nilai struktur dan saran warna tiap template sementara sampai frame ROB U14 memberi angkanya. |
+| Unit test | Sebagian | `tests/theme-contrast.test.ts`: kontras AA tiap template dan warna ekstrem, jalan jatuh, saran, urutan lapisan |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 7 frame «ROB U14 tema»; jenis usaha di frame: Kafe, Warung, Restoran (tahap 1), usulan berikutnya Roti dan kue, Kedai minuman, Jajanan, Bar. Tautan lihat: `servana-design/fase-berikutnya/README.md` |
@@ -538,7 +538,12 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - Heks bebas boleh; warna yang gagal kontras WCAG disesuaikan otomatis oleh fungsi palet, dan yang tak bisa disesuaikan ditolak dengan saran warna terdekat yang lolos (PM, 8 Nov 2026; menggantikan «gagal = tolak»).
 - Dialog «Terapkan» menerapkan susunan dan font saja; warna hanya bila dicentang. Merchant boleh menyetel susunan kartu, kepadatan, sudut, gaya kepala setelah memilih template (kunci menjadi Kustom). Dapat dikembalikan 30 hari (satu salinan). Tidak ada tema gelap atau krem di luar Kustom. Empat template usulan menunggu.
 - Warna per cabang ditunda ke unit sesudah UI Studio; per cabang cukup sampul per toko. Pembaruan template tidak menjalar sendiri; merchant memilih «Perbarui».
+- Migrasi (Unit 3) tetap butuh persetujuan owner di PR-nya.
 - Setiap tema lolos pemeriksaan kontras WCAG AA di CI dan saat dimuat; yang gagal jatuh ke template lalu ke tampilan sekarang.
+
+**Gerbang kesiapan UI (owner, 8 Nov 2026)**
+
+- Alur per persona, kasus tepi, kriteria selesai termasuk aksesibilitas, teks layar, cara mengukur: bagian «Kesiapan UI» di `docs/plans/2026-11-08-1099-template-tema.md`. Halaman manual (draf): `docs/manual/ordering/template-tema.md`. Papan: «ROB U14» di FigCraft. UI (Unit 4 dan 5) belum boleh ditulis sebelum PM dan desain menutup pertanyaan terbuka di bawah.
 
 **Pertanyaan terbuka**
 
