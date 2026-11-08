@@ -4,13 +4,14 @@
 
 ## 1. Ringkasan
 
-Fase 3 membuka pasar 100+ outlet. Gerbang G2: Fase 2 terbukti dipakai, yaitu Nostro melayani tamu sungguhan beberapa minggu. Sampai gerbang itu lewat, dokumen ini hanya persiapan; **tidak ada kode** yang dikerjakan dari sini.
+Fase 3 membuka pasar 100+ outlet. Gerbang G2: Fase 2 terbukti dipakai, yaitu Nostro melayani tamu sungguhan beberapa minggu. Sejak 8 Nov 2026 gerbang itu tidak lagi menahan kode (lihat bagian 2); KDS (FASE3-01) mulai dikerjakan.
 
 ## 2. Keputusan yang berlaku
 
 | Tanggal | Keputusan | Dari |
 | --- | --- | --- |
-| 7 Nov 2026 | Tulis PRD KDS dan prediksi sekarang; kode menunggu G2. | Owner |
+| 7 Nov 2026 | Tulis PRD KDS dan prediksi sekarang. | Owner |
+| 8 Nov 2026 | Jangan menunggu Nostro; semua jalur jalan paralel, termasuk KDS. G2 tidak lagi menahan kode (#1120). KDS di #1119. | Owner |
 | 7 Nov 2026 | Nostro diluncurkan dulu lewat bayar di kasir (ROADMAP bagian 13). | Owner |
 
 ## 3. Kartu fitur
@@ -19,7 +20,7 @@ Fase 3 membuka pasar 100+ outlet. Gerbang G2: Fase 2 terbukti dipakai, yaitu Nos
 
 | Dimensi | Status |
 | --- | --- |
-| Status keseluruhan | Belum |
+| Status keseluruhan | Dimulai (issue #1119, 8 Nov 2026) |
 | Kode, unit, E2E, QA, prod | Belum |
 | Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 4 frame «ROB KDS», asumsi tablet landscape 1280x800; stasiun ditandai ASUMSI; batas menit usulan untuk diuji. Tautan lihat: `servana-design/fase-berikutnya/README.md` |
 
