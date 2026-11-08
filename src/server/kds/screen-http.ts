@@ -18,7 +18,13 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
 function cookieValue(request: Request, name: string): string | undefined {
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const [key, ...rest] = part.trim().split("=");
-    if (key === name) return decodeURIComponent(rest.join("="));
+    if (key === name) {
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        return undefined; // a mangled cookie is no cookie: 401, not 500
+      }
+    }
   }
   return undefined;
 }

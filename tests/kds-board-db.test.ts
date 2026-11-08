@@ -21,10 +21,11 @@ describe.skipIf(!url)("KDS against PostgreSQL (migration 0162)", () => {
 
   const one = async <T extends Record<string, unknown>>(sql: string, params: unknown[] = []) => (await raw.query<T>(sql, params)).rows[0];
   const order = async (no: string, awaitsPayment = false, release: "none" | "future" = "none") => {
+    const releaseAt = release === "future" ? new Date(Date.now() + 3_600_000) : null;
     const o = await one<{ id: string }>(
-      `INSERT INTO orders (merchant_id, store_id, source, channel, business_date, order_no, subtotal, grand_total, status, payment_status, kitchen_awaits_payment, kitchen_release_at)
-       VALUES ($1, $2, 'qr_table', 'takeaway', '2026-11-08', $3, 1000, 1000, 'placed', 'paid', $4, $5) RETURNING id`,
-      [ids.a, ids.storeA, no, awaitsPayment, release === "future" ? new Date(Date.now() + 3_600_000) : null],
+      `INSERT INTO orders (merchant_id, store_id, source, channel, business_date, order_no, subtotal, grand_total, status, payment_status, kitchen_awaits_payment, kitchen_release_at, scheduled_at)
+       VALUES ($1, $2, 'qr_table', 'takeaway', '2026-11-08', $3, 1000, 1000, 'placed', 'paid', $4, $5, $6) RETURNING id`,
+      [ids.a, ids.storeA, no, awaitsPayment, releaseAt, releaseAt],
     );
     const item = await one<{ id: string }>(
       "INSERT INTO order_items (order_id, depth, dish_id, name_snapshot, unit_price, qty, line_total) VALUES ($1, 0, $2, 'Kopi', 1000, 1, 1000) RETURNING id",
