@@ -7342,3 +7342,131 @@ fieldset.studio-dish-tags {
   gap: 2px;
   min-width: 0;
 }
+
+/* ---------------------------------------------------------------- station cetak and reset link (KSR-02, KSR-12) */
+
+.studio-station-list {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-station {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-surface);
+}
+
+.studio-station-picks {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-station-picks legend {
+  padding: 0;
+  font-weight: 650;
+}
+
+/* Studio touch targets are 48 px (design sheet «Counter»). */
+.studio-station-picks .studio-check-chip span {
+  min-height: 48px;
+}
+
+.studio-station-items > summary {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.studio-station-items > summary:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline-offset: 2px;
+}
+
+.studio-station-items {
+  display: grid;
+  gap: 12px;
+}
+
+.studio-station-rename,
+.studio-station-add,
+.studio-routing-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: end;
+}
+
+.studio-station-rename input,
+.studio-station-add input,
+.studio-routing-form select {
+  min-height: 48px;
+}
+
+.studio-station-rename p[role="status"]:empty,
+.studio-station-add p[role="status"]:empty {
+  display: none;
+}
+
+.studio-station-add > label,
+.studio-routing-form > label {
+  display: grid;
+  flex: 1 1 240px;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.studio-routing-output {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-sunken);
+}
+
+.studio-routing-result ul,
+.studio-printer-status,
+.studio-unassigned-list {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.studio-printer-status {
+  padding-left: 0;
+  list-style: none;
+}
+
+.studio-routing-warning {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+}
+
+.studio-connected-summary {
+  margin: 0 0 12px;
+  font-weight: 650;
+}
+
+.studio-reset-link {
+  display: grid;
+  gap: 8px;
+}
+
+.studio-reset-link small {
+  color: var(--studio-muted);
+}
