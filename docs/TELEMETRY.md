@@ -172,7 +172,7 @@ Studio form actions, each sent as `studio.<action>`:
 - reconciliation: `recon_explained`, `recon_explained_undone`
 - daily summary: `owner_summary_saved`, `owner_summary_recipient_added`, `owner_summary_consent_resent`, `owner_summary_recipient_removed`, `owner_summary_sample_sent`
 - order by WhatsApp settings: `wa_order_saved`, `wa_order_staff_added`, `wa_order_staff_removed`, `wa_order_handed_back`, `wa_number_requested`, `wa_number_cancelled`
-- Kak Servi settings: `robot_character_saved`, `robot_offers_saved`, `robot_web_saved`, `robot_quota_saved`, `robot_quota_requested`, `robot_trial_run`
+- Kak Servi settings: `robot_character_saved`, `robot_avatar_saved`, `robot_offers_saved`, `robot_web_saved`, `robot_quota_saved`, `robot_quota_requested`, `robot_trial_run`
 
 Every form action runs through the page's `run` helper, which records saved, denied and rejected outcomes. A new action must be given a name in `STUDIO_ACTIONS`; a test checks that every name is used and every `run` call has one.
 
