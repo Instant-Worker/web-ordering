@@ -5,15 +5,15 @@
  */
 
 export type KakServiAction =
-  /** Put this many more in the cart (the guest said "tambah"). */
-  | { type: "add"; dishId: string; name: string; qty: number; unitPriceRupiah: number }
+  /** Put this many more in the cart (the guest said "tambah"). A `note` makes it its own line, as a note does in the cart. */
+  | { type: "add"; dishId: string; name: string; qty: number; unitPriceRupiah: number; note?: string }
   /** Make the dish's plain cart line this many (the guest named the whole quantity). */
-  | { type: "set"; dishId: string; name: string; qty: number; unitPriceRupiah: number }
+  | { type: "set"; dishId: string; name: string; qty: number; unitPriceRupiah: number; note?: string }
   /**
    * The dish has choices (or the guest named one): the customization sheet opens; nothing is guessed. It opens with the
-   * quantity the guest wrote and the options they named (ids of the menu, checked by the server), so a typed "3 pedas" is not lost (#1106).
+   * quantity the guest wrote and the options they named (ids of the menu, checked by the server), so a typed "3 pedas" is not lost (#1106). `note` is the guest's own words for the line ("tanpa bawang", at most 80 letters, #1114).
    */
-  | { type: "choose"; dishId: string; name: string; qty: number; options: { optionId: string; qty: number }[] }
+  | { type: "choose"; dishId: string; name: string; qty: number; options: { optionId: string; qty: number }[]; note?: string }
   /** Take the dish's whole line out of the cart (the guest said "hapus"). The browser checks its own cart: nothing in it, or several lines of the dish, is asked about and not guessed. */
   | { type: "remove"; dishId: string; name: string };
 

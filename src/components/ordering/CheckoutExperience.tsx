@@ -848,8 +848,8 @@ export function CheckoutExperience() {
       {serverPayment ? <ServerCheckout payment={serverPayment} onLinePrices={setQuotedLines} onPriceChanged={setPriceNoticeShown} /> : !demoCheckout ? (
         <section className="checkout-section" aria-labelledby="checkout-off-heading">
           <div className="empty-state empty-state--checkout" role="status">
-            <h2 id="checkout-off-heading">{copy.checkoutOffTitle}</h2>
-            <p>{copy.checkoutOffBody}</p>
+            <h2 id="checkout-off-heading">{orderingBlock === "no_payment" ? copy.noPaymentMethodTitle : copy.checkoutOffTitle}</h2>
+            <p>{orderingBlock === "no_payment" ? copy.noPaymentMethodBody : copy.checkoutOffBody}</p>
             <button className="secondary-button" type="button" onClick={() => router.push(menuHref)}>{copy.browseMenu}</button>
           </div>
         </section>

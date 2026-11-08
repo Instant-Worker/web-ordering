@@ -52,6 +52,8 @@ export function choicesKey(selected: readonly SelectedModifierOption[]): string 
 export interface SheetStart {
   quantity: number;
   options: { optionId: string; qty: number }[];
+  /** The guest's own words for the line, shown in the note field to keep or change (#1114). */
+  note?: string;
 }
 
 /**

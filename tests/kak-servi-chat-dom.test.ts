@@ -934,6 +934,15 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
     expect(lastKak()).toContain("Besar");
   });
 
+  it("puts the guest's note on the cart line it adds and in the sheet's note field (#1114)", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 1, unitPriceRupiah: 8000, note: "tanpa es" }, { type: "choose", dishId: "sized", name: "Kopi Susu", qty: 1, options: [], note: "tanpa gula" }] }));
+    await open();
+    await type("es teh tanpa es, kopi susu tanpa gula");
+    const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+    await click(host.querySelector(".kak-servi__dish button"));
+    expect((host.querySelector(".item-sheet #item-note") as HTMLTextAreaElement | HTMLInputElement).value).toBe("tanpa gula");
+  });
+
   it("opens one card per set of choices the guest wrote, each with its own quantity; an option the page no longer has is left for the guest", async () => {
     answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu", qty: 2, options: [{ optionId: "big", qty: 1 }] }, { type: "choose", dishId: "sized", name: "Kopi Susu", qty: 1, options: [{ optionId: "gone-option", qty: 1 }] }] }));
     await open();

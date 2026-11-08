@@ -444,13 +444,15 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       }
       const item = menu.menuItems.find((candidate) => candidate.id === action.dishId);
       if (!item?.available) { stale = true; continue; }
-      if (action.type === "choose") { pick.push({ item, start: { quantity: action.qty, options: action.options } }); continue; }
-      if (item.modifierGroups.length > 0) { pick.push({ item, start: { quantity: action.qty, options: [] } }); continue; }
+      if (action.type === "choose") { pick.push({ item, start: { quantity: action.qty, options: action.options, ...(action.note ? { note: action.note } : {}) } }); continue; }
+      if (item.modifierGroups.length > 0) { pick.push({ item, start: { quantity: action.qty, options: [], ...(action.note ? { note: action.note } : {}) } }); continue; }
       if (action.unitPriceRupiah !== item.priceRupiah) { stale = true; continue; }
       const now = cartRef.current;
-      const plain = action.type === "set" ? findPlainLine(now.lines, item.id) : undefined;
+      // The guest's own words ride along only where the store lets guests write notes (the server would refuse them otherwise).
+      const note = entry.itemNotes !== false ? action.note ?? "" : "";
+      const plain = action.type === "set" ? now.lines.find((line) => line.menuItemId === item.id && !line.selectedModifierOptions.length && line.note === note) : undefined;
       if (plain) now.updateLineQuantity(plain.id, action.qty);
-      else now.addCartLine({ tenantId: tenant.id, menuSnapshotId: menu.id, menuItemId: item.id, menuItemName: item.name, basePriceRupiah: item.priceRupiah, quantity: action.qty, selectedModifierOptions: [], note: "" });
+      else now.addCartLine({ tenantId: tenant.id, menuSnapshotId: menu.id, menuItemId: item.id, menuItemName: item.name, basePriceRupiah: item.priceRupiah, quantity: action.qty, selectedModifierOptions: [], note });
       done.push(action.type === "set" ? text.setSummary(item.name, action.qty) : text.addedSummary(`${action.qty}× ${item.name} · ${formatIdr(action.unitPriceRupiah * action.qty)}`));
     }
     return { done, pick, stale, notInCart, several };
