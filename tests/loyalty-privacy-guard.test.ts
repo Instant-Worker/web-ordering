@@ -34,6 +34,9 @@ describe("the account of a guest number has one gate (#365)", () => {
       [path.join(root, "server/order/loyalty.ts"), "loyaltyView and redeemGuestReward check the session first"],
       // Vouchers at checkout: voucherContext refuses an unverified session before memberIdForPhone.
       [path.join(root, "server/order/place.ts"), "voucherContext checks the session first"],
+      // Kak Servi favourites and new dishes (ROB-05f, ADR-107): the member is looked up only behind a verified guest session, and only the dish
+      // ids of their counted orders leave the module (no account, points, vouchers or number). tests/robot-favourite-newdish.test.ts checks the gate.
+      [path.join(root, "server/robot/guest-history.ts"), "verifiedCustomerOfSession reads the member only for a verified session; only dish ids leave"],
       // Counter (#403, ADR-077): the masked lookup reads no account; memberView and the vouchers need a
       // live proof (WhatsApp code or member QR) for the order, and tests/counter-member.test.ts guards
       // the answers (no full number, no history, no ledger).

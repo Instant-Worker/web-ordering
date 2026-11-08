@@ -473,6 +473,19 @@ describe("Kak Servi chat", () => {
     expect(offerRequests).toHaveLength(1);
   });
 
+  it("shows a favourite or new-dish offer as a plain dish card with the server's text, no reason line, and reports «tidak pas» by its own way (ROB-05f)", async () => {
+    const favourite = { ...serverOffer, way: "favourite", text: "Kakak sering pesan Es Teh Manis (Rp8.000). Tambah lagi, Kak? Kalau tidak, lanjut saja." };
+    await addSized(entry, favourite);
+    expect(host.textContent).toContain(favourite.text);
+    expect(host.querySelector(".kak-servi__offer .kak-servi__reason")).toBeNull();
+    await click(host.querySelector(".kak-servi__not-fit"));
+    await afterExit();
+    expect(offerEvents).toEqual([{ op: "event", offerId: serverOffer.offerId, event: "not_fit" }]);
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(offerRequests.at(-1)).toMatchObject({ notFit: ["favourite"] });
+  });
+
   it("«Tawaran ini tidak pas» removes the card, says so, and stops offers of that kind", async () => {
     await addSized();
     await click(host.querySelector(".kak-servi__not-fit"));
