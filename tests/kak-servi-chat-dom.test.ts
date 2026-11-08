@@ -521,7 +521,7 @@ describe("Kak Servi chat", () => {
 
   it("sends the cart's lines with the options picked, and shows the size step with the server's difference; the cart is unchanged until the button", async () => {
     await addSizedWith(upsizeOffer);
-    expect(offerRequests[0]).toMatchObject({ op: "next", cartDishIds: ["sized"], cartLines: [{ dishId: "sized", optionIds: ["reg"], quantity: 1 }] });
+    expect(offerRequests[0]).toMatchObject({ op: "next", cartDishIds: ["sized"], cartLines: [{ dishId: "sized", options: [{ id: "reg", parents: [], qty: 1 }], quantity: 1 }] });
     expect(host.textContent).toContain(upsizeOffer.text);
     expect(host.querySelector(".kak-servi__offer")!.textContent).toContain("Selisih Rp5.000 per item");
     expect(cartText()).toContain("18.000");
@@ -582,7 +582,7 @@ describe("Kak Servi chat", () => {
     await addSizedWith(questionOffer, portionOffer);
     await click(buttonByText("3")!);
     await afterExit();
-    expect(offerRequests.at(-1)).toMatchObject({ op: "headcount", offerId: questionOffer.offerId, people: 3, cartLines: [{ dishId: "sized", optionIds: ["reg"], quantity: 1 }] });
+    expect(offerRequests.at(-1)).toMatchObject({ op: "headcount", offerId: questionOffer.offerId, people: 3, cartLines: [{ dishId: "sized", options: [{ id: "reg", parents: [], qty: 1 }], quantity: 1 }] });
     const rows = [...host.querySelectorAll(".kak-servi__message")].map((row) => row.textContent);
     expect(rows.some((row) => row?.includes("3 orang"))).toBe(true);
     expect(host.textContent).toContain(portionOffer.text);

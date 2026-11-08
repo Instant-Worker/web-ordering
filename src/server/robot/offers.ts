@@ -1,5 +1,5 @@
 import { dishPrice, isDishAvailable, optionPrice, type Catalog } from "@/server/counter/catalog";
-import { OFFERS_PER_CONVERSATION } from "@/lib/ordering/kak-servi-offer";
+import { OFFERS_PER_CONVERSATION, shownKey } from "@/lib/ordering/kak-servi-offer";
 import type { OfferLevel } from "@/server/robot/settings";
 import { waRupiah } from "@/server/order/wa/money";
 
@@ -87,10 +87,17 @@ export const THRESHOLD_NEAR_PERCENT = 30;
 export const MAX_PORTION_ADD = 4;
 export const MAX_LINE_QUANTITY = 99;
 
-/** One cart line as the server reads it: the dish, the options picked on it, how many. */
+/** An option picked on a line: its id, the options it was picked under (outermost first), and how many of it one unit of its parent takes. */
+export interface LineOption {
+  id: string;
+  parents: readonly string[];
+  qty: number;
+}
+
+/** One cart line as the server reads it: the dish, every option picked on it at any level, how many portions. */
 export interface CartLineInput {
   dishId: string;
-  optionIds: readonly string[];
+  options: readonly LineOption[];
   quantity: number;
 }
 
@@ -99,13 +106,17 @@ type PricedCatalog = Pick<Catalog, "dishes" | "options" | "groups" | "storeId">;
 /** A group is a size or level step when its name says so; the menu has no other marker (assumption, ROB-05c). */
 const SIZE_GROUP = /\b(ukuran|size|porsi|tingkat|level)\b/i;
 
-/** One unit of the line: the dish's price on the channel plus the first-level options picked on it, all from the catalog. An id the catalog does not know counts for nothing. */
+/** One unit of the line: the dish's price on the channel plus every option picked, each as often as one unit takes it (its own quantity times each parent's, the rule of `choicesPriceRupiah`), all prices from the catalog. An id the catalog does not know counts for nothing. */
 export function lineUnitPrice(catalog: PricedCatalog, line: CartLineInput, channel: string): number | null {
   const dish = catalog.dishes.get(line.dishId);
   if (!dish) return null;
-  const extra = line.optionIds.reduce((sum, id) => {
-    const option = catalog.options.get(id);
-    return option && catalog.groups.get(option.groupId)?.parentDishId === line.dishId ? sum + optionPrice(option, catalog.storeId, channel) : sum;
+  const qtys = new Map(line.options.map((o) => [[...o.parents, o.id].join("/"), o.qty]));
+  const extra = line.options.reduce((sum, o) => {
+    const option = catalog.options.get(o.id);
+    if (!option) return sum;
+    let units = o.qty;
+    for (let i = 1; i <= o.parents.length; i += 1) units *= qtys.get(o.parents.slice(0, i).join("/")) ?? 1;
+    return sum + optionPrice(option, catalog.storeId, channel) * units;
   }, 0);
   return dishPrice(dish, channel) + extra;
 }
@@ -126,7 +137,7 @@ export function upsizeCandidates(catalog: PricedCatalog & Pick<Catalog, "groupsB
   lines.forEach((line, index) => {
     for (const group of catalog.groupsByDish.get(line.dishId) ?? []) {
       if (!SIZE_GROUP.test(group.name) || group.minSelect < 1 || group.maxSelect !== 1) continue;
-      const picked = group.optionIds.filter((id) => line.optionIds.includes(id));
+      const picked = group.optionIds.filter((id) => line.options.some((o) => o.id === id && o.parents.length === 0));
       if (picked.length !== 1) continue;
       const steps = group.optionIds
         .filter((id) => {
@@ -233,7 +244,9 @@ function eligible(c: OfferCandidate, ctx: OfferContext): boolean {
   if (detail?.kind === "threshold") return !ctx.shown.includes("threshold");
   // An upsize or a portion changes a line already in the cart; every other offer adds a dish that is not there.
   const changesLine = detail?.kind === "upsize" || detail?.kind === "portion";
-  if (ctx.cartDishIds.has(c.dishId) !== changesLine || ctx.shown.includes(c.dishId) || !sellable(ctx, c.dishId)) return false;
+  // A plain dish is shown once; a change to a line is shown once per way and dish, so a size step does not hide the portions of the same dish.
+  const seen = changesLine ? shownKey(c.way, c.dishId) : c.dishId;
+  if (ctx.cartDishIds.has(c.dishId) !== changesLine || ctx.shown.includes(seen) || !sellable(ctx, c.dishId)) return false;
   // The step up must itself be on sale now.
   if (detail?.kind !== "upsize") return true;
   const step = ctx.catalog.dishes.get(detail.optionDishId);
