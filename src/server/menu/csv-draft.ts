@@ -59,7 +59,9 @@ export function parseCsvRows(text: string, delimiter: string): string[][] {
 }
 
 /** Excel in Indonesian settings saves with semicolons; the first line says which separator the file uses. */
-function detectDelimiter(firstLine: string): string {
+export function detectDelimiter(firstLine: string): string {
+  // Sheets and Excel copy as tab-separated text, so a tab in the title line decides it, even beside commas in a title.
+  if (firstLine.includes("\t")) return "\t";
   const counts = [";", ",", "\t"].map(
     (d) => [d, firstLine.split(d).length] as const,
   );

@@ -5,6 +5,7 @@ import type { DB } from "@/server/db/types";
 import { queueAvailabilityNotices } from "@/server/counter/printing";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { MenuError, audit, friendlyDbError, updateDishIn, type Actor, type DishInput } from "../service";
+import type { BulkContext } from "./table";
 import { checkBulkPermissions, parseBulkOps, type BulkActor, type BulkRowOp, type BulkSource, type RowIssue, type RowStatus } from "./ops";
 
 /**
@@ -49,10 +50,7 @@ export interface ExpectedRow {
   changes: { field: ChangeField; storeId?: string; channel?: string; before: unknown }[];
 }
 
-export interface BulkContext {
-  /** Permission codes of the signed-in role. */
-  permissions: ReadonlySet<string>;
-}
+export type { BulkContext };
 
 interface DishState {
   id: string;
