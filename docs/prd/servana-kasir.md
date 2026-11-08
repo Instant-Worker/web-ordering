@@ -8,14 +8,14 @@
 
 | ID | Fitur | Status | Kode | Unit test | E2E | QA | Desain | Deploy |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| KSR-01 | UI adaptif V2 dan T2, nama Servana Kasir, warna brand | Direncanakan | Belum | Belum | Belum | Belum | Selesai (papan) | Belum |
-| KSR-02 | Station cetak di Studio, penugasan per kategori, pratinjau routing | Direncanakan | Belum (migrasi, butuh kartu owner) | Belum | Belum | Belum | Selesai (papan) | Belum |
-| KSR-03 | Pemasangan lokal, cetak per perangkat, multi printer | Direncanakan | Belum | Belum | Belum | Belum | Selesai (papan) | Belum |
-| KSR-04 | Alarm tiket terlambat, Cetak semua yang terlambat, detak perangkat | Direncanakan | Belum | Belum | Belum | Belum | Selesai (papan) | Belum |
-| KSR-05 | Suara pesanan baru khas Servana dan suara terlambat | Direncanakan | Belum | Belum | Belum | Belum | Selesai (papan) | Belum |
-| KSR-06 | Stok masuk dan keluar di Kasir | Direncanakan | Belum (API siap) | Belum | Belum | Belum | Selesai (papan) | Belum |
-| KSR-07 | Buka tutup toko dan saklar channel | Direncanakan | Belum (endpoint baru) | Belum | Belum | Belum | Selesai (papan) | Belum |
-| KSR-08 | Layar pelanggan T2 | Direncanakan | Belum | Belum | Belum | Belum | Selesai (papan) | Belum |
+| KSR-01 | UI adaptif V2 dan T2, nama Servana Kasir, warna brand | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-02 | Station cetak di Studio, penugasan per kategori, pratinjau routing | Direncanakan | Belum (migrasi, butuh kartu owner) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-03 | Pemasangan lokal, cetak per perangkat, multi printer | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-04 | Alarm tiket terlambat, Cetak semua yang terlambat, detak perangkat | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-05 | Suara pesanan baru khas Servana dan suara terlambat | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-06 | Stok masuk dan keluar di Kasir | Direncanakan | Belum (API siap) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-07 | Buka tutup toko dan saklar channel | Direncanakan | Belum (endpoint baru) | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
+| KSR-08 | Layar pelanggan T2 | Direncanakan | Belum | Belum | Belum | Belum | Disetujui owner 8 Nov | Belum |
 | KSR-09 | Struk dan tiket fleksibel: penanda utama, variabel buzzer | Direncanakan | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | KSR-11 | Login lebih dulu, pasang perangkat di dalam app, kode Studio dibuang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
 | KSR-10 | Uji kesesuaian printer dan pembersihan kode lama | Direncanakan | Belum | Belum | Belum | Belum | Tidak perlu | Belum |
@@ -85,6 +85,8 @@ Station dibuat berdasarkan fungsi, bukan perangkat: Struk Kasir, Dapur Panas, Da
 - Asumsi PM yang belum dijawab eksplisit: "Tandai sudah ditangani" untuk tiket terlambat disertakan; alarm hanya di Studio dan Counter (tanpa WhatsApp); layar belakang T2 dirancang 1280x800 dan QRIS di layar pelanggan hanya desain sampai penyedia pembayaran disetujui.
 - Reset kata sandi kasir lewat manajer belum ada di Studio: unit tersendiri atau dihapus dari desain.
 - Wawancara kasir dan dapur nyata sebelum desain final (owner tidak punya waktu; uji pasca-rilis sebagai pengaman). Pemeriksaan merek DJKI untuk «Servana Kasir» (tugas owner).
+
+Desain Servana Kasir disetujui owner 8 Nov 2026 (lembar «Counter», termasuk login dan pemasangan di app serta teks penugasan). Gerbang kesiapan UI: sisa halaman manual `docs/manual/` untuk Station cetak dan pemasangan perangkat, yang ditulis bersama PR UI-nya.
 
 ## 10. Cara memperbarui
 Perbarui kartu dan `docs/ROADMAP.md` bersama setiap PR dibuka, digabung, atau keputusan berubah; cantumkan ID KSR di judul issue dan PR.
