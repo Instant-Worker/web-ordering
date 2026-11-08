@@ -55,7 +55,8 @@ Reads:
 | `GET shifts/current`, `GET shifts/:id` | Shift report with expected cash, payments per method and order totals. |
 | `GET kitchen/items?status=queued,preparing` | Items the kitchen still has to finish, oldest first. |
 | `GET stock`, `GET stock/:dishId/movements` | Stock on hand per tracked dish, and its movements. |
-| `GET print-jobs` | Jobs for printers this device drives that are not finished: `queued`, `printing`, `failed`, `uncertain`. |
+| `GET print-jobs` | Jobs for printers this device drives that are not finished: `queued`, `printing`, `failed`, `uncertain`. Each carries `late`: a first kitchen ticket still `queued` or `failed` 10 minutes after it was queued (KSR-04). |
+| `GET print-jobs/late` | `{ count, jobIds, oldestCreatedAt }`: the store's late kitchen tickets, oldest first (`jobIds` holds at most 100). For the alarm and the count shown before "Cetak semua yang terlambat". |
 | `GET store-config`, `GET printers` | Store settings and printers. |
 | `GET pickup-slots` | Takeaway pickup slots the store offers now (ADR-043): `{ enabled, timeZone, slots: [{ at, date, time }] }`; `slots` is empty when pre-order is off. `at` is what `order.create` takes as `scheduledFor`. |
 | `GET reports/day?date=` | The day's report as it would be if closed now; nothing is saved. Needs `report.read`. |
@@ -96,7 +97,7 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST stock/counts` | `stock.count` | `{ id, dishId, countedQty, reason? }` | `stock.manage` |
 | `PATCH stock/:dishId` | `stock.settings` | `{ lowStockAt?, autoSoldOut? }` | `stock.manage` |
 | `POST print-jobs` | `print.document` | `{ kind: receipt\|bill\|table_qr\|shift_report\|table_checker, orderId?, tableSessionId?, tableId?, shiftId?, printerId?, reprint? }` | `table.manage` for `table_qr` |
-| `POST print-jobs/:id/claim` | `print.claim` | none | |
+| `POST print-jobs/:id/claim` | `print.claim` | `{ manual? }` | A late kitchen ticket is not claimed by the spooler on its own: the answer is `{ claimed: false, reason: "late" }` and the ticket stays queued. `manual: true` (a person tapped Cetak or "Cetak semua yang terlambat") claims it and needs `order.create` or `order.kitchen`. |
 | `PATCH print-jobs/:id` | `print.status` | `{ attempt, outcome: printed\|failed\|uncertain, errorCode?, error? }` | |
 | `POST print-jobs/:id/resolve` | `print.resolve` | `{ outcome: printed\|reprint\|cancel\|move, printerId? }` | |
 | `PATCH store-config` | `store.update` | `{ isPaused?, pausedUntil?, receiptFooter? }` | `store.write` |
@@ -237,6 +238,8 @@ Before going offline the app keeps the last `GET sync/pull` snapshot. It can the
 ```
 
 `POST sync/push` runs the commands oldest first (up to 500 per push) and answers each with `applied`, `replayed` or `rejected` and its reason. The app sends its queue before any new online write, so the server sees events in the order they happened, and keeps sending a command until it is `applied` or `replayed`. A rejected command stays in `GET sync/rejects` for staff to fix.
+
+**Device heartbeat (KSR-04, ADR-110).** `POST devices/heartbeat` `{ sentAt, appVersion?, printers?: [{ name, state: ok|offline|paper_out|error|unknown, detail? }] }` (up to 8 printers) is a report, not a command, so it needs no `Idempotency-Key` and sending it again is harmless. Any signed-in cashier of the device may send it. The server stores the time it received it, the device's `sentAt` (a report older than the stored one is ignored; a `sentAt` ahead of the server clock counts as now) and the printer states, on that device only. The answer is `{ serverTime, intervalSeconds: 30, aliveSeconds: 90, lateTickets }`; the device sends every `intervalSeconds`, and Studio treats it as connected while its last heartbeat is less than `aliveSeconds` old (30 and 90 are proposals, not yet tested with the screen off). `lateTickets` is the same as `GET print-jobs/late`, so a device that heartbeats learns of a late ticket within 30 seconds.
 
 Offline rules:
 
