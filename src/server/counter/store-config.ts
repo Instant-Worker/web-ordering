@@ -12,6 +12,7 @@ import { isPausedNow } from "@/lib/stores/pause";
 import { PRINTER_NAME_TAKEN, printerNameTaken } from "@/server/printing/names";
 import { resolvePrintSettings } from "@/server/printing/settings";
 import { queueAvailabilityNotices } from "./printing";
+import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 
 /*
  * The store settings a cashier may change from Counter: pausing online orders, the receipt footer,
@@ -133,6 +134,43 @@ export async function updateStoreConfig(
 
   await bumpStoreVersion(ctx, set);
   await audit(ctx, "store_settings", ctx.device.storeId, before ?? null, set);
+  return getStoreConfig(ctx);
+}
+
+export const COUNTER_CHANNELS = ["dine_in", "takeaway", "delivery"] as const;
+
+/**
+ * Switches one of the store's own channels on or off (KSR-07, ADR-110). Needs `store.write`, online only
+ * (the command is `onlineOnly`). Orders already placed are untouched; guests and Counter are refused on
+ * the channel from the next order. The row is locked, so two devices (or Counter and Studio) switching
+ * the same channel wait for each other and only a real change is audited. A channel paid at the till
+ * is not switched on while the till could take no money, as Studio refuses it too.
+ */
+export async function setStoreChannel(ctx: CounterContext, input: { channel: (typeof COUNTER_CHANNELS)[number]; isEnabled: boolean }) {
+  requirePermission(ctx.actor, "store.write");
+  const row = await ctx.db
+    .selectFrom("store_channels as c")
+    .innerJoin("stores as s", "s.id", "c.store_id")
+    .select(["c.is_enabled", "c.payment_timing"])
+    .where("c.store_id", "=", ctx.device.storeId)
+    .where("s.merchant_id", "=", ctx.device.merchantId)
+    .where("c.channel", "=", input.channel)
+    .forUpdate("c")
+    .executeTakeFirst();
+  if (!row) throw new CounterError("unprocessable", `Cara pesan ${input.channel} tidak ada di toko ini.`, { channel: input.channel });
+  if (row.is_enabled === input.isEnabled) return getStoreConfig(ctx);
+  const paysAtTill = row.payment_timing === "pay_at_counter" || row.payment_timing === "open_bill";
+  if (input.isEnabled && paysAtTill && !(await storesTakingCounterMoney(ctx.db, ctx.device.merchantId, [ctx.device.storeId])).has(ctx.device.storeId)) {
+    throw new CounterError("unprocessable", "Toko ini belum bisa menerima bayar di kasir. Minta Owner mengaktifkan Tunai di Pembayaran dulu.", { channel: input.channel });
+  }
+  await ctx.db
+    .updateTable("store_channels")
+    .set({ is_enabled: input.isEnabled })
+    .where("store_id", "=", ctx.device.storeId)
+    .where("channel", "=", input.channel)
+    .execute();
+  await bumpStoreVersion(ctx);
+  await audit(ctx, "store_channels", ctx.device.storeId, { channel: input.channel, isEnabled: row.is_enabled }, { channel: input.channel, isEnabled: input.isEnabled });
   return getStoreConfig(ctx);
 }
 

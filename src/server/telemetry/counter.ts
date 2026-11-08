@@ -71,6 +71,9 @@ export function commandDetails(type: string, payload: unknown): Partial<CounterC
     case "dish.availability":
       details.status = p.isAvailable === true ? "available" : p.isAvailable === false ? "sold_out" : undefined;
       break;
+    case "store.channel":
+      details.status = p.isEnabled === true ? "enabled" : p.isEnabled === false ? "disabled" : undefined;
+      break;
     case "store.update":
       details.status = p.isPaused === true ? "paused" : p.isPaused === false ? "open" : undefined;
       break;
