@@ -135,10 +135,13 @@ export function DishAddControl({
   menu,
   menuItem,
   onCustomize,
+  onAdded,
 }: {
   menu: MenuSnapshot;
   menuItem: MenuItem;
   onCustomize: (menuItem: MenuItem) => void;
+  /** Called once "Tambah" put the dish in the cart (not for the stepper's "+"); Kak Servi asks for an offer then. */
+  onAdded?: (menuItem: MenuItem) => void;
 }) {
   const { cart, copy, quickAdd, quickRemove, orderingBlock, entry } = useOrder();
   // When "Tambah" last added this dish. It turns into the stepper under the finger, so a double tap lands
@@ -153,6 +156,7 @@ export function DishAddControl({
     else if (now - firstAddRef.current < QUICK_ADD_REPEAT_MS) return;
     quickAdd(menu, menuItem);
     flyToCart(button, menuItem.hasDishPhoto ? menuItem.imageSrc : null);
+    if (from === "button") onAdded?.(menuItem);
   };
   const plainLine = needsChoices ? undefined : findPlainLine(cart.lines, menuItem.id);
   // The store's maximum per dish (#216) counts every line of the dish, noted or with choices.

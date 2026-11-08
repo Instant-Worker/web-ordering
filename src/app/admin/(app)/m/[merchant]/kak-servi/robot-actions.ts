@@ -8,6 +8,7 @@ import { getObjectStorage } from "@/server/storage/object-storage";
 import { getOrderInterpreter } from "@/server/ai/order-agent";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
+import { deleteBundle, saveBundle } from "@/server/robot/bundles";
 import { parseCap, requestMoreQuota, saveStoreQuotas, type QuotaChannel } from "@/server/robot/quota";
 import { ReaderError, runTrial, trialsLeft, type TrialResult } from "@/server/robot/trial";
 import { RobotSettingsError, saveCharacter, saveOfferRules, setRobotAvatar, saveWebSwitches } from "@/server/robot/settings";
@@ -59,6 +60,14 @@ export async function saveOfferRulesAction(slug: string, _prev: ActionState, for
   const categoryIds = formData.getAll("excluded").filter((v): v is string => typeof v === "string" && isUuid(v));
   const ways = formData.getAll("ways").filter((v): v is string => typeof v === "string");
   return run("robot_offers_saved", slug, "/tawaran", ({ access }) => saveOfferRules(getDb(), access.merchantId, formData.get("offerLevel"), categoryIds, ways, formData.get("split") ?? undefined, { rupiah: formData.get("thresholdRupiah"), reward: formData.get("thresholdReward") }));
+}
+
+export async function saveBundleAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return run("robot_bundle_saved", slug, "/tawaran", ({ access }) => saveBundle(getDb(), access.merchantId, formData.get("bundleDishId"), formData.getAll("componentDishIds")));
+}
+
+export async function deleteBundleAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return run("robot_bundle_removed", slug, "/tawaran", ({ access }) => deleteBundle(getDb(), access.merchantId, formData.get("id")));
 }
 
 export async function saveWebAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {

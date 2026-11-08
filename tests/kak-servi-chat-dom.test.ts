@@ -600,6 +600,67 @@ describe("Kak Servi chat", () => {
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
   });
 
+  /* ROB-05b: the package. The two parts are added from the chat; the cart changes to the package only on the button. */
+  const teh: MenuItem = { ...plain, id: "teh", name: "Teh Hangat", priceRupiah: 8000 };
+  const roti: MenuItem = { ...plain, id: "roti", name: "Roti Bakar", priceRupiah: 6000 };
+  const paket: MenuItem = { ...plain, id: "paket", name: "Paket Hemat Sarapan", priceRupiah: 12000 };
+  const bundleMenu = { ...menu, menuItems: [teh, roti, paket], featuredMenuItemIds: [] as string[] };
+  const bundleOffer = {
+    offerId: "66666666-6666-4666-8666-666666666666", dishId: "paket", way: "bundle", name: "Paket Hemat Sarapan", priceRupiah: 2000, reason: null,
+    text: "Ganti Teh Hangat dan Roti Bakar jadi Paket Hemat Sarapan, Kak? Hemat Rp2.000. Kalau tidak, lanjut saja.",
+    action: { kind: "bundle", componentDishIds: ["teh", "roti"] },
+  };
+  const addBothParts = async (next: unknown, menuUsed = bundleMenu) => {
+    stubWays(next);
+    await render(true, { menu: menuUsed });
+    await click(fab());
+    for (const word of ["hangat", "bakar"]) {
+      await type(word);
+      await click([...host.querySelectorAll<HTMLButtonElement>(".kak-servi__dish button")].at(-1)!);
+    }
+  };
+
+  it("shows the package only once the cart holds both parts, and the cart is unchanged until the button", async () => {
+    await addBothParts(bundleOffer);
+    // The first add asked too early: the page held only one part, so that answer was dropped.
+    expect(offerRequests).toHaveLength(2);
+    expect(host.querySelectorAll(".kak-servi__offer")).toHaveLength(1);
+    expect(host.querySelector(".kak-servi__offer")!.textContent).toContain("Paket Hemat Sarapan");
+    expect(host.querySelector(".kak-servi__offer")!.textContent).toContain("Hemat Rp2.000");
+    expect(host.textContent).toContain(bundleOffer.text);
+    expect(cartText()).toContain("2 item · Rp14.000");
+    expect(offerEvents).toEqual([]);
+  });
+
+  it("swaps one portion of each part for the package on the button, logs «accepted» once, and says so", async () => {
+    await addBothParts(bundleOffer);
+    await click(buttonByText("Jadikan paket")!);
+    // Teh Hangat Rp8.000 and Roti Bakar Rp6.000 became one Paket Hemat Sarapan at Rp12.000.
+    expect(cartText()).toContain("1 item · Rp12.000");
+    expect(offerEvents).toEqual([{ op: "event", offerId: bundleOffer.offerId, event: "accepted" }]);
+    await afterExit();
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+    expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("Sudah saya ubah di keranjang");
+  });
+
+  it("drops a package whose saving the page prices differently, and one with choices of its own", async () => {
+    await addBothParts({ ...bundleOffer, priceRupiah: 3000 });
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("drops a package that has required choices on the page", async () => {
+    await addBothParts(bundleOffer, { ...bundleMenu, menuItems: [teh, roti, { ...paket, modifierGroups: [level] }] });
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("«Tidak, terima kasih» on the package leaves the cart alone and stops offers", async () => {
+    await addBothParts(bundleOffer);
+    await click(buttonByText("Tidak, terima kasih")!);
+    await afterExit();
+    expect(cartText()).toContain("2 item · Rp14.000");
+    expect(offerEvents).toEqual([{ op: "event", offerId: bundleOffer.offerId, event: "declined" }]);
+  });
+
   it("logs a decline when the guest skips the question, without stopping the other offers", async () => {
     await addSizedWith(questionOffer, null);
     await click(buttonByText("Lewati")!);

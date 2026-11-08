@@ -19,7 +19,8 @@ export type OfferDetail =
   | { kind: "upsize"; groupId: string; fromOptionId: string; optionId: string; optionName: string; optionDishId: string }
   | { kind: "threshold"; reward: string }
   | { kind: "question" }
-  | { kind: "portion"; people: number; addQuantity: number };
+  | { kind: "portion"; people: number; addQuantity: number }
+  | { kind: "bundle"; componentDishIds: string[]; componentNames: string[] };
 
 /** One dish the server found worth offering, and why. `promo`: the offer rides on a promo, which needs CRM promo consent. Lower `rank` goes first. */
 export interface OfferCandidate {
@@ -61,11 +62,11 @@ export interface OfferContext {
 
 export { OFFERS_PER_CONVERSATION };
 
-/** The ways built so far. The rest (bundle, favourite) are later cards in the PRD and never run. Upsize, threshold and headcount ask more of the guest than a pairing does, so only the active level runs them. */
+/** The ways built so far. The rest (favourite) is a later card in the PRD and never runs. Bundle, upsize, threshold and headcount ask more of the guest than a pairing does, so only the active level runs them. */
 const WAYS_BY_LEVEL: Record<OfferLevel, readonly OfferWay[]> = {
   off: [],
   soft: ["complement", "together"],
-  active: ["complement", "together", "context", "upsize", "threshold", "headcount"],
+  active: ["complement", "together", "context", "bundle", "upsize", "threshold", "headcount"],
 };
 
 /** The ways that may run: the level's ways, less the ones the merchant switched off and the ones the guest marked "tidak pas". */
@@ -76,7 +77,8 @@ export function enabledWays(level: OfferLevel, switchedOff: readonly string[], n
 /** Rank bands: the merchant's own pairing rules first, then what the store's orders show, then the hour. */
 const TOGETHER_RANK = 10_000;
 const CONTEXT_RANK = 20_000;
-/** A size step on a dish in the cart comes right after the merchant's own pairings; the threshold and the question go last. */
+/** A package the cart already holds the parts of, then a size step on a dish in the cart, come right after the merchant's own pairings; the threshold and the question go last. */
+const BUNDLE_RANK = 4_000;
 const UPSIZE_RANK = 5_000;
 const THRESHOLD_RANK = 30_000;
 const QUESTION_RANK = 40_000;
@@ -164,6 +166,29 @@ export function upsizeCandidates(catalog: PricedCatalog & Pick<Catalog, "groupsB
     }
   });
   return out;
+}
+
+/**
+ * ROB-05b: a package the merchant set (a menu item and the 2 to 4 items it replaces) is offered when the cart holds every part as a plain
+ * line (no choice picked) and the package costs less than the parts together. The price is that saving per package, read from the catalog
+ * for the branch and channel; the package item must be one without choices, as the chat adds it with one press. The biggest saving goes first.
+ */
+export function bundleCandidates(
+  bundles: readonly { bundleDishId: string; componentDishIds: readonly string[] }[],
+  catalog: Pick<Catalog, "dishes" | "groupsByDish">,
+  lines: readonly CartLineInput[],
+  channel: string,
+): OfferCandidate[] {
+  const plain = new Set(lines.filter((line) => line.options.length === 0).map((line) => line.dishId));
+  const out: OfferCandidate[] = [];
+  for (const bundle of bundles) {
+    const dish = catalog.dishes.get(bundle.bundleDishId);
+    const parts = bundle.componentDishIds.map((id) => catalog.dishes.get(id));
+    if (!dish || catalog.groupsByDish.get(dish.id)?.length || parts.length < 2 || !parts.every((part) => part?.kind === "item" && plain.has(part.id))) continue;
+    const saving = parts.reduce((sum, part) => sum + dishPrice(part!, channel), 0) - dishPrice(dish, channel);
+    if (saving > 0) out.push({ dishId: dish.id, way: "bundle", rank: BUNDLE_RANK, price: saving, detail: { kind: "bundle", componentDishIds: parts.map((p) => p!.id), componentNames: parts.map((p) => p!.name) } });
+  }
+  return out.sort((a, b) => b.price! - a.price!).map((c, index) => ({ ...c, rank: BUNDLE_RANK + index }));
 }
 
 /** ROB-05d: the nudge exists only when the merchant set both a threshold and a reward, the cart is under it, and the gap is under 30 percent of it. */
@@ -291,6 +316,12 @@ export function offerText(tone: OfferTone, offer: Pick<Offer, "name" | "price" |
     if (tone === "formal") return `Apakah Anda ingin menaikkan ${name} ke ${detail.optionName}? Selisihnya ${price} per item. Jika tidak, abaikan saja.`;
     if (tone === "english") return `Go up to ${detail.optionName} for ${name}? It is ${price} more per item. If not, just carry on.`;
     return `Naik ke ${detail.optionName} untuk ${name}, Kak? Selisihnya ${price} per item. Kalau tidak, lanjut saja.`;
+  }
+  if (detail?.kind === "bundle") {
+    const list = detail.componentNames.length > 1 ? `${detail.componentNames.slice(0, -1).join(", ")} ${tone === "english" ? "and" : "dan"} ${detail.componentNames.at(-1)}` : (detail.componentNames[0] ?? "");
+    if (tone === "formal") return `Apakah Anda ingin mengganti ${list} dengan ${name}? Anda hemat ${price}. Jika tidak, abaikan saja.`;
+    if (tone === "english") return `Swap ${list} for ${name}? You save ${price}. If not, just carry on.`;
+    return `Ganti ${list} jadi ${name}, Kak? Hemat ${price}. Kalau tidak, lanjut saja.`;
   }
   if (detail?.kind === "portion") {
     const { people, addQuantity } = detail;

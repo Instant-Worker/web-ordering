@@ -5,7 +5,7 @@ import { readArm, writeArm } from "./offer-memory";
 export const OFFERS_PER_CONVERSATION = 2;
 
 /** The ways the chat shows. The server decides which run; the chat only reports the ones the guest marked "tidak pas". */
-export const CHAT_OFFER_WAYS = ["complement", "together", "context", "upsize", "threshold", "headcount"] as const;
+export const CHAT_OFFER_WAYS = ["complement", "together", "context", "bundle", "upsize", "threshold", "headcount"] as const;
 export type ChatOfferWay = (typeof CHAT_OFFER_WAYS)[number];
 
 /** What the chat remembers about offers: the dishes it showed, ways the guest marked "tidak pas", and a plain "tidak". The server decides what to offer; this only lets the chat ask for less. */
@@ -53,12 +53,13 @@ export interface ServerOffer {
 }
 
 /**
- * What a card does besides adding a dish (ROB-05c to 05e). `upsize`: swap the option of one cart line, the price being the
+ * What a card does besides adding a dish (ROB-05b to 05e). `bundle`: swap one portion of each listed dish for the package, the price being the saving. `upsize`: swap the option of one cart line, the price being the
  * server's difference per item. `portion`: add that many to the line. `nudge`: text only. `question`: ask "Untuk berapa orang?".
  * Each changes the cart only when the guest presses the card's button.
  */
 export type OfferAction =
   | { kind: "upsize"; groupId: string; fromOptionId: string; optionId: string; optionName: string }
+  | { kind: "bundle"; componentDishIds: string[] }
   | { kind: "portion"; addQuantity: number }
   | { kind: "nudge" }
   | { kind: "question" };

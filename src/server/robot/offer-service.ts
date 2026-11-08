@@ -11,6 +11,7 @@ import { assignArm, splitActive, waysForArm, type Arm } from "./arms";
 import {
   MAX_LINE_QUANTITY,
   OFFERS_PER_CONVERSATION,
+  bundleCandidates,
   hasRepeatedPick,
   cartSubtotal,
   chooseOffer,
@@ -29,6 +30,7 @@ import {
   type OfferTone,
   type OfferWay,
 } from "./offers";
+import { listBundles, type Bundle } from "./bundles";
 import { getExcludedCategoryIds, getRobotSettings, isWebEnabled, type RobotSettings } from "./settings";
 
 /**
@@ -176,6 +178,7 @@ interface Prepared {
   timezone: string;
   excluded: string[];
   rules: Awaited<ReturnType<typeof listPairingRules>>;
+  bundles: Bundle[];
   schedules: Awaited<ReturnType<typeof loadStoreSchedules>>;
 }
 
@@ -203,10 +206,11 @@ async function prepare(db: Kysely<DB>, req: OfferRequest, skip: (history: { show
   const armWays = arm ? waysForArm(arm, ways) : ways;
   if (armWays.size === 0) return null;
 
-  const [catalog, excluded, rules, schedules, store] = await Promise.all([
+  const [catalog, excluded, rules, bundles, schedules, store] = await Promise.all([
     loadCatalog(db, merchantId, storeId),
     getExcludedCategoryIds(db, merchantId),
     armWays.has("complement") ? listPairingRules(db, merchantId) : Promise.resolve([]),
+    armWays.has("bundle") ? listBundles(db, merchantId) : Promise.resolve([]),
     loadStoreSchedules(db, merchantId, storeId),
     db.selectFrom("stores").select("timezone").where("id", "=", storeId).where("merchant_id", "=", merchantId).executeTakeFirst(),
   ]);
@@ -217,7 +221,7 @@ async function prepare(db: Kysely<DB>, req: OfferRequest, skip: (history: { show
     .filter((line) => catalog.dishes.has(line.dishId) && !hasRepeatedPick(line))
     .map((line) => ({ dishId: line.dishId, options: line.options.slice(0, MAX_LINE_OPTIONS), quantity: Math.min(Math.max(Math.trunc(line.quantity) || 1, 1), MAX_LINE_QUANTITY) }));
   const cartDishIds = new Set([...new Set([...req.cartDishIds, ...lines.map((l) => l.dishId)])].slice(0, MAX_CART_DISHES).filter((id) => catalog.dishes.has(id)));
-  return { subject, arm, settings, armWays, shown, questionAsked: history.questionAsked, catalog, lines, cartDishIds, timezone: store.timezone, excluded, rules, schedules };
+  return { subject, arm, settings, armWays, shown, questionAsked: history.questionAsked, catalog, lines, cartDishIds, timezone: store.timezone, excluded, rules, bundles, schedules };
 }
 
 /** The hard-rule context for `chooseOffer`, with the schedule as at placement: some category of the dish must be on schedule, and the dish itself. */
@@ -245,6 +249,7 @@ function contextOf(req: OfferRequest, p: Prepared, now: Date) {
 
 function actionOf(detail: Offer["detail"]): OfferAction | undefined {
   if (detail?.kind === "upsize") return { kind: "upsize", groupId: detail.groupId, fromOptionId: detail.fromOptionId, optionId: detail.optionId, optionName: detail.optionName };
+  if (detail?.kind === "bundle") return { kind: "bundle", componentDishIds: detail.componentDishIds };
   if (detail?.kind === "portion") return { kind: "portion", addQuantity: detail.addQuantity };
   if (detail?.kind === "threshold") return { kind: "nudge" };
   return detail?.kind === "question" ? { kind: "question" } : undefined;
@@ -294,6 +299,7 @@ export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<Sh
     ...(armWays.has("complement") ? complementCandidates(p.rules, p.catalog, p.cartDishIds) : []),
     ...(armWays.has("together") ? togetherCandidates(await togetherPairs(db, merchantId, [...p.cartDishIds])) : []),
     ...(armWays.has("context") ? contextCandidates(await dishesAtThisHour(db, merchantId, storeId, req.channel, p.timezone, now)) : []),
+    ...(armWays.has("bundle") ? bundleCandidates(p.bundles, p.catalog, p.lines, req.channel) : []),
     ...(armWays.has("upsize") ? upsizeCandidates(p.catalog, p.lines, req.channel) : []),
     ...(armWays.has("threshold") ? thresholdCandidates(p.settings.threshold, cartSubtotal(p.catalog, p.lines, req.channel)) : []),
     ...(armWays.has("headcount") && p.cartDishIds.size > 0 ? questionCandidates() : []),

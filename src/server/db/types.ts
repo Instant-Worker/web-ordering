@@ -2103,6 +2103,18 @@ export interface RobotArmAssignment {
   subject_hash: string;
 }
 
+export interface RobotBundleItems {
+  bundle_id: string;
+  dish_id: string;
+}
+
+export interface RobotBundles {
+  bundle_dish_id: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+}
+
 export interface RobotOfferExcludedCategories {
   category_id: string;
   merchant_id: string;
@@ -2865,6 +2877,8 @@ export interface DB {
   refunds: Refunds;
   reservations: Reservations;
   robot_arm_assignment: RobotArmAssignment;
+  robot_bundle_items: RobotBundleItems;
+  robot_bundles: RobotBundles;
   robot_offer_excluded_categories: RobotOfferExcludedCategories;
   robot_offer_log: RobotOfferLog;
   robot_quota_requests: RobotQuotaRequests;

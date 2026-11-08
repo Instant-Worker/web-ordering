@@ -30,8 +30,8 @@ export const MAX_NAME_LENGTH = 30;
 export const OFFER_LEVELS = ["off", "soft", "active"] as const;
 export type OfferLevel = (typeof OFFER_LEVELS)[number];
 
-/** The ways of offering that run today, each with its own switch (ROB-05a, 05c to 05e). The other ways are later cards. */
-export const BUILT_WAYS = ["complement", "together", "context", "upsize", "threshold", "headcount"] as const;
+/** The ways of offering that run today, each with its own switch (ROB-05a, 05b, 05c to 05e). The other way is a later card. */
+export const BUILT_WAYS = ["complement", "together", "context", "bundle", "upsize", "threshold", "headcount"] as const;
 
 /** The threshold the merchant sets for the nudge «tambah Rp X lagi untuk ...» (ROB-05d): whole rupiah, and a short reward in the merchant's words. */
 export interface OfferThreshold {
