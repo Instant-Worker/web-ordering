@@ -89,6 +89,7 @@ Rincian dan alasan: ADR-107.
 | ROB-10 | Pesanan lewat chat Kak Servi: penanda dan hitungan di Hasil | Berjalan | Sebagian | Sebagian | Belum | Belum | - | Sebagian |
 | ROB-12 | Tab Periksa: daftar periksa pengaturan | Berjalan | Selesai (PR) | Selesai | Belum | Belum | Selesai | Belum |
 | ROB-13 | Mode mudah untuk tamu sepuh (#1110) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai (papan «ROB PANDUAN») | Belum |
+| ROB-14 | Buku menu WhatsApp (#1169) | Berjalan | Belum | Belum | Belum | Belum | Selesai (opsi A dipilih owner) | Belum |
 
 ## 7. Desain di Figcraft
 
@@ -317,6 +318,23 @@ Rincian dan alasan: ADR-107.
 
 **Belum, dan keputusan owner.** Mode ini bukan bawaan. Kriteria issue («ukur dengan pengguna sungguhan sebelum dijadikan bawaan») bertentangan dengan keputusan 7 Nov 2026 (wawancara tidak dijalankan; persona hipotesis). Jalur bawaan ditentukan owner: uji tamu nyata, atau rilis dengan pengaman seperti ROB-08. Sampai itu, tamu memilihnya sendiri. Ukuran: tamu sepuh memesan dua item tanpa mengetik dan tanpa bantuan staf; persen sesi Mode mudah yang memakai «Panggil staf» (peristiwa `order.kak_servi_easy`). Belum ada: ketuk «Pesanan» dan «Bayar» khusus (memakai halaman yang ada), mode di WhatsApp, kategori di daftar.
 
+### ROB-14. Buku menu WhatsApp
+
+**Tujuan.** Di awal chat WhatsApp, bila tamu belum menyebut menu, Kak Servi mengirim buku menu: beberapa gambar PNG berisi semua menu dengan harga dan kustomisasi lengkap (grup pilihan, wajib, min/max, tambahan harga, sampai 5 tingkat). Issue #1169.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #1169; rencana `docs/plans/2026-11-08-1169-buku-menu-wa.md` |
+| Kode | Belum | Unit 1 sampai 5 di rencana |
+| Desain (Figcraft) | Selesai | Halaman «Buku menu WA»: 2 opsi tata letak dan 4 layar Studio; owner memilih opsi A (daftar bertitik) 8 Nov 2026; spesifikasi `servana-design/buku-menu-wa/README.md` |
+| Dokumen | Ada | Kartu ini, rencana |
+
+**Keputusan owner (8 Nov 2026).** Dibuat dari HTML, tanpa AI, supaya hemat dan harga serta nama menu selalu dari database. Satu kali sehari jam 06.00, hanya bila menu, harga, ketersediaan, atau info toko berubah; bila tidak, buku lama dipakai. Per cabang. Header: nama toko, alamat, logo, warna brand merchant. Dapat dipicu dari Studio > Kak Servi > WhatsApp, dengan daftar hasil render.
+
+**Asumsi [A].** Foto menu tidak ikut. Batas ukuran file per gambar untuk WhatsApp dan cara kirim gambar lewat OpenWA belum diuji di instans owner.
+
+**Pemilik.** Engineering.
+
 ### ROB-11a. Sinonim menu per merchant
 
 Issue #1108 (dari uji QA 8 Nov 2026, hipotesis). Kalimat singkat seperti «nasgor 2» atau «ice tea» sering `unclear` karena sinonim lokal belum dikenal.
@@ -411,3 +429,4 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 8 Nov 2026 | ROB-10: tanda «dari Kak Servi» di Counter dan tiket (issue #1107, migrasi 0161, rencana `docs/plans/2026-11-08-1107-tanda-kak-servi-counter.md`); server dan tes dulu, UI menunggu papan Figcraft sesuai gerbang kesiapan; «Panggil staf» dengan pesan terakhir dipecah ke ROB-10b. |
 | 8 Nov 2026 | ROB-10: keputusan owner lewat PM, tanda «Dari Kak Servi» di Counter web dan tiket dicabut; hitungan «Pesanan lewat chat Kak Servi» di tab Hasil dipertahankan. |
 | 8 Nov 2026 | ROB-12: tab Periksa di menu Kak Servi (issue #1109), tanpa migrasi, plan `docs/plans/2026-11-08-1109-kak-servi-periksa.md`. |
+| 8 Nov 2026 | ROB-14: kartu dan rencana Buku menu WhatsApp, issue #1169; desain opsi A dipilih owner. |
