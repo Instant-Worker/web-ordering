@@ -529,15 +529,15 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 **Keputusan dan aturan produk**
 
 - Hanya foto asli milik merchant; AI tidak membuat foto makanan.
-- Template awal: kafe, warung, restoran (PM, owner mendelegasikan ke praktik terbaik, 8 Nov 2026). Template adalah daftar di kode (bukan tabel DB); merchant menyimpan template dan penimpaan di database.
-- Heks bebas boleh bila lolos kontras WCAG; yang gagal ditolak dengan saran warna terdekat yang lolos.
+- Template awal: Kafe & kopi, Warung & rumah makan, Restoran, plus Kustom (PM, owner mendelegasikan ke praktik terbaik, 8 Nov 2026; papan Figcraft ROB U14). Template mengatur susunan kartu, kepadatan, sudut, font judul, gaya kepala, dan menyarankan tiga warna; tidak mengatur foto, menu, harga, alergi, klaim, ukuran sentuh, kontras, atau alur. Template adalah daftar di kode (bukan tabel DB); merchant menyimpan template dan penimpaan di database. Dapat dikembalikan 30 hari (usulan desainer).
+- Heks bebas boleh; warna yang gagal kontras WCAG disesuaikan otomatis oleh fungsi palet, dan yang tak bisa disesuaikan ditolak dengan saran warna terdekat yang lolos.
 - Warna per cabang adalah penimpa per toko di atas merek merchant, tanpa merek baru. Pembaruan template tidak menjalar sendiri; merchant memilih «Perbarui».
 - Setiap tema lolos pemeriksaan kontras WCAG AA di CI dan saat dimuat; yang gagal jatuh ke template lalu ke tampilan sekarang.
 
 **Pertanyaan terbuka**
 
 - Prioritas terhadap item lain.
-- Nilai warna tiap template dan jenis usaha sesudah kafe, warung, restoran (desain Figcraft). Rinci di rencana #1099.
+- Delapan pertanyaan baru untuk PM setelah desain (bawaan warna saat terapkan, tolak atau sesuaikan, layar warna per cabang, token struktur boleh disetel sendiri, masa kembalikan, empat template usulan, daftar gaya kepala, tema gelap/krem). Rinci di rencana #1099.
 
 **Langkah berikutnya**
 
