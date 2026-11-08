@@ -1,5 +1,5 @@
 import type { CartLine, OrderQuote, PaymentChannel, PlacedOrder, ServiceMode } from "@/types/ordering";
-import { acceptedOffers, armAssignmentId, usedKakServi } from "./offer-memory";
+import { acceptedOffers, armAssignmentId, clearKakServiChat, usedKakServi } from "./offer-memory";
 import { optionTree } from "./customization";
 
 /*
@@ -146,7 +146,11 @@ export function sendOrder(
       robotArmAssignmentId: armAssignmentId(merchantSlug),
       viaRobot: usedKakServi(merchantSlug) || undefined,
     },
-    (json) => json.order as PlacedOrder,
+    (json) => {
+      // The label belongs to this order; a later order from the menu alone starts unlabelled.
+      clearKakServiChat(merchantSlug);
+      return json.order as PlacedOrder;
+    },
   );
 }
 

@@ -64,6 +64,14 @@ export function markKakServiChat(slug: string) {
   }
 }
 
+export function clearKakServiChat(slug: string) {
+  try {
+    window.sessionStorage.removeItem(chatKey(slug));
+  } catch {
+    // Nothing stored, nothing to clear.
+  }
+}
+
 export function usedKakServi(slug: string): boolean {
   try {
     return typeof window !== "undefined" && window.sessionStorage.getItem(chatKey(slug)) === "1";
