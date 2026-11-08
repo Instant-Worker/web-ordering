@@ -331,6 +331,7 @@ async function receiptDocument(ctx: CounterContext, order: OrderView, reprint: b
     reprint,
     orderNo: order.orderNo,
     queueNumber: order.queueNumber,
+    buzzerNumber: order.buzzerNumber,
     channel: order.channel,
     tableCode: order.table?.code ?? null,
     customerName: order.customerName,
