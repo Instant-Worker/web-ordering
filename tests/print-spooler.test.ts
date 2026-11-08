@@ -475,7 +475,7 @@ describe("print spooler", () => {
     const journal = new MemoryJournal();
     const id = server.add({ document: ticket("A001") });
     // The first app claimed the job and handed it to the printer, then died before the answer.
-    const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`)) as Extract<ClaimResult, { claimed: true }>;
+    const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`, false)) as Extract<ClaimResult, { claimed: true }>;
     await journal.save({ jobId: id, stage: "sending", attempt: claim.attempt, job: journalJob(claim.job) });
 
     const { spooler } = device("POS-01", printer, journal);
@@ -491,7 +491,7 @@ describe("print spooler", () => {
     const printer = new FakePrinter();
     const journal = new MemoryJournal();
     const id = server.add({ document: ticket("A001") });
-    const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`)) as Extract<ClaimResult, { claimed: true }>;
+    const claim = (await server.claim(id, `POS-01|x|${randomUUID()}`, false)) as Extract<ClaimResult, { claimed: true }>;
     await journal.save({ jobId: id, stage: "sending", attempt: claim.attempt, job: journalJob(claim.job) });
     // The journal's answer is held, so recovery is mid-way when stop() is called.
     let answer!: () => void;
@@ -525,7 +525,7 @@ describe("print spooler", () => {
     const journal = new MemoryJournal();
     const id = server.add({ document: ticket("A001") });
     const claimKey = `POS-01|x|${randomUUID()}`;
-    await server.claim(id, claimKey);
+    await server.claim(id, claimKey, false);
     await journal.save({ jobId: id, stage: "claiming", claimKey, job: journalJob(server.view(id)) });
 
     const { spooler } = device("POS-01", printer, journal);
