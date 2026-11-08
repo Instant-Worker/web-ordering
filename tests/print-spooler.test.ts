@@ -548,10 +548,10 @@ describe("print spooler", () => {
     const restarted = device("POS-01", printer, journal).spooler;
     await restarted.sync();
     await settle();
-    expect(server.jobs.get(first)!.status).not.toBe("queued");
+    expect(server.jobs.get(first)!.status).toBe("printed");
     expect(server.jobs.get(second)!.status).toBe("uncertain");
-    // Nothing printed twice, however the lost answers were recovered.
-    expect(printer.paper.length).toBeLessThanOrEqual(2);
+    // Both came out once and nothing twice, however the lost answers were recovered.
+    expect(printer.paper.length).toBe(2);
     expect(journal.entries.size).toBe(0);
 
     expect(saved.length).toBeGreaterThanOrEqual(4);

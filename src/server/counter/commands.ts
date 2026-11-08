@@ -450,6 +450,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       /** Kitchen tickets: the top-level items the ticket carried. */
       itemIds: optional(array(uuid, { min: 1, max: 200 })),
       isReprint: boolean,
+      isUnassigned: optional(boolean),
       status: oneOf(["printed", "failed"] as const),
       errorCode: optional(oneOf(PRINTER_ERROR_CODES)),
       error: optional(string({ max: 300 })),

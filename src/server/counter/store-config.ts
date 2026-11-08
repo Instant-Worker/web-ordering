@@ -288,6 +288,10 @@ export async function listPrintStations(ctx: Pick<CounterContext, "db" | "device
  * must belong to this store. It takes effect at once on this device, and jobs made from now on go to it.
  */
 export async function setDeviceStations(ctx: CounterContext, input: { stationIds: string[] }) {
+  // One step: a failure between the delete and the insert must not leave the device without stations.
+  if (!ctx.db.isTransaction) {
+    return ctx.db.transaction().execute((trx) => setDeviceStations({ ...ctx, db: trx }, input));
+  }
   requirePermission(ctx.actor, "device.manage");
   const ids = [...new Set(input.stationIds)];
   const { merchantId, storeId } = ctx.device;
