@@ -287,7 +287,7 @@ export async function listPrintStations(ctx: Pick<CounterContext, "db" | "device
  * The stations this device prints for (replaces the list). A manager or the owner sets them; a station
  * must belong to this store. It takes effect at once on this device, and jobs made from now on go to it.
  */
-export async function setDeviceStations(ctx: CounterContext, input: { stationIds: string[] }) {
+export async function setDeviceStations(ctx: CounterContext, input: { stationIds: string[] }): Promise<Awaited<ReturnType<typeof listPrintStations>>> {
   // One step: a failure between the delete and the insert must not leave the device without stations.
   if (!ctx.db.isTransaction) {
     return ctx.db.transaction().execute((trx) => setDeviceStations({ ...ctx, db: trx }, input));
