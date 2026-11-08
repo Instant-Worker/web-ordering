@@ -73,6 +73,8 @@ export type EventCatalog = {
   "order.dish_add_blocked": { dish_id: string; missing_group_count: number };
   /** A dish with choices in Kak Servi's chat: its sheet opened, closed without adding, or added (ROB-03b). */
   "order.kak_servi_sheet": { dish_id: string; action: "opened" | "closed" | "added"; levels: number };
+  /** Easy mode in Kak Servi's chat (#1110): turned on or off, a dish added from its list, or staff called. Counts only; the share who call staff is a metric of the board. */
+  "order.kak_servi_easy": { action: "on" | "off" | "added" | "staff_called" };
   "order.cart_item_added": CartLineProps & { method: "quick" | "sheet" };
   "order.cart_item_removed": { dish_id: string; quantity: number; method: "quick" | "cart" };
   "order.cart_quantity_changed": { dish_id: string; from: number; to: number };
