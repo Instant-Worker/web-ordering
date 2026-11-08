@@ -3,6 +3,7 @@ import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { THEME_TEMPLATES } from "@/lib/brand/themes";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 
@@ -136,10 +137,18 @@ describe.skipIf(!testDatabaseUrl)("brand theme against PostgreSQL", () => {
   });
 
   it("offers an update when the template has a newer version, and changes nothing by itself", async () => {
-    await db.updateTable("merchant_brand").set({ theme_template_version: 0 }).where("merchant_id", "=", NOSTRO).execute();
-    const state = await theme.getThemeEditor(db, owner, null);
-    expect(state?.updateAvailable).toBe(true);
-    expect(state?.live.templateKey).toBe("restoran");
+    // The column must stay >= 1, so the newer version is simulated in code: the template is bumped to 2.
+    const restoran = THEME_TEMPLATES.find((t) => t.key === "restoran")!;
+    expect((await theme.getThemeEditor(db, owner, null))?.updateAvailable).toBe(false);
+    restoran.version = 2;
+    try {
+      const state = await theme.getThemeEditor(db, owner, null);
+      expect(state?.updateAvailable).toBe(true);
+      expect(state?.live.templateKey).toBe("restoran");
+      expect((await row()).theme_template_version).toBe(1);
+    } finally {
+      restoran.version = 1;
+    }
   });
 
   it("does not let another merchant read or write a brand's theme", async () => {
