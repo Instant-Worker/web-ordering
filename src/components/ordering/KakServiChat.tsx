@@ -450,10 +450,12 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       const now = cartRef.current;
       // The guest's own words ride along only where the store lets guests write notes (the server would refuse them otherwise).
       const note = entry.itemNotes !== false ? action.note ?? "" : "";
-      // "Set" makes the dish's plain line this many: the line with the same note, else the one with none (it takes the note), so "kopi jadi 3 tanpa gula" never adds on top of "2 kopi".
-      const plainOf = (match: (line: { note: string }) => boolean) => now.lines.find((line) => line.menuItemId === item.id && !line.selectedModifierOptions.length && match(line));
-      const plain = action.type === "set" ? plainOf((line) => line.note === note) ?? (note ? plainOf((line) => !line.note) : undefined) : undefined;
+      // "Set" makes the dish's plain line this many: the line with the same note, else the one with none (it takes a new note), else the dish's only plain line whatever its note, so the quantity the guest says is the quantity in the cart.
+      const plainOf = (match: (line: { note: string }) => boolean) => now.lines.filter((line) => line.menuItemId === item.id && !line.selectedModifierOptions.length && match(line));
+      const only = (found: { id: string; note: string }[]) => (found.length === 1 ? found[0] : undefined);
+      const plain = action.type === "set" ? plainOf((line) => line.note === note)[0] ?? plainOf((line) => !line.note)[0] ?? only(plainOf(() => true)) : undefined;
       if (plain) {
+        // A new note replaces the old one; no note leaves the line's own words alone.
         if (note && plain.note !== note) now.updateLineNote(plain.id, note);
         now.updateLineQuantity(plain.id, action.qty);
       }

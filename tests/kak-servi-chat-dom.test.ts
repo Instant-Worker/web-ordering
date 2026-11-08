@@ -842,8 +842,8 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
     vi.restoreAllMocks();
   });
 
-  async function open() {
-    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
+  async function open(shownEntry: OrderEntry = entry) {
+    const props = { tenant, menu, entry: shownEntry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
     await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean }) => ReactNode, { kakServi: true }))));
     await act(async () => void host.querySelector<HTMLButtonElement>(".kak-servi-fab")!.click());
   }
@@ -888,6 +888,26 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
     await type("es teh jadi 3 tanpa es");
     expect(cart()).toContain("3 item");
     expect(cart()).not.toContain("5 item");
+  });
+
+  it("leaves the note out when the store turned guest notes off (#1114 review)", async () => {
+    answer(reply({ actions: [{ type: "choose", dishId: "sized", name: "Kopi Susu", qty: 1, options: [], note: "tanpa gula" }] }));
+    await open({ ...entry, itemNotes: false });
+    await type("kopi susu tanpa gula");
+    const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+    await click(host.querySelector(".kak-servi__dish button"));
+    expect(host.querySelector(".item-sheet[role=dialog]")).not.toBeNull();
+    expect(host.querySelector(".item-sheet #item-note")).toBeNull();
+  });
+
+  it("sets the quantity of a noted line when the guest says a quantity with no note (#1114 review)", async () => {
+    answer(reply({ actions: [{ type: "add", dishId: "plain", name: "Es Teh Manis", qty: 2, unitPriceRupiah: 8000, note: "tanpa es" }] }));
+    await open();
+    await type("2 es teh tanpa es");
+    expect(cart()).toContain("2 item");
+    answer(reply({ actions: [{ type: "set", dishId: "plain", name: "Es Teh Manis", qty: 3, unitPriceRupiah: 8000 }] }));
+    await type("es teh jadi 3");
+    expect(cart()).toContain("3 item");
   });
 
   it("removes the dish's one cart line by the server's remove action, with the name from the server", async () => {
