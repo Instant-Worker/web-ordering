@@ -643,6 +643,28 @@ describe("Kak Servi chat", () => {
     expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("Sudah saya ubah di keranjang");
   });
 
+  it("tells the server which lines carry a note, so only plain lines count as parts", async () => {
+    await addBothParts(bundleOffer);
+    expect(offerRequests.at(-1)?.cartLines).toEqual([
+      { dishId: "teh", options: [], quantity: 1, noted: false },
+      { dishId: "roti", options: [], quantity: 1, noted: false },
+    ]);
+  });
+
+  it("keeps the guest's items when the store's maximum per dish refuses the package", async () => {
+    stubWays(bundleOffer);
+    await render(true, { menu: bundleMenu, entry: { ...entry, maxQtyPerItem: 1 } as OrderEntry });
+    await click(fab());
+    // The package itself is already in the cart, one of one allowed.
+    for (const word of ["sarapan", "hangat", "bakar"]) {
+      await type(word);
+      await click([...host.querySelectorAll<HTMLButtonElement>(".kak-servi__dish button")].at(-1)!);
+    }
+    await click(buttonByText("Jadikan paket")!);
+    // The add was refused, so nothing was taken out.
+    expect(cartText()).toContain("3 item · Rp26.000");
+  });
+
   it("drops a package whose saving the page prices differently, and one with choices of its own", async () => {
     await addBothParts({ ...bundleOffer, priceRupiah: 3000 });
     expect(host.querySelector(".kak-servi__offer")).toBeNull();

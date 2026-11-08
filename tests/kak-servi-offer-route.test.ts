@@ -52,9 +52,14 @@ describe("POST kak-servi/offer route (ROB-05a)", () => {
   it("passes cart lines with a dish id, well-formed option ids and a quantity of 1 to 99, and drops the rest", async () => {
     const lines = [{ dishId: ID, options: [{ id: ID, parents: [ID, "x"], qty: 2 }, { id: "x", parents: [], qty: 1 }, { id: ID, qty: 0 }, 7], quantity: 2, price: 1 }, { dishId: "x", options: [], quantity: 1 }, { dishId: ID, options: [], quantity: 0 }, { dishId: ID, options: [], quantity: 1.5 }, { dishId: ID, options: [], quantity: 100 }, "nope"];
     await call({ op: "next", cartLines: lines });
-    expect(state.ask?.cartLines).toEqual([{ dishId: ID, options: [{ id: ID, parents: [ID], qty: 2 }], quantity: 2 }]);
+    expect(state.ask?.cartLines).toEqual([{ dishId: ID, options: [{ id: ID, parents: [ID], qty: 2 }], quantity: 2, noted: true }]);
     await call({ op: "next", cartLines: "nope" });
     expect(state.ask?.cartLines).toEqual([]);
+  });
+
+  it("takes a line as plain only when the page says it has no note; a missing or odd flag counts as a note", async () => {
+    await call({ op: "next", cartLines: [{ dishId: ID, quantity: 1, noted: false }, { dishId: ID, quantity: 1, noted: true }, { dishId: ID, quantity: 1 }, { dishId: ID, quantity: 1, noted: "no" }] });
+    expect((state.ask?.cartLines as { noted: boolean }[]).map((l) => l.noted)).toEqual([false, true, true, true]);
   });
 
   it("keeps the shown keys the chat sends: a dish id, `way:dish id` for a change to a line, and a way with no dish; drops the rest", async () => {

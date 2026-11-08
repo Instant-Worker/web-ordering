@@ -69,6 +69,8 @@ export interface OfferLine {
   dishId: string;
   options: { id: string; parents: string[]; qty: number }[];
   quantity: number;
+  /** The guest wrote a note on the line. The package swap only takes plain lines, as the page does (`findPlainLine`). */
+  noted: boolean;
 }
 
 /**
@@ -105,6 +107,7 @@ export function offerLines(lines: readonly CartLine[]): OfferLine[] {
     dishId: line.menuItemId,
     options: line.selectedModifierOptions.map((option) => ({ id: option.modifierOptionId, parents: option.parentOptionIds ?? [], qty: option.quantity ?? 1 })),
     quantity: line.quantity,
+    noted: line.note.length > 0,
   }));
 }
 

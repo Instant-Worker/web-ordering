@@ -101,6 +101,8 @@ export interface CartLineInput {
   dishId: string;
   options: readonly LineOption[];
   quantity: number;
+  /** The guest wrote a note on the line; only `false` counts as a plain line for a package (a page that does not say is not trusted). */
+  noted?: boolean;
 }
 
 type PricedCatalog = Pick<Catalog, "dishes" | "options" | "groups" | "storeId">;
@@ -179,7 +181,7 @@ export function bundleCandidates(
   lines: readonly CartLineInput[],
   channel: string,
 ): OfferCandidate[] {
-  const plain = new Set(lines.filter((line) => line.options.length === 0).map((line) => line.dishId));
+  const plain = new Set(lines.filter((line) => line.options.length === 0 && line.noted === false).map((line) => line.dishId));
   const out: OfferCandidate[] = [];
   for (const bundle of bundles) {
     const dish = catalog.dishes.get(bundle.bundleDishId);

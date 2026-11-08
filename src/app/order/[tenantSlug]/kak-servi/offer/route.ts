@@ -51,7 +51,7 @@ function cartLines(value: unknown): CartLineInput[] {
     const raw = typeof line === "object" && line !== null ? (line as Record<string, unknown>) : {};
     const dishId = typeof raw.dishId === "string" && UUID.test(raw.dishId) ? raw.dishId : null;
     const quantity = typeof raw.quantity === "number" && Number.isInteger(raw.quantity) && raw.quantity >= 1 && raw.quantity <= MAX_LINE_QUANTITY ? raw.quantity : null;
-    return dishId && quantity ? [{ dishId, options: lineOptions(raw.options), quantity }] : [];
+    return dishId && quantity ? [{ dishId, options: lineOptions(raw.options), quantity, noted: raw.noted !== false }] : [];
   });
 }
 
