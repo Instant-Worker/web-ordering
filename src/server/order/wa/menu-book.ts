@@ -29,6 +29,8 @@ const GROUP_PX = 30;
 const OPTION_PX = 26;
 /** The owner's tiers go up to 5 levels (the dish, then up to four nested groups); deeper is cut. */
 const MAX_DEPTH = 5;
+/** The closing page is one page: longer opening hours are cut so they cannot push the call to order off it. */
+const MAX_HOURS_CHARS = 300;
 const INK = "#1b1a18";
 const MUTED = "#5f5851";
 const DANGER = "#8a1f1f";
@@ -201,21 +203,31 @@ function frame(input: MenuBookInput, body: BookNode[], pageNumber: number, pageC
 const heading = (value: string, color: string) => text({ fontSize: u(22), fontWeight: 700, color, paddingTop: u(28), paddingBottom: u(8) }, value);
 const paragraph = (value: string) => text({ fontSize: u(16), lineHeight: 1.5, marginTop: u(8) }, value);
 
-function coverBody(input: MenuBookInput): BookNode[] {
-  const rows = input.menu.categories
-    .map((category) => ({ name: category.name, count: input.menu.menuItems.filter((item) => item.categoryId === category.id).length }))
-    .filter((row) => row.count > 0)
-    .map((row) =>
-      box({ justifyContent: "space-between", padding: `${u(10)}px 0`, fontSize: u(20), borderBottom: `${u(1)}px dashed ${DOTS}` }, [text({}, row.name), text({}, `${row.count} menu`)]),
-    );
-  return [heading("Buku menu", input.palette.primaryText), ...rows];
+const COVER_HEADING_PX = 70;
+const COVER_ROW_PX = 46;
+
+/** The category list, cut into pages like the menu: a long list never loses its tail. */
+function coverPages(input: MenuBookInput): BookNode[][] {
+  const lines: Line[] = [{ height: COVER_HEADING_PX, keepWithNext: true, node: heading("Buku menu", input.palette.primaryText) }];
+  for (const category of input.menu.categories) {
+    const count = input.menu.menuItems.filter((item) => item.categoryId === category.id).length;
+    if (count === 0) continue;
+    lines.push({
+      height: COVER_ROW_PX,
+      node: box({ alignItems: "center", justifyContent: "space-between", height: u(COVER_ROW_PX), fontSize: u(20), borderBottom: `${u(1)}px dashed ${DOTS}`, gap: u(12) }, [
+        text({ maxWidth: u(380), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, category.name),
+        text({ whiteSpace: "nowrap" }, `${count} menu`),
+      ]),
+    });
+  }
+  return paginate(lines);
 }
 
 function lastBody(input: MenuBookInput): BookNode[] {
   const color = input.palette.primaryText;
   return [
     ...(input.orderModes.length > 0 ? [heading("Cara pesan", color), paragraph(input.orderModes.join(" · "))] : []),
-    ...(input.hoursText ? [heading("Jam buka", color), paragraph(input.hoursText)] : []),
+    ...(input.hoursText ? [heading("Jam buka", color), paragraph(input.hoursText.slice(0, MAX_HOURS_CHARS))] : []),
     heading("Mau pesan?", color),
     paragraph("Balas dengan nama menu yang Kakak mau, atau tulis PESAN."),
   ];
@@ -223,7 +235,7 @@ function lastBody(input: MenuBookInput): BookNode[] {
 
 /** Builds the book of one branch. A branch with no menu gets the cover and the last page only. */
 export function buildMenuBook(input: MenuBookInput): MenuBook {
-  const bodies: { kind: MenuBookPageKind; body: BookNode[] }[] = [{ kind: "cover", body: coverBody(input) }];
+  const bodies: { kind: MenuBookPageKind; body: BookNode[] }[] = coverPages(input).map((body) => ({ kind: "cover" as const, body }));
   for (const page of paginate(menuLines(input))) bodies.push({ kind: "menu", body: page });
   for (const page of paginate(customLines(input))) bodies.push({ kind: "custom", body: page });
   bodies.push({ kind: "last", body: lastBody(input) });
