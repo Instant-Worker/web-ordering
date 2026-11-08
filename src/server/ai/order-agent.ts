@@ -20,9 +20,10 @@ const NAME_MAX = 60;
 /** The model reports the number as written; the order's own limit (`GUEST_MAX_QTY`, the store's cap) is the server's to apply, so the guest hears it. This is only a sanity bound. */
 export const QTY_READ_MAX = 9999;
 const OPTION_QTY_MAX = 99;
-const INTENTS: Record<string, GuestIntent | "order" | "add_to_order" | "unclear"> = {
+const INTENTS: Record<string, GuestIntent | "order" | "add_to_order" | "remove_from_order" | "unclear"> = {
   order: "order",
   add_to_order: "add_to_order",
+  remove_from_order: "remove_from_order",
   ask_staff: "ask_staff",
   allergy_or_ingredient: "allergy_or_ingredient",
   price_or_rule_change: "price_or_rule_change",
@@ -65,7 +66,8 @@ const quoteOf = (value: unknown, text: string): string | null => (typeof value =
  * - a size or variant word in the line's part of the message that no quote carries ("es" in "1 es kopi susu") is asked about;
  * - a note must be words the guest wrote in the line's own part of the message;
  * - every part of the message the model neither placed nor reported is added to the unmatched items;
- * - a message that names a menu word is never a greeting, small talk or "another language".
+ * - a message that names a menu word is never a greeting, small talk or "another language";
+ * - removing names whole dishes: a dish needs the same quote and match as above, and a quantity makes the reading unclear (a part of a line is never guessed).
  * A line with an option that does not belong to its dish, or an id off the menu with no words behind it, makes the whole reading unclear. Exported for tests.
  */
 export function validateReading(input: unknown, catalog: Catalog, text: string, usage?: ModelUsage): Interpretation {
@@ -78,7 +80,7 @@ export function validateReading(input: unknown, catalog: Catalog, text: string, 
     return { kind: "intent", intent: intent as GuestIntent, usage };
   }
   if (!intent || intent === "unclear") return { kind: "unclear", usage };
-  if (intent !== "order" && intent !== "add_to_order") return { kind: "intent", intent, usage };
+  if (intent !== "order" && intent !== "add_to_order" && intent !== "remove_from_order") return { kind: "intent", intent, usage };
   const items = Array.isArray(input.items) ? input.items : [];
   if (items.length > 20) return { kind: "unclear", usage };
   const unmatched: string[] = [];
@@ -90,9 +92,19 @@ export function validateReading(input: unknown, catalog: Catalog, text: string, 
     covered.push(quote);
   }
   const lines: GuestItemInput[] = [];
+  const removed: string[] = [];
   for (const raw of items) {
     const quote = isRecord(raw) ? quoteOf(raw.quote, text) : null;
     if (!isRecord(raw) || typeof raw.dishId !== "string" || !quote) return { kind: "unclear", usage };
+    if (intent === "remove_from_order") {
+      // A number would be a part of a line ("kurangi 1"): not guessed, the guest is asked.
+      if (raw.qty !== undefined && raw.qty !== null) return { kind: "unclear", usage };
+      covered.push(quote);
+      const target = catalog.dishes.get(raw.dishId);
+      if (!target || target.kind !== "item" || !target.isActive || target.notSoldHere || !namesDish(quote, target.name) || isAmbiguous(quote, target.id, catalog)) unmatched.push(quote);
+      else if (!removed.includes(target.id)) removed.push(target.id);
+      continue;
+    }
     const qty = wholeQty(raw.qty, QTY_READ_MAX);
     if (qty === null) return { kind: "unclear", usage };
     covered.push(quote);
@@ -131,6 +143,10 @@ export function validateReading(input: unknown, catalog: Catalog, text: string, 
     lines.push({ dishId: dish.id, qty, note, options });
   }
   for (const part of uncoveredParts(text, covered)) unmatched.push(part);
+  if (intent === "remove_from_order") {
+    if (removed.length === 0) return { kind: "unclear", ...(unmatched.length ? { unmatched } : {}), usage };
+    return { kind: "remove", dishIds: removed, ...(unmatched.length ? { unmatched } : {}), usage };
+  }
   if (lines.length === 0) return { kind: "unclear", ...(unmatched.length ? { unmatched } : {}), usage };
   return { kind: "order", lines, mode: intent === "add_to_order" ? "add" : "replace", ...(unmatched.length ? { unmatched } : {}), usage };
 }
