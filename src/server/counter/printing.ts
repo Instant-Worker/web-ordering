@@ -1154,6 +1154,8 @@ export async function recordOfflinePrint(
     shiftId?: string;
     itemIds?: string[];
     isReprint: boolean;
+    /** The "TANPA STATION" slip, so the order card keeps its mark. */
+    isUnassigned?: boolean;
     status: "printed" | "failed";
     errorCode?: string;
     error?: string;
@@ -1204,6 +1206,7 @@ export async function recordOfflinePrint(
       shift_id: input.shiftId ?? null,
       order_item_ids: input.type === "kitchen_ticket" ? kitchenItemIds : null,
       is_reprint: input.isReprint,
+      is_unassigned: input.isUnassigned ?? false,
       status: input.status,
       error_code: input.status === "failed" ? (input.errorCode ?? "unknown") : null,
       error: input.error ?? null,
