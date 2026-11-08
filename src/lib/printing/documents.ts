@@ -111,6 +111,8 @@ export interface KitchenTicketDocument {
   /** Absent on tickets queued before order modes and forms existed (ADR-038). */
   modeName?: string | null;
   formAnswers?: DocumentAnswer[];
+  /** Made through the Kak Servi chat (ROB-10); absent on tickets queued before it existed. */
+  viaKakServi?: boolean;
   placedAt: string | null;
   orderNote: string | null;
   items: KitchenItem[];

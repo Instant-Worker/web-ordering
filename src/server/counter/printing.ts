@@ -514,6 +514,7 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
           customerName: order.customerName,
           modeName: order.modeName,
           formAnswers: order.formAnswers,
+          ...(order.viaKakServi ? { viaKakServi: true } : {}),
           placedAt: order.placedAt,
           orderNote: ticketNote(order),
           items: kitchenLines(items.map((item) => ({ ...item, options: item.options.filter((o) => !o.voided) }))),

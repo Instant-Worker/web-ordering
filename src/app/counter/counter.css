@@ -2385,6 +2385,21 @@ select.c-input {
   vertical-align: 2px;
 }
 
+/* "Dari Kak Servi" (ROB-10): a quiet label with text; it changes no status and no order. */
+.c-via-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-right: 8px;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
 /* ------------------------------------------------------------------ Order board (#157, design or-1, or-2, vd-1) */
 
 .c-order-banner {

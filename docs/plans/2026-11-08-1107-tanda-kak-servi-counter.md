@@ -16,6 +16,17 @@ Kasir tidak tahu apakah sebuah pesanan dibuat lewat chat Kak Servi atau langsung
 
 `process.md`: jalur berisiko (migrasi), jadi kartu persetujuan owner di badan PR. `data-security.md` D2 (migrasi baru, bukan edit) dan D9 (migrasi tidak mengubah apa yang sudah dilihat; pesanan lama bernilai `false`, yaitu tanpa tanda). Gerbang kesiapan UI (`docs/prd/README.md`, owner 8 Nov 2026): bagian server dan tes jalan lebih dulu; UI menunggu papan Figcraft. `docs/CONTENT_STANDARDS.md` untuk teks. Konsistensi nama: field di kontrak Counter `viaKakServi`, kolom `via_robot`, istilah di layar «Kak Servi» (bukan «bot» atau «AI»).
 
+## Tahap UI (setelah #1127 merge)
+
+Papan Figcraft «ROB Tanda Counter», «ROB PANDUAN», dan «ROB TINJAUAN persona» sudah ada (laporan desain, `/mnt/project-files/servana-design/fase-berikutnya/README.md`, bagian «Kak Servi #1107 tanda di Counter»). Unit 5 dikerjakan di PR kedua:
+
+- Komponen `ViaKakServiTag` di `OrdersScreen.tsx`, dipakai di kartu papan pesanan (`OrderBoard`), baris daftar, dan rincian. Teks «Dari Kak Servi» (bukan hanya warna), petunjuk sentuh «Tamu memesan lewat chat Kak Servi.», nama aksesibel kartu diawali «Dari Kak Servi».
+- Tiket dapur: baris tebal `DARI KAK SERVI` di bawah nama tamu (`layout.ts`), field `viaKakServi` di dokumen cetak (opsional, tiket lama tanpa baris itu).
+- Tab Hasil: «Pesanan lewat chat Kak Servi: N» untuk periode terpilih (7 hari, 30 hari, sejak peluncuran), tanpa pesanan uji, batal, dan menunggu bayar; skop `merchant_id`.
+- Counter Android: perlu membaca `viaKakServi` dari daftar dan rincian pesanan dan menampilkan label yang sama; dicatat di badan PR.
+
+Bagian «Panggil staf dengan pesan terakhir» di papan itu dipecah ke #1126 dan tidak ada di PR ini.
+
 ## Desain (Figcraft)
 
 Papan untuk tanda di daftar pesanan Counter dan tiket dapur **belum ada** (20 frame ROB yang ada mencakup tombol, chat, dan menu Studio). Desainer perlu menambahkan satu frame «ROB Tanda Counter» berisi: tanda di baris daftar, tanda di rincian pesanan, tanda di tiket dapur (cetak dan layar), tampilan terang dan gelap, dan keadaan tanpa tanda. Tautan: `{{FIG:Kak Servi}}` (penanda; nilainya dari `/mnt/project-files/servana-design/figcraft-tautan.md`). Sampai papan itu ada, tidak ada UI yang ditulis (gerbang poin 5).
