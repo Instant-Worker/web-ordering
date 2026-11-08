@@ -250,7 +250,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
       );
       return editedRow === null ? [...older, row] : older;
     });
-    if (editedRow === null) setAskFor({ item });
+    if (!easy && editedRow === null) setAskFor({ item });
   }
 
   // The server picks the offer from the database and logs it as shown; the chat only places it. An answer the page cannot show as the server priced it is dropped.

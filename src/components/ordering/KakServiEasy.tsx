@@ -29,7 +29,7 @@ export function writeEasyPreference(on: boolean): void {
 /** Favourites first, then the rest of the menu in its own order; only dishes that can be ordered now. */
 export function easyDishes(menu: { menuItems: MenuItem[]; featuredMenuItemIds: string[] }): MenuItem[] {
   const open = menu.menuItems.filter((item) => item.available);
-  const featured = menu.featuredMenuItemIds.map((id) => open.find((item) => item.id === id)).filter((item): item is MenuItem => Boolean(item));
+  const featured = [...new Set(menu.featuredMenuItemIds)].map((id) => open.find((item) => item.id === id)).filter((item): item is MenuItem => Boolean(item));
   return [...featured, ...open.filter((item) => !featured.includes(item))];
 }
 
