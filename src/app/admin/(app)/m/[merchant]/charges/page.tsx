@@ -145,7 +145,7 @@ function RuleFields({ rule }: { rule?: ChargeRule }) {
       </fieldset>
       <label>
         Dihitung dari
-        <select name="base" defaultValue={rule?.base ?? "running_total"}>
+        <select name="base" defaultValue={rule?.base ?? "after_discount"}>
           {Object.entries(BASE_NAMES).map(([value, { label, help }]) => (
             <option key={value} value={value}>
               {label}: {help}
