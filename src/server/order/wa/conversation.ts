@@ -266,14 +266,18 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   const sayMenuBook = async (reason: "greeting" | "asked"): Promise<string> => {
     const since = new Date(now.getTime() - (reason === "greeting" ? MENU_BOOK_ONCE_MS : MENU_BOOK_AGAIN_MS));
     const recent = await db.selectFrom("wa_order_messages").select("id").where("conversation_id", "=", conv.id).where("direction", "=", "out").where("template_key", "=", "menu_book").where("created_at", ">", since).limit(1).executeTakeFirst();
-    const pages = recent || !conv.merchantId || !conv.storeId ? [] : (await getMenuBookPages(db, conv.merchantId, conv.storeId)).slice(0, MENU_BOOK_MAX_PAGES);
-    if (pages.length === 0) {
-      if (reason === "asked") say("menuteks");
+    const all = recent || !conv.merchantId || !conv.storeId ? [] : await getMenuBookPages(db, conv.merchantId, conv.storeId);
+    if (all.length === 0) {
+      // No book, or it went out a moment ago: only the link, never a word that something failed.
+      if (reason === "asked") say("menulink");
       return recent ? "menu_book_repeat" : "menu_book_missing";
     }
+    const pages = all.slice(0, MENU_BOOK_MAX_PAGES);
     for (const [index, page] of pages.entries()) {
-      outs.push({ key: "menu_book", text: index === 0 ? waText("bukumenu", voice.tone, { ...voice.base, name: conv.customerName }) : `${index + 1}/${pages.length}`, image: page.url });
+      outs.push({ key: "menu_book", text: index === 0 ? waText("bukumenu", voice.tone, { ...voice.base, name: conv.customerName }) : `${index + 1}/${all.length}`, image: page.url });
     }
+    // A long book is cut at the cap; the guest is told, with the link, that the rest is not here.
+    if (all.length > pages.length) say("menusisa");
     return "menu_book";
   };
   const raw = job.body.trim();

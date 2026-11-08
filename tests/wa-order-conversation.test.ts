@@ -44,9 +44,11 @@ class Capture implements MessageSender {
   failTo: string | null = null;
   /** A picture cannot be sent (OpenWA refuses the media), text still can. */
   failImages = false;
+  /** Only this picture is refused. */
+  failUrl: string | null = null;
   async send(message: OutgoingMessage) {
     if (message.to === this.failTo) throw new Error("down");
-    if (this.failImages && message.image) throw new Error("media refused");
+    if (message.image && (this.failImages || message.image.url === this.failUrl)) throw new Error("media refused");
     this.sent.push(message);
     return { providerMessageId: `wa-${this.sent.length}` };
   }
@@ -268,6 +270,7 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(pictures(number)).toHaveLength(3);
       const again = await talk(number, "menu");
       expect(again.join("\n")).toContain("https://servana.test/order/nostro-cafe");
+      expect(again.join("\n")).not.toContain("belum bisa kami kirim");
       expect(pictures(number)).toHaveLength(3);
       await talk(number, "bingung mau pesan apa", { at: new Date(clock + 3 * 60_000) });
       expect(pictures(number)).toHaveLength(6);
@@ -286,6 +289,33 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(pictures(number)).toEqual([]);
     });
 
+    it("cuts a long book at 10 pages, numbers them by the whole book, and says where the rest is", async () => {
+      const long = Array.from({ length: 12 }, (_, n) => ({ key: `menu-books/x/${n + 1}.png`, url: `https://img.example.com/menu-books/x/${n + 1}.png`, kind: "menu" }));
+      await setBook(long);
+      const number = peer();
+      const texts = await talk(number, "PESAN NOSTRO-TBT");
+      expect(pictures(number)).toHaveLength(10);
+      expect(pictures(number)[9].caption).toBe("10/12");
+      expect(texts.join("\n")).toContain("Menu lengkapnya ada di https://servana.test/order/nostro-cafe");
+    });
+
+    it("drops the pages after one that failed for good, and tells the guest the rest is not here when some arrived", async () => {
+      await setBook(PAGES);
+      const number = peer();
+      capture.failUrl = PAGES[1].url;
+      try {
+        await talk(number, "PESAN NOSTRO-TBT");
+        for (let step = 1; step <= 6; step++) await runWaOrderQueue(db, deps(), new Date(clock + step * 120_000));
+      } finally {
+        capture.failUrl = null;
+      }
+      expect(pictures(number).map((p) => p.url)).toEqual([PAGES[0].url]);
+      expect((await jobs(number)).filter((job) => job.template_key === "menu_book").map((job) => job.status)).toEqual(["sent", "failed", "skipped"]);
+      const texts = capture.sent.filter((m) => m.to === number && !m.image).map((m) => m.body);
+      expect(texts.filter((text) => text.includes("tidak ikut terkirim"))).toHaveLength(1);
+      expect(texts.join("\n")).not.toContain("belum bisa kami kirim");
+    });
+
     it("sends the menu's link as text, once, when the pictures cannot be sent, and the chat goes on", async () => {
       await setBook(PAGES);
       const number = peer();
@@ -299,9 +329,9 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       const texts = capture.sent.filter((m) => m.to === number && !m.image).map((m) => m.body);
       expect(texts.filter((text) => text.includes("Buku menu bergambarnya belum bisa kami kirim"))).toHaveLength(1);
       expect(pictures(number)).toEqual([]);
-      const failed = (await jobs(number)).filter((job) => job.template_key === "menu_book");
-      expect(failed.every((job) => job.status === "failed")).toBe(true);
-      expect(failed).toHaveLength(3);
+      const book = (await jobs(number)).filter((job) => job.template_key === "menu_book");
+      // The first page failed for good; the pages after it were dropped, not sent out of order.
+      expect(book.map((job) => job.status)).toEqual(["failed", "skipped", "skipped"]);
       clock += 13 * 60_000;
       expect(await talk(number, "ambil sendiri. 1x Es Teh")).toEqual(["Atas nama siapa, Kak?"]);
     });

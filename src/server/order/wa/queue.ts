@@ -211,7 +211,7 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
   const stale = new Date(now.getTime() - STALE_MS);
   const due = await db
     .selectFrom("wa_order_messages")
-    .select(["id", "run_after"])
+    .select(["id", "run_after", "reply_to", "template_key"])
     .where("direction", "=", "out")
     .where((eb) => eb.or([eb.and([eb("status", "=", "queued"), eb("run_after", "<=", until)]), eb.and([eb("status", "=", "processing"), eb("claimed_at", "<", stale)])]))
     .$if(conversationId !== undefined, (qb) => qb.where("conversation_id", "=", conversationId!))
@@ -222,7 +222,10 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
     // A bigger batch per tick, so one busy branch is less likely to push other merchants' answers to the next one (not a per-merchant share).
     .limit(200)
     .execute();
+  // A book whose page failed waits as a whole, so the pages never arrive out of order.
+  const held = new Set<string>();
   for (const item of due) {
+    if (item.template_key === "menu_book" && item.reply_to && held.has(item.reply_to)) continue;
     if (wait) await sleep(Math.max(0, item.run_after.getTime() - Date.now()));
     const at = wait ? new Date() : now;
     const taken = await db
@@ -249,12 +252,19 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
     const image = (taken.interpretation as { image?: unknown } | null)?.image;
     const imageUrl = typeof image === "string" ? image : null;
     const retry = async (error: string) => {
+      const book = imageUrl && taken.reply_to ? taken.reply_to : null;
+      if (book) held.add(book);
       if (taken.attempts >= MAX_ATTEMPTS) {
         report.failed++;
         await finish("failed", error);
-        // A picture that cannot be sent is not the end of the chat: the guest gets the menu's link as text instead, once for the whole book.
-        if (imageUrl && taken.reply_to) await sendMenuTextInstead(db, deps, { conversationId: taken.conversation_id, merchantId: conv.merchant_id, storeId: conv.store_id, replyTo: taken.reply_to, at });
-      } else await db.updateTable("wa_order_messages").set({ status: "queued", error, run_after: new Date(at.getTime() + taken.attempts * 30_000) }).where("id", "=", item.id).execute();
+        // A picture that cannot be sent is not the end of the chat: the rest of the book is dropped and the guest gets the menu's link as text instead.
+        if (book) await abandonMenuBook(db, deps, { conversationId: taken.conversation_id, merchantId: conv.merchant_id, storeId: conv.store_id, replyTo: book, at });
+      } else {
+        const again = new Date(at.getTime() + taken.attempts * 30_000);
+        await db.updateTable("wa_order_messages").set({ status: "queued", error, run_after: again }).where("id", "=", item.id).execute();
+        // The pages after it wait for the same time, so the order of the book holds.
+        if (book) await db.updateTable("wa_order_messages").set({ run_after: again }).where("reply_to", "=", book).where("template_key", "=", "menu_book").where("status", "=", "queued").execute();
+      }
     };
     const chosen = await chooseSender(db, { merchantId: conv.merchant_id, purpose: "transactional", kind: "order_reply", now: at, replyTo: conv.channel_id }, { shared: { sender: deps.sender, guard: null }, env: deps.env, transport: deps.transport });
     if (!chosen.ok) {
@@ -266,6 +276,8 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
       await chosen.sender.send({ id: item.id, channel: "whatsapp", to: conv.peer, subject: null, body: taken.body ?? "", purpose: "transactional", providerTemplateName: null, ...(imageUrl ? { image: { url: imageUrl } } : {}) });
       await finish("sent");
       report.sent++;
+      // A book's pictures leave a moment apart, as a person would send them.
+      if (imageUrl) await sleep(deps.env.NODE_ENV === "test" ? 0 : IMAGE_GAP_MS);
     } catch (error) {
       await retry(error instanceof Error ? error.message.slice(0, 200) : "send failed");
     }
@@ -274,23 +286,18 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
 
 /** The seq of the text that stands in for the pictures; clear of the answers' own positions and of the quiet session's. */
 const MENU_TEXT_SEQ = 80;
+const IMAGE_GAP_MS = 1200;
 
-async function sendMenuTextInstead(db: Db, deps: ConvoDeps, args: { conversationId: string; merchantId: string | null; storeId: string | null; replyTo: string; at: Date }): Promise<void> {
+/** A page of the menu book failed for good: the pages after it are dropped, and the guest gets the link as text, once for the book. */
+async function abandonMenuBook(db: Db, deps: ConvoDeps, args: { conversationId: string; merchantId: string | null; storeId: string | null; replyTo: string; at: Date }): Promise<void> {
   try {
+    await db.updateTable("wa_order_messages").set({ status: "skipped", body: null, error: "an earlier page of the book failed", processed_at: args.at }).where("reply_to", "=", args.replyTo).where("template_key", "=", "menu_book").where("status", "=", "queued").execute();
+    const sent = await db.selectFrom("wa_order_messages").select("id").where("reply_to", "=", args.replyTo).where("template_key", "=", "menu_book").where("status", "=", "sent").limit(1).executeTakeFirst();
+    const key = sent ? "menusisa" : "menuteks";
     const voice = await voiceFor(db, deps.env, args.merchantId, args.storeId);
     await db
       .insertInto("wa_order_messages")
-      .values({
-        conversation_id: args.conversationId,
-        direction: "out",
-        status: "queued",
-        body: waText("menuteks", voice.tone, voice.base),
-        template_key: "menuteks",
-        reply_to: args.replyTo,
-        seq: MENU_TEXT_SEQ,
-        run_after: args.at,
-        created_at: args.at,
-      })
+      .values({ conversation_id: args.conversationId, direction: "out", status: "queued", body: waText(key, voice.tone, voice.base), template_key: key, reply_to: args.replyTo, seq: MENU_TEXT_SEQ, run_after: args.at, created_at: args.at })
       .onConflict((oc) => oc.columns(["reply_to", "seq"]).doNothing())
       .execute();
   } catch {
