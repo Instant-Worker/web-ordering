@@ -28,7 +28,7 @@ export const PRINTER_ERRORS = {
   },
   not_found: {
     title: "Printer tidak ditemukan",
-    action: "Periksa alamat printer (IP atau Bluetooth) di pengaturan printer, lalu nyalakan printer.",
+    action: "Periksa alamat printer (IP atau Bluetooth) di Pengaturan › Printer di perangkat ini, lalu nyalakan printer.",
     retry: "auto",
   },
   busy: {
@@ -142,7 +142,16 @@ export const PRINTER_ERRORS = {
    */
   invalid_address: {
     title: "Alamat printer salah",
-    action: "Perbaiki alamat printer di Servana Studio, halaman Perangkat & printer toko ini, lalu tekan Coba sekarang.",
+    action: "Perbaiki alamat printer di Pengaturan › Printer di perangkat ini, lalu tekan Coba sekarang.",
+    retry: "manual",
+  },
+  /*
+   * No printer on this device serves the job's station (ADR-110: each device chooses its printers). The job
+   * is not claimed, so it waits for this device or another one that holds the station.
+   */
+  no_printer: {
+    title: "Belum ada printer untuk station ini",
+    action: "Buka Pengaturan › Printer di perangkat ini, lalu pilih printer untuk station tersebut.",
     retry: "manual",
   },
   unknown: {

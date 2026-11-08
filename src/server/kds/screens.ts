@@ -1,7 +1,8 @@
 import "server-only";
+import { randomInt } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
 import { hashSessionToken, newSessionToken } from "@/server/auth/tokens";
-import { newPairingCode, PAIRING_TTL_MS } from "@/server/counter/auth";
+import { revokeDeviceSessions } from "@/server/counter/auth";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
@@ -22,6 +23,36 @@ const TOUCH_INTERVAL_MS = 60 * 1000;
 const NAME_MAX = 60;
 
 export class KdsScreenError extends Error {}
+
+const PAIRING_TTL_MS = 24 * 60 * 60 * 1000;
+// No 0/O or 1/I/L, so a code read aloud or typed on a screen is not misread.
+const PAIRING_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+export function newPairingCode(): string {
+  let code = "";
+  for (let i = 0; i < 8; i++) code += PAIRING_ALPHABET[randomInt(PAIRING_ALPHABET.length)];
+  return code;
+}
+
+/** A fresh pairing code for a kitchen display screen, e.g. a replaced tablet. The old token stops working. A Counter device has no code (ADR-110). */
+export async function resetDevicePairing(
+  db: Kysely<DB> | Transaction<DB>,
+  input: { merchantId: string; deviceId: string },
+  now = new Date(),
+): Promise<{ pairingCode: string; expiresAt: Date }> {
+  const pairingCode = newPairingCode();
+  const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
+  const updated = await db
+    .updateTable("ordering_devices")
+    .set({ pairing_code: pairingCode, pairing_expires_at: expiresAt, device_token_hash: null, status: "pending" })
+    .where("id", "=", input.deviceId)
+    .where("type", "=", "kitchen_display")
+    .where("store_id", "in", db.selectFrom("stores").select("id").where("merchant_id", "=", input.merchantId))
+    .executeTakeFirst();
+  if (Number(updated.numUpdatedRows) === 0) throw new KdsScreenError("Perangkat tidak ditemukan.");
+  await revokeDeviceSessions(db, input.deviceId, now);
+  return { pairingCode, expiresAt };
+}
 
 export interface KdsScreen {
   id: string;

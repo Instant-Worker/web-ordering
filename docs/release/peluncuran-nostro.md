@@ -20,7 +20,7 @@ Dasar: `db/seeds/nostro-esb.json` (seed 6 Okt 2026). Angka produksi saat ini per
 | Nomor telepon cabang | Seed punya nomor ketiga cabang | Owner | Cek benar |
 | Harga dan stok | 28 pasangan toko-dish tertandai habis dari ESB (seed) | Owner | Cek harga dan ketersediaan sebelum buka |
 | Akun login | Owner brand dan tiga manajer toko dibuat lewat seed | Owner | Pastikan kata sandi atau OTP dipegang orang yang benar |
-| Kode pasang Counter | Dibuat di Studio, Perangkat | Owner | Satu kode per tablet |
+| Pasang Counter | Owner atau manajer masuk di tablet dan memilih cabang (tanpa kode) | Owner | Satu kali per tablet, lalu pilih station dan printer |
 | Saklar web Kak Servi | Bawaan mati per cabang | Owner | Nyalakan di Studio, Kak Servi, tab Web, per cabang, bila mau |
 | Reset data produksi | Produksi masih berisi data uji | Owner | Hanya dengan izin tertulis owner (kartu izin) |
 
@@ -45,7 +45,7 @@ Hasil dicatat QA di `docs/qa/` per tanggal; temuan jadi issue.
 ## C. Hanya owner (butuh izin tertulis)
 
 1. Nyalakan saklar web Kak Servi untuk cabang Nostro.
-2. Buat kode pasang Counter dan pasang di tablet tiap cabang.
+2. Pasang Counter di tablet tiap cabang: masuk sebagai Owner atau manajer, pilih cabang, lalu atur station dan printer perangkat.
 3. Reset data produksi sebelum buka. Tidak dijalankan tanpa "ya, reset" eksplisit dari owner.
 4. Isi jam buka RSPI, cek jam dua cabang lain, buat meja dan cetak QR.
 5. Pegang kunci keputusan lain di `docs/release/produksi-dan-play-store.md` bagian C (domain, SPF/DKIM, cadangan).

@@ -276,13 +276,15 @@ interface CounterDeviceProps {
 }
 
 /** Counter tabs, plus the pairing and sign-in gates. */
-export type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "prints" | "shift" | "settings" | "pair" | "signin";
+export type CounterScreen = "sell" | "orders" | "reservations" | "tables" | "prints" | "shift" | "settings" | "pair" | "setup" | "signin";
 
 type CounterEvents = CounterCommandEvents & {
   "counter.command_rejected": CounterCommandProps & { error_code: string };
   "counter.cashier_signed_in": CounterDeviceProps & { role: string };
   "counter.cashier_sign_in_failed": { error_code: string };
   "counter.cashier_signed_out": CounterDeviceProps;
+  "counter.device_enrolled": CounterDeviceProps;
+  "counter.device_enroll_refused": { error_code: string };
   "counter.sync_pushed": CounterDeviceProps & { commands: number; applied: number; rejected: number; app_version: string | null };
   // browser, inside the Counter app
   "counter.screen_viewed": { screen: CounterScreen };

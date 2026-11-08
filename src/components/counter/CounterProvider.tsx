@@ -3,8 +3,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { nativeBridge, tagNativeDevice, type ServanaCounterNative } from "@/lib/printing/bridge";
 import { createPreviewBridge, type PreviewTicket } from "@/lib/printing/preview";
+import {
+  builtinPrinter,
+  clearSetup,
+  defaultSetup,
+  normalizePrinter,
+  readSetup,
+  routePrinter,
+  suggestPaperWidth,
+  writeSetup,
+  type LocalPrintSetup,
+} from "@/lib/printing/local-setup";
 import { PrintSpooler, type SpoolerAlert, type SpoolerJob } from "@/lib/printing/spooler";
 import { CounterApiError, CounterClient } from "@/lib/counter/api";
+import type { EnrollResult, EnrollStart } from "@/lib/counter/enroll";
 import { indexMenu, type MenuIndex } from "@/lib/counter/cart";
 import { coalesce } from "@/lib/counter/coalesce";
 import { CounterLive, liveUrl, type LiveState } from "@/lib/counter/live";
@@ -35,7 +47,8 @@ import { forgetStaff, reportError, setTelemetryContext, track } from "@/lib/tele
  * so a lost socket message only delays a print by one poll.
  */
 
-export type Phase = "boot" | "pair" | "signin" | "ready";
+/** `setup`: just paired, the manager picks the stations and printers of this device (KSR-03). */
+export type Phase = "boot" | "pair" | "setup" | "signin" | "ready";
 
 export interface Notice {
   id: number;
@@ -58,8 +71,19 @@ interface CounterState {
   previewEnabled: boolean;
   previewTickets: PreviewTicket[];
   hasShell: boolean;
+  /** The printing bridge in use: the Android shell, or the on-screen printer when it is on; null otherwise. */
+  bridge: ServanaCounterNative | null;
+  /** What this device prints with, kept on the device (ADR-110). */
+  printSetup: LocalPrintSetup;
+  /** Saves the printers of this device; false when the device cannot keep them. */
+  savePrintSetup(setup: LocalPrintSetup): boolean;
   notices: Notice[];
-  pair(code: string): Promise<void>;
+  /** Pairing (KSR-11): sign in with an account that may manage devices, then pick the store. */
+  startEnroll(email: string, password: string): Promise<EnrollStart>;
+  finishEnroll(input: { storeId: string; name: string }): Promise<void>;
+  cancelEnroll(): Promise<void>;
+  /** Leaves the setup screen after pairing. */
+  finishSetup(): void;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   refresh(): Promise<void>;
@@ -138,6 +162,27 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   const [hasShell, setHasShell] = useState(false);
   const [pairedDeviceId, setPairedDeviceId] = useState<string | null>(null);
   const spoolerRef = useRef<PrintSpooler | null>(null);
+  const enrollRef = useRef<{ token: string; key: { signature: string; id: string } | null } | null>(null);
+  const [printSetup, setPrintSetupState] = useState<LocalPrintSetup>(() => {
+    if (typeof window === "undefined") return defaultSetup();
+    try {
+      return readSetup(window.localStorage) ?? defaultSetup(suggestPaperWidth({ width: window.innerWidth, height: window.innerHeight }));
+    } catch {
+      return defaultSetup();
+    }
+  });
+  const setupRef = useRef(printSetup);
+  useEffect(() => {
+    setupRef.current = printSetup;
+  }, [printSetup]);
+  const previewBridge = useMemo(
+    () =>
+      createPreviewBridge(
+        (ticket) => setPreviewTickets((list) => [ticket, ...list].slice(0, 20)),
+        () => "Printer",
+      ),
+    [],
+  );
   const printSyncRef = useRef<(() => Promise<void>) | null>(null);
   const snapshotRef = useRef<Snapshot | null>(null);
   const noticeId = useRef(0);
@@ -209,6 +254,27 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     };
   }, [client, refresh]);
 
+  // A device with nothing saved prints with its built-in printer if it has one; any other shell has none
+  // until a manager adds a printer (KSR-03), and the first ticket says so instead of failing on a printer nobody chose.
+  useEffect(() => {
+    const bridge = nativeBridge();
+    if (!bridge) return;
+    try {
+      if (readSetup(window.localStorage)) return;
+    } catch {
+      // Storage off: the default below stays for this session.
+    }
+    void bridge
+      .capabilities()
+      .then((caps) => {
+        const paper = suggestPaperWidth({ width: window.innerWidth, height: window.innerHeight });
+        setPrintSetupState(
+          caps.builtin === "sunmi" || caps.builtin === "imin" ? { version: 1, printers: [builtinPrinter(paper, caps.builtin)] } : { version: 1, printers: [] },
+        );
+      })
+      .catch(() => undefined);
+  }, []);
+
   // Telemetry: which merchant, store and device this app runs on; the gates it shows; its connection.
   const merchantId = snapshot?.store.merchant.id;
   const storeId = snapshot?.store.id;
@@ -225,7 +291,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     else setTelemetryContext({ service: "counter" });
   }, [merchantId, storeId, deviceId]);
   useEffect(() => {
-    if (phase === "pair" || phase === "signin") track("counter.screen_viewed", { screen: phase });
+    if (phase === "pair" || phase === "setup" || phase === "signin") track("counter.screen_viewed", { screen: phase });
   }, [phase]);
   const wasOnline = useRef(online);
   useEffect(() => {
@@ -237,16 +303,10 @@ export function CounterProvider({ children }: { children: ReactNode }) {
   // One spooler per session and printer bridge.
   useEffect(() => {
     if (phase !== "ready" || !snapshot) return;
-    let bridge: ServanaCounterNative | null = null;
-    if (hasShell) bridge = nativeBridge();
-    else if (previewEnabled) {
-      bridge = createPreviewBridge(
-        (ticket) => setPreviewTickets((list) => [ticket, ...list].slice(0, 20)),
-        () => "Printer",
-      );
-    }
+    const bridge = hasShell ? nativeBridge() : previewEnabled ? previewBridge : null;
     const spooler = new PrintSpooler({
       deviceId: snapshot.device.id,
+      printerFor: (job) => routePrinter(setupRef.current, job),
       api: spoolerApi(client),
       bridge,
       journal: new LocalJournal(),
@@ -275,7 +335,7 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     };
     // The spooler depends on the device, not on every snapshot refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, snapshot?.device.id, hasShell, previewEnabled, client]);
+  }, [phase, snapshot?.device.id, hasShell, previewEnabled, previewBridge, client]);
 
   // Polling: the fallback while the live socket is down, a safety net while it is up. Keyed on up or not,
   // so reconnect attempts (connecting, down, connecting) do not restart the timers before they fire.
@@ -522,12 +582,70 @@ export function CounterProvider({ children }: { children: ReactNode }) {
     attempt,
     refresh,
     syncPrints,
-    async pair(code) {
-      const result = await client.send<{ deviceToken: string; device: { id: string } }>("POST", "devices/pair", { pairingCode: code.trim().toUpperCase() });
+    async startEnroll(email, password) {
+      const started = await client.send<EnrollStart>("POST", "enroll/session", { email: email.trim(), password });
+      enrollRef.current = { token: started.enrollToken, key: null };
+      return started;
+    },
+    async finishEnroll({ storeId, name }) {
+      const enrollment = enrollRef.current;
+      if (!enrollment) throw new CounterApiError("unauthorized", "Sesi pemasangan berakhir. Masuk lagi untuk memasang perangkat.", 401, undefined);
+      // The same store and name keep one key, so a retry after a lost answer is the same request: the
+      // server gives the same device a new token instead of making a second one.
+      const signature = `${storeId}|${name.trim()}`;
+      if (enrollment.key?.signature !== signature) enrollment.key = { signature, id: client.newId() };
+      const caps = await nativeBridge()?.capabilities().catch(() => null);
+      const result = await new CounterClient({ deviceToken: null, sessionToken: enrollment.token }).send<EnrollResult>(
+        "POST",
+        "enroll/device",
+        { storeId, name: name.trim(), ...(caps ? { appVersion: caps.shellVersion } : {}) },
+        enrollment.key.id,
+      );
+      enrollRef.current = null;
       client.setDeviceToken(result.deviceToken);
       setPairedDeviceId(result.device.id);
       await writeSecret("device", result.deviceToken);
-      setPhase("signin");
+      // Another store's stations mean nothing here: start from the device's own defaults.
+      try {
+        clearSetup(window.localStorage);
+      } catch {
+        // Storage off.
+      }
+      setPrintSetupState(defaultSetup(suggestPaperWidth({ width: window.innerWidth, height: window.innerHeight })));
+      if (!result.session) return setPhase("signin");
+      client.setSessionToken(result.session.sessionToken);
+      await writeSecret("session", result.session.sessionToken);
+      snapshotRef.current = null;
+      try {
+        await refresh();
+        setPhase("setup");
+      } catch {
+        setPhase("signin");
+      }
+    },
+    async cancelEnroll() {
+      const enrollment = enrollRef.current;
+      enrollRef.current = null;
+      if (enrollment) await new CounterClient({ deviceToken: null, sessionToken: enrollment.token }).send("DELETE", "enroll/session").catch(() => undefined);
+    },
+    finishSetup() {
+      setPhase("ready");
+    },
+    bridge: hasShell ? nativeBridge() : previewEnabled ? previewBridge : null,
+    printSetup,
+    savePrintSetup(setup) {
+      const next: LocalPrintSetup = { version: 1, printers: setup.printers.map(normalizePrinter) };
+      setupRef.current = next;
+      setPrintSetupState(next);
+      let kept = false;
+      try {
+        kept = writeSetup(window.localStorage, next);
+      } catch {
+        kept = false;
+      }
+      // A job that waited for a printer starts now.
+      void printSyncRef.current?.().catch(() => undefined);
+      return kept;
     },
     async signIn(email, password) {
       const result = await client.send<{ sessionToken: string }>("POST", "auth/login", { email: email.trim(), password });

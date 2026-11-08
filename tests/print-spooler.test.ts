@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { NativePrintOutcome, NativePrintRequest, NativePrinterStatus, ServanaCounterNative } from "@/lib/printing/bridge";
 import type { KitchenTicketDocument } from "@/lib/printing/documents";
 import { printerError } from "@/lib/printing/errors";
+import { builtinPrinter, type LocalPrinterConfig } from "@/lib/printing/local-setup";
 import {
   PrintSpooler,
   journalJob,
@@ -225,7 +226,7 @@ const ticket = (orderNo: string): KitchenTicketDocument => ({
 let server: FakeServer;
 let clock: Clock;
 
-function device(name: string, printer: FakePrinter | null, journal = new MemoryJournal(), holdIncoming?: (job: SpoolerJob) => boolean) {
+function device(name: string, printer: FakePrinter | null, journal = new MemoryJournal(), holdIncoming?: (job: SpoolerJob) => boolean, printerFor?: (job: SpoolerJob) => LocalPrinterConfig | null) {
   // The fake server reads the device from the idempotency key, as the real one reads it from the token.
   let n = 0;
   const spooler = new PrintSpooler({
@@ -237,6 +238,7 @@ function device(name: string, printer: FakePrinter | null, journal = new MemoryJ
     cashMethodNames: ["Tunai"],
     newId: () => `${name}|${++n}|${randomUUID()}`,
     holdIncoming,
+    printerFor,
     now: () => clock.now,
     setTimer: clock.set,
     clearTimer: clock.clear,
@@ -604,7 +606,7 @@ describe("print spooler", () => {
     expect(server.jobs.get(id)!.status).toBe("cancelled");
   });
 
-  it("shows a mistyped printer address as one to fix in Studio, with the shell's detail, and does not retry", async () => {
+  it("shows a mistyped printer address as one to fix on the device, with the shell's detail, and does not retry", async () => {
     const printer = new FakePrinter();
     const detail = 'Alamat printer LAN "192.168.1.300" tidak valid. Contoh: 192.168.1.50 atau 192.168.1.50:9100.';
     printer.statuses = [{ ready: false, problems: ["invalid_address"], detail }];
@@ -618,7 +620,7 @@ describe("print spooler", () => {
     const [alert] = spooler.currentAlerts();
     expect(alert).toMatchObject({ kind: "error", detail, nextRetryAt: null, error: { code: "invalid_address", retry: "manual" } });
     expect(alert.error.title).toBe("Alamat printer salah");
-    expect(alert.error.action).toMatch(/Servana Studio/);
+    expect(alert.error.action).toMatch(/Printer di perangkat ini/);
     expect(alert.error.action).not.toMatch(/tim Servana/);
   });
 
@@ -704,6 +706,65 @@ describe("print spooler", () => {
     expect(printer.paper).toEqual([]);
     expect(server.jobs.get(id)).toMatchObject({ status: "failed", errorCode: "invalid_job" });
     expect(spooler.currentAlerts()[0].error.retry).toBe("manual");
+  });
+});
+
+describe("print spooler with several printers", () => {
+  const kitchen: LocalPrinterConfig = { ...builtinPrinter(), id: "dapur", name: "Dapur", driver: "escpos", connection: "lan", address: "192.168.1.50:9100", stationIds: ["station-kitchen"], kinds: ["kitchen"] };
+  const bar: LocalPrinterConfig = { ...builtinPrinter(), id: "bar", name: "Bar", driver: "escpos", connection: "lan", address: "192.168.1.51:9100", stationIds: ["station-bar"], kinds: ["kitchen"] };
+  const kitchenStation = { id: "station-kitchen", name: "Dapur", isCashier: false };
+
+  it("prints each job on the printer that serves its station", async () => {
+    const printer = new FakePrinter();
+    let setup = [kitchen, bar];
+    const { spooler } = device("POS-01", printer, new MemoryJournal(), undefined, (job) => setup.find((p) => p.stationIds?.includes(job.station?.id ?? "")) ?? null);
+    server.add({ document: ticket("A001") });
+    server.add({ document: ticket("A002"), station: kitchenStation });
+    await spooler.sync();
+    await settle();
+    await spooler.sync();
+    await settle();
+    expect(printer.printed.map((r) => r.address).sort()).toEqual(["192.168.1.50:9100", "192.168.1.51:9100"]);
+    setup = [];
+  });
+
+  it("tells the cashier when no printer serves a job, claims nothing, and prints once one does", async () => {
+    const printer = new FakePrinter();
+    let setup: LocalPrinterConfig[] = [];
+    const { spooler } = device("POS-01", printer, new MemoryJournal(), undefined, () => setup[0] ?? null);
+    const id = server.add({ document: ticket("A001") });
+    await spooler.sync();
+    await settle();
+    expect(server.jobs.get(id)).toMatchObject({ status: "queued", attempts: 0 });
+    expect(spooler.currentAlerts()[0].error.code).toBe("no_printer");
+    expect(printer.paper).toEqual([]);
+
+    setup = [bar];
+    await spooler.sync();
+    await settle();
+    expect(printer.paper).toEqual(["BAR"]);
+    expect(server.jobs.get(id)).toMatchObject({ status: "printed" });
+    expect(spooler.currentAlerts()).toEqual([]);
+  });
+
+  it("does not let a printer that is stuck hold back another one", async () => {
+    const printer = new FakePrinter();
+    let release!: () => void;
+    printer.status = (target?: unknown) => {
+      const address = (target as { address: string }).address;
+      if (address === bar.address) return new Promise<NativePrinterStatus>((resolve) => (release = () => resolve({ ready: true, problems: [] })));
+      return Promise.resolve({ ready: true, problems: [] });
+    };
+    const { spooler } = device("POS-01", printer, new MemoryJournal(), undefined, (job) => (job.station?.id === "station-bar" ? bar : kitchen));
+    server.add({ document: ticket("A001") });
+    server.add({ document: ticket("A002"), station: kitchenStation });
+    const sync = spooler.sync();
+    await settle();
+    expect(printer.printed.map((r) => r.address)).toEqual(["192.168.1.50:9100"]);
+    release();
+    await sync;
+    await settle();
+    expect(printer.printed).toHaveLength(2);
   });
 });
 

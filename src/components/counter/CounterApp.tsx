@@ -6,7 +6,7 @@ import { track } from "@/lib/telemetry/browser";
 import { brandVars, readBrand } from "@/lib/counter/brand";
 import { ClosedTodayBanner } from "./ClosedTodayBanner";
 import { CounterProvider, useCounter } from "./CounterProvider";
-import { OpenShiftScreen, PairScreen, SignInScreen } from "./Gates";
+import { OpenShiftScreen, PairScreen, SetupScreen, SignInScreen } from "./Gates";
 import { OrdersScreen } from "./OrdersScreen";
 import { PosScreen } from "./PosScreen";
 import { jobLabel } from "./PrintCenter";
@@ -47,6 +47,8 @@ function Root() {
         </div>
       ) : phase === "pair" ? (
         <PairScreen />
+      ) : phase === "setup" ? (
+        <SetupScreen />
       ) : phase === "signin" ? (
         <SignInScreen />
       ) : (
