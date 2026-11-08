@@ -161,13 +161,13 @@ Studio form actions, each sent as `studio.<action>`:
 - stores, channels, tables: `tables_added`, `table_qr_rotated`, `table_qr_restored`, `store_setup_copied` (one source to many stores), `store_copy_undone`
 - reservations: `reservation_settings_saved`, `reservation_hours_saved`
 - order forms and order modes: `form_template_saved`, `form_template_deleted`, `order_mode_saved`, `order_mode_deleted`
-- devices: `device_enabled_changed`, `device_channels_saved`, `queue_screen_created`, `queue_screen_rotated`, `queue_screen_revoked`
+- devices: `device_enabled_changed`, `device_channels_saved`, `queue_screen_created`, `queue_screen_rotated`, `queue_screen_revoked`, `print_station_saved` (station cetak dibuat atau diganti namanya, KSR-02), `print_station_removed`, `print_station_routes_saved`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
 - charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`, `store_edc_terminal_saved`
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
-- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `order_buzzer_changed` (staff set, changed or released a buzzer number, ORD2-13a), `role_created`, `role_updated`, `role_deleted`
+- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `staff_reset_link_created` (manajer membuat tautan atur ulang kata sandi untuk staf, KSR-12), `order_buzzer_changed` (staff set, changed or released a buzzer number, ORD2-13a), `role_created`, `role_updated`, `role_deleted`
 - reports: `shift_anomaly_labeled`, `shift_anomalies_recomputed`, `shift_anomaly_thresholds_saved`, `shift_anomaly_thresholds_reset`
 - reconciliation: `recon_explained`, `recon_explained_undone`
 - daily summary: `owner_summary_saved`, `owner_summary_recipient_added`, `owner_summary_consent_resent`, `owner_summary_recipient_removed`, `owner_summary_sample_sent`

@@ -577,20 +577,23 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 **Keputusan dan aturan produk**
 
 - Laporan hanya membaca pajak yang tersimpan di pesanan dibayar (`SOLD`, sama dengan Laporan penjualan); tidak ada hitung ulang dan tidak ada angka resmi.
-- Halaman dan CSV selalu memuat «Dasar pajak belum dikonfirmasi», dengan pernyataan bahwa ini rekap pesanan, bukan angka resmi dan bukan nasihat pajak.
+- Halaman dan CSV selalu memuat catatan «Mengikuti praktik umum, konfirmasi ke konsultan pajak atau Pemda Anda», dengan pernyataan bahwa ini rekap pesanan, bukan angka resmi dan bukan nasihat pajak.
+- **Dasar PB1 (owner mendelegasikan ke praktik terbaik, 8 Nov 2026, #1155):** dasar = jumlah yang dibayar tamu sebelum pajak = subtotal menu − diskon/voucher + biaya layanan dan kemasan. Urutan: diskon dulu, biaya layanan dari harga setelah diskon, PB1 dari total berjalan. Harga menu eksklusif (pajak ditambahkan; harga inklusif tetap pilihan merchant). Pajak dibulatkan per pesanan ke rupiah; pembulatan total ke Rp100 terpisah dan tidak mengubah pajak. Bawaan «Dihitung dari» di Pajak & biaya tetap Setelah diskon (berlaku untuk semua jenis biaya); untuk PB1 ada petunjuk memilih Total berjalan di bawah biaya layanan. Dasar ini tidak dinyatakan benar secara hukum; tiap Pemda bisa berbeda.
+- Sumber: UU 1/2022 (HKPD) dan Perda DKI 1/2024 pasal 51 ayat (1) huruf a, dasar PBJT makanan dan minuman = jumlah yang diterima penyedia setelah potongan harga (via [detik](https://news.detik.com/berita/d-7529399/bagaimana-menghitung-pbjt-makanan-dan-minuman-begini-caranya) dan [IKPI](https://ikpi.or.id/ini-simulasi-penghitungan-pajak-barang-dan-jasa-tertentu/); teks aslinya belum dibaca langsung). Contoh Rp100.000, diskon 20%, layanan 5%: setelah diskon 80.000, layanan 4.000, dasar 84.000, PB1 8.400, total 92.400. Praktik produk sejenis: majoo menyediakan pajak sebelum/sesudah diskon, harga inklusif, dan saklar «Service Charge Dikenai Pajak» ([panduan majoo](https://majoo.id/panduan-pengguna/detail/325)). Moka, iSeller, Olsera, Qasir belum bisa diverifikasi (ASUMSI).
+- Pendapat lain: layanan dihitung dari harga sebelum diskon (contoh sama jadi pajak 8.500, total 93.500). Tidak dipilih karena bertentangan dengan «setelah potongan harga».
 - PB1 dikenali sebagai aturan bertipe Pajak (tanpa kolom baru). Izin: `report.read`; Manajer toko hanya cabangnya.
 
 **Risiko**
 
-- Salah dasar pajak berakibat kepatuhan. Banner dan catatan CSV adalah mitigasinya sampai dasar dikonfirmasi.
+- Dasar pajak yang berbeda dari Perda setempat berakibat kepatuhan. Catatan di halaman dan CSV adalah mitigasinya sampai konsultan pajak atau Pemda mengonfirmasi.
 
 **Pertanyaan terbuka**
 
-- Dasar pajak setelah diskon voucher perlu dipastikan. Apakah Nostro (Tebet, Bintaro, RSPI) punya konsultan pajak yang bisa mengonfirmasi?
+- Apakah konsultan pajak Nostro (Tebet, Bintaro, RSPI) mengonfirmasi dasar dan tarif per Pemda? Tidak memblokir.
 
 **Langkah berikutnya**
 
-- Owner/konsultan pajak mengonfirmasi dasar PB1 setelah diskon voucher (ASUMSI sekarang: setelah diskon, sesuai contoh di halaman Biaya). Setelah itu banner dicabut atau diganti, dan nilai bawaan serta teks petunjuk di Pajak & biaya disesuaikan.
+- Konsultan pajak atau Pemda mengonfirmasi dasar dan tarif; bila berbeda, ubah bawaan di Pajak & biaya dan teks catatan.
 
 **Pemilik.** PM ordering.
 
@@ -873,6 +876,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | Tanggal | Perubahan |
 | --- | --- |
 | 8 Nov 2026 | Kartu ORD2-11: kerangka laporan PB1 dengan banner dasar pajak belum dikonfirmasi, issue #1100. |
+| 8 Nov 2026 | ORD2-11b (#1155): dasar PB1 ditetapkan mengikuti praktik umum; banner diganti catatan «konfirmasi ke konsultan pajak atau Pemda Anda». |
 | 7 Nov 2026 | ORD2-18: irisan 18a-3 (baris «Cocok dengan pesananmu» melaporkan hasil, issue #1050) di PR. |
 | 7 Nov 2026 | Kartu baru ORD2-18: menu rekomendasi dan upselling, issue #1026; irisan 18a di PR. |
 | 6 Nov 2026 | ORD2-17: irisan 17a (PR #959) dan 17b (PR #960) merged; struk pindah ke 17c (Counter); 17d manual, belum. |
