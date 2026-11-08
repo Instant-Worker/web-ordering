@@ -11,6 +11,7 @@ import { listKitchenItems } from "./kitchen";
 import { getOrder, listOrders } from "./orders";
 import { listCounterPaymentMethods } from "./payments";
 import { cancelCounterQris, checkCounterQris, startCounterQris, type CounterQrisDeps } from "./qris";
+import { heartbeatInput, lateTickets, recordHeartbeat } from "./heartbeat";
 import { listQueuedPrintJobs } from "./printing";
 import { currentShift, shiftSummary } from "./shifts";
 import { buildSnapshot } from "./snapshot";
@@ -313,6 +314,12 @@ route("POST", "stock/counts", command("stock.count"));
 route("PATCH", "stock/:dishId", command("stock.settings", (body, [dishId]) => ({ ...body, dishId })));
 
 route("GET", "print-jobs", async (env, _params, { device }) => ok(await listQueuedPrintJobs({ db: env.db, device }, env.now)));
+// Detak perangkat (KSR-04): laporan keadaan, bukan perintah, jadi bukan command; mengirim ulang aman.
+route("POST", "devices/heartbeat", async (env, _params, { device }) => {
+  const body = parse(heartbeatInput, await readBody(env.request));
+  return ok(await recordHeartbeat(env.db, device, body, env.now));
+});
+route("GET", "print-jobs/late", async (env, _params, { device }) => ok(await lateTickets(env.db, device.storeId, env.now)));
 route("POST", "print-jobs", command("print.document"));
 route("POST", "print-jobs/:id/claim", command("print.claim", (body, [id]) => ({ ...body, jobId: id })));
 route("PATCH", "print-jobs/:id", command("print.status", (body, [id]) => ({ ...body, jobId: id })));

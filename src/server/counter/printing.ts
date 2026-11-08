@@ -12,6 +12,7 @@ import { getTableSession } from "./tables";
 import { getStoreBrand } from "@/server/brand/read";
 import { getReceiptTemplate, resolveReceiptTemplate } from "@/server/receipts/store";
 import { loadPrintSettings } from "@/server/printing/settings";
+import { isLateTicket } from "./heartbeat";
 
 /*
  * Printing on Servana Counter. The server decides what goes to which printer (receipts to the
@@ -55,6 +56,8 @@ export interface PrintJobView {
   claimedByDevice: string | null;
   /** The device that asked for it; null when the server queued it (a guest's order from Servana Order). */
   requestedByDevice: string | null;
+  /** A kitchen ticket not printed 10 minutes after it was queued (KSR-04): it waits for a person. Set by the queue listing only. */
+  late?: boolean;
 }
 
 async function storePrinters(db: Kysely<DB>, storeId: string): Promise<PrinterRow[]> {
@@ -891,7 +894,7 @@ async function expirePrintLeases(db: Kysely<DB>, storeId: string, now: Date) {
 async function lockJob(ctx: CounterContext, jobId: string) {
   const job = await ctx.db
     .selectFrom("print_jobs")
-    .select(["id", "type", "status", "printer_id", "attempts", "claimed_by_device", "claim_expires_at", "resolution", "order_id", "order_item_ids", "created_at"])
+    .select(["id", "type", "status", "printer_id", "attempts", "claimed_by_device", "claim_expires_at", "resolution", "order_id", "order_item_ids", "created_at", "is_reprint"])
     .where("id", "=", jobId)
     .where("store_id", "=", ctx.device.storeId)
     .forUpdate()
@@ -935,7 +938,7 @@ async function jobView(ctx: Pick<CounterContext, "db" | "device">, jobId: string
  * number it reports the outcome with. A job this device already held counts as uncertain: the app
  * lost track of it mid-print (a crash or restart), so it must not print it blindly again.
  */
-export async function claimPrintJob(ctx: CounterContext, input: { jobId: string }) {
+export async function claimPrintJob(ctx: CounterContext, input: { jobId: string; manual?: boolean }) {
   const job = await lockJob(ctx, input.jobId);
   const printer = (await storePrinters(ctx.db, ctx.device.storeId)).find((p) => p.id === job.printer_id);
   if (!printer) throw new CounterError("unprocessable", "Printer untuk cetakan ini sudah tidak aktif.", { reason: "printer_inactive" });
@@ -955,6 +958,14 @@ export async function claimPrintJob(ctx: CounterContext, input: { jobId: string 
     return { ...refuse("uncertain"), job: await jobView(ctx, job.id) };
   }
   if (job.status !== "queued" && job.status !== "failed") return { ...refuse(job.status), job: await jobView(ctx, job.id) };
+  // A late ticket is never printed by itself when the printer comes back (KSR-04): staff ask for it.
+  if (isLateTicket({ type: job.type, isReprint: job.is_reprint, status: job.status, createdAt: job.created_at }, ctx.now)) {
+    // Only a client that says so (manual: false, the spooler) is refused; an older app sends no field and claims as before.
+    if (input.manual === false) return { ...refuse("late"), job: await jobView(ctx, job.id) };
+    if (input.manual === true && !ctx.actor.permissions.has("order.create") && !ctx.actor.permissions.has("order.kitchen")) {
+      throw new CounterError("forbidden", "Akun ini tidak punya izin untuk tindakan ini.", { permission: "order.create" });
+    }
+  }
 
   const attempt = job.attempts + 1;
   await ctx.db
@@ -1163,13 +1174,14 @@ export async function recordOfflinePrint(
  */
 export async function listQueuedPrintJobs(ctx: Pick<CounterContext, "db" | "device">, now: Date) {
   await expirePrintLeases(ctx.db, ctx.device.storeId, now);
-  return jobViews(ctx, (qb) =>
+  const jobs = await jobViews(ctx, (qb) =>
     qb
       .where("j.status", "in", ["queued", "failed", "printing", "uncertain"])
       .where((eb) => eb.or([eb("p.device_id", "=", ctx.device.id), eb("p.device_id", "is", null)]))
       .orderBy("j.created_at")
       .limit(100),
   );
+  return jobs.map((job) => ({ ...job, late: isLateTicket(job, now) }));
 }
 
 type JobQuery = ReturnType<typeof jobQuery>;
