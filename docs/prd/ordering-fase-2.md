@@ -523,7 +523,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Dimulai | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1099, 8 Nov 2026 |
-| Progres kode | Sebagian | Issue #1099. Unit 2 (registri template, `validateTheme`, penyelesai tiga lapis, `suggestPassingColor`) di `src/lib/brand/themes.ts`, belum dipakai halaman mana pun; PR terbuka, tanpa migrasi, tanpa UI. Unit 1 (satu penyelesai), 3 (migrasi 0159) dan seterusnya belum. Nilai struktur dan saran warna tiap template sementara sampai frame ROB U14 memberi angkanya. |
+| Progres kode | Sebagian | Issue #1099. Unit 2 (registri template, `validateTheme`, penyelesai tiga lapis, `suggestPassingColor`) di `src/lib/brand/themes.ts`, belum dipakai halaman mana pun; PR terbuka, tanpa migrasi, tanpa UI. Unit 1 (satu penyelesai), 3 (migrasi 0159) dan seterusnya belum. Angka tiap template sudah dari desain (ROB U14, 8 Nov 2026) dan ada di kode dan tes. |
 | Unit test | Sebagian | `tests/theme-contrast.test.ts`: kontras AA tiap template dan warna ekstrem, jalan jatuh, saran, urutan lapisan |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -549,7 +549,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 **Pertanyaan terbuka**
 
 - Prioritas terhadap item lain.
-- Menunggu desain: konfirmasi daftar nilai gaya kepala dan nilai pasti tiap template (frame ROB U14). Kapan warna per cabang dikerjakan (ditunda). Rinci di rencana #1099.
+- Angka template dan nilai gaya kepala sudah dari desain (ROB U14, 8 Nov 2026). Kapan warna per cabang dikerjakan (ditunda). Rinci di rencana #1099.
 
 **Langkah berikutnya**
 

@@ -46,13 +46,30 @@ describe("theme templates", () => {
     expect(GUEST_SURFACES).toEqual({ canvas: defaultTheme.canvas, surface: defaultTheme.surface });
   });
 
-  it.each(THEME_TEMPLATES.filter((t) => t.key !== "kustom"))("$key suggests colours that need no adjusting", (template) => {
+  it.each(THEME_TEMPLATES.filter((t) => t.key !== "kustom"))("$key suggests colours that read, the accent only through a variant", (template) => {
     expect(template.structure.radius).toBeGreaterThanOrEqual(RADIUS_MIN);
     expect(template.structure.radius).toBeLessThanOrEqual(RADIUS_MAX);
-    expect(checkColors(template.suggestedColors).issues).toEqual([]);
+    expect(template.structure.headerStyle).toBe("sampul");
+    // Design (ROB U14): the accent never reads as text or a control line on the canvas; only the accent is adjusted.
+    expect(checkColors(template.suggestedColors).issues.map((i) => i.token)).toEqual(["accent"]);
+    expect(checkColors(template.suggestedColors).palette.accent).toBe(template.suggestedColors.accent);
     const r = resolveThemeSelection({ templateKey: template.key, colors: template.suggestedColors, displayFont: template.displayFont });
     expect(r.fellBack).toBe(false);
     expectReadable(r);
+  });
+
+  it.each([
+    ["kafe", 7.5, 7.0, 16.9, 5.8],
+    ["warung", 6.1, 5.7, 16.7, 6.9],
+    ["restoran", 12.6, 11.8, 17.5, 6.2],
+  ])("%s keeps the contrast numbers design published", (key, whiteOnPrimary, primaryOnCanvas, whiteOnSecond, darkOnAccent) => {
+    const { primary, secondary, accent } = getTemplate(key).suggestedColors;
+    const canvas = "#faf7f2";
+    expect(contrast("#ffffff", primary)).toBeCloseTo(whiteOnPrimary, 0);
+    expect(contrast(primary, canvas)).toBeCloseTo(primaryOnCanvas, 0);
+    expect(contrast("#ffffff", secondary)).toBeCloseTo(whiteOnSecond, 0);
+    expect(contrast("#2b2622", accent)).toBeCloseTo(darkOnAccent, 0);
+    expect(contrast(accent, canvas)).toBeLessThan(AA_GRAPHIC);
   });
 
   it("resolves kustom readable, with the accent adjusted for graphics", () => {
@@ -145,7 +162,7 @@ describe("layer order and overrides", () => {
     const base = { ...selectionWith("#2f5d50"), templateKey: "warung" };
     expect(resolveThemeSelection(base).structure).toEqual(getTemplate("warung").structure);
     const brand = resolveThemeSelection({ ...base, overrides: { radius: 14, density: "lega" } });
-    expect(brand.structure).toMatchObject({ radius: 14, density: "lega", cardLayout: "daftar" });
+    expect(brand.structure).toMatchObject({ radius: 14, density: "lega", cardLayout: "kisi" });
     const store = resolveThemeSelection({ ...base, overrides: { radius: 14 } }, { overrides: { radius: 5 } });
     expect(store.structure.radius).toBe(5);
   });

@@ -23,7 +23,7 @@ import {
 
 export const CARD_LAYOUTS = ["daftar", "kisi", "foto-lebar"] as const;
 export const DENSITIES = ["rapat", "biasa", "lega"] as const;
-/** Proposed values, waiting for design to confirm (plan #1099). Change the list here and nowhere else. */
+/** Confirmed by design (ROB U14, 8 Nov 2026). Change the list here and nowhere else. */
 export const HEADER_STYLES = ["kompak", "sampul", "tengah"] as const;
 
 export type CardLayout = (typeof CARD_LAYOUTS)[number];
@@ -43,19 +43,35 @@ export interface ThemeStructure {
   headerStyle: HeaderStyle;
 }
 
+/** Exact numbers a template brings that a merchant does not change one by one (ROB U14). All sizes in px. */
+export interface ThemeDetail {
+  buttonRadius: number;
+  chipRadius: number;
+  /** Space between cards. */
+  gap: number;
+  /** Dish photo on a card: a square of `size`, or full width at height `size`. */
+  photo: { shape: "persegi" | "lebar"; size: number; radius?: number };
+  coverHeight: number;
+  /** `terang`: light header; `gelap`: header in the merchant's second colour. */
+  headerTone: "terang" | "gelap";
+}
+
 export interface ThemeTemplate {
   key: string;
   label: string;
   /** Raised when the template's values change; a merchant is offered "Perbarui", nothing moves by itself. */
   version: number;
   structure: ThemeStructure;
+  /** Absent for `kustom`, which keeps today's look. */
+  detail?: ThemeDetail;
   displayFont: DisplayFont;
   suggestedColors: BrandColors;
 }
 
 /**
- * `kustom` is no template: the look every merchant has today. The other values are placeholders until
- * the ROB U14 frames give the exact numbers; each one passes `tests/theme-contrast.test.ts`.
+ * `kustom` is no template: the look every merchant has today. The other values are the ROB U14 numbers
+ * (design, 8 Nov 2026). The colours are suggestions; the accent is only a label background or
+ * highlight, and where it must read as text or a control line `checkColors` derives a darker variant.
  */
 export const THEME_TEMPLATES: readonly ThemeTemplate[] = [
   {
@@ -70,25 +86,28 @@ export const THEME_TEMPLATES: readonly ThemeTemplate[] = [
     key: "kafe",
     label: "Kafe & kopi",
     version: 1,
-    structure: { cardLayout: "kisi", density: "biasa", radius: 12, headerStyle: "kompak" },
+    structure: { cardLayout: "daftar", density: "biasa", radius: 16, headerStyle: "sampul" },
+    detail: { buttonRadius: 22, chipRadius: 22, gap: 14, photo: { shape: "persegi", size: 84, radius: 12 }, coverHeight: 150, headerTone: "terang" },
     displayFont: "warm",
-    suggestedColors: { primary: "#6f4e37", secondary: "#2b1d14", accent: "#8a5a2b" },
+    suggestedColors: { primary: "#2f5d50", secondary: "#211c18", accent: "#d89245" },
   },
   {
     key: "warung",
     label: "Warung & rumah makan",
     version: 1,
-    structure: { cardLayout: "daftar", density: "rapat", radius: 8, headerStyle: "kompak" },
+    structure: { cardLayout: "kisi", density: "rapat", radius: 8, headerStyle: "sampul" },
+    detail: { buttonRadius: 14, chipRadius: 16, gap: 10, photo: { shape: "lebar", size: 92 }, coverHeight: 110, headerTone: "terang" },
     displayFont: "bold",
-    suggestedColors: { primary: "#a3361f", secondary: "#2a2018", accent: "#8a5d00" },
+    suggestedColors: { primary: "#b3361c", secondary: "#2b1a12", accent: "#e8a317" },
   },
   {
     key: "restoran",
     label: "Restoran",
     version: 1,
-    structure: { cardLayout: "foto-lebar", density: "lega", radius: 6, headerStyle: "kompak" },
+    structure: { cardLayout: "foto-lebar", density: "lega", radius: 4, headerStyle: "sampul" },
+    detail: { buttonRadius: 10, chipRadius: 12, gap: 14, photo: { shape: "lebar", size: 150 }, coverHeight: 150, headerTone: "gelap" },
     displayFont: "classic",
-    suggestedColors: { primary: "#1f4d3a", secondary: "#1c1a17", accent: "#7a5a1f" },
+    suggestedColors: { primary: "#5a1f2b", secondary: "#1c1917", accent: "#c9a24d" },
   },
 ];
 
