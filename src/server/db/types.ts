@@ -1671,6 +1671,7 @@ export interface Orders {
   placed_at: Generated<Timestamp>;
   queue_number: string | null;
   robot_arm: string | null;
+  robot_assignment_id: string | null;
   rounding_amount: Generated<Int8>;
   rounding_mode: string;
   scheduled_at: Timestamp | null;
@@ -2145,6 +2146,8 @@ export interface RobotSettings {
   arm_control_pct: Generated<number>;
   arm_core_pct: Generated<number>;
   arm_full_pct: Generated<number>;
+  avatar_key: string | null;
+  avatar_url: string | null;
   created_at: Generated<Timestamp>;
   display_name: Generated<string>;
   merchant_id: string;

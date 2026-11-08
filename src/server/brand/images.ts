@@ -16,7 +16,7 @@ const ACCEPTED = new Set(["png", "webp", "jpeg"]);
 export const RECEIPT_LOGO_WIDTH = 384;
 const RECEIPT_LOGO_MAX_HEIGHT = 160;
 
-export type BrandImageKind = "logo" | "mark" | "receipt" | "cover";
+export type BrandImageKind = "logo" | "mark" | "receipt" | "cover" | "avatar";
 
 export class BrandImageError extends Error {}
 
@@ -89,6 +89,9 @@ export async function processBrandImage(input: Uint8Array, kind: BrandImageKind)
     let image = base;
     if (kind === "logo") {
       image = image.trim({ threshold: 8 }).resize(800, 320, { fit: "inside", withoutEnlargement: true });
+    } else if (kind === "avatar") {
+      // A face shows in a small circle: a centred square crop, not a trimmed or contained one.
+      image = image.resize(256, 256, { fit: "cover", position: sharp.strategy.attention });
     } else if (kind === "mark") {
       image = image.trim({ threshold: 8 }).resize(512, 512, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } });
     } else {
