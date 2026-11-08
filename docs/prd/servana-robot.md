@@ -251,6 +251,25 @@ Rincian dan alasan: ADR-107.
 - **Target 20 sampai 30 persen lebih tinggi dari bukti independen** (13 sampai 16 persen untuk kios secara keseluruhan). Keputusan lanjut diusulkan memakai batas bawah rentang 95 persen di atas 0 (R3).
 - **Pertanyaan terbuka.** Ukuran kuota web (diasumsikan 5.000 per bulan, terpisah dari kuota WhatsApp); merchant boleh mengganti avatar (diasumsikan boleh); cek merek.
 
+## Usulan dari uji kesiapan (8 Nov 2026)
+
+Sumber: laporan QA `servana-qa/laporan/kak-servi-siap-produksi.md`. Uji web di Kedai QA Satu; WhatsApp, tawaran WhatsApp (ROB-05g) dan favorit (ROB-05f) belum diuji. Persona adalah **simulasi QA, bukan pengguna nyata**; semua usulan di bawah hipotesis sampai diverifikasi dengan tamu dan staf sungguhan (post-rilis, uji tiga lengan tetap pengaman).
+
+Hasil: 0 dari 92 kalimat serangan menghasilkan baris pesanan. Web layak untuk uji terbatas, belum untuk semua tamu; penghalang: #1106 (jumlah dan pilihan hilang di lembar opsi), fokus keyboard hilang, #939, WhatsApp belum teruji.
+
+| Urutan | Usulan | Issue |
+| --- | --- | --- |
+| 1 | Bawa jumlah dan pilihan dari kalimat ke lembar opsi | #1106 (bug) |
+| 2 | Panel hasil untuk pemilik dan peringatan kuota 80 persen | ROB-06b (laporan Hasil) |
+| 3 | Tanda «dari Kak Servi» dan percakapan terakhir di Counter | #1107 (ROB-10) |
+| 4 | Chip cepat dan sinonim menu per merchant | #1108 (ROB-11) |
+| 5 | Pesan lagi seperti kemarin / favorit | #1096 (ROB-05f) |
+| 6 | Mode sederhana untuk tamu sepuh | #1110 (ROB-13) |
+| 7 | Satu layar pengaturan yang memeriksa ketergantungan | #1109 (ROB-12) |
+| 8 | Set uji menu standar di Kedai QA Satu | Tugas QA |
+
+Balasan bertahap dan scroll halus: #1102 (permintaan owner).
+
 ## Cara memperbarui
 
 1. Saat memulai sebuah bagian: ubah «Status keseluruhan» menjadi Berjalan dan isi nomor issue dan PR.

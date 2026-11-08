@@ -484,12 +484,12 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Prioritas P1, belum direncanakan |
-| Progres kode | Belum | Belum ada issue atau rencana. Menu sudah punya impor CSV dan mode tabel (Fase 0). |
+| Status keseluruhan | Dimulai | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1098, 8 Nov 2026 |
+| Progres kode | Belum | Issue #1098. Engineering menulis rencana; bagian server jalan paralel dengan desain. Menu sudah punya impor CSV (hanya insert); mode tabel Fase 0 belum ada, hanya desainnya (koreksi dari rencana #1104). |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | Sebagian | «Alur inti» / 3.4 Mode tabel (jaringan besar) |
+| Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 9 frame «ROB U1 edit massal» (6 desktop, 3 HP), melanjutkan «Alur inti» 3.4. Tautan lihat tidak ditulis di repo (token), lihat `servana-design/fase-berikutnya/README.md` |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Sebagian | ROADMAP bagian 7; rencana lapisan data `docs/plans/2026-11-08-1098-edit-menu-massal.md` (issue #1098) |
 
@@ -511,7 +511,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Buat issue dan `/team-plan` saat giliran.
+- Desain papan di Figcraft (thread Desain) dan `/team-plan` engineering, paralel (8 Nov 2026).
+- Diputuskan PM atas delegasi owner (praktik terbaik, 8 Nov 2026): kolom tingkat merchant hanya untuk staf tanpa batas cabang; sunting lebih dari 10 item per cabang mengirim satu ringkasan ke Counter, bukan satu per item; undo sebagian melewati baris yang sudah berubah dan melaporkannya; batas 500 baris, 3.000 perubahan, 256 KB tetap ASUMSI sampai diuji. Migrasi tetap butuh persetujuan owner di PR-nya.
 
 **Pemilik.** PM ordering.
 
@@ -521,18 +522,25 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | P1, belum direncanakan |
-| Progres kode | Belum | Brand per merchant lewat `--brand-*` sudah ada. |
+| Status keseluruhan | Dimulai | Prioritas 2 setelah Nostro (owner, 7 Nov 2026); issue #1099, 8 Nov 2026 |
+| Progres kode | Belum | Issue #1099. Brand per merchant lewat `--brand-*` sudah ada; engineering mengaudit dan menulis rencana. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | Belum | Belum ada papan; buat langsung di Figcraft. |
+| Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 7 frame «ROB U14 tema»; jenis usaha di frame: Kafe, Warung, Restoran (tahap 1), usulan berikutnya Roti dan kue, Kedai minuman, Jajanan, Bar. Tautan lihat: `servana-design/fase-berikutnya/README.md` |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Sebagian | ROADMAP bagian 7 |
 
 **Keputusan dan aturan produk**
 
 - Hanya foto asli milik merchant; AI tidak membuat foto makanan.
+- Diputuskan PM atas delegasi owner (praktik terbaik, 8 Nov 2026):
+  - Template awal tiga: kafe, warung, restoran. Tambah jenis lain setelah ada merchant yang memintanya.
+  - Warna hex bebas boleh dan dicek kontras WCAG saat simpan, terbit, dan muat; yang gagal disesuaikan otomatis ke warna terdekat yang lolos, ditolak hanya bila tak bisa disesuaikan (revisi 8 Nov 2026, menggantikan «gagal = tolak»).
+  - Template mengatur susunan kartu, kepadatan, sudut, font judul, dan gaya kepala; warna hanya saran. Dialog Terapkan bawaannya «susunan dan font saja». Merchant boleh menyetel parameter itu sendiri setelah memilih template (nama jadi «kustom»). «Kembalikan» 30 hari dengan satu salinan. Tanpa tema gelap atau krem di luar «kustom». Warna per cabang ditunda; per cabang cukup sampul per toko.
+  - Warna per cabang boleh sebagai penimpa dari merek merchant, tanpa membuat merek baru.
+  - Pembaruan template tidak menjalar otomatis: merchant yang sudah memakai template tetap pada versinya sampai memilih «Perbarui», supaya tampilan toko tidak berubah tanpa sepengetahuan merchant.
+  - Unit migrasi tetap butuh persetujuan owner di PR-nya.
 
 **Pertanyaan terbuka**
 
@@ -540,7 +548,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Rencana dan desain saat giliran.
+- Desain papan di Figcraft dan `/team-plan` engineering, paralel (8 Nov 2026).
 
 **Pemilik.** PM ordering; desainer.
 
@@ -550,8 +558,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | P1, belum direncanakan |
-| Progres kode | Belum | Pajak sudah dihitung per aturan (Fase 0). |
+| Status keseluruhan | Dimulai | Prioritas 3 (owner, 7 Nov 2026); issue #1100: cek dasar pajak dulu |
+| Progres kode | Belum | Pajak sudah dihitung per aturan (Fase 0). Dasar hitung dipilih merchant per aturan (`subtotal`, `after_discount`, `running_total`; `order-pricing.ts`), jadi mesin siap; yang menunggu adalah keputusan dasar pajak. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -569,7 +577,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Putuskan dasar pajak dengan owner/akuntan, lalu rencana.
+- Owner/konsultan pajak mengonfirmasi dasar PB1 setelah diskon voucher (ASUMSI sekarang: setelah diskon, sesuai contoh di halaman Biaya); baru sesudah itu rencana laporan.
 
 **Pemilik.** PM ordering.
 
