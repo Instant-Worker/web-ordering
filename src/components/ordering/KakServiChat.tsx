@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ArrowDown, ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
 import { exceedsMaxQty, findPlainLine, formatIdr, getCartLineUnitPrice, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sendTableRequest } from "@/lib/ordering/table-service";
@@ -530,7 +530,22 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
               {message.from === "kak" ? <span className="sr-only">{`${persona.name}: `}</span> : null}
               {message.reveal ? (
                 // Tapping the text shows the rest at once.
-                <p onClick={revealing(message) ? () => finishReveal(message.id) : undefined}>
+                <p
+                  {...(revealing(message)
+                    ? {
+                        role: "button",
+                        tabIndex: 0,
+                        "aria-label": "Tampilkan balasan sekarang",
+                        onClick: () => finishReveal(message.id),
+                        onKeyDown: (e: ReactKeyboardEvent) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            finishReveal(message.id);
+                          }
+                        },
+                      }
+                    : {})}
+                >
                   <RevealText text={message.text} done={!revealing(message)} onDone={() => finishReveal(message.id)} />
                 </p>
               ) : message.fade ? (

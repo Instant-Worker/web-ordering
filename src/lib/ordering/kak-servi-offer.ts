@@ -5,7 +5,7 @@ import { readArm, writeArm } from "./offer-memory";
 export const OFFERS_PER_CONVERSATION = 2;
 
 /** The ways the chat shows. The server decides which run; the chat only reports the ones the guest marked "tidak pas". */
-export const CHAT_OFFER_WAYS = ["complement", "together", "context", "bundle", "upsize", "threshold", "headcount"] as const;
+export const CHAT_OFFER_WAYS = ["complement", "together", "context", "bundle", "upsize", "threshold", "headcount", "favourite", "newdish"] as const;
 export type ChatOfferWay = (typeof CHAT_OFFER_WAYS)[number];
 
 /** What the chat remembers about offers: the dishes it showed, ways the guest marked "tidak pas", and a plain "tidak". The server decides what to offer; this only lets the chat ask for less. */

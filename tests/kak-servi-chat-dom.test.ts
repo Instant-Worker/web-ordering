@@ -499,6 +499,19 @@ describe("Kak Servi chat", () => {
     expect(offerRequests).toHaveLength(1);
   });
 
+  it("shows a favourite or new-dish offer as a plain dish card with the server's text, no reason line, and reports «tidak pas» by its own way (ROB-05f)", async () => {
+    const favourite = { ...serverOffer, way: "favourite", text: "Kakak sering pesan Es Teh Manis (Rp8.000). Tambah lagi, Kak? Kalau tidak, lanjut saja." };
+    await addSized(entry, favourite);
+    expect(host.textContent).toContain(favourite.text);
+    expect(host.querySelector(".kak-servi__offer .kak-servi__reason")).toBeNull();
+    await click(host.querySelector(".kak-servi__not-fit"));
+    await afterExit();
+    expect(offerEvents).toEqual([{ op: "event", offerId: serverOffer.offerId, event: "not_fit" }]);
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(offerRequests.at(-1)).toMatchObject({ notFit: ["favourite"] });
+  });
+
   it("«Tawaran ini tidak pas» removes the card, says so, and stops offers of that kind", async () => {
     await addSized();
     await click(host.querySelector(".kak-servi__not-fit"));
@@ -1001,6 +1014,22 @@ describe("Kak Servi reply shown a few words at a time (ROB-03c)", () => {
     // The reply cut short by the next message is whole, with its screen-reader text.
     const kak = [...host.querySelectorAll(".kak-servi__message--kak p")];
     expect(kak.at(-2)?.querySelector(".sr-only")).not.toBeNull();
+  });
+
+  it("the appearing reply is a named button that Enter and Space finish", async () => {
+    motion(false);
+    answer(choose);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await type("mie");
+    await tick(typingMs + 200);
+    const p = lastP() as HTMLElement;
+    expect(p.getAttribute("role")).toBe("button");
+    expect(p.tabIndex).toBe(0);
+    await act(async () => void p.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(shown()).toBe(chooseText);
+    expect(card()).not.toBeNull();
+    expect((lastP() as HTMLElement).getAttribute("role")).toBeNull();
   });
 
   it("follows the newest text smoothly, stops when the guest scrolls up and offers 'Ke pesan terbaru', and goes back down on request", async () => {

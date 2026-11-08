@@ -9,7 +9,7 @@ import { waRupiah } from "@/server/order/wa/money";
  * fixed template per tone, with the dish name and the price from the database. Nothing in this file calls a model.
  */
 
-export type OfferWay = "complement" | "together" | "bundle" | "upsize" | "threshold" | "headcount" | "favourite" | "context";
+export type OfferWay = "complement" | "together" | "bundle" | "upsize" | "threshold" | "headcount" | "favourite" | "newdish" | "context";
 
 /**
  * What a candidate is beyond "add this dish" (ROB-05c to 05e). `upsize` and `portion` change a dish that is already in
@@ -62,11 +62,11 @@ export interface OfferContext {
 
 export { OFFERS_PER_CONVERSATION };
 
-/** The ways built so far. The rest (favourite) is a later card in the PRD and never runs. Bundle, upsize, threshold and headcount ask more of the guest than a pairing does, so only the active level runs them. */
+/** The ways built. Bundle, upsize, threshold, headcount, favourite and newdish ask more of the guest than a pairing does, so only the active level runs them. */
 const WAYS_BY_LEVEL: Record<OfferLevel, readonly OfferWay[]> = {
   off: [],
   soft: ["complement", "together"],
-  active: ["complement", "together", "context", "bundle", "upsize", "threshold", "headcount"],
+  active: ["complement", "together", "context", "bundle", "upsize", "threshold", "headcount", "favourite", "newdish"],
 };
 
 /** The ways that may run: the level's ways, less the ones the merchant switched off and the ones the guest marked "tidak pas". */
@@ -80,6 +80,9 @@ const CONTEXT_RANK = 20_000;
 /** A package the cart already holds the parts of, then a size step on a dish in the cart, come right after the merchant's own pairings; the threshold and the question go last. */
 const BUNDLE_RANK = 4_000;
 const UPSIZE_RANK = 5_000;
+/** The guest's own favourites, then a dish that is new to them, go ahead of what the store's orders show for everyone. */
+const FAVOURITE_RANK = 6_000;
+const NEWDISH_RANK = 8_000;
 const THRESHOLD_RANK = 30_000;
 const QUESTION_RANK = 40_000;
 
@@ -244,6 +247,16 @@ export function togetherCandidates(relatedDishIds: readonly string[]): OfferCand
   return relatedDishIds.map((dishId, position) => ({ dishId, way: "together", rank: TOGETHER_RANK + position }));
 }
 
+/** ROB-05f: dishes the verified guest has ordered before, favourite first. The caller reads them from the guest's own history; this only ranks them. */
+export function favouriteCandidates(dishIds: readonly string[]): OfferCandidate[] {
+  return dishIds.map((dishId, position) => ({ dishId, way: "favourite", rank: FAVOURITE_RANK + position }));
+}
+
+/** ROB-05f: dishes added to the menu since the verified guest began ordering, which they have not ordered, newest first. */
+export function newDishCandidates(dishIds: readonly string[]): OfferCandidate[] {
+  return dishIds.map((dishId, position) => ({ dishId, way: "newdish", rank: NEWDISH_RANK + position }));
+}
+
 /** Dishes the store's paid orders show are most ordered at this hour on this order type, most ordered first. */
 export function contextCandidates(dishIds: readonly string[]): OfferCandidate[] {
   return dishIds.map((dishId, position) => ({ dishId, way: "context", rank: CONTEXT_RANK + position }));
@@ -307,9 +320,20 @@ export type OfferTone = "santai" | "formal" | "english";
 const SKIP: Record<OfferTone, string> = { santai: "Kalau tidak, lanjut saja.", formal: "Jika tidak, abaikan saja.", english: "If not, just carry on." };
 
 /** The ask of an offer, fixed per tone: only the dish's name and the rupiah from the database (and the merchant's own reward text). No claim about ingredients, health or halal. */
-function offerAsk(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail">): string {
+function offerAsk(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail"> & { way?: OfferWay }): string {
   const price = waRupiah(offer.price);
   const { name, detail } = offer;
+  // The guest's own history, said only as "often ordered" (never a count or a date), and a dish new on the menu. No claim about taste.
+  if (offer.way === "favourite") {
+    if (tone === "formal") return `Anda sering memesan ${name} (${price}). Apakah ingin menambahkannya?`;
+    if (tone === "english") return `You often order ${name} (${price}). Add it?`;
+    return `Kakak sering pesan ${name} (${price}). Tambah lagi, Kak?`;
+  }
+  if (offer.way === "newdish") {
+    if (tone === "formal") return `Menu baru: ${name} (${price}). Apakah Anda ingin mencobanya?`;
+    if (tone === "english") return `New on the menu: ${name} (${price}). Want to try it?`;
+    return `Ada menu baru: ${name} (${price}). Mau coba, Kak?`;
+  }
   if (detail?.kind === "question") return tone === "english" ? "How many people is this for?" : "Untuk berapa orang?";
   if (detail?.kind === "threshold") {
     if (tone === "formal") return `Tambahkan ${price} lagi untuk mendapatkan ${detail.reward}.`;
@@ -339,7 +363,7 @@ function offerAsk(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail
 }
 
 /** The wording of an offer in the web chat: the ask, then the line that lets the guest pass. The headcount question has no pass line. */
-export function offerText(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail">): string {
+export function offerText(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail"> & { way?: OfferWay }): string {
   const ask = offerAsk(tone, offer);
   return offer.detail?.kind === "question" ? ask : `${ask} ${SKIP[tone]}`;
 }
@@ -350,6 +374,6 @@ const WA_REPLY: Record<OfferTone, string> = { santai: "Balas *YA* kalau mau, ata
  * The wording of an offer on WhatsApp (ROB-05g): the same ask, then the words the guest answers with, as there is no button. A dish, a size step
  * or a package ends with YA or TIDAK; the threshold nudge asks for nothing and keeps its pass line. WhatsApp has no headcount question.
  */
-export function waOfferText(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail">): string {
+export function waOfferText(tone: OfferTone, offer: Pick<Offer, "name" | "price" | "detail"> & { way?: OfferWay }): string {
   return offer.detail?.kind === "threshold" ? offerText(tone, offer) : `${offerAsk(tone, offer)} ${WA_REPLY[tone]}`;
 }

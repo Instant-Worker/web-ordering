@@ -7,6 +7,8 @@ import { decodeEntryRequest } from "@/server/order/menu";
 import { ENTRY_COOKIE } from "@/server/order/page-data";
 import { GuestOrderError, findEntry, findMerchant } from "@/server/order/place";
 import { CHAT_OFFER_WAYS } from "@/lib/ordering/kak-servi-offer";
+import { MEMBER_COOKIE } from "@/server/order/loyalty";
+import { verifiedCustomerOfSession } from "@/server/robot/guest-history";
 import { MAX_CART_DISHES, MAX_LINE_OPTIONS, answerHeadcount, offerForWeb, recordOfferEvent } from "@/server/robot/offer-service";
 import { MAX_LINE_QUANTITY, type CartLineInput, type LineOption } from "@/server/robot/offers";
 import { resolveSession, SESSION_COOKIE, setSessionCookie } from "@/server/robot/web-session";
@@ -95,6 +97,8 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       stopped: raw.stopped === true,
       notFit: CHAT_OFFER_WAYS.filter((way) => Array.isArray(raw.notFit) && raw.notFit.includes(way)),
       lang: raw.lang === "en" ? ("en" as const) : ("id" as const),
+      // Favourites and new dishes read the guest's orders, so only a member cookie whose session a code verified is looked up (ROB-05f); nothing the browser sends can name a guest.
+      verifiedCustomer: () => verifiedCustomerOfSession(db, merchant.id, jar.get(MEMBER_COOKIE)?.value, new Date()),
     };
     if (raw.op === "headcount") {
       const offerId = typeof raw.offerId === "string" && UUID.test(raw.offerId) ? raw.offerId : null;
