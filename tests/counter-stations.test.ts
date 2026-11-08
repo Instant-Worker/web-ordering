@@ -12,7 +12,7 @@ vi.mock("server-only", () => ({}));
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
 const { savePrintStation, setStationRoutes } = await import("@/server/stores/print-stations");
-const { holdStations, registerCounterDevice } = await import("./counter-device");
+const { registerCounterDevice } = await import("./counter-device");
 
 /*
  * Servana Kasir prints by station (KSR-02, ADR-110), through the Counter API: who may set the stations a
