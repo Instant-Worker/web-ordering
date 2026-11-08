@@ -259,6 +259,8 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
     expect((await note()).guest_note).toBe("Minta sendok, hubungi •••");
     const bill = await requestTableService(db, SLUG, TABLE_1, "request_bill", minutes(3), "halo");
     expect((await db.selectFrom("table_service_requests").select("guest_note").where("id", "=", bill.id).executeTakeFirstOrThrow()).guest_note).toBeNull();
+    // Later tests start from an empty table: this block has no beforeEach that clears it.
+    await db.deleteFrom("table_service_requests").where("store_id", "=", STORE).execute();
   });
 
   it("keeps one open request per table and type, and a new one after staff mark it done", async () => {
