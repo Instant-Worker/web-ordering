@@ -3,6 +3,7 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import { hashPassword, passwordProblem } from "@/server/auth/password";
 import { normalizeEmail } from "@/server/auth/policy";
 import { hashSessionToken, newSessionToken } from "@/server/auth/tokens";
+import { consumeRate, rateAvailable } from "@/server/limits";
 import type { DB } from "@/server/db/types";
 import { normalizePhone } from "@/lib/contact";
 import { audit, type Actor } from "@/server/menu/service";
@@ -624,7 +625,7 @@ async function lockMember(trx: Transaction<DB>, actor: Actor, r: Reach, membersh
   if (membershipId === actor.membershipId) throw new StaffError("Anda tidak bisa mengubah akses Anda sendiri. Minta pemilik lain.");
   const member = await trx
     .selectFrom("memberships")
-    .select(["id", "role_id", "status"])
+    .select(["id", "user_id", "role_id", "status"])
     .where("id", "=", membershipId)
     .where("merchant_id", "=", actor.merchantId)
     .where("is_platform_support", "=", false)
@@ -705,6 +706,75 @@ export async function updateMember(
   });
 }
 
+/** A reset link from a manager lives two hours: it is handed over in person or by chat, then used. */
+export const STAFF_RESET_TTL_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * A one-time link for a staff member to set a new password, made by a manager or owner in Studio (KSR-12,
+ * ADR-110). It extends the platform mechanism (`password_reset_links`, redeemed at /admin/reset/<token>):
+ * only the token's SHA-256 is stored, it works once, and using it signs the person out everywhere. Servana
+ * sends no email; the manager gives the link to the person after checking who they are.
+ *
+ * Same reach as changing their role (`staff.manage`, every permission they hold, every store they work
+ * at), never for yourself. A password belongs to one account for every merchant, so the account must work
+ * only here and must not be a platform admin; anything else goes to a platform admin. A new link replaces
+ * the open one; disabling the member revokes it. Asking is limited per manager.
+ */
+export async function createStaffPasswordResetLink(
+  db: Kysely<DB>,
+  actor: Actor,
+  membershipId: string,
+  now = new Date(),
+): Promise<{ token: string; expiresAt: Date; email: string; fullName: string }> {
+  if (!actor.membershipId) throw new StaffError("Akun Anda tidak punya izin untuk perubahan ini.");
+  const issuerId = actor.membershipId;
+  const tooMany = "Terlalu banyak link ganti password dalam satu jam. Coba lagi nanti.";
+  if (!(await rateAvailable(db, "staff_reset_link", issuerId, undefined, now))) throw new StaffError(tooMany);
+  const created = await db.transaction().execute(async (trx) => {
+    const r = await reach(trx, actor);
+    const member = await lockMember(trx, actor, r, membershipId);
+    if (member.status !== "active") throw new StaffError("Link ganti password hanya untuk staf yang aktif.");
+    const user = await trx
+      .selectFrom("users")
+      .select(["id", "email", "full_name", "is_platform_admin", "disabled_at"])
+      .where("id", "=", member.user_id)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!user || user.disabled_at) throw new StaffError("Akun staf ini nonaktif.");
+    if (user.is_platform_admin) throw new StaffError("Akun ini admin platform. Minta admin Servana.");
+    const elsewhere = await trx
+      .selectFrom("memberships")
+      .select("id")
+      .where("user_id", "=", user.id)
+      .where("merchant_id", "<>", actor.merchantId)
+      .where("is_platform_support", "=", false)
+      .limit(1)
+      .executeTakeFirst();
+    if (elsewhere) throw new StaffError("Akun ini juga dipakai di merchant lain. Minta admin Servana.");
+    const issuer = await trx.selectFrom("memberships").select("user_id").where("id", "=", issuerId).executeTakeFirstOrThrow();
+    await trx
+      .updateTable("password_reset_links")
+      .set({ revoked_at: now })
+      .where("user_id", "=", user.id)
+      .where("used_at", "is", null)
+      .where("revoked_at", "is", null)
+      .execute();
+    const token = newSessionToken();
+    const expiresAt = new Date(now.getTime() + STAFF_RESET_TTL_MS);
+    const link = await trx
+      .insertInto("password_reset_links")
+      .values({ user_id: user.id, token_hash: hashSessionToken(token), created_by: issuer.user_id, created_at: now, expires_at: expiresAt })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    // The token itself is never written to the log.
+    await audit(trx, actor, "password_reset_links", link.id, undefined, { membership_id: member.id, expires_at: expiresAt.toISOString() });
+    return { token, expiresAt, email: user.email, fullName: user.full_name };
+  });
+  // Only a link that was made spends the budget; a refused request above does not.
+  await consumeRate(db, "staff_reset_link", issuerId, undefined, now);
+  return created;
+}
+
 /** Disabling ends the member's access to this merchant at once, in Studio and on every Counter device. */
 export async function setMemberActive(
   db: Kysely<DB>,
@@ -725,6 +795,14 @@ export async function setMemberActive(
         .updateTable("counter_sessions")
         .set({ revoked_at: now })
         .where("membership_id", "=", member.id)
+        .where("revoked_at", "is", null)
+        .execute();
+      // A reset link made for this person stops with their access.
+      await trx
+        .updateTable("password_reset_links")
+        .set({ revoked_at: now })
+        .where("user_id", "=", member.user_id)
+        .where("used_at", "is", null)
         .where("revoked_at", "is", null)
         .execute();
     }

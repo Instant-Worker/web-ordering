@@ -19,7 +19,7 @@
 | KSR-09 | Struk dan tiket fleksibel: penanda utama, variabel buzzer | Direncanakan | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | KSR-10 | Uji kesesuaian printer dan pembersihan kode lama | Direncanakan | Belum | Belum | Belum | Belum | Tidak perlu | Belum |
 | KSR-11 | Login lebih dulu, pasang perangkat di dalam app, kode Studio dibuang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
-| KSR-12 | Reset kata sandi kasir oleh manajer atau owner di Studio, lewat tautan atur ulang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
+| KSR-12 | Reset kata sandi kasir oleh manajer atau owner di Studio, lewat tautan atur ulang | Server di PR (UI menunggu gerbang) | Server: `createStaffPasswordResetLink`, tanpa migrasi (PR KSR-12, belum merge) | Ada (`tests/staff.test.ts`, `tests/rate-limits.test.ts`) | Belum | Belum | Perlu frame | Belum |
 
 Gerbang kesiapan UI (`docs/prd/README.md`): alur persona, kasus tepi, panduan, rencana, dan ukuran keberhasilan ada di bagian di bawah dan di rencana; UI baru ditulis setelah papan ditinjau owner. Bagian server dan tes boleh lebih dulu. Persona kasir dan dapur belum ada, perlu dibuat sebagai simulasi.
 
@@ -83,7 +83,7 @@ Perangkat mati lalu hidup (tiket lama tidak banjir); dua perangkat satu station 
 6. Studio: Station cetak, pratinjau routing, jumlah perangkat terhubung (setelah gerbang UI).
 7. Counter UI adaptif (KSR-01, 03, 05, 06, 07, 08) dalam PR kecil per layar, cangkang ikut brand.
 8. KSR-11 (server, lalu UI): login lebih dulu, pasang perangkat di dalam app oleh akun berizin; buang kode pasang Studio dan skrip `counter:register-device`.
-9. KSR-12: reset kata sandi kasir oleh manajer atau owner dari Studio.
+9. KSR-12: reset kata sandi kasir oleh manajer atau owner dari Studio. Server dan tes lebih dulu (tanpa migrasi, rencana `docs/plans/2026-11-08-ksr-12-reset-sandi.md`); layar Studio menunggu gerbang kesiapan UI.
 10. KSR-10: uji kesesuaian printer di perangkat nyata, buang `print_routes` dan peran printer lama.
 
 ## 8. Panduan station cetak (untuk desainer dan teks bantuan)
@@ -99,5 +99,6 @@ Desain Servana Kasir disetujui owner 8 Nov 2026 (lembar «Counter», termasuk lo
 Perbarui kartu dan `docs/ROADMAP.md` bersama setiap PR dibuka, digabung, atau keputusan berubah; cantumkan ID KSR di judul issue dan PR.
 
 ## 11. Riwayat
+- 8 Nov 2026 (KSR-12, server): manajer atau owner membuat tautan atur ulang satu kali pakai untuk staf dari server (`createStaffPasswordResetLink`), memakai tabel dan halaman `/admin/reset/<token>` milik admin platform. Berlaku 2 jam, maksimal 10 tautan per jam per manajer, hanya untuk staf dalam jangkauan manajer (izin dan toko), tidak untuk diri sendiri, admin platform, atau akun yang juga bekerja di merchant lain. Mengganti kata sandi mengeluarkan akun dari semua perangkat; menonaktifkan staf mencabut tautan yang masih terbuka; percobaan tautan salah dibatasi 10 per 15 menit per alamat. Tanpa migrasi. Layar Studio belum ditulis: gerbang kesiapan UI belum terpenuhi.
 - 8 Nov 2026: dibuat dari diskusi PM ordering dengan owner (keputusan 1 sampai 25). Tanda «dari Kak Servi» (ROB-10 unit 5) dibatalkan di Counter.
 - 8 Nov 2026: KSR-04 server (detak perangkat, status printer, tiket terlambat 10 menit) dibuka sebagai PR; UI belum.
