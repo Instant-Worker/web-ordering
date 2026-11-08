@@ -1931,6 +1931,29 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       expect(items.find((i) => i.id === mentai)?.kitchen_printed_at).toBeNull();
     });
 
+    it("keeps the TANPA STATION mark on an offline kitchen ticket", async () => {
+      const id = randomUUID();
+      const rice = randomUUID();
+      const marked = randomUUID();
+      const plainJob = randomUUID();
+      const ticket = (jobId: string, extra: { isUnassigned?: boolean }) =>
+        budiCmd("print.record", "23:54:05", { id: jobId, stationId: station.kitchen, type: "kitchen_ticket", orderId: id, itemIds: [rice], isReprint: false, status: "printed", ...extra });
+      const pushed = await push([
+        budiCmd("order.create", "23:54:00", {
+          id,
+          channel: "takeaway",
+          items: [{ id: rice, dishId: dish["Rice"], qty: 1, unitPrice: 5_000 }],
+          offline: { orderSeq: 19, charges: [pb1(5_000)], roundingAmount: 0, grandTotal: 5_500 },
+        }),
+        ticket(marked, { isUnassigned: true }),
+        ticket(plainJob, {}),
+      ]);
+      expect(pushed.results.map((r: { status: string; error?: { code: string } }) => r.error?.code ?? r.status)).toEqual(["applied", "applied", "applied"]);
+      const jobs = await db.selectFrom("print_jobs").select(["id", "is_unassigned"]).where("id", "in", [marked, plainJob]).execute();
+      expect(jobs.find((j) => j.id === marked)?.is_unassigned).toBe(true);
+      expect(jobs.find((j) => j.id === plainJob)?.is_unassigned).toBe(false);
+    });
+
     it("marks a void ticket that is queued again as a reprint", async () => {
       const id = randomUUID();
       const item = plain("Fettucini Alfredo with Chicken", 1);
