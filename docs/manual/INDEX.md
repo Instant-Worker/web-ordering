@@ -79,6 +79,7 @@ Peran yang dipakai: tamu, Kasir, Dapur, Manajer toko, Owner (`Manajer toko`/`Kas
 | Pesanan: daftar dan detail | Owner, Manajer toko | `/admin/m/<merchant>/orders`, `/orders/<orderId>` | ada tapi belum diuji |
 | Reservasi | Owner, Manajer toko | `/admin/m/<merchant>/reservations` | ada tapi belum diuji |
 | Tutup sementara (toko berhenti menerima pesanan) | Owner, Manajer toko | `/admin/m/<merchant>/closures` | ada |
+| Dapur: layar antrean dengan timer, kode layar untuk tablet dapur, batas waktu (manual: `docs/manual/kds-layar-dapur.md`) | Dapur, Kasir, Manajer toko | `/admin/m/<merchant>/kds`, `/kds` | ada tapi belum diuji |
 | Menu: daftar, tambah, ubah, sorotan, tag | Owner, Manajer toko | `/admin/m/<merchant>/menu` (+ `/new`, `/<dishId>`, `/highlights`, `/tags`) | ada tapi belum diuji |
 | Impor menu dari berkas | Owner, Manajer toko | `/admin/m/<merchant>/menu/import` | ada tapi belum diuji |
 | Stok: bahan dan ketersediaan (Habis) | Owner, Manajer toko, Kasir | `/admin/m/<merchant>/stock`, `/stock/ingredients` | ada tapi belum diuji |

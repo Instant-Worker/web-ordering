@@ -24,7 +24,8 @@ export interface KitchenContext {
   db: Kysely<DB>;
   at: Date;
   device: Pick<CounterDevice, "storeId" | "merchantId">;
-  actor: Pick<CounterActor, "membershipId" | "permissions">;
+  /** `membershipId` is null for a kitchen screen (no staff member); `screenId` then names it in the order history. */
+  actor: Pick<CounterActor, "permissions"> & { membershipId: string | null; screenId?: string };
 }
 
 export interface StoreRuntime {

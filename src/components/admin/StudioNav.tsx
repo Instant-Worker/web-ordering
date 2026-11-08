@@ -10,6 +10,7 @@ import {
   Building2,
   CalendarClock,
   CalendarX,
+  ChefHat,
   ChartColumn,
   Scale,
   ClipboardList,
@@ -45,6 +46,7 @@ export type { StudioNavGroup, StudioNavItem } from "@/lib/studio/nav";
 const ICONS: Record<StudioNavIcon, typeof Store> = {
   home: LayoutGrid,
   orders: ListChecks,
+  kitchen: ChefHat,
   reservations: CalendarClock,
   closures: CalendarX,
   menu: UtensilsCrossed,
