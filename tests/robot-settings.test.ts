@@ -1,12 +1,14 @@
 import type { Kysely } from "kysely";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DB } from "@/server/db/types";
+import sharp from "sharp";
+import type { ObjectStorage } from "@/server/storage/object-storage";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 const { listStoreQuotas, openQuotaRequest, parseCap, requestMoreQuota, saveStoreQuotas } = await import("@/server/robot/quota");
 const { resetAiQuota } = await import("@/server/order/wa/quota-status");
-const { DEFAULT_NAME, getExcludedCategoryIds, getRobotSettings, isWebEnabled, listStoreWeb, saveCharacter, saveOfferRules, saveWebSwitches } = await import("@/server/robot/settings");
+const { DEFAULT_NAME, getExcludedCategoryIds, getRobotSettings, isWebEnabled, listStoreWeb, kakServiPersona, saveCharacter, saveOfferRules, saveWebSwitches, setRobotAvatar } = await import("@/server/robot/settings");
 
 /* Kak Servi settings (ROB-01b, ADR-107). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
 describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () => {
@@ -24,7 +26,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
   });
 
   it("reads everything off for a merchant with no row", async () => {
-    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: DEFAULT_NAME, offerLevel: "off", waysOff: [], arms: { control: 0, core: 0, full: 100 }, threshold: null });
+    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: DEFAULT_NAME, avatarUrl: null, offerLevel: "off", waysOff: [], arms: { control: 0, core: 0, full: 100 }, threshold: null });
     expect(await getExcludedCategoryIds(db, a.merchantId)).toEqual([]);
     for (const s of await listStoreWeb(db, a.merchantId)) expect(s.webEnabled).toBe(false);
     expect(await isWebEnabled(db, a.merchantId, a.storeIds[0]!)).toBe(false);
@@ -35,7 +37,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
   it("keeps a trimmed name of 1 to 30 characters and refuses the rest", async () => {
     await saveCharacter(db, a.merchantId, "  Kak   Nia ");
     expect((await getRobotSettings(db, a.merchantId)).displayName).toBe("Kak Nia");
-    for (const bad of ["", "   ", "x".repeat(31), null, 7]) await expect(saveCharacter(db, a.merchantId, bad)).rejects.toMatchObject({ field: "displayName" });
+    for (const bad of ["", "   ", "x".repeat(31), null, 7, "Kak <b>", "Kak\u0007Nia"]) await expect(saveCharacter(db, a.merchantId, bad)).rejects.toMatchObject({ field: "displayName" });
     expect((await getRobotSettings(db, a.merchantId)).displayName).toBe("Kak Nia");
     await saveCharacter(db, a.merchantId, "😀".repeat(30));
     await expect(saveCharacter(db, a.merchantId, "😀".repeat(31))).rejects.toMatchObject({ field: "displayName" });
@@ -43,10 +45,57 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     expect((await getRobotSettings(db, b.merchantId)).displayName).toBe(DEFAULT_NAME);
   });
 
+  it("stores the avatar per merchant, replaces and removes it, deleting the old file", async () => {
+    const files = new Map<string, Uint8Array>();
+    const storage: ObjectStorage = {
+      put: async (key, body) => void files.set(key, body),
+      delete: async (key) => void files.delete(key),
+      read: async () => null,
+      publicUrl: (key) => `https://img.example.com/${key}`,
+      keyFromUrl: () => null,
+    };
+    const picture = async (width: number, height: number) => new Uint8Array(await sharp({ create: { width, height, channels: 3, background: "#c33" } }).png().toBuffer());
+    expect(await kakServiPersona(db, a.merchantId)).toEqual({ name: "Kak Nia", avatarUrl: null });
+
+    await setRobotAvatar(db, storage, a.merchantId, await picture(400, 200));
+    const first = (await getRobotSettings(db, a.merchantId)).avatarUrl!;
+    expect(first).toMatch(new RegExp(`^https://img.example.com/merchants/${a.merchantId}/robot/.+\\.webp$`));
+    expect(await kakServiPersona(db, a.merchantId)).toEqual({ name: "Kak Nia", avatarUrl: first });
+    // Cropped to a square, whatever the upload's shape.
+    const stored = [...files.values()][0]!;
+    expect(await sharp(stored).metadata()).toMatchObject({ width: 256, height: 256 });
+
+    // Another merchant keeps the built-in avatar, and a name change keeps the picture.
+    expect((await getRobotSettings(db, b.merchantId)).avatarUrl).toBeNull();
+    await saveCharacter(db, a.merchantId, "Kak Nia");
+    expect((await getRobotSettings(db, a.merchantId)).avatarUrl).toBe(first);
+
+    await setRobotAvatar(db, storage, a.merchantId, await picture(300, 300));
+    const second = (await getRobotSettings(db, a.merchantId)).avatarUrl!;
+    expect(second).not.toBe(first);
+    expect(files.size).toBe(1);
+
+    // A file that is not an image changes nothing and leaves nothing in storage.
+    await expect(setRobotAvatar(db, storage, a.merchantId, new Uint8Array([1, 2, 3]))).rejects.toThrow();
+    expect((await getRobotSettings(db, a.merchantId)).avatarUrl).toBe(second);
+    expect(files.size).toBe(1);
+
+    await setRobotAvatar(db, storage, a.merchantId, null);
+    expect((await getRobotSettings(db, a.merchantId)).avatarUrl).toBeNull();
+    expect(files.size).toBe(0);
+
+    // A merchant with no settings row yet can set one.
+    await setRobotAvatar(db, storage, b.merchantId, await picture(100, 100));
+    expect((await getRobotSettings(db, b.merchantId))).toMatchObject({ displayName: DEFAULT_NAME });
+    expect((await getRobotSettings(db, b.merchantId)).avatarUrl).not.toBeNull();
+    expect((await getRobotSettings(db, a.merchantId)).avatarUrl).toBeNull();
+    await setRobotAvatar(db, storage, b.merchantId, null);
+  });
+
   it("saves the offer level and replaces the excluded categories; the name stays", async () => {
     const [c1, c2] = [...new Set(Object.values(a.dishes).map((d) => d.categoryId))];
     await saveOfferRules(db, a.merchantId, "soft", [c1!, c2!, c1!]);
-    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: "Kak Nia", offerLevel: "soft", waysOff: [], arms: { control: 0, core: 0, full: 100 }, threshold: null });
+    expect(await getRobotSettings(db, a.merchantId)).toEqual({ displayName: "Kak Nia", avatarUrl: null, offerLevel: "soft", waysOff: [], arms: { control: 0, core: 0, full: 100 }, threshold: null });
     expect((await getExcludedCategoryIds(db, a.merchantId)).sort()).toEqual([c1!, c2!].sort());
     await saveOfferRules(db, a.merchantId, "active", [c2!]);
     expect(await getExcludedCategoryIds(db, a.merchantId)).toEqual([c2]);

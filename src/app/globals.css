@@ -4594,7 +4594,8 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   font-weight: 750;
   cursor: pointer;
 }
-.kak-servi-fab img { border-radius: 50%; }
+.kak-servi-fab img, .kak-servi__header img { border-radius: 50%; object-fit: cover; flex: none; }
+.kak-servi-fab span { max-width: 52vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cart-bar-wrap ~ .kak-servi-fab { bottom: calc(96px + env(safe-area-inset-bottom)); }
 
 .kak-servi {
@@ -4608,9 +4609,9 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   animation: sheet-in var(--motion-emphasis) var(--ease-enter);
 }
 .kak-servi__header { padding: 12px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid rgb(20 17 15 / 10%); }
-.kak-servi__header img { border-radius: 50%; }
+
 .kak-servi__header div { flex: 1; min-width: 0; display: grid; }
-.kak-servi__header h2 { margin: 0; font-size: 1rem; }
+.kak-servi__header h2 { margin: 0; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kak-servi__header small, .kak-servi__sample { color: var(--tenant-muted-ink, #6b5d55); font-size: .78rem; }
 .kak-servi__typing { margin: 0; padding: 0 4px; color: var(--tenant-muted-ink, #6b5d55); font-size: .85rem; }
 .kak-servi__sample { margin: 0; padding: 6px 16px; background: rgb(20 17 15 / 4%); }
