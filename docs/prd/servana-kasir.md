@@ -17,6 +17,7 @@
 | KSR-07 | Buka tutup toko dan saklar channel | Direncanakan | Belum (endpoint baru) | Belum | Belum | Belum | Selesai (papan) | Belum |
 | KSR-08 | Layar pelanggan T2 | Direncanakan | Belum | Belum | Belum | Belum | Selesai (papan) | Belum |
 | KSR-09 | Struk dan tiket fleksibel: penanda utama, variabel buzzer | Direncanakan | Belum | Belum | Belum | Belum | Sebagian | Belum |
+| KSR-11 | Login lebih dulu, pasang perangkat di dalam app, kode Studio dibuang | Direncanakan | Belum | Belum | Belum | Belum | Perlu frame | Belum |
 | KSR-10 | Uji kesesuaian printer dan pembersihan kode lama | Direncanakan | Belum | Belum | Belum | Belum | Tidak perlu | Belum |
 
 Gerbang kesiapan UI (`docs/prd/README.md`): alur persona, kasus tepi, panduan, rencana, dan ukuran keberhasilan ada di bagian di bawah dan di rencana; UI baru ditulis setelah papan ditinjau owner. Bagian server dan tes boleh lebih dulu. Persona kasir dan dapur belum ada, perlu dibuat sebagai simulasi.
@@ -56,7 +57,7 @@ Kasir jam sibuk, kasir tenang, manajer toko, staf dapur, owner (hanya lewat Stud
 18. Hasil tinjauan desain (owner setuju): reset kata sandi lewat manajer belum ada di Studio, jadi dihapus dari desain atau dijadikan unit tersendiri; stok keluar manual cukup peringatan, tidak memblokir minus; saklar channel dikunci saat offline.
 19. Tujuan utama refaktor UI: lebih enak dan mudah dipakai. Warna seluruh Counter (UI web dan cangkang Android) mengikuti brand color merchant di Studio (owner, 8 Nov 2026); warna status (terlambat, error, sukses) tetap tetap. Struk cetak hitam putih, hanya logo dan teks. Papan Figcraft "ROB WARNA BRAND" sudah ada untuk acuan.
 
-20. **Usulan, menunggu keputusan owner (8 Nov 2026):** layar pertama email dan kata sandi, lalu perangkat dipasang ke cabang di dalam aplikasi oleh akun berizin kelola perangkat, tanpa kode pasang dari Studio. Perlu endpoint baru dan tes keamanan; mengubah ADR-010 dan ADR-017. Kode Studio dipertahankan sebagai cadangan atau dibuang: belum diputuskan.
+20. Layar pertama email dan kata sandi, lalu perangkat dipasang ke cabang di dalam aplikasi oleh akun berizin kelola perangkat (owner, 8 Nov 2026). **Kode pasang dari Studio dibuang** (owner: tidak berfungsi), termasuk tampilan kodenya di Studio dan skrip `counter:register-device`. Kasir tanpa izin di perangkat baru melihat "minta manajer". Perangkat tetap tercatat di Studio dan bisa dicabut. Perlu endpoint "pasang lewat login" dan tes keamanan; mengubah ADR-010 dan ADR-017.
 
 ## 5. Ruang lingkup
 Termasuk: UI Counter V2 dan T-series; station cetak di Studio; pemasangan lokal; alarm dan suara; pembersihan kode lama; warna brand di cangkang Android (**[K]** web sudah membaca brand dari `sync/pull`, cangkang masih statis).
@@ -87,4 +88,4 @@ Station dibuat berdasarkan fungsi, bukan perangkat: Struk Kasir, Dapur Panas, Da
 Perbarui kartu dan `docs/ROADMAP.md` bersama setiap PR dibuka, digabung, atau keputusan berubah; cantumkan ID KSR di judul issue dan PR.
 
 ## 11. Riwayat
-- 8 Nov 2026: dibuat dari diskusi PM ordering dengan owner (keputusan 1 sampai 19). Tanda «dari Kak Servi» (ROB-10 unit 5) dibatalkan di Counter.
+- 8 Nov 2026: dibuat dari diskusi PM ordering dengan owner (keputusan 1 sampai 20). Tanda «dari Kak Servi» (ROB-10 unit 5) dibatalkan di Counter.

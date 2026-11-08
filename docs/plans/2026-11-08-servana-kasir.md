@@ -22,7 +22,7 @@ Lembar «Counter» di file «Refactor UI Order», 42 frame: `{{FIG:Counter}}`. S
 
 ## Keputusan
 
-Lihat `docs/prd/servana-kasir.md` bagian 4 (keputusan 1 sampai 19) dan ADR-110.
+Lihat `docs/prd/servana-kasir.md` bagian 4 (keputusan 1 sampai 20) dan ADR-110.
 
 ## Units
 
@@ -33,7 +33,8 @@ Lihat `docs/prd/servana-kasir.md` bagian 4 (keputusan 1 sampai 19) dan ADR-110.
 5. KSR-09: variabel `buzzer`, penanda utama, `order_no` wajib.
 6. Studio: Station cetak, pratinjau routing, perangkat terhubung.
 7. Counter UI per layar (V2 dan T2), cangkang ikut brand, layar pelanggan T2, stok, toko.
-8. KSR-10: uji kesesuaian printer di perangkat nyata, buang `print_routes` dan peran printer lama.
+8. KSR-11 (server, lalu UI): login lebih dulu, pasang perangkat di dalam app oleh akun berizin; buang kode pasang Studio dan skrip `counter:register-device`; tes keamanan (izin, pembatasan percobaan, audit).
+9. KSR-10: uji kesesuaian printer di perangkat nyata, buang `print_routes` dan peran printer lama.
 
 ## Definition of Done
 
