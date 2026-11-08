@@ -24,12 +24,12 @@ export async function readTableService(merchantSlug: string): Promise<TableServi
   }
 }
 
-export async function sendTableRequest(merchantSlug: string, type: TableServiceType): Promise<TableServiceResult<{ requestedAt: string }>> {
+export async function sendTableRequest(merchantSlug: string, type: TableServiceType, note?: string): Promise<TableServiceResult<{ requestedAt: string }>> {
   try {
     const response = await fetch(tableUrl(merchantSlug), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ type }),
+      body: JSON.stringify({ type, note }),
     });
     if (!response.ok) return { ok: false, code: await errorCode(response) };
     const json = (await response.json()) as { request: { requestedAt: string } };

@@ -306,6 +306,7 @@ export interface ServiceRequestView {
   status: "open" | "done";
   table: { id: string; code: string; area: string | null };
   requestCount: number;
+  guestNote: string | null;
   requestedAt: string;
   lastRequestedAt: string;
   resolvedAt: string | null;
