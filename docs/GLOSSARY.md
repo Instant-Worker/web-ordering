@@ -9,7 +9,8 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | Servana | The platform and company brand. Merchants such as Nostro Cafe use it under their own brand. | Web Ordering (as the product name) |
 | Servana Order | The guest-facing web app: QR table, QR takeaway/dine-in, e-menu and kiosk. | Web Ordering, guest web app, Nostro Ordering, ServQR |
 | Servana Studio | The staff web app for menu setup and store configuration, at `/admin`. | Web Admin, back office, dashboard |
-| Servana Counter | The Android cashier app: ordering, payment, printing, stock in/out, open/close tables, table QR. | Console, POS app, cashier app |
+| Servana Counter | The Android cashier app: ordering, payment, printing, stock in/out, open/close tables, table QR. Shown to people as "Servana Kasir" (ADR-110); the technical name stays Counter. | Console, POS app, cashier app |
+| station cetak | Where a ticket prints (Kasir, Dapur, Bar), set per store in Studio; items go to stations by category, and each device pairs to stations locally (ADR-110). | printer profile, printer route |
 
 ## Accounts and setup
 

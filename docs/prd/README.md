@@ -8,6 +8,7 @@ PRD per layanan dan fase. Dibaca dan diperbarui oleh owner, PM, dan semua agent 
 | --- | --- | --- |
 | [situs-publik.md](situs-publik.md) | Landing page, komparasi jenis alat, harga segera hadir, halaman legal | Berjalan sejak 6 Nov 2026 |
 | [ordering-fase-2.md](ordering-fase-2.md) | Rekonsiliasi QRIS, order WhatsApp dengan agen AI, edit massal, tema, PB1 | Berjalan sejak 3 Nov 2026 |
+| [servana-kasir.md](servana-kasir.md) | Servana Kasir (Counter v2): UI adaptif Sunmi V2 dan T2, Station cetak, alarm tiket terlambat, stok, buka tutup toko, layar pelanggan | Direncanakan sejak 8 Nov 2026 |
 | [servana-robot.md](servana-robot.md) | Kak Servi: asisten AI order di QR order dan WhatsApp, menu Studio, tab Uji coba, upselling terukur | Direncanakan sejak 7 Nov 2026 |
 | [kak-servi-kustomisasi-web.md](kak-servi-kustomisasi-web.md) | Kak Servi web: pilihan wajib dan kustomisasi berjenjang, uji persona (penelusuran, bukan uji pengguna), rekomendasi pola | Disetujui owner, dikerjakan sebagai ROB-03b (7 Nov 2026) |
 | [kak-servi-riset-benchmark.md](kak-servi-riset-benchmark.md) | Kak Servi: riset praktik terbaik, pembanding, persona simulasi (bukan wawancara), rekomendasi R1 sampai R8 | Dokumen, 7 Nov 2026 (ROB-08) |

@@ -1264,3 +1264,16 @@ Launch at one Nostro store with instrumentation, staff playbook, and an incident
 - **A guest who agrees again.** A guest whose number was erased gets a new profile only after a new OTP and a new consent. A successful one releases the marker for that number only, at that merchant only.
 - **Not changed.** Counter's lookup on old orders (ADR-087, `tests/counter-member.test.ts` V8 and R7), email-only guests.
 - **Numbering.** ADR-108 is the last on `origin/main` (2026-11-07). Check the open PRs for 0152 before merging the migration part.
+
+
+### ADR-110: Servana Kasir prints by station, and each device decides what it prints (owner, 8 Nov 2026, issue #1144)
+
+**Status:** accepted (owner, 2026-11-08). Amends ADR-022 and ADR-025 (printer roles and routes) and ADR-011 (the user-visible name). No migration in this entry; the migration comes with the server part (KSR-02) and needs the owner's approval card.
+
+- **Name.** The app people see is "Servana Kasir". The technical name stays Counter (`id.servana.counter`, `/api/counter`, `counter_*`). A trademark check (DJKI) is the owner's task.
+- **Station.** Studio gets a "Station cetak" page per store (Kasir, Dapur, Bar). An item goes to the stations of its category, with a per-item override, and may go to several stations. The assignment is read when the order is created. An item no device claims is not printed, and that is expected. Studio flags items without a station, and shows a routing preview and how many devices are connected.
+- **Device.** Pairing to stations, what the device prints (customer receipt, kitchen ticket or both), paper size, drawer and copies are local to the device. A device may hold several stations and drive more than one printer. Every device paired to a station prints its items; the existing claim with a lease still stops one device from printing the same job twice.
+- **Server keeps the format.** Receipt and ticket formats stay in Studio (ADR-026) and are copied to the device for offline. A new template choice "Penanda utama" (Meja, Buzzer or Antrean) prints large on top; the order number always prints and cannot be removed. The footer carries the full date and the station name.
+- **Late tickets.** A ticket not printed after 10 minutes is not printed by itself when the printer comes back. It shows in another colour with its own customizable sound; staff print it, or use "Cetak semua yang terlambat" (it asks first, with the count).
+- **Not changed.** One printer driver contract for escpos, sunmi, epson, star and imin; login with email and password (ADR-010); the Kak Servi tag is not shown in Counter.
+- **Numbering.** ADR-109 is the last on `origin/main` (2026-11-08). Check the open PRs before merging.
