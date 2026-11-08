@@ -529,22 +529,21 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | QA manual | Belum | - |
 | Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 7 frame «ROB U14 tema»; jenis usaha di frame: Kafe, Warung, Restoran (tahap 1), usulan berikutnya Roti dan kue, Kedai minuman, Jajanan, Bar. Tautan lihat: `servana-design/fase-berikutnya/README.md` |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Sebagian | ROADMAP bagian 7 |
+| Dokumen | Sebagian | ROADMAP bagian 7. Rencana engineering: `docs/plans/2026-11-08-1099-template-tema.md` (audit `--brand-*`, model data, kontras, draf; PR rencana, tanpa kode) |
 
 **Keputusan dan aturan produk**
 
 - Hanya foto asli milik merchant; AI tidak membuat foto makanan.
-- Diputuskan PM atas delegasi owner (praktik terbaik, 8 Nov 2026):
-  - Template awal tiga: kafe, warung, restoran. Tambah jenis lain setelah ada merchant yang memintanya.
-  - Warna hex bebas boleh dan dicek kontras WCAG saat simpan, terbit, dan muat; yang gagal disesuaikan otomatis ke warna terdekat yang lolos, ditolak hanya bila tak bisa disesuaikan (revisi 8 Nov 2026, menggantikan «gagal = tolak»).
-  - Template mengatur susunan kartu, kepadatan, sudut, font judul, dan gaya kepala; warna hanya saran. Dialog Terapkan bawaannya «susunan dan font saja». Merchant boleh menyetel parameter itu sendiri setelah memilih template (nama jadi «kustom»). «Kembalikan» 30 hari dengan satu salinan. Tanpa tema gelap atau krem di luar «kustom». Warna per cabang ditunda; per cabang cukup sampul per toko.
-  - Warna per cabang boleh sebagai penimpa dari merek merchant, tanpa membuat merek baru.
-  - Pembaruan template tidak menjalar otomatis: merchant yang sudah memakai template tetap pada versinya sampai memilih «Perbarui», supaya tampilan toko tidak berubah tanpa sepengetahuan merchant.
-  - Unit migrasi tetap butuh persetujuan owner di PR-nya.
+- Template awal: Kafe & kopi, Warung & rumah makan, Restoran, plus Kustom (PM, owner mendelegasikan ke praktik terbaik, 8 Nov 2026; papan Figcraft ROB U14). Template mengatur susunan kartu, kepadatan, sudut, font judul, gaya kepala, dan menyarankan tiga warna; tidak mengatur foto, menu, harga, alergi, klaim, ukuran sentuh, kontras, atau alur. Template adalah daftar di kode (bukan tabel DB); merchant menyimpan template dan penimpaan di database. Dapat dikembalikan 30 hari (usulan desainer).
+- Heks bebas boleh; warna yang gagal kontras WCAG disesuaikan otomatis oleh fungsi palet, dan yang tak bisa disesuaikan ditolak dengan saran warna terdekat yang lolos (PM, 8 Nov 2026; menggantikan «gagal = tolak»).
+- Dialog «Terapkan» menerapkan susunan dan font saja; warna hanya bila dicentang. Merchant boleh menyetel susunan kartu, kepadatan, sudut, gaya kepala setelah memilih template (kunci menjadi Kustom). Dapat dikembalikan 30 hari (satu salinan). Tidak ada tema gelap atau krem di luar Kustom. Empat template usulan menunggu.
+- Warna per cabang ditunda ke unit sesudah UI Studio; per cabang cukup sampul per toko. Pembaruan template tidak menjalar sendiri; merchant memilih «Perbarui».
+- Setiap tema lolos pemeriksaan kontras WCAG AA di CI dan saat dimuat; yang gagal jatuh ke template lalu ke tampilan sekarang.
 
 **Pertanyaan terbuka**
 
 - Prioritas terhadap item lain.
+- Menunggu desain: konfirmasi daftar nilai gaya kepala dan nilai pasti tiap template (frame ROB U14). Kapan warna per cabang dikerjakan (ditunda). Rinci di rencana #1099.
 
 **Langkah berikutnya**
 
