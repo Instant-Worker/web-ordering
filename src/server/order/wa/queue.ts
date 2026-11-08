@@ -4,7 +4,8 @@ import type { DB } from "@/server/db/types";
 import { chooseSender } from "@/server/whatsapp/choose-sender";
 import { isOrderCommand, type Classified } from "@/server/whatsapp/inbound/keywords";
 import { consumeRate } from "@/server/limits";
-import { MAX_TEXT, STAFF_HOLD_MS, readMessage, type ConvoDeps } from "./conversation";
+import { MAX_TEXT, STAFF_HOLD_MS, readMessage, voiceFor, type ConvoDeps } from "./conversation";
+import { waText } from "./texts";
 import { sweepIdleConversations } from "./idle";
 import { OPEN, WA_DRAFT_TTL_MS, expireWaDrafts, findOpenWaOrder } from "./draft";
 
@@ -171,7 +172,19 @@ async function readConversation(db: Db, deps: ConvoDeps, conversationId: string,
         for (const [seq, out] of outs.entries()) {
           await db
             .insertInto("wa_order_messages")
-            .values({ conversation_id: conversationId, direction: "out", status: "queued", body: out.text, template_key: out.key, reply_to: job.id, seq, run_after: at, created_at: now })
+            .values({
+              conversation_id: conversationId,
+              direction: "out",
+              status: "queued",
+              body: out.text,
+              template_key: out.key,
+              reply_to: job.id,
+              seq,
+              // A picture is told apart by its address kept beside the caption (no text of the guest is in it).
+              interpretation: out.image ? JSON.stringify({ image: out.image }) : null,
+              run_after: at,
+              created_at: now,
+            })
             .onConflict((oc) => oc.columns(["reply_to", "seq"]).doNothing())
             .execute();
         }
@@ -203,6 +216,9 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
     .where((eb) => eb.or([eb.and([eb("status", "=", "queued"), eb("run_after", "<=", until)]), eb.and([eb("status", "=", "processing"), eb("claimed_at", "<", stale)])]))
     .$if(conversationId !== undefined, (qb) => qb.where("conversation_id", "=", conversationId!))
     .orderBy("run_after")
+    // The pictures of one book go in their order.
+    .orderBy("created_at")
+    .orderBy("seq")
     // A bigger batch per tick, so one busy branch is less likely to push other merchants' answers to the next one (not a per-merchant share).
     .limit(200)
     .execute();
@@ -214,10 +230,10 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
       .set((eb) => ({ status: "processing", claimed_at: at, attempts: eb("attempts", "+", 1) }))
       .where("id", "=", item.id)
       .where((eb) => eb.or([eb("status", "=", "queued"), eb.and([eb("status", "=", "processing"), eb("claimed_at", "<", stale)])]))
-      .returning(["conversation_id", "body", "attempts"])
+      .returning(["conversation_id", "body", "attempts", "interpretation", "reply_to"])
       .executeTakeFirst();
     if (!taken) continue;
-    const conv = await db.selectFrom("wa_order_conversations").select(["peer", "channel_id", "merchant_id", "last_inbound_at"]).where("id", "=", taken.conversation_id).executeTakeFirstOrThrow();
+    const conv = await db.selectFrom("wa_order_conversations").select(["peer", "channel_id", "merchant_id", "store_id", "last_inbound_at"]).where("id", "=", taken.conversation_id).executeTakeFirstOrThrow();
     const finish = (status: "sent" | "skipped" | "failed", error: string | null = null) =>
       db.updateTable("wa_order_messages").set({ status, body: null, error, processed_at: at }).where("id", "=", item.id).execute();
     if (at.getTime() - conv.last_inbound_at.getTime() > REPLY_WINDOW_MS) {
@@ -230,10 +246,14 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
       await finish("skipped", "wa_reply_day cap reached");
       continue;
     }
+    const image = (taken.interpretation as { image?: unknown } | null)?.image;
+    const imageUrl = typeof image === "string" ? image : null;
     const retry = async (error: string) => {
       if (taken.attempts >= MAX_ATTEMPTS) {
         report.failed++;
         await finish("failed", error);
+        // A picture that cannot be sent is not the end of the chat: the guest gets the menu's link as text instead, once for the whole book.
+        if (imageUrl && taken.reply_to) await sendMenuTextInstead(db, deps, { conversationId: taken.conversation_id, merchantId: conv.merchant_id, storeId: conv.store_id, replyTo: taken.reply_to, at });
       } else await db.updateTable("wa_order_messages").set({ status: "queued", error, run_after: new Date(at.getTime() + taken.attempts * 30_000) }).where("id", "=", item.id).execute();
     };
     const chosen = await chooseSender(db, { merchantId: conv.merchant_id, purpose: "transactional", kind: "order_reply", now: at, replyTo: conv.channel_id }, { shared: { sender: deps.sender, guard: null }, env: deps.env, transport: deps.transport });
@@ -243,12 +263,38 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
     }
     try {
       // The answer's own id is the provider's key for a send that is tried again.
-      await chosen.sender.send({ id: item.id, channel: "whatsapp", to: conv.peer, subject: null, body: taken.body ?? "", purpose: "transactional", providerTemplateName: null });
+      await chosen.sender.send({ id: item.id, channel: "whatsapp", to: conv.peer, subject: null, body: taken.body ?? "", purpose: "transactional", providerTemplateName: null, ...(imageUrl ? { image: { url: imageUrl } } : {}) });
       await finish("sent");
       report.sent++;
     } catch (error) {
       await retry(error instanceof Error ? error.message.slice(0, 200) : "send failed");
     }
+  }
+}
+
+/** The seq of the text that stands in for the pictures; clear of the answers' own positions and of the quiet session's. */
+const MENU_TEXT_SEQ = 80;
+
+async function sendMenuTextInstead(db: Db, deps: ConvoDeps, args: { conversationId: string; merchantId: string | null; storeId: string | null; replyTo: string; at: Date }): Promise<void> {
+  try {
+    const voice = await voiceFor(db, deps.env, args.merchantId, args.storeId);
+    await db
+      .insertInto("wa_order_messages")
+      .values({
+        conversation_id: args.conversationId,
+        direction: "out",
+        status: "queued",
+        body: waText("menuteks", voice.tone, voice.base),
+        template_key: "menuteks",
+        reply_to: args.replyTo,
+        seq: MENU_TEXT_SEQ,
+        run_after: args.at,
+        created_at: args.at,
+      })
+      .onConflict((oc) => oc.columns(["reply_to", "seq"]).doNothing())
+      .execute();
+  } catch {
+    // The fallback is a courtesy; the picture's own failure is already on its row.
   }
 }
 

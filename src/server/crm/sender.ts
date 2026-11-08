@@ -29,6 +29,11 @@ export interface OutgoingMessage {
    * says never to give it to staff (QA B2 on #607).
    */
   otp?: { code: string; senderName?: string | null; counter?: CounterCodeText | null } | null;
+  /**
+   * A picture sent with `body` as its caption (the menu book, ROB-14). The picture is fetched by the provider from this public
+   * address. A sender that cannot send pictures sends the body as text.
+   */
+  image?: { url: string } | null;
   /** Whether the message is a promo; an email promo never leaves without its unsubscribe headers (#535). */
   purpose?: "transactional" | "marketing" | null;
   /**

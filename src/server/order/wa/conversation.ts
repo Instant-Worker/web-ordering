@@ -5,6 +5,7 @@ import { senderNameFor } from "@/server/crm/sender-names";
 import type { HttpTransport } from "@/server/crm/providers/http";
 import type { MessageSender } from "@/server/crm/sender";
 import { loadCatalog, type Catalog } from "@/server/counter/catalog";
+import { getMenuBookPages } from "./menu-book-store";
 import type { DB } from "@/server/db/types";
 import { receiptBaseUrl } from "@/server/receipts/links";
 import { chooseSender } from "@/server/whatsapp/choose-sender";
@@ -70,8 +71,10 @@ export interface InboundJob {
 }
 
 export interface Out {
-  key: TextKey | "server";
+  key: TextKey | "server" | "menu_book";
   text: string;
+  /** A picture sent with `text` as its caption: the public address of one page of the menu book (ROB-14). */
+  image?: string;
 }
 
 interface Conv {
@@ -230,6 +233,22 @@ async function opensLaterToday(db: Db, storeId: string, now: Date): Promise<stri
   return later ? later.replace(":", ".") : null;
 }
 
+/** A guest asking for the menu, in few words ("menu", "lihat menu dong") or saying they do not know what to order (ROB-14). */
+const ASKS_FOR_MENU = new RegExp(
+  [
+    String.raw`^\s*(?:(?:tolong\s+)?(?:minta|kirim(?:kan)?|lihat|liat|mau\s+(?:lihat|liat)|boleh\s+(?:lihat|liat)|ada)\s+)?(?:buku\s+)?(?:daftar\s+)?menu(?:nya)?(?:\s+(?:dong|ya|kak|nya|apa\s+aja|apa\s+saja))*[\s.!?]*$`,
+    String.raw`\b(?:bingung|belum\s+tahu|belum\s+tau|(?:ga|gak|nggak|ngga|tidak|enggak)\s+(?:tahu|tau))\b.{0,25}\b(?:pesan|pilih|mau|makan|minum)\b`,
+    String.raw`\b(?:ada|punya)\s+menu\s+apa\b`,
+  ].join("|"),
+  "i",
+);
+export const asksForMenu = (text: string) => ASKS_FOR_MENU.test(text);
+/** The book goes out on its own once in this time, at the start of a chat; a guest who asks for it gets it again after the shorter one. */
+const MENU_BOOK_ONCE_MS = 12 * 60 * 60_000;
+const MENU_BOOK_AGAIN_MS = 2 * 60_000;
+/** A long book is cut here: WhatsApp's daily cap counts every picture. */
+const MENU_BOOK_MAX_PAGES = 10;
+
 /**
  * Reads one queued message and returns the answers to write. Everything it changes besides the answers goes
  * through the part-a functions or the conversation row. Throwing leaves the message queued to be read again.
@@ -242,6 +261,20 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   const say = (key: TextKey, extra: Partial<TextVars> = {}) => outs.push({ key, text: waText(key, voice.tone, { ...voice.base, name: conv.customerName, ...extra }) });
   const reload = async () => {
     conv = await loadConv(db, conv.id);
+  };
+  /** The pages of the menu book as pictures, or the menu's link as text when there is no book; each picture is one answer (ROB-14). */
+  const sayMenuBook = async (reason: "greeting" | "asked"): Promise<string> => {
+    const since = new Date(now.getTime() - (reason === "greeting" ? MENU_BOOK_ONCE_MS : MENU_BOOK_AGAIN_MS));
+    const recent = await db.selectFrom("wa_order_messages").select("id").where("conversation_id", "=", conv.id).where("direction", "=", "out").where("template_key", "=", "menu_book").where("created_at", ">", since).limit(1).executeTakeFirst();
+    const pages = recent || !conv.merchantId || !conv.storeId ? [] : (await getMenuBookPages(db, conv.merchantId, conv.storeId)).slice(0, MENU_BOOK_MAX_PAGES);
+    if (pages.length === 0) {
+      if (reason === "asked") say("menuteks");
+      return recent ? "menu_book_repeat" : "menu_book_missing";
+    }
+    for (const [index, page] of pages.entries()) {
+      outs.push({ key: "menu_book", text: index === 0 ? waText("bukumenu", voice.tone, { ...voice.base, name: conv.customerName }) : `${index + 1}/${pages.length}`, image: page.url });
+    }
+    return "menu_book";
   };
   const raw = job.body.trim();
   // `PESAN <kode>`: the only way into a conversation on the shared number (it names the branch). The first word is the code
@@ -298,6 +331,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       await patchConv(db, conv.id, { awaiting: "channel" }, now);
       say("sapa");
       note.result = "greeted";
+      note.menu_book = await sayMenuBook("greeting");
       return { outs, interpretation: note };
     }
     // The order came with the code: it is read now as the guest's first order text (how it is taken is asked if it was not said).
@@ -442,6 +476,10 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     return { outs, interpretation: note };
   }
 
+  if (cls.kind !== "keyword" && asksForMenu(text)) {
+    note.result = await sayMenuBook("asked");
+    return { outs, interpretation: note };
+  }
   if (pending && offerAnswer) {
     note.result = await answerOffer(pending, offerAnswer === "yes");
     return { outs, interpretation: note };
