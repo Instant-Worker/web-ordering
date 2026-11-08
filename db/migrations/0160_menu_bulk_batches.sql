@@ -25,6 +25,8 @@ CREATE TABLE menu_bulk_batches (
   undone_by       uuid REFERENCES memberships(id) ON DELETE SET NULL,
   CONSTRAINT menu_bulk_batches_applied_check
     CHECK (status <> 'applied' OR (applied_at IS NOT NULL AND applied_ops IS NOT NULL)),
+  CONSTRAINT menu_bulk_batches_undone_check
+    CHECK (status <> 'undone' OR undone_at IS NOT NULL),
   CONSTRAINT menu_bulk_batches_draft_ai_check
     CHECK (status <> 'draft' OR (source = 'ai' AND expires_at IS NOT NULL)),
   CONSTRAINT menu_bulk_batches_undo_check

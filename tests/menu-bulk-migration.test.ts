@@ -81,6 +81,11 @@ describe.skipIf(!testDatabaseUrl)("menu_bulk_batches (migration 0160)", () => {
     await expect(insert({ source: "table", undoes_batch_id: original })).rejects.toThrow(/undo_check/);
   });
 
+  it("refuses an undone batch without undone_at", async () => {
+    await expect(insert({ status: "undone", undone_at: null })).rejects.toThrow(/menu_bulk_batches_undone_check/);
+    await expect(insert({ status: "undone", undone_at: new Date() })).resolves.toBeTruthy();
+  });
+
   it("refuses ops that are not an array", async () => {
     await expect(insert({ ops: "{}" })).rejects.toThrow(/ops_check/);
   });

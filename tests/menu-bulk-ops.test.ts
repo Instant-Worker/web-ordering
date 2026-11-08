@@ -51,6 +51,12 @@ describe("parseBulkOps", () => {
     expect(error("x")).toContain("Format");
   });
 
+  it("refuses a long row mark instead of cutting it, and sees the same dish in upper and lower case", () => {
+    expect(error([{ ...op({ dish: { name: "a" } }), rowRef: "x".repeat(81) }])).toContain("terlalu panjang");
+    const upper = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+    expect(error([op({ dish: { name: "a" } }, upper), op({ dish: { name: "b" } }, upper.toLowerCase())])).toContain("dua kali");
+  });
+
   it("refuses too many rows and too many changes instead of cutting them", () => {
     const rows = Array.from({ length: BULK_MAX_ROWS + 1 }, (_, i) => op({ dish: { isActive: true } }, `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`));
     expect(error(rows)).toContain("Maksimal 500 baris");

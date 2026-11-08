@@ -213,15 +213,17 @@ export function parseBulkOps(raw: unknown, source: BulkSource): Parsed<BulkRowOp
   let changes = 0;
   for (const item of raw) {
     if (!isRecord(item)) return bad("Format perubahan tidak dikenali.");
-    const ref = typeof item.rowRef === "string" ? item.rowRef.trim().slice(0, REF_MAX) : "";
+    const ref = typeof item.rowRef === "string" ? item.rowRef.trim() : "";
     if (!ref) return bad("Ada baris tanpa penanda.");
+    if (ref.length > REF_MAX) return bad(`Penanda baris terlalu panjang (maksimal ${REF_MAX} karakter): ${ref.slice(0, 20)}...`);
     const fail = (message: string) => bad<BulkRowOp[]>(`${ref}: ${message}`);
     const unknown = Object.keys(item).find((key) => !OP_KEYS.includes(key));
     if (unknown) return fail(`kolom ${unknown} tidak dikenali.`);
     if (typeof item.dishId !== "string" || !isUuid(item.dishId)) return fail("item menu tidak dikenali.");
-    if (seenDishes.has(item.dishId)) return fail("item yang sama muncul dua kali.");
-    seenDishes.add(item.dishId);
-    const op: BulkRowOp = { rowRef: ref, dishId: item.dishId };
+    const dishId = item.dishId.toLowerCase();
+    if (seenDishes.has(dishId)) return fail("item yang sama muncul dua kali.");
+    seenDishes.add(dishId);
+    const op: BulkRowOp = { rowRef: ref, dishId };
     if (item.dish !== undefined) {
       const dish = parseDishPatch(item.dish);
       if (!dish.ok) return fail(dish.error);
