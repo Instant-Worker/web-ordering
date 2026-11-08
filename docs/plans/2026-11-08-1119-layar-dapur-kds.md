@@ -18,7 +18,7 @@ Dapur ramai butuh satu layar yang menunjukkan antrean pesanan, umur tiap pesanan
 - **Tempat:** halaman Studio per cabang `/admin/m/[merchant]/kds?store=...`, bukan aplikasi baru dan bukan perangkat terdaftar. Dapur membuka Studio di tablet dengan akun peran Dapur. Alasan: nol infrastruktur baru; perangkat dapur khusus (token perangkat seperti Counter) menunggu jawaban Nostro.
 - **Otorisasi layar dapur:** `order.kitchen` atau `payment.take` (sama dengan Counter), hanya di cabang dalam jangkauan anggota (`canUseKds`). Mengubah batas menit butuh `store.write`. Platform admin lolos. Semua query memakai `merchant_id` dan `store_id`.
 - **Stasiun (ASUMSI):** tidak ada di model data. PR pertama tidak membuatnya. Sampai Nostro menjawab apakah dapur dibagi stasiun, satu papan per cabang. Bila perlu, kolom `stations` pada kategori menu di migrasi terpisah, dengan persetujuan owner.
-- **Batas menit (ASUMSI):** HAMPIR 8 dan TERLAMBAT 15 menit (angka contoh desain), disetel per cabang di `store_settings.kds_warn_min` dan `kds_late_min` (migrasi 0159, tambahan saja, NULL = bawaan). Diuji dengan dapur sungguhan sebelum dianggap benar.
+- **Batas menit (ASUMSI):** HAMPIR 8 dan TERLAMBAT 15 menit (angka contoh desain), disetel per cabang di `store_settings.kds_warn_min` dan `kds_late_min` (migrasi 0162, tambahan saja, NULL = bawaan). Diuji dengan dapur sungguhan sebelum dianggap benar.
 - **Timer:** sejak pesanan masuk dapur, yaitu yang terbaru dari `placed_at`, `paid_at`, `kitchen_released_at`. Pesanan terjadwal yang belum dilepas tidak tampil.
 - **Kolom:** Baru, Dimasak, Siap diantar, menurut item yang paling belakang. Satu ketukan besar memajukan seluruh tiket satu langkah; di UI butuh dua ketukan (ketuk, lalu konfirmasi) karena tidak bisa mundur.
 - **Kabar ke Counter:** halaman memuat ulang tiap 10 detik. Siaran WebSocket Counter dari tindakan di Studio tidak termasuk PR ini; papan pesanan Counter mengikuti pada muat ulang berikutnya.
@@ -66,7 +66,7 @@ Semua persona di bawah adalah simulasi sampai diuji dengan staf dapur sungguhan.
 
 **5. Pecahan PR**
 
-1. PR ini: rencana, migrasi 0159, `src/server/kds/board.ts`, pelebaran tipe konteks dapur, tes. Tanpa UI.
+1. PR ini: rencana, migrasi 0162, `src/server/kds/board.ts`, pelebaran tipe konteks dapur, tes. Tanpa UI.
 2. PR UI: halaman Studio, entri menu «Dapur», aksi server, manual, tes DOM dan kontras. Dimulai setelah desain mengonfirmasi bahwa papan memenuhi gerbang (butir 2 dan 3).
 3. Bila Nostro menjawab: stasiun, atau perangkat dapur khusus.
 
@@ -76,7 +76,7 @@ Jalur berisiko: `db/migrations` (persetujuan owner di badan PR), `src/server/cou
 
 ## Units
 
-1. **Migrasi 0159 dan tipe**: `store_settings.kds_warn_min`, `kds_late_min` (rentang 1 sampai 240, berpasangan, warn < late); `src/server/db/types.ts` diperbarui sama dengan keluaran `npm run db:types`. Tes: `tests/kds-board-db.test.ts`.
+1. **Migrasi 0162 dan tipe**: `store_settings.kds_warn_min`, `kds_late_min` (rentang 1 sampai 240, berpasangan, warn < late); `src/server/db/types.ts` diperbarui sama dengan keluaran `npm run db:types`. Tes: `tests/kds-board-db.test.ts`.
 2. **Server KDS**: `src/server/kds/board.ts` (tiket, timer, otorisasi, batas, `advanceTicket`) dan `KitchenContext`. Tes: `tests/kds-board.test.ts`, `tests/kds-board-db.test.ts`.
 3. **UI** (PR berikutnya, sesudah gerbang).
 
@@ -92,7 +92,7 @@ Jalur berisiko: `db/migrations` (persetujuan owner di badan PR), `src/server/cou
 
 ## Rollout
 
-Migrasi 0159 berjalan saat start (ADR-031), tambahan saja. DB produksi tidak disentuh sebelum persetujuan owner. Rollback: revert PR; kolom tetap, tidak dibaca.
+Migrasi 0162 berjalan saat start (ADR-031), tambahan saja. DB produksi tidak disentuh sebelum persetujuan owner. Rollback: revert PR; kolom tetap, tidak dibaca.
 
 ## Plan review
 

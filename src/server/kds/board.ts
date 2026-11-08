@@ -4,7 +4,7 @@ import { listKitchenItems, updateKitchenStatus, type KitchenStatus } from "@/ser
 
 /*
  * Layar dapur (KDS, FASE3-01): tiket per pesanan dari status dapur per item (ADR-014). Tidak ada tabel
- * baru untuk tiket; hanya batas menit per cabang di store_settings (migrasi 0159).
+ * baru untuk tiket; hanya batas menit per cabang di store_settings (migrasi 0162).
  */
 
 /** ASUMSI: angka contoh desain, belum diuji di dapur sungguhan. Tiap cabang bisa menyetelnya. */

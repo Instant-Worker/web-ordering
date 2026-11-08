@@ -11,7 +11,7 @@ vi.mock("server-only", () => ({}));
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const url = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!url)("KDS against PostgreSQL (migration 0159)", () => {
+describe.skipIf(!url)("KDS against PostgreSQL (migration 0162)", () => {
   let raw: Client;
   let db: Kysely<DB>;
   const ids = { a: "", storeA: "", b: "", storeB: "", member: "", dish: "" };
