@@ -87,6 +87,7 @@ Rincian dan alasan: ADR-107.
 | ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai, disetujui | - |
 | ROB-09 | Guardrail: filter, niat diperluas, penolakan, eskalasi, log | Berjalan | Sebagian | Belum | Belum | Belum | - | - |
 | ROB-10 | Tanda «dari Kak Servi» di Counter dan tiket | Berjalan | Sebagian | Sebagian | Belum | Belum | Diminta | Sebagian |
+| ROB-12 | Tab Periksa: daftar periksa pengaturan | Berjalan | Selesai (PR) | Selesai | Belum | Belum | Selesai | Belum |
 | ROB-13 | Mode mudah untuk tamu sepuh (#1110) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai (papan «ROB PANDUAN») | Belum |
 
 ## 7. Desain di Figcraft
@@ -284,6 +285,21 @@ Rincian dan alasan: ADR-107.
 **Dipecah ke issue lanjutan.** ROB-10b: «Panggil staf» menampilkan pesan terakhir tamu. Butuh migrasi `table_service_requests` (tidak punya kolom teks), aturan potong, dan penyaringan nomor kartu, OTP, dan telepon; alur dan kasus tepi dibuat di kartunya sendiri.
 
 **Risiko.** Tanda di web adalah klaim peramban; dampaknya hanya label. **Pemilik.** PM ordering, desain (frame), engineering; persetujuan owner untuk migrasi 0161.
+### ROB-12. Tab Periksa: satu daftar yang memeriksa pengaturan
+
+**Tujuan.** Pemilik baru melihat dalam satu daftar apa yang masih kurang agar Kak Servi tampil dan bekerja, dengan tautan ke halaman yang memperbaikinya. Hanya membaca; tidak mengubah pengaturan.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #1109, PR kecil pertama (tab lengkap, tanpa migrasi) |
+| Progres kode | Selesai di PR | `src/server/robot/check.ts` (`getKakServiChecks`: Info cabang, Kak Servi di halaman pesan, «Panggil staf», Nomor WhatsApp opsional, Kuota; memakai ulang `getReadiness`, `listStoreWeb`, status kuota), tab `kak-servi/periksa`. Tanpa migrasi. Info cabang menunjuk ke menu Cabang karena Kak Servi tidak punya tab itu. |
+| Unit test | Selesai | `tests/kak-servi-check.test.ts` (DB): urutan baris, tautan per merchant, «Panggil staf» tanpa layanan meja, kuota habis dan batas cabang, hanya membaca |
+| QA manual | Belum | Cek 390 px, pembaca layar, merchant baru tanpa bantuan |
+| Desain (Figcraft) | Selesai | Spesifikasi papan «Kak Servi #1109 periksa pengaturan» |
+| Dokumen | Ada | `docs/manual/ordering/kak-servi-periksa.md`, `docs/plans/2026-11-08-1109-kak-servi-periksa.md` |
+
+**Cara mengukur.** Merchant baru sampai baris wajib Periksa Siap dalam 10 menit tanpa bantuan (stopwatch pada sesi QA; persona simulasi sampai ada pengguna nyata); jumlah pertanyaan ke staf soal tombol yang tidak tampil. Ambang usulan. **Pemilik.** Engineering.
+
 ### ROB-13. Mode mudah untuk tamu sepuh
 
 **Tujuan.** Pilihan «Mode mudah» di chat web: menu dalam daftar besar yang tinggal diketuk, tanpa mengetik dan tanpa kartu tawaran, «Panggil staf» menonjol bila ada nomor meja. Issue #1110.
@@ -392,3 +408,4 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | ROB-09b: kode filter masukan dan niat baru (issue #1017), plan `docs/plans/2026-11-07-1017-kak-servi-guardrail-filter.md`. |
 | 8 Nov 2026 | ROB-05f: favorit dan «coba menu baru» untuk tamu terverifikasi (issue #1096, migrasi 0158), plan `docs/plans/2026-11-08-1096-kak-servi-favorit-menu-baru.md`. |
 | 8 Nov 2026 | ROB-10: tanda «dari Kak Servi» di Counter dan tiket (issue #1107, migrasi 0161, rencana `docs/plans/2026-11-08-1107-tanda-kak-servi-counter.md`); server dan tes dulu, UI menunggu papan Figcraft sesuai gerbang kesiapan; «Panggil staf» dengan pesan terakhir dipecah ke ROB-10b. |
+| 8 Nov 2026 | ROB-12: tab Periksa di menu Kak Servi (issue #1109), tanpa migrasi, plan `docs/plans/2026-11-08-1109-kak-servi-periksa.md`. |

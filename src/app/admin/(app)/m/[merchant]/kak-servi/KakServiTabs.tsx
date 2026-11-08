@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const TABS = [
+  { slug: "/periksa", label: "Periksa" },
   { slug: "", label: "WhatsApp" },
   { slug: "/web", label: "Web" },
   { slug: "/karakter", label: "Karakter" },
