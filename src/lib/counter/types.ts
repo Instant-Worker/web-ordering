@@ -7,7 +7,7 @@ import type { ChargeRuleInput, TotalRounding } from "@/server/pricing/order-pric
 
 export type Channel = "dine_in" | "takeaway";
 
-export interface SnapshotOption {
+interface SnapshotOption {
   id: string;
   dishId: string;
   name: string;
@@ -53,7 +53,7 @@ export interface SnapshotTable {
   openOrders?: { id: string; orderNo: string; grandTotal: number; businessDate?: string; today?: string }[];
 }
 
-export interface TableSessionSummary {
+interface TableSessionSummary {
   id: string;
   status: string;
   guestCount: number | null;
@@ -63,7 +63,7 @@ export interface TableSessionSummary {
 }
 
 /** A print station of the store (ADR-110) with the categories and dishes assigned to it. */
-export interface CounterPrintStation {
+interface CounterPrintStation {
   id: string;
   name: string;
   /** Kasir: customer receipts, bills, table QR, shift reports and the "TANPA STATION" slip. */
@@ -82,7 +82,7 @@ export interface PaymentMethod {
   maxAmount?: number | null;
 }
 
-export interface Cashier {
+interface Cashier {
   membershipId: string;
   name: string;
   role: string;
@@ -127,7 +127,7 @@ export interface ShiftSummary {
   otherShiftPayments?: { count: number; amount: number };
 }
 
-export interface EdcTerminalTotal {
+interface EdcTerminalTotal {
   terminalId: string | null;
   bank: string | null;
   name: string | null;
@@ -136,7 +136,7 @@ export interface EdcTerminalTotal {
 }
 
 /** A store's EDC machine the cashier picks for a card payment (ADR-055). */
-export interface EdcTerminal {
+interface EdcTerminal {
   id: string;
   bank: string;
   name: string;

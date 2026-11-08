@@ -8,7 +8,7 @@ import { requirePermission, type CounterActor, type CounterDevice } from "./auth
 import type { CounterContext } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE } from "./errors";
 
-export { APPROVAL_PERMISSION, type ApprovalAction };
+export {  type ApprovalAction };
 
 /*
  * Manager approval on Counter (#158, ADR-057). A cashier without the permission for a void, a cancel
@@ -24,7 +24,7 @@ export { APPROVAL_PERMISSION, type ApprovalAction };
  */
 
 
-export const APPROVAL_TTL_MS = 5 * 60 * 1000;
+const APPROVAL_TTL_MS = 5 * 60 * 1000;
 
 
 /** What an approval covers. The command's own input is turned into the same shape and must equal it. */
@@ -33,7 +33,7 @@ export type ApprovalRequest =
   | { action: "cancel" }
   | { action: "discount"; amount?: number; percent?: string };
 
-export function approvalMatch(request: ApprovalRequest): Record<string, unknown> {
+function approvalMatch(request: ApprovalRequest): Record<string, unknown> {
   if (request.action === "void") {
     const lines = request.lines.map((line) => ({ itemId: line.itemId.toLowerCase(), qty: line.qty }));
     return { lines: lines.sort((a, b) => (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0)) };
@@ -131,7 +131,7 @@ export interface ApprovalInput {
 }
 
 /** What a manager is told when the id of the order being rung up is already taken. */
-export const NEW_ORDER_ID_TAKEN_MESSAGE = "Id pesanan sudah dipakai.";
+const NEW_ORDER_ID_TAKEN_MESSAGE = "Id pesanan sudah dipakai.";
 
 /**
  * The order an approval is asked for. For a new order, only a discount, only from a cashier who may
@@ -171,7 +171,7 @@ function clock(at: Date, timeZone: string) {
 }
 
 /** How long PIN attempts are kept: enough for the owner to ask who approved what (review of #213). */
-export const ATTEMPT_RETENTION_DAYS = 90;
+const ATTEMPT_RETENTION_DAYS = 90;
 
 async function pruneAttempts(db: Kysely<DB>, deviceId: string, now: Date) {
   await db

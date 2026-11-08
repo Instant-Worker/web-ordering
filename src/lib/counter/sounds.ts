@@ -57,7 +57,7 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
 
 const KEY = "servana.counter.sounds";
 
-export function isOrderSound(value: unknown): value is OrderSound {
+function isOrderSound(value: unknown): value is OrderSound {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(ORDER_SOUNDS, value);
 }
 
@@ -229,7 +229,7 @@ export function playSound(name: OrderSound | SystemSound, volume: number): void 
 }
 
 /** Guest orders arrive by themselves; the cashier's own sales from this till should not chime. */
-export function isIncomingOrder(source: string): boolean {
+function isIncomingOrder(source: string): boolean {
   return source !== "console";
 }
 

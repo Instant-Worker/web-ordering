@@ -22,23 +22,23 @@ import { authenticateDevice, resolveSession } from "./auth";
  * page on another site gains nothing by opening one.
  */
 
-export const LIVE_CHANNEL = "counter_events";
+const LIVE_CHANNEL = "counter_events";
 /** The LISTEN connection's name in pg_stat_activity. */
 export const LIVE_APPLICATION_NAME = "servana-counter-live";
 /** How long a new socket has to send its tokens. */
-export const LIVE_AUTH_TIMEOUT_MS = 5_000;
+const LIVE_AUTH_TIMEOUT_MS = 5_000;
 /** The app pings this often; the server drops a socket that stays silent for two intervals. */
-export const LIVE_HEARTBEAT_MS = 20_000;
+const LIVE_HEARTBEAT_MS = 20_000;
 /** Signed-out cashiers and disabled devices lose their socket within this time. */
-export const LIVE_RECHECK_MS = 60_000;
+const LIVE_RECHECK_MS = 60_000;
 const DB_RECONNECT_MS = [1_000, 2_000, 5_000, 10_000] as const;
 const MAX_MESSAGE_BYTES = 4 * 1024;
 /**
  * Every signed-in device holds one socket. These caps stop a flood of connections from exhausting
  * memory; sockets that have not signed in yet get the smaller share. Refused ones retry later.
  */
-export const LIVE_MAX_SOCKETS = 5_000;
-export const LIVE_MAX_PENDING = 500;
+const LIVE_MAX_SOCKETS = 5_000;
+const LIVE_MAX_PENDING = 500;
 /** WebSocket close code 1013: try again later. */
 const CLOSE_TRY_AGAIN_LATER = 1013;
 

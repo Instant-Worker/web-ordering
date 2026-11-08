@@ -21,7 +21,7 @@ function key(env: Record<string, string | undefined> = process.env): string {
 }
 
 /** The marker value for one E.164 phone. */
-export function erasedPhoneHash(phone: string, env?: Record<string, string | undefined>): string {
+function erasedPhoneHash(phone: string, env?: Record<string, string | undefined>): string {
   return createHmac("sha256", key(env)).update(`erased-identity.v1.phone.${phone}`).digest("hex");
 }
 

@@ -28,8 +28,6 @@ export const SPLIT_PRESETS = {
 } as const satisfies Record<string, ArmWeights>;
 export type SplitKey = keyof typeof SPLIT_PRESETS;
 
-export const NO_SPLIT: ArmWeights = SPLIT_PRESETS.none;
-
 /** The preset the weights match; weights outside every preset are "custom" (the split is still in force; Studio leaves the weights alone). */
 export function splitKeyOf(weights: ArmWeights): SplitKey | "custom" {
   return (Object.keys(SPLIT_PRESETS) as SplitKey[]).find((key) => SPLIT_PRESETS[key].control === weights.control && SPLIT_PRESETS[key].core === weights.core) ?? "custom";

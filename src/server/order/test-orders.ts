@@ -18,9 +18,9 @@ import type { DB } from "@/server/db/types";
  */
 
 /** How long a pass from Studio lets the guest page place test orders. */
-export const TEST_PASS_HOURS = 24;
+const TEST_PASS_HOURS = 24;
 /** How long a test order stays on Counter before it is deleted. */
-export const TEST_ORDER_HOURS = 24;
+const TEST_ORDER_HOURS = 24;
 /** Cookie holding the pass on the guest pages of one merchant (path-scoped like the entry cookie). */
 export const TEST_COOKIE = "servana_uji";
 

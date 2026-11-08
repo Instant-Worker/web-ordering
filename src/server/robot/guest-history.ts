@@ -14,10 +14,10 @@ import type { DB } from "@/server/db/types";
  */
 
 /** A dish ordered at least this many times (in separate orders) is a favourite; once is a try, not a habit (assumption). */
-export const FAVOURITE_MIN_ORDERS = 2;
+const FAVOURITE_MIN_ORDERS = 2;
 /** The look-back for favourites, and the age under which a dish counts as new (assumptions). */
-export const FAVOURITE_DAYS = 180;
-export const NEWDISH_DAYS = 30;
+const FAVOURITE_DAYS = 180;
+const NEWDISH_DAYS = 30;
 /** Most dishes handed to the engine per way; it offers one. */
 const LIMIT = 10;
 

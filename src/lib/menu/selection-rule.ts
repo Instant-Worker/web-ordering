@@ -5,7 +5,7 @@
  */
 import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 
-export const SELECTION_LIMIT = 50;
+const SELECTION_LIMIT = 50;
 
 /**
  * How many units a guest can pick from these options: each option up to its `maxQty` (once when absent),

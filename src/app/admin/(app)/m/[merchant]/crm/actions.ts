@@ -16,7 +16,6 @@ import { CrmError } from "@/server/crm/errors";
 import { FeedbackError, parseReviewUrl, saveFeedbackSettings } from "@/server/feedback/feedback";
 import {
   cancelCampaign,
-  getCampaign,
   getTemplate,
   saveAutomation,
   saveCampaign,
@@ -700,16 +699,6 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
       if (!at) throw new InputError("Isi tanggal dan jam kirim.");
       await scheduleCampaign(crm, merchantId, campaignId, at);
     }
-  });
-}
-
-export async function scheduleCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("campaign_scheduled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "promo");
-    const campaign = await getCampaign(crm, merchantId, uuid(formData, "id"));
-    if (campaign && senderOffMessage(campaign.channel, senderModes())) throw new InputError(promoSenderOffText(campaign.channel));
-    if (campaign?.both && promoChannelOff("both")) throw new InputError(promoChannelOff("both")!);
-    await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }
 

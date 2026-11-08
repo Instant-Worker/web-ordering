@@ -9,7 +9,7 @@ export interface CustomerListState {
   panel?: string;
 }
 
-export const CUSTOMER_PANEL_PARAM = "pelanggan";
+const CUSTOMER_PANEL_PARAM = "pelanggan";
 /** Wide enough for the list and the panel side by side; narrower screens open the customer's page. */
 export const CUSTOMER_PANEL_MEDIA = "(min-width: 1100px)";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,8 +32,7 @@ export function customerListHref(base: string, state: CustomerListState): string
   return qs ? `${base}?${qs}` : base;
 }
 
-/** A filter chip keeps the search; "Hapus pencarian" keeps the chip and drops the search (QA smoke of #511). */
-export const filterHref = (base: string, q: string | undefined, filter: string) => customerListHref(base, { q, filter });
+/** "Hapus pencarian" keeps the chip and drops the search (QA smoke of #511). */
 export const clearSearchHref = (base: string, filter: string) => customerListHref(base, { filter });
 
 /**

@@ -10,7 +10,7 @@ export const NO_AUDIENCE_AGAIN =
 export const HOLDOUT_MIN_GROUP = 20;
 
 /** "Kirim lagi" opened on a promo that is gone, not sent yet, or lost its group: said, never a silent other group (#593 review 5600304483). */
-export const SEND_AGAIN_MISSING = "Promo ini tidak bisa dikirim lagi ke kelompok yang sama; ini promo baru.";
+const SEND_AGAIN_MISSING = "Promo ini tidak bisa dikirim lagi ke kelompok yang sama; ini promo baru.";
 /** Why "Kirim lagi" opened a new promo instead, by `lookUpSendAgain`'s reason (#593 audit). */
 export const SEND_AGAIN_REFUSALS = {
   missing: SEND_AGAIN_MISSING,

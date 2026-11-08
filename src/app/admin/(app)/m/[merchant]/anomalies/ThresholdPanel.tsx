@@ -4,7 +4,7 @@ import { DEFAULT_THRESHOLDS, formatThreshold, SIGNAL_RULES, THRESHOLD_SIGNALS, t
 import type { thresholdPanel } from "@/server/anomaly/shifts";
 import { resetThresholdsAction, saveThresholdsAction } from "./actions";
 
-export const SIGNAL_NAME: Record<Signal, string> = {
+const SIGNAL_NAME: Record<Signal, string> = {
   void_after_print: "Item dibatalkan",
   manual_discount: "Diskon manual",
   cash_difference: "Selisih kas",

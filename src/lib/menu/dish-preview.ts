@@ -10,7 +10,7 @@ import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 import { optionPriceSpan, type ReusableGroup } from "./reusable-groups";
 import { pickCapacity } from "./selection-rule";
 
-export interface PreviewOption {
+interface PreviewOption {
   id: string;
   name: string;
   nameEn: string | null;
@@ -31,7 +31,7 @@ export interface PreviewOption {
   below?: { groups: ModifierGroup[]; complete: boolean };
 }
 
-export interface PreviewGroup {
+interface PreviewGroup {
   id: string;
   name: string;
   nameEn: string | null;

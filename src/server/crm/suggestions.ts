@@ -64,7 +64,7 @@ export interface DefaultReward {
 
 /** Fewer completed orders than this in 90 days and the fallback reward applies. */
 export const REWARD_MIN_ORDERS = 30;
-export const REWARD_VALID_DAYS = 14;
+const REWARD_VALID_DAYS = 14;
 const STEP = 5_000;
 
 /**
@@ -103,7 +103,7 @@ export async function orderValueStats(db: CrmConn, merchantId: string, now: Date
 // ---------------------------------------------------------------- Who would receive it
 
 // Counted in ./audience, shared with createQuickPromo and the promo screen (QA re-smoke of #511, R4).
-export { promoAudience, type AudienceOptions } from "./audience";
+export { promoAudience,  } from "./audience";
 
 /**
  * Who a suggestion reaches when it goes by "WhatsApp dan email" (#737, ADR-093): people once, with the seed

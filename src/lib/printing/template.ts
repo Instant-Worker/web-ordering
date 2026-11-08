@@ -8,8 +8,8 @@ import { isRaster, type Raster } from "./raster";
  * merchant. Pure and shared: Studio validates and previews with it, the server stores and prints with it.
  */
 
-export type TemplateTextSize = "small" | "normal" | "tall" | "large";
-export type TemplateAlign = "left" | "center" | "right";
+type TemplateTextSize = "small" | "normal" | "tall" | "large";
+type TemplateAlign = "left" | "center" | "right";
 
 export type TemplateBlock =
   | { id: string; type: "image"; source: "brand" | "upload"; imageId: string | null; width: "small" | "medium" | "full" }
@@ -24,7 +24,7 @@ export type TemplateBlock =
 
 /** The "penanda utama" (ADR-110): what the guest or runner looks for first on the paper. */
 export type MainMark = "table" | "buzzer" | "queue";
-export const MAIN_MARKS: readonly MainMark[] = ["table", "buzzer", "queue"];
+const MAIN_MARKS: readonly MainMark[] = ["table", "buzzer", "queue"];
 
 /**
  * The text of the main mark, printed large near the top. The chosen mark comes first; when it is empty
@@ -121,7 +121,7 @@ export const DEFAULT_RECEIPT_TEMPLATE: readonly TemplateBlock[] = [
 export class TemplateError extends Error {}
 
 /** The variable names used in a piece of text. */
-export function variablesIn(text: string): string[] {
+function variablesIn(text: string): string[] {
   return [...text.matchAll(VARIABLE)].map((m) => m[1]);
 }
 

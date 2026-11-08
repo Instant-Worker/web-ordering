@@ -19,7 +19,7 @@ export interface MidtransHttpResponse {
 export type MidtransTransport = (request: MidtransHttpRequest) => Promise<MidtransHttpResponse>;
 
 /** How long one call to Midtrans may take before it counts as failed. */
-export const MIDTRANS_TIMEOUT_MS = 15_000;
+const MIDTRANS_TIMEOUT_MS = 15_000;
 
 export function fetchTransport(timeoutMs: number = MIDTRANS_TIMEOUT_MS): MidtransTransport {
   return async (request) => {

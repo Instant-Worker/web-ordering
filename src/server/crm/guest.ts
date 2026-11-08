@@ -15,9 +15,9 @@ import type { DiscountType } from "./vouchers";
 
 export const OTP_TTL_SECONDS = 300;
 export const OTP_MAX_ATTEMPTS = 5;
-export const GUEST_SESSION_DAYS = 14;
+const GUEST_SESSION_DAYS = 14;
 /** A session's last_seen_at is refreshed at most this often, so reading it does not write on every request. */
-export const GUEST_SESSION_TOUCH_MS = 5 * 60_000;
+const GUEST_SESSION_TOUCH_MS = 5 * 60_000;
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -27,7 +27,7 @@ export function hashOtp(otpId: string, phone: string, code: string): string {
 }
 
 /** Six digits, leading zeros kept. */
-export function generateOtpCode(): string {
+function generateOtpCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, "0");
 }
 
@@ -221,7 +221,7 @@ export async function memberIdForPhone(db: CrmConn, merchantId: string, phone: s
 
 // ---------------------------------------------------------------- Summary
 
-export interface GuestVoucher {
+interface GuestVoucher {
   code: string;
   name: string;
   discountType: DiscountType;
@@ -245,7 +245,7 @@ export interface GuestReward {
   affordable: boolean;
 }
 
-export interface GuestMember {
+interface GuestMember {
   firstName: string | null;
   points: number;
   /** Rupiah the points are worth at the programme's point value. */

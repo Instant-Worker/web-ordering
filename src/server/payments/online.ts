@@ -13,7 +13,7 @@ import { revalidateLateOrder } from "@/server/order/late-payment";
 import { EXPIRY_GRACE_MS, closeMismatchEvents, keptAmount, lockOrderForPayment, takeOrderStock, voucherHoldUntil } from "./settlement";
 import { refundThroughGateway } from "./auto-refund";
 
-export { EXPIRY_GRACE_MS, endPaymentForCounter, takeOrderStock } from "./settlement";
+export { EXPIRY_GRACE_MS,   } from "./settlement";
 
 /*
  * Online payments for orders paid before the kitchen sees them (ADR-034). Provider-neutral: the
@@ -28,11 +28,11 @@ export { EXPIRY_GRACE_MS, endPaymentForCounter, takeOrderStock } from "./settlem
 type Db = Kysely<DB> | Transaction<DB>;
 
 /** How long a payment row may wait for its gateway token before it counts as abandoned. */
-export const TOKEN_WAIT_MS = 60_000;
+const TOKEN_WAIT_MS = 60_000;
 /** The status page may ask the gateway about one payment at most this often. */
-export const CHECK_INTERVAL_MS = 5_000;
+const CHECK_INTERVAL_MS = 5_000;
 
-export type OnlinePaymentStatus = "pending" | "paid" | "expired" | "failed" | "cancelled";
+type OnlinePaymentStatus = "pending" | "paid" | "expired" | "failed" | "cancelled";
 
 /** What the guest's browser may know about a payment: enough to open the gateway's page, nothing more. */
 export interface GuestPaymentSession {
@@ -205,7 +205,7 @@ export const PAYMENT_ENDED = "payment_failed";
  * Why a late settlement for an order its own payment ended is returned, as staff read it in Studio
  * (#489 option B, ADR-074): the guest was told the payment failed and may have ordered again.
  */
-export const PAYMENT_ENDED_REFUND = "Pembayaran online masuk setelah pesanan ini berakhir karena pembayarannya gagal, jadi pesanan tidak diteruskan ke dapur.";
+const PAYMENT_ENDED_REFUND = "Pembayaran online masuk setelah pesanan ini berakhir karena pembayarannya gagal, jadi pesanan tidak diteruskan ke dapur.";
 
 /** Orders a late payment may bring back: still waiting, or ended by the payment clock (#366). */
 const REVIVABLE = ["pending_payment", "expired"];
@@ -489,7 +489,7 @@ async function applyIn(
  * `duplicate_payment` and reported for a refund. (An order cancelled because its own payment failed is
  * never revived; its late payment goes back through the gateway, ADR-074.)
  */
-export async function expirePaymentLocally(db: Kysely<DB>, merchantId: string, paymentId: string, reason: string, now: Date = new Date()): Promise<ApplyOutcome> {
+async function expirePaymentLocally(db: Kysely<DB>, merchantId: string, paymentId: string, reason: string, now: Date = new Date()): Promise<ApplyOutcome> {
   const applied = await applyProviderStatus(
     db,
     merchantId,

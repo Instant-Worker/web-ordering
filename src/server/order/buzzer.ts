@@ -12,7 +12,7 @@ import {
 } from "@/lib/ordering/buzzer";
 
 /** The partial unique index of migration 0139; a 23505 on it means another open order holds the number. */
-export const BUZZER_INDEX = "orders_open_buzzer_uq";
+const BUZZER_INDEX = "orders_open_buzzer_uq";
 
 export class BuzzerError extends Error {
   constructor(

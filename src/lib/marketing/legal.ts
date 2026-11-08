@@ -6,7 +6,7 @@ import type { LegalDoc, SiteLocale } from "./routes";
  * this file in the same PR. DRAFT: the owner and legal counsel review it before the store listing goes live.
  */
 
-export interface LegalSection {
+interface LegalSection {
   heading: string;
   paragraphs?: string[];
   items?: string[];

@@ -78,7 +78,7 @@ async function aiAllowed(db: Kysely<DB>, merchantId: string): Promise<boolean> {
  * - what the reader could not place stays in `unmatched` so the chat asks about it by name.
  * Exported for tests.
  */
-export function actionsFrom(reading: Interpretation, catalog: Catalog, channel: "dine_in" | "takeaway"): KakServiAnswer {
+function actionsFrom(reading: Interpretation, catalog: Catalog, channel: "dine_in" | "takeaway"): KakServiAnswer {
   if (reading.kind === "intent") return textOnly(replyOf(reading.intent, reading.detail));
   if (reading.kind === "unclear") return { kind: "reply", reply: "unclear", actions: [], unmatched: reading.unmatched ?? [], unavailable: [], overLimit: [] };
   if (reading.kind === "remove") {

@@ -16,13 +16,13 @@ export class ChargeConfigError extends Error {}
 
 type Db = Kysely<DB> | Transaction<DB>;
 
-export const CHARGE_TYPES = ["tax", "service", "packaging", "custom"] as const;
+const CHARGE_TYPES = ["tax", "service", "packaging", "custom"] as const;
 export type ChargeType = (typeof CHARGE_TYPES)[number];
-export const CHARGE_BASES = ["subtotal", "after_discount", "running_total"] as const;
+const CHARGE_BASES = ["subtotal", "after_discount", "running_total"] as const;
 export type ChargeBase = (typeof CHARGE_BASES)[number];
-export const ROUNDINGS = ["round", "floor", "ceil"] as const;
+const ROUNDINGS = ["round", "floor", "ceil"] as const;
 export type Rounding = (typeof ROUNDINGS)[number];
-export const TOTAL_ROUNDINGS = ["none", "nearest_100", "down_100", "up_100"] as const;
+const TOTAL_ROUNDINGS = ["none", "nearest_100", "down_100", "up_100"] as const;
 export type TotalRounding = (typeof TOTAL_ROUNDINGS)[number];
 
 export interface ChargeRule {

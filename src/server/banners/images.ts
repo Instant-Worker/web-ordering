@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { bannerSizeProblem } from "@/lib/banners/schedule";
 import { BrandImageError, MAX_INPUT_PIXELS, readFormat } from "@/server/brand/images";
 
-export { BANNER_MIN_SIDE } from "@/lib/banners/schedule";
+;
 const BANNER_MAX_SIDE = 1600;
 
 export interface ProcessedBannerImage {

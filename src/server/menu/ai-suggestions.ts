@@ -1,7 +1,7 @@
 /** Checks the dish helpers' AI output before it reaches a form. */
 import { MAX_SELECT_LIMIT, NAME_MAX_LENGTH } from "./validation";
 
-export const AI_DESCRIPTION_MAX = 300;
+const AI_DESCRIPTION_MAX = 300;
 
 /**
  * Words the AI must not put in a merchant's mouth. A draft containing one is refused rather than

@@ -78,7 +78,7 @@ export interface VoidClock {
  * order waits for its release (open however long), a time for an order the server placed or released,
  * and null for an order that came through sync, whose window only the tablet's own clock can measure.
  */
-export function correctionWindowEnd(order: WindowOrder): Date | "held" | null {
+function correctionWindowEnd(order: WindowOrder): Date | "held" | null {
   // A guest order paid at the counter reaches the kitchen when it is paid (R-ORD-5-04, #442): until
   // then a slip is fixed without a PIN however long it waits, whatever its release time says.
   if (order.kitchen_awaits_payment) return "held";
@@ -97,7 +97,7 @@ export function correctionWindowEnd(order: WindowOrder): Date | "held" | null {
 }
 
 /** Whether a void at `clock` is still in the 2-minute correction window of `order`, on one clock. */
-export function inCorrectionWindow(order: WindowOrder, clock: VoidClock): boolean {
+function inCorrectionWindow(order: WindowOrder, clock: VoidClock): boolean {
   const end = correctionWindowEnd(order);
   if (end === "held") return true;
   if (end) return clock.now.getTime() <= end.getTime();

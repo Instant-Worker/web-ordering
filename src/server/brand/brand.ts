@@ -14,7 +14,7 @@ import { captureServerMessage } from "@/server/telemetry/posthog";
 
 /** Saving a merchant's brands and their images (ADR-023, ADR-049). Reading lives in `./read`. */
 
-export { brandForDevice, getBrand, listBrands, type Brand } from "./read";
+export {  getBrand, listBrands, type Brand } from "./read";
 
 export class BrandError extends Error {}
 
@@ -52,7 +52,7 @@ function color(value: string | undefined, label: string): string {
 }
 
 /** Accepts `@name`, `name` or a profile link and keeps only the handle. */
-export function parseHandle(value: string | undefined, site: "instagram" | "tiktok"): string | null {
+function parseHandle(value: string | undefined, site: "instagram" | "tiktok"): string | null {
   let v = blank(value);
   if (!v) return null;
   const host = site === "instagram" ? /^(https?:\/\/)?(www\.)?instagram\.com\//i : /^(https?:\/\/)?(www\.)?tiktok\.com\//i;
@@ -76,7 +76,7 @@ export function parseWhatsapp(value: string | undefined): string | null {
 }
 
 /** An https link; a bare domain gets https:// in front, and http:// is refused. */
-export function parseLink(value: string | undefined, max: number, label: string): string | null {
+function parseLink(value: string | undefined, max: number, label: string): string | null {
   let v = blank(value);
   if (!v) return null;
   if (/^http:\/\//i.test(v)) throw new BrandError(`${label} harus memakai https://.`);

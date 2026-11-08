@@ -13,7 +13,7 @@ import type { SiteLocale } from "@/lib/marketing/routes";
 
 const nth = (i: number) => ({ "--i": i }) as CSSProperties;
 
-export const orderShots = {
+const orderShots = {
   menu: { src: "/marketing/order-menu.webp", width: 780, height: 1540 },
   dish: { src: "/marketing/order-dish.webp", width: 780, height: 1520 },
   cart: { src: "/marketing/order-cart.webp", width: 780, height: 1500 },

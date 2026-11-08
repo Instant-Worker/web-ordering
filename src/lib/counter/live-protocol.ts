@@ -7,7 +7,7 @@
 /** Path the app opens; Next proxies it to the live server (see next.config.ts). */
 export const COUNTER_LIVE_PATH = "/api/counter/v1/live";
 
-export const LIVE_TOPICS = ["print", "orders", "tables", "reservations", "service", "config", "resync"] as const;
+const LIVE_TOPICS = ["print", "orders", "tables", "reservations", "service", "config", "resync"] as const;
 /**
  *   print   a job to print, moved, or finished elsewhere
  *   orders  an order was placed or changed

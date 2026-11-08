@@ -8,7 +8,7 @@ import type { PromoKind, PromoStyle } from "./styles";
  * for the owner to pick.
  */
 
-export type IntentReward =
+type IntentReward =
   | { kind: "none" }
   | { kind: "amount"; amount: number }
   | { kind: "percent"; percent: number }

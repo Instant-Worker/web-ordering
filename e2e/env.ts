@@ -7,7 +7,6 @@ export const E2E_CRON_SECRET = "e2e-crm-cron-secret-0123456789abcdef";
 
 export const MERCHANT_SLUG = "nostro-cafe";
 export const STORE_ID = "4e0d0000-0000-4000-8000-000000000101";
-export const STORE_CODE = "TBT";
 
 /** The Owner the specs sign in as, in Servana Studio and on Counter. Created by scripts/e2e-prepare.mts. */
 export const OWNER = { email: "owner.e2e@nostro.test", name: "Owner E2E", password: "e2e-owner-password-1" };

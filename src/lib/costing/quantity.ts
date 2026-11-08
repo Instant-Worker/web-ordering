@@ -14,9 +14,9 @@ export const UNIT_LABELS: Record<IngredientUnit, string> = {
 };
 
 /** Thousandths in one unit. */
-export const MILLI = 1000;
+const MILLI = 1000;
 /** The largest quantity staff may type: one million units. */
-export const QUANTITY_MAX_MILLI = 1_000_000 * MILLI;
+const QUANTITY_MAX_MILLI = 1_000_000 * MILLI;
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -98,14 +98,14 @@ export function formatShare(basisPoints: number): string {
 }
 
 /** A purchase price older than this is flagged in Studio, so staff update it (ADR-051). */
-export const PRICE_STALE_DAYS = 30;
+const PRICE_STALE_DAYS = 30;
 
 export function isPriceStale(pricedAt: Date, now: number = Date.now()): boolean {
   return now - pricedAt.getTime() > PRICE_STALE_DAYS * 24 * 60 * 60 * 1000;
 }
 
 /** A new purchase price this many times higher or lower than the one in use needs a confirmation. */
-export const PRICE_JUMP = 3;
+const PRICE_JUMP = 3;
 
 /**
  * True when `packCost` for `packQtyMilli` is more than PRICE_JUMP times the current unit price, or

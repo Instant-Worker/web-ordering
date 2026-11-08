@@ -9,7 +9,7 @@ import { audit, type Actor } from "@/server/menu/service";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { keptBrandRaster } from "./store";
 
-export { getReceiptTemplate, resolveReceiptTemplate, uploadedRasters, type ReceiptTemplate } from "./store";
+export { getReceiptTemplate, resolveReceiptTemplate, uploadedRasters,  } from "./store";
 
 /*
  * Stores and resolves the merchant's receipt template (ADR-026). The template is merchant-wide, like the

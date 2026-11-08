@@ -19,7 +19,7 @@ import { captureServerMessage } from "@/server/telemetry/posthog";
 const crm = (trx: Kysely<DB>) => trx as unknown as CrmTx;
 
 /** What a voucher discount given twice is called on the order (#145, PM decision 18 Oct 2026). */
-export const DOUBLE_USED_NOTE = "Voucher terpakai ganda";
+const DOUBLE_USED_NOTE = "Voucher terpakai ganda";
 
 /**
  * The order is paid: its point holds are posted and its vouchers committed, including a voucher its

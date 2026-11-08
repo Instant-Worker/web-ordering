@@ -33,7 +33,7 @@ import { liveWhatsAppGuard, promoBacklog, promoCapacity, type WhatsAppGuard } fr
 /** A send within this much of now is "now" (`promoSendTime`). */
 export const SEND_GRACE_MS = 10_000;
 
-export const isSendNow = (sendAt: Date, now: Date) => sendAt.getTime() <= now.getTime() + SEND_GRACE_MS;
+const isSendNow = (sendAt: Date, now: Date) => sendAt.getTime() <= now.getTime() + SEND_GRACE_MS;
 
 export interface ReachInput {
   rules: SegmentRules;

@@ -26,7 +26,7 @@ const SCRIPT_ID = "servana-payment-snap";
 let loading: Promise<SnapApi | null> | null = null;
 
 /** Loads Snap once per page. Resolves to null when it cannot load (offline, blocked); the caller then uses the redirect link. */
-export function loadSnap(scriptUrl: string, clientKey: string, timeoutMs = 10_000): Promise<SnapApi | null> {
+function loadSnap(scriptUrl: string, clientKey: string, timeoutMs = 10_000): Promise<SnapApi | null> {
   if (window.snap) return Promise.resolve(window.snap);
   if (loading) return loading;
   loading = new Promise<SnapApi | null>((resolve) => {

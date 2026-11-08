@@ -1167,13 +1167,13 @@ async function openPayment(db: Kysely<DB>, gateway: PaymentGateway, input: Param
 }
 
 /** Who is ordering, from the guest session cookie (ADR-035). */
-export interface GuestMember {
+interface GuestMember {
   phone: string;
   verified: boolean;
 }
 
 /** The guest session behind a checkout, or null without one. */
-export async function guestMember(db: Kysely<DB>, merchantId: string, token: string | null | undefined, now: Date): Promise<GuestMember | null> {
+async function guestMember(db: Kysely<DB>, merchantId: string, token: string | null | undefined, now: Date): Promise<GuestMember | null> {
   const session = await readGuestSession(crmDb(db), merchantId, token, now);
   return session ? { phone: session.phone, verified: session.verified } : null;
 }

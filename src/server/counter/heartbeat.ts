@@ -11,11 +11,11 @@ import { array, dateTime, object, oneOf, optional, string, type Parser } from ".
  * dicetak otomatis lagi: server menolak klaim otomatisnya, dan staf mencetaknya sendiri.
  */
 
-export const HEARTBEAT_INTERVAL_SEC = 30;
+const HEARTBEAT_INTERVAL_SEC = 30;
 export const DEVICE_ALIVE_SEC = 90;
 export const LATE_TICKET_SEC = 10 * 60;
 
-export const PRINTER_STATES = ["ok", "offline", "paper_out", "error", "unknown"] as const;
+const PRINTER_STATES = ["ok", "offline", "paper_out", "error", "unknown"] as const;
 export type PrinterState = (typeof PRINTER_STATES)[number];
 
 export interface PrinterStatus {
@@ -105,7 +105,7 @@ export async function recordHeartbeat(
   };
 }
 
-export interface ConnectedDevice {
+interface ConnectedDevice {
   id: string;
   code: string;
   name: string;

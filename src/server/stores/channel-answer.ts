@@ -10,7 +10,7 @@ import type { DB } from "@/server/db/types";
  * explicit "Toko ini tidak melayani bawa pulang sama sekali" switches takeaway off for the whole store.
  */
 
-export interface ChannelSwitch {
+interface ChannelSwitch {
   /** The store runs the channel: Counter can ring it up and its prices go to the POS. */
   isEnabled: boolean;
   /** Guests may order it themselves, from the store link, a table QR, the takeaway QR or an order mode. */

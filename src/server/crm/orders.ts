@@ -32,7 +32,7 @@ export interface OrderSyncResult {
   skipped?: "not_placed" | "customer_erased";
 }
 
-export function validateSnapshot(snapshot: OrderSnapshot): void {
+function validateSnapshot(snapshot: OrderSnapshot): void {
   const money = [snapshot.subtotal, snapshot.discountTotal, snapshot.grandTotal, snapshot.refundedAmount];
   if (money.some((value) => !Number.isSafeInteger(value) || value < 0)) throw new CrmError("Nominal pesanan tidak valid.");
   if (!ORDER_SOURCES.includes(snapshot.source)) throw new CrmError(`Sumber pesanan tidak dikenal: ${snapshot.source}`);

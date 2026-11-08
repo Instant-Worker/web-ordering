@@ -40,7 +40,7 @@ export class BrokenFormError extends Error {
 }
 
 /** Fields as stored, for Studio's list only: a broken template shows no questions there so it can be fixed. */
-export function storedFields(value: unknown): FormField[] {
+function storedFields(value: unknown): FormField[] {
   try {
     return parseFormFields(value);
   } catch {
@@ -205,7 +205,7 @@ export async function deleteFormTemplate(db: Kysely<DB>, actor: Actor, templateI
 }
 
 /** Throws unless the template is the merchant's and readable. Used before attaching it to a channel or mode. */
-export async function requireTemplate(db: Db, merchantId: string, templateId: string): Promise<void> {
+async function requireTemplate(db: Db, merchantId: string, templateId: string): Promise<void> {
   let fields: FormField[] | null;
   try {
     fields = await loadFormFields(db, merchantId, templateId);

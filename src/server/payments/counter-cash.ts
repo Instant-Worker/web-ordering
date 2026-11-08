@@ -21,7 +21,7 @@ const CASH = "cash_at_counter";
 
 export class CounterCashError extends Error {}
 
-export const COUNTER_CASH_REFUSED = "Toko ini belum bisa menerima bayar di kasir. Minta Owner mengaktifkan Tunai di Pembayaran dulu, lalu simpan lagi.";
+const COUNTER_CASH_REFUSED = "Toko ini belum bisa menerima bayar di kasir. Minta Owner mengaktifkan Tunai di Pembayaran dulu, lalu simpan lagi.";
 
 /**
  * The stores, of those asked, whose till can take money right now: the merchant has Tunai or an EDC card

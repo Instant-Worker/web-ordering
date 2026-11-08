@@ -29,7 +29,7 @@ import { listCosts } from "./costs";
  *   and only for staff who see every store.
  */
 
-export type CostRows = Record<CostCategory, number>;
+type CostRows = Record<CostCategory, number>;
 
 export interface PnlColumn {
   /** Null for the all-stores column. */

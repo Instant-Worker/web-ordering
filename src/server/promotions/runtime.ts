@@ -109,7 +109,7 @@ export async function loadPromotionUsage(
 }
 
 /** Whether a phone (E.164) belongs to an active CRM member of this merchant. */
-export async function isMemberPhone(db: Db, merchantId: string, phone: string | null): Promise<boolean> {
+async function isMemberPhone(db: Db, merchantId: string, phone: string | null): Promise<boolean> {
   if (!phone) return false;
   const row = await db
     .selectFrom("crm_identities as i")
@@ -125,7 +125,7 @@ export async function isMemberPhone(db: Db, merchantId: string, phone: string | 
 }
 
 /** The dish lines of an order as the engine reads them, each with its customizations' total. */
-export function promotionLines(lines: readonly OrderLine[], catalog: Catalog): PromotionLine[] {
+function promotionLines(lines: readonly OrderLine[], catalog: Catalog): PromotionLine[] {
   const topOf = new Map<string, string>();
   const totalOf = new Map<string, number>();
   for (const line of lines) {

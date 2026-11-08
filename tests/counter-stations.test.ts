@@ -87,7 +87,7 @@ describe.skipIf(!testDatabaseUrl)("Print stations through the Counter API agains
     await db.insertInto("memberships").values({ user_id: user.id, merchant_id: merchantId, role_id: roleId, status: "active" }).execute();
   };
 
-  const makeTill = async (merchantId: string, storeId: string, code: string, roleIds: { owner: string; kasir: string }, tag: string): Promise<Till> => {
+  const makeTill = async (merchantId: string, storeId: string, code: string, tag: string): Promise<Till> => {
     const device = await registerCounterDevice(db, { merchantId, storeId, code, name: code, cashier: false }, NOON);
     const owner = await sessionFor(device.deviceToken, `owner-${tag}@uji.test`);
     const kasir = await sessionFor(device.deviceToken, `kasir-${tag}@uji.test`);
@@ -159,10 +159,9 @@ describe.skipIf(!testDatabaseUrl)("Print stations through the Counter API agains
     await setStationRoutes(db, manager, STORE, station.dapur, [makanan], []);
     await db.updateTable("store_channels").set({ payment_timing: "pay_at_counter", is_enabled: true }).where("store_id", "=", STORE).where("channel", "=", "takeaway").execute();
 
-    const roles = { owner: OWNER_ROLE, kasir: kasirRole };
-    tillA = await makeTill(MERCHANT, STORE, "POS-A", roles, "a");
-    tillB = await makeTill(MERCHANT, STORE, "POS-B", roles, "b");
-    foreign = await makeTill(lain.id, lainStore.id, "POS-C", { owner: lainRole, kasir: lainRole }, "c");
+    tillA = await makeTill(MERCHANT, STORE, "POS-A", "a");
+    tillB = await makeTill(MERCHANT, STORE, "POS-B", "b");
+    foreign = await makeTill(lain.id, lainStore.id, "POS-C", "c");
     await call(tillA, "owner", "POST", "shifts", { body: { id: randomUUID(), openingCash: 0 } });
   });
 

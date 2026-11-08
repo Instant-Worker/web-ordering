@@ -12,7 +12,7 @@ import {
 } from "./menu-prompt";
 import { MenuAssistantError, type DishContext, type MenuAssistant, type MenuFile } from "./menu-assistant";
 
-export const DEFAULT_MENU_MODEL = "claude-sonnet-5";
+const DEFAULT_MENU_MODEL = "claude-sonnet-5";
 /** Short text tasks (descriptions, suggestions) use the smaller, faster model. */
 export const DEFAULT_TEXT_MODEL = "claude-haiku-4-5-20251001";
 

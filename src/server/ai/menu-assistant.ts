@@ -1,4 +1,3 @@
-import type { MenuDraft } from "@/server/menu/draft";
 
 export type MenuFileType = "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
 
@@ -47,4 +46,4 @@ export function sniffMenuFileType(data: Uint8Array): MenuFileType | null {
 export const MENU_FILES_MAX_BYTES = 10 * 1024 * 1024;
 export const MENU_FILES_MAX = 5;
 
-export type { MenuDraft };
+;

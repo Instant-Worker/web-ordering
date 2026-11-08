@@ -13,8 +13,8 @@ import type { ReportScope } from "@/server/reports/scope";
  * those stores' costs. Every query names the merchant.
  */
 
-export const COST_AMOUNT_MAX = 100_000_000_000;
-export const COST_DESCRIPTION_MAX = 120;
+const COST_AMOUNT_MAX = 100_000_000_000;
+const COST_DESCRIPTION_MAX = 120;
 
 export interface CostInput {
   storeId: string | null;
@@ -85,7 +85,7 @@ export function parseCostInput(fields: Fields): Parsed<CostInput> {
 }
 
 /** Whether the staff member may see and record costs of this store (null: head office). */
-export function maySeeCostStore(scope: ReportScope, storeId: string | null): boolean {
+function maySeeCostStore(scope: ReportScope, storeId: string | null): boolean {
   if (storeId === null) return scope.storeIds === null;
   return scope.storeIds === null || scope.storeIds.includes(storeId);
 }

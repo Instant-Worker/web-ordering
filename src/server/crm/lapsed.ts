@@ -6,8 +6,8 @@ import type { SegmentRules } from "./segments";
  * group all read it, so the same words always mean the same people. No runtime imports: the promo
  * screen's client code reads the group list too.
  */
-export const LAPSED_DAYS = 30;
-export const LAPSED_WITHIN_DAYS = 180;
+const LAPSED_DAYS = 30;
+const LAPSED_WITHIN_DAYS = 180;
 export const LAPSED_RULES: SegmentRules = { minOrders: 1, inactiveForDays: LAPSED_DAYS, orderedWithinDays: LAPSED_WITHIN_DAYS };
 
 /** How the rule reads under its chip, on the promo screen and on Daftar pelanggan (review 5588323952). */

@@ -106,7 +106,7 @@ export function kitchenReleaseAt(scheduledAt: Date, kitchenMinutes: number): Dat
 }
 
 /** The number fields of Studio's pre-order form, with the range each one takes. */
-export const PREORDER_FORM_FIELDS = [
+const PREORDER_FORM_FIELDS = [
   { name: "preorderMaxDays", key: "maxDaysAhead", label: "Maksimal hari ke depan", min: 0, max: PREORDER_MAX_DAYS, unit: "hari" },
   { name: "preorderLead", key: "leadMinutes", label: "Waktu siap minimal", min: 0, max: PREORDER_LEAD_MAX, unit: "menit" },
   { name: "preorderKitchen", key: "kitchenMinutes", label: "Kirim ke dapur", min: 0, max: PREORDER_KITCHEN_MAX, unit: "menit" },

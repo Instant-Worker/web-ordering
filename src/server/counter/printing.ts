@@ -99,7 +99,7 @@ function documentTarget(holders: ReadonlyMap<string, string[]>, stationId: strin
  * before the snapshot is read now. Items of no station come back as `unassigned`, unless the store has
  * assigned nothing at all (then every item goes to the Kasir station).
  */
-export async function routeKitchenItems(
+async function routeKitchenItems(
   db: Kysely<DB>,
   merchantId: string,
   storeId: string,
@@ -939,7 +939,7 @@ export async function printDocument(
 }
 
 /** How long a device may hold a job while printing before nobody can tell whether it printed. */
-export const PRINT_LEASE_MS = 120_000;
+const PRINT_LEASE_MS = 120_000;
 
 /** A device that went quiet while printing leaves the job uncertain: it may or may not have printed. */
 async function expirePrintLeases(db: Kysely<DB>, storeId: string, now: Date) {

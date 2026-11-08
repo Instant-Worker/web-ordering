@@ -51,7 +51,7 @@ export type Interpretation =
   /** `unmatched`: the parts the reader could not place, when it knows which; the guest is asked about them by name. */
   | { kind: "unclear"; unmatched?: string[]; usage?: ModelUsage };
 
-export interface InterpretContext {
+interface InterpretContext {
   catalog: Catalog;
   storeId: string;
 }

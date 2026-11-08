@@ -5,11 +5,11 @@ import { CrmError } from "./errors";
 import { isVerified } from "./customers";
 import { ensureProgram, type Program } from "./program";
 
-export type CreditKind = "earn" | "bonus" | "restore" | "adjust";
-export type DebitKind = "redeem" | "expire" | "reverse" | "adjust";
+type CreditKind = "earn" | "bonus" | "restore" | "adjust";
+type DebitKind = "redeem" | "expire" | "reverse" | "adjust";
 
 /** How long points held at checkout stay held; matches the payment timeout (ordering decision). */
-export const POINT_HOLD_MINUTES = 15;
+const POINT_HOLD_MINUTES = 15;
 
 export { addMonths };
 
@@ -24,7 +24,7 @@ async function lockCustomer(trx: CrmTx, merchantId: string, customerId: string) 
   if (!row || row.status !== "active") throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
 }
 
-export async function refreshBalance(trx: CrmConn, customerId: string): Promise<number> {
+async function refreshBalance(trx: CrmConn, customerId: string): Promise<number> {
   const row = await trx
     .updateTable("crm_customers")
     .set({
@@ -188,7 +188,7 @@ export async function debitPoints(trx: CrmTx, input: DebitInput): Promise<{ tran
  * the points were held does not get them back: that part is posted as an expire transaction against
  * the lot, the same way `expirePoints` records expiry, so the ledger still adds up.
  */
-export async function releaseHeldTransaction(trx: CrmTx, transactionId: string, now: Date = new Date()): Promise<boolean> {
+async function releaseHeldTransaction(trx: CrmTx, transactionId: string, now: Date = new Date()): Promise<boolean> {
   const tx = await trx
     .selectFrom("crm_point_transactions")
     .select(["id", "merchant_id", "customer_id", "status"])
@@ -242,7 +242,7 @@ export async function releaseHeldTransaction(trx: CrmTx, transactionId: string, 
   return true;
 }
 
-export async function commitHeldTransaction(trx: CrmTx, transactionId: string, now: Date): Promise<boolean> {
+async function commitHeldTransaction(trx: CrmTx, transactionId: string, now: Date): Promise<boolean> {
   const result = await trx
     .updateTable("crm_point_transactions")
     .set({ status: "posted", hold_expires_at: null, posted_at: now })
@@ -252,7 +252,7 @@ export async function commitHeldTransaction(trx: CrmTx, transactionId: string, n
   return Number(result.numUpdatedRows) > 0;
 }
 
-export interface RedemptionQuote {
+interface RedemptionQuote {
   points: number;
   discount: number;
   maxPoints: number;
@@ -260,7 +260,7 @@ export interface RedemptionQuote {
 }
 
 /** How many points can pay for part of an order, and what they are worth. */
-export function quoteRedemption(program: Program, balance: number, orderSubtotal: number, requested: number): RedemptionQuote {
+function quoteRedemption(program: Program, balance: number, orderSubtotal: number, requested: number): RedemptionQuote {
   const maxByOrder = program.pointValue > 0 ? Math.floor((orderSubtotal * program.maxRedeemPercent) / 100 / program.pointValue) : 0;
   const maxPoints = Math.max(0, Math.min(balance, maxByOrder));
   const points = Math.max(0, Math.min(Math.floor(requested), maxPoints));
@@ -355,7 +355,7 @@ export async function settlePointHolds(trx: CrmTx, merchantId: string, orderId: 
 }
 
 /** Days a customer keeps restored points that were close to expiring when they were spent. */
-export const RESTORE_GRACE_DAYS = 30;
+const RESTORE_GRACE_DAYS = 30;
 
 /**
  * Gives back points a cancelled or refunded order had paid with, as a new lot. The lot keeps the
@@ -431,7 +431,7 @@ export async function expirePoints(db: CrmConn, now: Date, limit = 500): Promise
  * Closes one customer's lots that are past their date with one `expire` entry, and refreshes the
  * balance. Used by the nightly job and by a programme mode switch (#405), which must leave 0.
  */
-export async function expireCustomerLots(trx: CrmTx, merchantId: string, customerId: string, now: Date): Promise<number> {
+async function expireCustomerLots(trx: CrmTx, merchantId: string, customerId: string, now: Date): Promise<number> {
   const lots = await trx
     .selectFrom("crm_point_lots")
     .select(["id", "points_remaining"])

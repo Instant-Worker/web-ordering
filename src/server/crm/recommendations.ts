@@ -17,14 +17,14 @@ import type { StoreScope } from "./scope";
 
 export type Placement = "dish" | "cart" | "checkout" | "kiosk_upsell";
 export type OfferType = "upsize" | "bundle" | "cross_sell" | "add_on";
-export type RecoSource = "rule" | "habit" | "pairing" | "popular";
+type RecoSource = "rule" | "habit" | "pairing" | "popular";
 
-export const PLACEMENTS: readonly Placement[] = ["dish", "cart", "checkout", "kiosk_upsell"];
-export const OFFER_TYPES: readonly OfferType[] = ["upsize", "bundle", "cross_sell", "add_on"];
+const PLACEMENTS: readonly Placement[] = ["dish", "cart", "checkout", "kiosk_upsell"];
+const OFFER_TYPES: readonly OfferType[] = ["upsize", "bundle", "cross_sell", "add_on"];
 
 // ---------------------------------------------------------------- Behaviour tracking
 
-export const BEHAVIOR_EVENT_TYPES = [
+const BEHAVIOR_EVENT_TYPES = [
   "menu_view",
   "category_view",
   "dish_view",
@@ -36,7 +36,7 @@ export const BEHAVIOR_EVENT_TYPES = [
   "offer_dismiss",
   "checkout_start",
 ] as const;
-export type BehaviorEventType = (typeof BEHAVIOR_EVENT_TYPES)[number];
+type BehaviorEventType = (typeof BEHAVIOR_EVENT_TYPES)[number];
 
 export interface BehaviorEventInput {
   type: BehaviorEventType;
@@ -183,9 +183,9 @@ export async function identifySession(
 // ---------------------------------------------------------------- Nightly scores
 
 /** Weight of each signal in a customer's liking for a dish. Orders count most; views only hint. */
-export const AFFINITY_WEIGHTS = { order: 1, cart_add: 0.3, dish_view: 0.1, offer_click: 0.2 } as const;
+const AFFINITY_WEIGHTS = { order: 1, cart_add: 0.3, dish_view: 0.1, offer_click: 0.2 } as const;
 /** Half-life of a signal: an order from 60 days ago counts half as much as today's. */
-export const AFFINITY_HALF_LIFE_DAYS = 60;
+const AFFINITY_HALF_LIFE_DAYS = 60;
 const PAIR_WINDOW_DAYS = 180;
 const MIN_PAIR_COUNT = 2;
 
@@ -720,7 +720,7 @@ export async function topSellingDishIds(
 }
 
 /** Last known name of each dish, from order history, for screens that show CRM data without reading the menu. */
-export async function dishNames(db: CrmConn, merchantId: string, dishIds: string[]): Promise<Map<string, string>> {
+async function dishNames(db: CrmConn, merchantId: string, dishIds: string[]): Promise<Map<string, string>> {
   if (!dishIds.length) return new Map();
   const rows = await db
     .selectFrom("crm_order_items as i")

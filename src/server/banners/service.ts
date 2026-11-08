@@ -25,9 +25,9 @@ import { processBannerImage } from "./images";
 
 export class BannerError extends Error {}
 
-export const BANNER_NAME_MAX = 80;
+const BANNER_NAME_MAX = 80;
 
-export type BannerLink = { kind: "dish" | "category"; id: string } | null;
+type BannerLink = { kind: "dish" | "category"; id: string } | null;
 
 export interface BannerInput {
   name: string;

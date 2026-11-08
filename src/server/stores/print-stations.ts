@@ -26,7 +26,7 @@ export interface PrintStationRow {
 
 const NAME_TAKEN = 'Nama station ini sudah dipakai di toko ini. Pakai nama lain, misalnya "Dapur 2".';
 
-export function parseStationName(value: string | undefined): string {
+function parseStationName(value: string | undefined): string {
   const name = (value ?? "").trim().replace(/\s+/g, " ");
   if (!name || name.length > 40) throw new DeviceConfigError("Isi nama station, paling panjang 40 karakter.");
   return name;

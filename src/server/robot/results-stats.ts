@@ -57,7 +57,7 @@ export interface ArmFigures extends ValueMoments {
   orders: number;
 }
 
-export type VerdictKind = "insufficient" | "proven" | "not_proven";
+type VerdictKind = "insufficient" | "proven" | "not_proven";
 export interface Verdict {
   kind: VerdictKind;
   /** A neutral sentence; it states the rule that was applied, not a claim to sell. */

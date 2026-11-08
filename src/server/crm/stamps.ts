@@ -99,7 +99,7 @@ export async function liveStampCounts(db: CrmConn, merchantId: string, customerI
 }
 
 /** The guest's expiry line shows only this close to the date (PM CRM on #557 QA S4 item 5). */
-export const STAMP_EXPIRY_NOTICE_DAYS = 30;
+const STAMP_EXPIRY_NOTICE_DAYS = 30;
 
 /**
  * The stamps that expire on the earliest Jakarta day among the live ones, when that day is within

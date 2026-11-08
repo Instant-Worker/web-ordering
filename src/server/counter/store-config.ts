@@ -37,7 +37,7 @@ async function audit(ctx: CounterContext, table: string, recordId: string, oldVa
 }
 
 /** Bumps the store's config version so every device knows to pull. */
-export async function bumpStoreVersion(ctx: CounterContext, set: Record<string, unknown> = {}) {
+async function bumpStoreVersion(ctx: CounterContext, set: Record<string, unknown> = {}) {
   await ctx.db
     .insertInto("store_settings")
     .values({ store_id: ctx.device.storeId, ...set, updated_at: ctx.now, updated_by: ctx.actor.membershipId, updated_via: "console" })

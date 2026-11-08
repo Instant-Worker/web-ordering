@@ -27,12 +27,12 @@ export function canSeeApprovals(
   return scope.storeIds === null || scope.storeIds.includes(storeId);
 }
 
-export interface RefundPart {
+interface RefundPart {
   amount: number;
   methods: string[];
 }
 
-export type ApprovalKind = "discount" | "void" | "cancel";
+type ApprovalKind = "discount" | "void" | "cancel";
 
 export interface ApprovalEntry {
   id: string;

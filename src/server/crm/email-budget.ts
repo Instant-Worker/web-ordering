@@ -3,9 +3,9 @@ import type { CrmConn } from "./db";
 type Env = Record<string, string | undefined>;
 
 /** Resend's free plan: 100 emails a day for the whole platform, not per merchant (PM CRM, 4 Nov). ASSUMPTION: the day resets at 00:00 UTC. */
-export const DEFAULT_EMAIL_DAILY_LIMIT = 100;
+const DEFAULT_EMAIL_DAILY_LIMIT = 100;
 /** Kept back for struks: a promo email may use only what is left after this many (PM CRM suggestion, 4 Nov). */
-export const DEFAULT_EMAIL_RECEIPT_RESERVE = 30;
+const DEFAULT_EMAIL_RECEIPT_RESERVE = 30;
 
 const positive = (value: string | undefined, fallback: number, min = 1) => {
   const n = Number.parseInt(value ?? "", 10);
@@ -18,7 +18,7 @@ export function emailBudget(env: Env): { limit: number; reserve: number } {
   return { limit, reserve: Math.min(positive(env.EMAIL_RECEIPT_RESERVE, DEFAULT_EMAIL_RECEIPT_RESERVE, 0), limit) };
 }
 
-export const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 export const nextUtcDay = (now: Date) => new Date(utcDayStart(now).getTime() + 24 * 3600_000);
 
 /** Emails the provider took since 00:00 UTC, every merchant together. */

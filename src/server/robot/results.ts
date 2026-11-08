@@ -26,7 +26,7 @@ export interface ArmResult extends ArmFigures {
   cancelled: number;
 }
 
-export interface WayResult {
+interface WayResult {
   way: OfferWay;
   shown: number;
   accepted: number;

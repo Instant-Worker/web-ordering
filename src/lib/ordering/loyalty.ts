@@ -6,9 +6,9 @@ import type { OrderFailure, OrderResult } from "./guest-order";
  * requests. The server decides everything; the browser only shows it and never sees the full number.
  */
 
-export type LoyaltyDiscountType = "percent" | "amount" | "free_dish";
+type LoyaltyDiscountType = "percent" | "amount" | "free_dish";
 
-export interface LoyaltyVoucher {
+interface LoyaltyVoucher {
   code: string;
   name: string;
   discountType: LoyaltyDiscountType;
@@ -19,7 +19,7 @@ export interface LoyaltyVoucher {
   channels: string[] | null;
 }
 
-export interface LoyaltyReward {
+interface LoyaltyReward {
   programId: string;
   name: string;
   pointsCost: number;

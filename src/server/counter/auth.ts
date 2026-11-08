@@ -14,7 +14,7 @@ import { CounterError } from "./errors";
  */
 
 /** Long enough for a double shift; the app signs in again after it. */
-export const COUNTER_SESSION_TTL_MS = 18 * 60 * 60 * 1000;
+const COUNTER_SESSION_TTL_MS = 18 * 60 * 60 * 1000;
 const SESSION_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
 export interface CounterDevice {

@@ -31,9 +31,9 @@ export const NOT_COUNTED = ["pending_payment", "expired", "cancelled"] as const;
 export const COUNTED = sql<boolean>`o.status NOT IN ('pending_payment', 'expired', 'cancelled')`;
 
 /** Payment statuses of an order whose money was taken and that keeps at least part of it. */
-export const PAID_PAYMENT = ["paid", "paid_by_partner", "partially_refunded"] as const;
+const PAID_PAYMENT = ["paid", "paid_by_partner", "partially_refunded"] as const;
 /** Order statuses that sold nothing: never paid for, or undone. */
-export const NOT_SOLD = ["pending_payment", "expired", "cancelled", "refunded"] as const;
+const NOT_SOLD = ["pending_payment", "expired", "cancelled", "refunded"] as const;
 const list = (values: readonly string[]) => sql.join(values.map((value) => sql.lit(value)));
 
 /**

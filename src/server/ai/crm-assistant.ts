@@ -11,13 +11,12 @@ import {
   PICK_PROMO_INSTRUCTIONS,
   PICK_PROMO_MAX,
   pickPromoTool,
-  type MessageDraft,
   type MessageDraftInput,
   type PromoPickInput,
 } from "./crm-prompt";
 import { matchPromoIntent } from "@/server/crm/promo-intent";
 
-export { parseMessageDraft, type MessageDraft, type MessageDraftInput };
+export { parseMessageDraft,  type MessageDraftInput };
 
 /** AI help for CRM (ADR-035). Output is unvalidated and passes through `parseMessageDraft`. */
 export interface CrmAssistant {

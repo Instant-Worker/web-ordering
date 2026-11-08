@@ -8,8 +8,8 @@ import { nextTableCodes } from "./qr";
 import { dineInModeOf } from "@/lib/stores/channel-rules";
 
 /** One limit for the new-store form and "Tambah meja" (review of #202). */
-export const TABLES_PER_ADD_MAX = TABLES_ON_CREATE_MAX;
-export const TABLES_PER_STORE_MAX = 500;
+const TABLES_PER_ADD_MAX = TABLES_ON_CREATE_MAX;
+const TABLES_PER_STORE_MAX = 500;
 
 export class StoreError extends Error {}
 
@@ -51,7 +51,7 @@ export function dineInQrNote(qr: Pick<StoreQr, "dineIn" | "dineInCashierOnly" | 
 }
 
 /** A QR token that cannot be guessed from the table number. */
-export function newQrToken(): string {
+function newQrToken(): string {
   return randomBytes(16).toString("base64url");
 }
 

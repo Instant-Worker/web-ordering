@@ -94,7 +94,7 @@ export function readableOn(color: string, background: string, ratio = AA_TEXT): 
   return "#000000";
 }
 
-export const AAA_TEXT = 7;
+const AAA_TEXT = 7;
 const ON_DARK = "#f6f3ec";
 /** A secondary colour darker than this is the dark surface itself. */
 const DARK_SECONDARY_LUMINANCE = 0.06;

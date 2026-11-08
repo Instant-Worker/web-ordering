@@ -28,7 +28,7 @@ export type BoardAction =
  * Unpaid and paid here, not on a table bill and not online: the cashier takes the money first. A test
  * order is never paid, and an order the server says owes nothing has nothing to take.
  */
-export function needsPayment(order: BoardOrder): boolean {
+function needsPayment(order: BoardOrder): boolean {
   return !order.isTest && !order.tableSessionId && (order.paymentStatus === "pay_at_counter" || order.paymentStatus === "unpaid") && order.nothingDue !== true && order.grandTotal > 0;
 }
 

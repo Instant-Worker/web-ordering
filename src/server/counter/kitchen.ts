@@ -66,7 +66,7 @@ export function nextOrderStatus(
   return order.status;
 }
 
-export async function syncOrderWithItems(ctx: KitchenContext, orderId: string) {
+async function syncOrderWithItems(ctx: KitchenContext, orderId: string) {
   const order = await ctx.db
     .selectFrom("orders")
     .select(["status", "payment_status", "grand_total", "table_session_id"])

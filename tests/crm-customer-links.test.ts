@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { clearSearchHref, customerExportHref, customerListHref, filterHref } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
+import { clearSearchHref, customerExportHref, customerListHref } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
 import { LAPSED_NOTE, LAPSED_RULES } from "@/server/crm/lapsed";
 import { CUSTOMER_FILTERS } from "@/server/crm/customers";
 import { parseMemberFilters } from "@/server/crm/member-report";
@@ -15,8 +15,6 @@ describe("Daftar pelanggan links (QA smoke of #511, S2)", () => {
   });
 
   it("keeps the search on a filter chip and on paging (the reverse case)", () => {
-    expect(filterHref(base, "rina", "birthday")).toBe(`${base}?q=rina&filter=birthday`);
-    expect(filterHref(base, "rina", "all")).toBe(`${base}?q=rina`);
     expect(customerListHref(base, { q: "rina", sort: "spend", filter: "new", page: 2 })).toBe(`${base}?q=rina&sort=spend&filter=new&page=2`);
     expect(customerListHref(base, { sort: "recent", filter: "all", page: 1 })).toBe(base);
   });

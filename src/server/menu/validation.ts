@@ -7,7 +7,7 @@ import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 
 export const NAME_MAX_LENGTH = 120;
 export const DESCRIPTION_MAX_LENGTH = 1000;
-export const CODE_MAX_LENGTH = 64;
+const CODE_MAX_LENGTH = 64;
 export { PRICE_MAX_RUPIAH };
 export const MAX_SELECT_LIMIT = 50;
 
@@ -80,7 +80,7 @@ export function parseOptionalText(input: string, max: number, label: string): Pa
 }
 
 /** The hidden field that carries the English text a Studio form showed when it was rendered. */
-export const shownFieldName = (name: string) => `${name}Shown`;
+const shownFieldName = (name: string) => `${name}Shown`;
 
 /**
  * Reads an optional English field from a Studio form (ADR-042), with explicit keep and clear rules:

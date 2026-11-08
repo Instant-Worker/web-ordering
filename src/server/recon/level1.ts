@@ -18,7 +18,7 @@ import { ordersWhere, storesFor, type ReportScope } from "@/server/reports/scope
 
 export class ReconError extends Error {}
 
-export interface Explained {
+interface Explained {
   at: Date;
   by: string;
   byName: string | null;

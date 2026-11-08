@@ -20,7 +20,7 @@ export interface ReservationSettings extends ReservationRules {
 }
 
 /** What a store has before anyone opens its reservation settings: switched off. */
-export const DEFAULT_RESERVATION_SETTINGS: ReservationSettings = {
+const DEFAULT_RESERVATION_SETTINGS: ReservationSettings = {
   enabled: false,
   slotMinutes: 30,
   durationMinutes: 90,

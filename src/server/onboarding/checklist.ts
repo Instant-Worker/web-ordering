@@ -17,7 +17,7 @@ import { getBusinessProfile, setupCardHiddenAt } from "./profile";
 
 export type StepKey = "account" | "menu" | "payment" | "brand" | "tables" | "try";
 
-export interface ChecklistStep {
+interface ChecklistStep {
   key: StepKey;
   done: boolean;
 }

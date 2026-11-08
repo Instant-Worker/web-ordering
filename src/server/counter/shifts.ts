@@ -377,5 +377,3 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     otherShiftPayments: { count: otherShift.count, amount: Number(otherShift.amount) },
   };
 }
-
-export type ShiftSummary = Awaited<ReturnType<typeof shiftSummary>>;

@@ -144,7 +144,7 @@ export async function resolveCustomerId(db: CrmConn, merchantId: string, custome
  * messages and behaviour. The dropped profile stays as a pointer (status merged) so old references
  * still resolve.
  */
-export async function mergeCustomers(trx: CrmTx, merchantId: string, keepId: string, dropId: string, now: Date): Promise<void> {
+async function mergeCustomers(trx: CrmTx, merchantId: string, keepId: string, dropId: string, now: Date): Promise<void> {
   if (keepId === dropId) return;
   const move = { customer_id: keepId };
   await trx.updateTable("crm_identities").set(move).where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();

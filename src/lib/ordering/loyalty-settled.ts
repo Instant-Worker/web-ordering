@@ -9,7 +9,7 @@ import { nothingDue } from "./nothing-due";
  */
 
 /** Payment statuses in which the order's money was taken. A refund later is undone on its own path. */
-export const PAID_PAYMENT: ReadonlySet<string> = new Set(["paid", "paid_by_partner", "partially_refunded", "refunded"]);
+const PAID_PAYMENT: ReadonlySet<string> = new Set(["paid", "paid_by_partner", "partially_refunded", "refunded"]);
 
 /** Whether the order's held vouchers and points are final now. */
 export function loyaltySettled(order: { paymentStatus: string; grandTotal: number }): boolean {

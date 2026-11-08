@@ -75,7 +75,7 @@ export interface KdsScreenRow {
 
 type Db = Kysely<DB> | Transaction<DB>;
 
-export function screenName(raw: string): string {
+function screenName(raw: string): string {
   const name = raw.trim().replace(/\s+/g, " ");
   if (!name || name.length > NAME_MAX) throw new KdsScreenError(`Isi nama layar, paling panjang ${NAME_MAX} karakter, misalnya "Dapur utama".`);
   return name;

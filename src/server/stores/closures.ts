@@ -16,13 +16,13 @@ interface ClosureStore {
 }
 
 /** A store that is not taking guest orders now; `until` null means until someone reopens it. */
-export interface PausedEntry extends ClosureStore {
+interface PausedEntry extends ClosureStore {
   kind: "paused";
   until: Date | null;
 }
 
 /** A closure date today or later, in the store's own time zone. */
-export interface ClosedEntry extends ClosureStore {
+interface ClosedEntry extends ClosureStore {
   kind: "closed";
   date: string;
   isToday: boolean;

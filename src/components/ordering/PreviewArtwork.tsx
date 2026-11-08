@@ -12,8 +12,8 @@ import type { DishImage, MenuItem } from "@/types/ordering";
  * still frame, plays only while it is on screen, and returns to the still after 3 loops or 5 seconds,
  * whichever comes first. A guest who asks for reduced motion or Save-Data never sees it play.
  */
-export const LOOPS_BEFORE_STILL = 3;
-export const STILL_AFTER_MAX_MS = 5000;
+const LOOPS_BEFORE_STILL = 3;
+const STILL_AFTER_MAX_MS = 5000;
 /** Photos moving at once on one screen; the rest wait as stills for a free place. */
 export const MAX_ACTIVE_ANIMATIONS = 2;
 

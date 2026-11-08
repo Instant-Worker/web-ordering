@@ -8,7 +8,7 @@ import { ordersWhere, storesFor, type ReportScope } from "./scope";
 
 /** Studio's order list: every order of the viewer's stores, filtered, newest first. Read-only. */
 
-export const ORDER_PAGE_SIZE = 25;
+const ORDER_PAGE_SIZE = 25;
 const EXPORT_BATCH = 500;
 
 export interface OrderRow {

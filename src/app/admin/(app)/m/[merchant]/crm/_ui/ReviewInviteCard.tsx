@@ -6,13 +6,13 @@ import { ActionForm, ActionStateContext } from "@/components/admin/ActionForm";
 import type { ActionState } from "@/components/admin/action-state";
 
 /** The card's stores, with the review link each one has saved. */
-export interface ReviewCardStore {
+interface ReviewCardStore {
   id: string;
   name: string;
   link: string | null;
 }
 
-export interface ReviewInviteTestResult {
+interface ReviewInviteTestResult {
   error?: string;
   sent?: string;
 }

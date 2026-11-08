@@ -14,7 +14,7 @@ export interface PreviewPiece {
   filled: boolean;
 }
 
-export interface ReadySheet {
+interface ReadySheet {
   title: string;
   to: string;
   toNote: string;

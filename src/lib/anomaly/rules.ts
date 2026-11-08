@@ -42,7 +42,7 @@ export const MEMBER_REDEEM_REPEAT_AT = 3;
  * their own number: the report shows the number, never a cause. It only flags; it never blocks.
  */
 export const NUMBER_EARN_REPEAT_AT = 3;
-export type EventSignal = (typeof EVENT_SIGNALS)[number];
+type EventSignal = (typeof EVENT_SIGNALS)[number];
 
 /** What one closed shift did, in integer rupiah. */
 export interface ShiftMetrics {
@@ -129,11 +129,11 @@ export function formatThreshold(signal: Signal, value: number): string {
 }
 
 export const BASELINE_DAYS = 28;
-export const MIN_STORE_SHIFTS = 8;
-export const MIN_CASHIER_SHIFTS = 5;
+const MIN_STORE_SHIFTS = 8;
+const MIN_CASHIER_SHIFTS = 5;
 /** Tukey's fence: above Q3 + 1.5 × IQR. A signal the owner keeps calling normal uses 3. */
-export const FENCE_K = 1.5;
-export const RELAXED_FENCE_K = 3;
+const FENCE_K = 1.5;
+const RELAXED_FENCE_K = 3;
 export const POINTS = { store: 30, cashier: 20, far: 10, noHistory: 30, inWindow: 15 } as const;
 export const FLAG_AT = 30;
 /**
@@ -403,7 +403,7 @@ export const LABELS = ["wajar", "perlu_dicek"] as const;
 export type AnomalyLabel = (typeof LABELS)[number];
 export const LABEL_TEXT: Record<AnomalyLabel, string> = { wajar: "Wajar", perlu_dicek: "Perlu dicek" };
 
-export const RELAX_AFTER_WAJAR = 3;
+const RELAX_AFTER_WAJAR = 3;
 export const LABEL_LOOKBACK_DAYS = 90;
 
 /**

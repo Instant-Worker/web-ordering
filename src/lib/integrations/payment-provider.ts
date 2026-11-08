@@ -6,7 +6,7 @@
  */
 
 /** A code from `payment_methods` (qris, gopay, va_bca, ...). */
-export type PaymentMethodCode = string;
+type PaymentMethodCode = string;
 
 export interface PaymentLineItem {
   id: string;

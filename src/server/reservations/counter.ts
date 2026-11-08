@@ -14,7 +14,7 @@ import type { ReservationStatus } from "./book";
  */
 
 /** Bookings after today that Counter lists, so a booking for later in the week is seen when it arrives. */
-export const UPCOMING_DAYS = 7;
+const UPCOMING_DAYS = 7;
 
 export interface CounterReservation {
   id: string;

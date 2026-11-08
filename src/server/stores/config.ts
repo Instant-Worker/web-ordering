@@ -565,7 +565,7 @@ export async function getStoreChannels(db: Db, storeId: string): Promise<Channel
 const wholeIn = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
 
 /** Checks pre-order settings; throws StoreConfigError with the first problem. */
-export function checkPreorder(channel: OwnChannel, preorder: PreorderSettings | null): void {
+function checkPreorder(channel: OwnChannel, preorder: PreorderSettings | null): void {
   if (!preorder) return;
   if (channel !== "takeaway") throw new StoreConfigError("Pesan untuk nanti hanya untuk dibawa pulang.");
   if (!wholeIn(preorder.maxDaysAhead, 0, PREORDER_MAX_DAYS)) throw new StoreConfigError(`Pesan untuk nanti paling jauh ${PREORDER_MAX_DAYS} hari ke depan.`);

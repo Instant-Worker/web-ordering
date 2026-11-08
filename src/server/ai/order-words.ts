@@ -38,7 +38,7 @@ function distance(a: string, b: string): number {
 }
 
 /** Two words are the same word: equal, one the start of the other, or a typo apart (words of three letters must be equal). */
-export function near(a: string, b: string): boolean {
+function near(a: string, b: string): boolean {
   if (a === b) return true;
   if (a.length < 4 || b.length < 4) return false;
   return a.startsWith(b) || b.startsWith(a) || distance(a, b) <= (Math.max(a.length, b.length) >= 7 ? 2 : 1);

@@ -23,7 +23,7 @@ export function promoSentence(searchParams: Record<string, string | string[] | u
  * "Kirim lagi" opens the promo screen with the old promo's group picked; it never sends by itself
  * (#587 item 6, PM decision). The owner checks the count, reward and words, then taps Kirim.
  */
-export const PROMO_AGAIN_PARAM = "lagi";
+const PROMO_AGAIN_PARAM = "lagi";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function promoAgainHref(crmBase: string, campaignId: string): string {

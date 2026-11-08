@@ -347,7 +347,7 @@ export async function releaseAwaitingKitchen(ctx: CounterContext, orderId: strin
   return true;
 }
 
-export async function allServed(ctx: CounterContext, orderId: string): Promise<boolean> {
+async function allServed(ctx: CounterContext, orderId: string): Promise<boolean> {
   const pending = await ctx.db
     .selectFrom("order_items")
     .select("id")

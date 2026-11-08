@@ -9,7 +9,7 @@ import { ensureProgram } from "./program";
 import { assertCustomerInScope, checkKnownIds, programInScope, type StoreScope } from "./scope";
 import { notTestCustomer } from "./test-customers";
 
-export const DISCOUNT_TYPES = ["percent", "amount", "free_dish"] as const;
+const DISCOUNT_TYPES = ["percent", "amount", "free_dish"] as const;
 export type DiscountType = (typeof DISCOUNT_TYPES)[number];
 export type VoucherReason = "welcome" | "birthday" | "winback" | "reward" | "campaign" | "automation" | "manual" | "apology";
 
@@ -232,7 +232,7 @@ export async function saveVoucherProgram(
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 /** A code that is easy to read aloud at a counter: no 0/O or 1/I/L. */
-export function generateVoucherCode(length = 8): string {
+function generateVoucherCode(length = 8): string {
   let code = "";
   for (let i = 0; i < length; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
   return `${code.slice(0, 4)}-${code.slice(4)}`;

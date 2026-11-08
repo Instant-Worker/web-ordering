@@ -10,7 +10,7 @@ import { accessibleStoreIds } from "@/server/stores/access";
 import { MenuError, audit, friendlyDbError, insertCategory, insertDish, type Actor } from "./service";
 import { notSoldElsewhere } from "./not-sold";
 
-export const QUICK_ADD_MAX_GROUPS = 10;
+const QUICK_ADD_MAX_GROUPS = 10;
 
 type GroupFilter = (eb: ExpressionBuilder<DB & { g: DB["customization_groups"]; d: DB["dishes"] }, "g" | "d">) => Expression<SqlBool>;
 

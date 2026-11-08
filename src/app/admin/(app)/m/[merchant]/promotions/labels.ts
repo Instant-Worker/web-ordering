@@ -40,11 +40,11 @@ export const STATUS_LABELS: Record<PromotionStatus, { label: string; tone?: "suc
   needs_code: { label: "Perlu kode voucher, belum berlaku", tone: "warning" },
 };
 
-export const DAY_SHORT = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"] as const;
+const DAY_SHORT = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"] as const;
 export const CHANNEL_NAMES: Record<string, string> = { dine_in: "Makan di tempat", takeaway: "Bawa pulang" };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-export function dateText(date: string): string {
+function dateText(date: string): string {
   const [y, m, d] = date.split("-").map(Number);
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }

@@ -13,8 +13,8 @@ import { applyChannelState, channelSwitches, type ChannelState } from "@/server/
  */
 
 export const BUSINESS_TYPES = ["cafe", "restaurant", "bakery", "drinks", "warung", "other"] as const;
-export const STORE_BANDS = ["1", "2-5", "6-20", "21+"] as const;
-export const GUEST_CHANNELS = ["table_qr", "takeaway", "counter_only"] as const;
+const STORE_BANDS = ["1", "2-5", "6-20", "21+"] as const;
+const GUEST_CHANNELS = ["table_qr", "takeaway", "counter_only"] as const;
 
 export type BusinessType = (typeof BUSINESS_TYPES)[number];
 export type StoreBand = (typeof STORE_BANDS)[number];

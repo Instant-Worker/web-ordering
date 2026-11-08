@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPrintRequest,
-  isDriverConnection,
   opensDrawer,
   printThroughShell,
   type NativePrintOutcome,
@@ -563,14 +562,6 @@ describe("ESC/POS", () => {
 
 describe("native bridge", () => {
   const target = { driver: "sunmi" as const, connection: "sunmi_builtin" as const, address: null, paperWidthMm: 58 as const };
-
-  it("matches drivers to the connections their SDK supports", () => {
-    expect(isDriverConnection("sunmi", "sunmi_builtin")).toBe(true);
-    expect(isDriverConnection("sunmi", "bluetooth")).toBe(false);
-    expect(isDriverConnection("escpos", "lan")).toBe(true);
-    expect(isDriverConnection("escpos", "imin_builtin")).toBe(false);
-    expect(isDriverConnection("epson", "usb")).toBe(true);
-  });
 
   it("builds one request with bytes and blocks and clamps copies", () => {
     const request = buildPrintRequest(receipt, target, { copies: 9, timeZone: "Asia/Jakarta", openDrawer: true });

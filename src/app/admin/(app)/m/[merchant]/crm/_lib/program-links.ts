@@ -3,7 +3,7 @@
  * full load, so the browser never opens a closed <details> for the #promo-cap hash (QA smoke of #511).
  * The page opens "Pengaturan lanjutan" itself when the link asks for it.
  */
-export const ADVANCED_PARAM = "lanjutan";
+const ADVANCED_PARAM = "lanjutan";
 
 export function promoCapHref(programHref: string): string {
   return `${programHref}?${ADVANCED_PARAM}=1#promo-cap`;

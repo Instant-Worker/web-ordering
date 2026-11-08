@@ -27,7 +27,7 @@ export class RobotSettingsError extends Error {
 
 export const DEFAULT_NAME = "Kak Servi";
 export const MAX_NAME_LENGTH = 30;
-export const OFFER_LEVELS = ["off", "soft", "active"] as const;
+const OFFER_LEVELS = ["off", "soft", "active"] as const;
 export type OfferLevel = (typeof OFFER_LEVELS)[number];
 
 /** The ways of offering that run today, each with its own switch (ROB-05a, 05b, 05c to 05f). */
@@ -38,9 +38,9 @@ export interface OfferThreshold {
   rupiah: number;
   reward: string;
 }
-export const THRESHOLD_MIN = 1_000;
-export const THRESHOLD_MAX = 5_000_000;
-export const REWARD_MAX_LENGTH = 60;
+const THRESHOLD_MIN = 1_000;
+const THRESHOLD_MAX = 5_000_000;
+const REWARD_MAX_LENGTH = 60;
 
 /** Reads the two Studio fields. Both empty clears the threshold; one without the other, an amount outside the range, or a reward that says «toko» (a guest sees «cabang») is refused. */
 export function parseThreshold(rawRupiah: unknown, rawReward: unknown): OfferThreshold | null {

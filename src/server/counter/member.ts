@@ -536,19 +536,19 @@ export async function verifyMember(
 // ---------------------------------------------------------------- What the cashier sees
 
 /** A voucher or reward the order cannot take now: `why` in the cashier's words (M5 on #607). */
-export interface Usable {
+interface Usable {
   usable: boolean;
   why: string | null;
 }
 
 /** `orderId`: the order the voucher sits on, which on a table bill is one of its orders (#611). */
-export type AppliedVoucher = { discountId: string; orderId: string; name: string; amount: number; removable: boolean };
+type AppliedVoucher = { discountId: string; orderId: string; name: string; amount: number; removable: boolean };
 
 /**
  * On a table bill (#611, PM rule 8): what the bill's number earns on, the bill's orders with no number of
  * their own, and how many orders keep a number of their own.
  */
-export type BillNote = { amount: number; ownNumber: number; stampMinSpend?: number };
+type BillNote = { amount: number; ownNumber: number; stampMinSpend?: number };
 
 export type MemberView = (
   | {
