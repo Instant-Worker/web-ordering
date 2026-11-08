@@ -261,7 +261,7 @@ export function receiptValues(doc: ReceiptDocument, opts: LayoutOptions): Record
     footer: doc.footer ?? "",
     order_no: doc.orderNo,
     queue_number: doc.queueNumber ?? "",
-    buzzer: doc.buzzerNumber ? String(doc.buzzerNumber) : "",
+    buzzer: String(doc.buzzerNumber ?? ""),
     station: doc.stationName ?? "",
     datetime: placed,
     date_long: formatLongDateTime(doc.placedAt, opts.timeZone),
@@ -379,6 +379,7 @@ function kitchenItems(sheet: Sheet, items: readonly KitchenItem[], indent: numbe
 }
 
 function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOptions) {
+  sheet.text(doc.station.toUpperCase(), { align: "center", bold: true });
   reprintMark(sheet, doc.reprint);
   sheet.text(doc.queueNumber ?? doc.orderNo, { align: "center", bold: true, size: "large" });
   if (doc.queueNumber) sheet.text(doc.orderNo, { align: "center" });
@@ -391,6 +392,7 @@ function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOpt
   if (doc.customerName) sheet.text(doc.customerName, { align: "center" });
   // Where the order goes (room, bed): bold, so the runner reads it at a glance.
   for (const answer of doc.formAnswers ?? []) sheet.text(`${answer.label}: ${answer.value}`, { align: "center", bold: true });
+  sheet.text(formatDateTime(doc.placedAt, opts.timeZone), { align: "center" });
   sheet.rule("=");
   kitchenItems(sheet, doc.items, 0, "tall");
   if (doc.orderNote) {

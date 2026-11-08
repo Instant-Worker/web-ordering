@@ -137,8 +137,9 @@ describe("receipt template rules", () => {
     const noNumber = [block({ type: "text", text: "Terima kasih", align: "center", size: "normal", bold: false }, "t"), ...bare];
     expect(() => parseTemplate(noNumber, { requireOrderNo: true })).toThrow(/nomor pesanan/);
     expect(parseTemplate(noNumber)).toHaveLength(3);
+    // A QR code is not something staff read, so it does not count as the order number.
     const qr = block({ type: "qr", data: "https://x.id/{{order_no}}", size: "small" }, "q");
-    expect(parseTemplate([qr, ...bare], { requireOrderNo: true })).toHaveLength(3);
+    expect(() => parseTemplate([qr, ...bare], { requireOrderNo: true })).toThrow(/nomor pesanan/);
     const row = block({ type: "row", left: "No {{order_no}}", right: "", size: "normal", bold: false }, "r");
     expect(parseTemplate([row, ...bare], { requireOrderNo: true })).toHaveLength(3);
     expect(parseTemplate(DEFAULT_RECEIPT_TEMPLATE, { requireOrderNo: true }).length).toBeGreaterThan(5);
@@ -177,6 +178,10 @@ describe("main mark and footer", () => {
     expect(once.match(/A001/g)).toHaveLength(1);
   });
 
+  it("prints the order number once on the default receipt", () => {
+    expect(renderText(layoutDocument(doc, opts), 58).match(/A001/g)).toHaveLength(1);
+  });
+
   it("puts the full date and the station name in the footer of the default receipt", () => {
     const text = renderText(layoutDocument({ ...doc, stationName: "Kasir" }, opts), 58);
     expect(text.trimEnd().split("\n").slice(-6)).toEqual(expect.arrayContaining([expect.stringContaining("Kasir"), expect.stringContaining("26 September 2026 13:05")]));
@@ -193,8 +198,8 @@ describe("main mark and footer", () => {
     const text = renderText(layoutDocument(ticket, opts), 58);
     expect(text).toContain("BUZZER 7");
     expect(text).toMatch(/Bar\n\s*26 September 2026 13:05/);
-    expect(text.match(/Bar/g)).toHaveLength(1);
-    expect(text).not.toContain("26/09/2026");
+    expect(text).toContain("BAR");
+    expect(text).toContain("26/09/2026 13:05");
   });
 });
 
