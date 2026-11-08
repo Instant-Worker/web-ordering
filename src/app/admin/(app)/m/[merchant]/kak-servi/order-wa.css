@@ -20,4 +20,5 @@
 .order-wa-ready { display: grid; gap: 14px; margin: 12px 0 0; padding: 0; list-style: none; }
 .order-wa-ready li { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; }
 .order-wa-ready p { margin: 2px 0 6px; }
+.kak-servi-check a { display: inline-flex; align-items: center; min-height: 48px; }
 .hasil-verdict { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; }
