@@ -32,7 +32,7 @@ export function LegalPage({ locale, doc }: { locale: SiteLocale; doc: LegalDoc }
           <h2>{page.contactTitle}</h2>
           <p>{page.contactBody}</p>
           <p>
-            <a href="mailto:hello@jamalullail.id">hello@jamalullail.id</a>
+            <a href="mailto:jamal@servana.id">jamal@servana.id</a>
           </p>
           <WhatsAppButton locale={locale} placement="legal" message={page.contactMessage} label={page.contactCta} hint={siteHint(locale)} />
         </aside>

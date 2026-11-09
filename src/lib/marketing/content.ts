@@ -950,7 +950,7 @@ export const company = {
   name: "PT Sakina Sejahtera Sentosa",
   nib: "0611260112239",
   address: "Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, Jakarta Timur 13340",
-  email: "hello@jamalullail.id",
+  email: "jamal@servana.id",
 };
 
 export const siteCopy: Record<SiteLocale, SiteCopy> = { id: siteId, en: siteEn };
