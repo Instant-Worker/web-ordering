@@ -124,7 +124,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Automation / E2E | Sebagian | `e2e/order-to-crm.spec.ts` (hari penuh Nostro Tebet: pesan, bayar, status, toko dijeda, e-menu) |
 | QA manual | Sebagian | ORD-1 sampai ORD-4, ORD-7, ORD-11 (lihat `/mnt/project-files/servana-qa/flow/00-daftar-flow.md`) |
 | Desain (Figcraft) | Selesai | «Prinsip & navigasi» / Prinsip, istilah, navigasi, token |
-| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.jamalullail.id; belum diluncurkan ke tamu sungguhan. |
+| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.id; belum diluncurkan ke tamu sungguhan. |
 | Dokumen | Selesai | ADR-015, 028, 038-043, 046 |
 
 **Keputusan dan aturan produk**
@@ -150,7 +150,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Automation / E2E | Belum | - |
 | QA manual | Sebagian | ORD-8 (meja), ORD-9 (reservasi), ORD-11 |
 | Desain (Figcraft) | Sebagian | «Alur inti» / 3.1 Menu (kartu) |
-| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.jamalullail.id; belum diluncurkan ke tamu sungguhan. |
+| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.id; belum diluncurkan ke tamu sungguhan. |
 | Dokumen | Selesai | ADR-038 sampai 043 |
 
 **Langkah berikutnya**
@@ -171,7 +171,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Automation / E2E | Belum | - |
 | QA manual | Sebagian | STU-2, STU-7, STU-9, STU-10, STU-15 (STU-9: 16 lulus, 2 gagal #498 S2) |
 | Desain (Figcraft) | Selesai | «Prinsip & navigasi» / Prinsip, istilah, navigasi, token; «Motion & state» / State Studio: kosong, memuat, offline, gagal, izin |
-| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.jamalullail.id; belum diluncurkan ke tamu sungguhan. |
+| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.id; belum diluncurkan ke tamu sungguhan. |
 | Dokumen | Selesai | ADR-018, 020, 023, 024, 026, 061 |
 
 **Langkah berikutnya**
@@ -192,7 +192,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Automation / E2E | Belum | - |
 | QA manual | Sebagian | STU-4, STU-5 (STU-5: 12 lulus, 2 gagal #447 S2) |
 | Desain (Figcraft) | Selesai | «Alur inti» / 3.1 Menu (kartu); «Alur inti» / 3.2 Edit item + pratinjau tamu; «Alur inti» / 3.3 Pilihan tamu; «Alur inti» / 3.4 Mode tabel (jaringan besar) |
-| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.jamalullail.id; belum diluncurkan ke tamu sungguhan. |
+| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.id; belum diluncurkan ke tamu sungguhan. |
 | Dokumen | Selesai | ADR-007, 042, 056 |
 
 **Langkah berikutnya**
@@ -213,7 +213,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Automation / E2E | Sebagian | `e2e/order-to-crm.spec.ts`: pasang perangkat, buka shift, pesanan muncul dalam 5 detik lewat socket |
 | QA manual | Sebagian | CTR-1 sampai CTR-9 |
 | Desain (Figcraft) | Selesai | «Alur inti» / 5.1 Counter: papan pesanan; «Alur inti» / 5.2 Counter: detail pesanan; «Motion & state» / State Counter: offline, printer, pesanan baru |
-| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.jamalullail.id; belum diluncurkan ke tamu sungguhan. |
+| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.id; belum diluncurkan ke tamu sungguhan. |
 | Dokumen | Selesai | ADR-014, 017, 022, 025, 027 |
 
 **Keputusan dan aturan produk**
@@ -238,7 +238,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Automation / E2E | Belum | - |
 | QA manual | Sebagian | ORD-6 (1 lulus, butuh Midtrans), STU-10 |
 | Desain (Figcraft) | Sebagian | «Fase 1» / F1 Counter: satu layar bayar + state (tunai, QRIS, EDC) |
-| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.jamalullail.id; belum diluncurkan ke tamu sungguhan. |
+| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.id; belum diluncurkan ke tamu sungguhan. |
 | Dokumen | Selesai | ADR-003, 004, 034 |
 
 **Keputusan dan aturan produk**
@@ -264,7 +264,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Automation / E2E | Belum | - |
 | QA manual | Sebagian | STU-17 (1 lulus, 17 tidak teruji) |
 | Desain (Figcraft) | N/A | - |
-| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.jamalullail.id; belum diluncurkan ke tamu sungguhan. |
+| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.id; belum diluncurkan ke tamu sungguhan. |
 | Dokumen | Selesai | ADR-002, 036 |
 
 **Keputusan dan aturan produk**
@@ -289,7 +289,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Automation / E2E | Sebagian | `e2e/live/fresh-server.spec.ts` (server baru) |
 | QA manual | Sebagian | PLT-1 (1 gagal #508, 13 tidak teruji), X-1 |
 | Desain (Figcraft) | Selesai | «Prinsip & navigasi» / Prinsip, istilah, navigasi, token; «Motion & state» / Komponen dan state-nya |
-| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.jamalullail.id; belum diluncurkan ke tamu sungguhan. |
+| Deploy dan uji prod | Sebagian | Terdeploy di https://servana.id; belum diluncurkan ke tamu sungguhan. |
 | Dokumen | Selesai | ADR-001..063 |
 
 **Langkah berikutnya**
