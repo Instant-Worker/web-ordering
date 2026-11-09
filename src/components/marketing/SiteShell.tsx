@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { products, siteCopy } from "@/lib/marketing/content";
+import { company, products, siteCopy } from "@/lib/marketing/content";
 import { LEGAL_DOCS, PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
 import { legalFooter, legalNavLabel } from "@/lib/marketing/legal";
 import { formatWhatsApp, readSalesContact, whatsappLink } from "@/lib/marketing/demo-request";
@@ -106,8 +106,16 @@ function SiteFooter({ locale }: { locale: SiteLocale }) {
             </Link>
           ))}
         </nav>
+        <address className="site-footer__company">
+          <span>{company.name}</span>
+          <span>
+            {copy.footer.nib} {company.nib}
+          </span>
+          <span>{company.address}</span>
+          <a href={`mailto:${company.email}`}>{company.email}</a>
+        </address>
         <small>
-          © <CurrentYear builtIn={new Date().getFullYear()} /> Servana
+          © <CurrentYear builtIn={new Date().getFullYear()} /> {company.name}
         </small>
       </div>
     </footer>

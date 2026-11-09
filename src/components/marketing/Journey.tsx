@@ -94,6 +94,8 @@ function JourneyVisual({ index, locale, label }: { index: number; locale: SiteLo
     case 2:
       return <PhoneShot shot="cart" label={label} />;
     case 3:
+      return <PhoneShot shot="cart" label={label} />;
+    case 4:
       return (
         <div className="journey__pair">
           <CounterMock locale={locale} label={label} />
