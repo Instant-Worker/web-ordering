@@ -23,7 +23,7 @@ export function WelcomeScreen({ chooseStore }: { chooseStore: boolean }) {
   const base = `/order/${encodeURIComponent(tenant.slug)}`;
   const next = chooseStore ? `${base}/stores` : `${base}/menu`;
 
-  // A real link for keyboard, long-press and no-script; the route curtain when JavaScript runs.
+  // A real link for keyboard, long-press and no-script; the page fade when JavaScript runs.
   const go = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();

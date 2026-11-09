@@ -35,7 +35,7 @@ export default async function StoresPage({
     const main = brands[0];
     const current = stores.find((store) => store.code === currentCode);
     return (
-      <BrandScope look={{ name: main.name, markUrl: main.markUrl ?? main.logoUrl, style: guestBrandStyle(main, baseTheme) }}>
+      <BrandScope look={{ style: guestBrandStyle(main, baseTheme) }}>
         <BrandPicker
           brands={choice}
           merchant={{ name: main.name, markUrl: main.markUrl ?? main.logoUrl }}

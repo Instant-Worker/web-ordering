@@ -2387,18 +2387,9 @@ button.service-chip:active .service-chip__swap {
 .order-toast button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; color: inherit; background: transparent; cursor: pointer; }
 .order-toast button:hover { background: #dff4e6; }
 
-.route-curtain { position: fixed; z-index: 300; inset: 0; pointer-events: none; display: grid; place-items: center; overflow: hidden; color: var(--brand-on-secondary, #f5e9df); background: var(--brand-secondary, #211914); box-shadow: 0 -18px 44px rgb(24 16 12 / 24%); transform: translateY(101%); will-change: transform; }
-.route-curtain__rule { position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: linear-gradient(90deg, transparent 0 12%, var(--brand-accent, #b96c45) 34%, color-mix(in srgb, var(--brand-accent, #b96c45) 55%, white) 50%, var(--brand-accent, #b96c45) 66%, transparent 88%); }
-.route-curtain__mark img { width: 100%; height: 100%; object-fit: cover; }
-.route-curtain__mark { width: 58px; height: 58px; display: grid; place-items: center; overflow: hidden; border: 1px solid color-mix(in srgb, var(--brand-accent, #e8bb9e) 45%, transparent); border-radius: 50%; font-family: var(--font-display), Georgia, serif; font-size: 1.75rem; font-weight: 700; opacity: 0; transform: translateY(8px) scale(.96); }
-html[data-route-transition="leaving"] .route-curtain { animation: route-cover var(--motion-fast) var(--ease-exit) forwards; }
-html[data-route-transition="leaving"] .route-curtain__mark { animation: route-mark-in var(--motion-fast) var(--motion-stagger) var(--ease-enter) forwards; }
-html[data-route-transition="entering"] .route-curtain { transform: translateY(0); animation: route-reveal var(--motion-slow) var(--ease-travel) forwards; }
-html[data-route-transition="entering"] .route-curtain__mark { opacity: 1; transform: translateY(0) scale(1); animation: route-mark-out var(--motion-base) var(--motion-stagger) var(--ease-exit) forwards; }
-/* A page in another brand than the layout's draws its own curtain (ADR-049); the layout's steps aside, and its wrapper is never transformed, which would pin the fixed curtain to it. */
-.app-shell:has(.route-curtain[data-scope="page"]) > .route-curtain:not([data-scope="page"]) { display: none; }
-html[data-route-transition="leaving"] .app-shell > :has(.route-curtain[data-scope="page"]) { opacity: 1; transform: none; }
-html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacity: .94; transform: scale(.997); transition: opacity var(--motion-press) var(--ease-exit), transform var(--motion-press) var(--ease-exit); }
+/* Page change: the screen fades and settles back from 98% on leaving, and eases in from the same state. */
+html[data-route-transition="leaving"] .app-shell { opacity: 0; transform: scale(.98); transition: opacity var(--motion-v2-quick) var(--ease-exit), transform var(--motion-v2-quick) var(--ease-exit); }
+html[data-route-transition="entering"] .app-shell { animation: route-in var(--motion-v2-quick) var(--ease-enter); }
 
 .success-screen { min-height: 100dvh; padding: max(80px, env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: radial-gradient(circle at top, var(--brand-primary-soft, #f9e4d6), transparent 42%), #fffdfb; }
 .success-screen__seal { width: 92px; height: 92px; margin-bottom: 24px; display: grid; place-items: center; border-radius: 30px; color: var(--success); background: #e6f6ed; animation: seal-in var(--motion-slow) var(--ease-pop) both; }
@@ -2499,10 +2490,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 @keyframes stepper-in { from { opacity: .6; transform: scale(.92); } to { opacity: 1; transform: scale(1); } }
 @keyframes nudge-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -10px) scale(.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
-@keyframes route-cover { from { transform: translateY(101%); } to { transform: translateY(0); } }
-@keyframes route-reveal { from { transform: translateY(0); } to { transform: translateY(-101%); } }
-@keyframes route-mark-in { to { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes route-mark-out { to { opacity: 0; transform: translateY(-7px) scale(.97); } }
+@keyframes route-in { from { opacity: 0; transform: scale(.98); } }
 @keyframes seal-in { from { opacity: 0; transform: scale(.72) rotate(-9deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
 
 @keyframes fade-in {
@@ -3966,13 +3954,6 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   padding: 72px 0;
   display: grid;
   place-items: center;
-}
-
-/* The shared reduced-motion rule lives in motion.css. */
-@media (prefers-reduced-motion: reduce) {
-  .route-curtain {
-    display: none;
-  }
 }
 
 /* Order forms (ADR-038): the merchant's questions at checkout, such as a room and bed number. */
