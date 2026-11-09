@@ -18,6 +18,8 @@ export interface LegalCopy {
   title: string;
   updatedLabel: string;
   updated: string;
+  /** Machine-readable date of `updated`, for the page's <time> element. */
+  updatedIso: string;
   intro: string;
   sections: LegalSection[];
   contactTitle: string;
@@ -32,6 +34,7 @@ const privacyId: LegalCopy = {
   title: "Kebijakan privasi",
   updatedLabel: "Diperbarui",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro:
     "Servana terdiri dari Servana Order (menu dan pesanan untuk tamu), Servana Studio (pengaturan untuk pemilik dan admin), dan Servana Counter (aplikasi kasir Android). Halaman ini menjelaskan data yang kami proses di ketiganya.",
   sections: [
@@ -119,6 +122,7 @@ const privacyEn: LegalCopy = {
   title: "Privacy policy",
   updatedLabel: "Updated",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro:
     "Servana has three parts: Servana Order (menus and orders for guests), Servana Studio (settings for owners and admins) and Servana Counter (the Android cashier app). This page explains the data we process in all three.",
   sections: [
@@ -206,6 +210,7 @@ const termsId: LegalCopy = {
   title: "Syarat dan ketentuan",
   updatedLabel: "Diperbarui",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro: "Dengan memakai Servana Order, Servana Studio, atau Servana Counter, Anda menyetujui aturan di bawah ini.",
   sections: [
     {
@@ -264,6 +269,7 @@ const termsEn: LegalCopy = {
   title: "Terms of service",
   updatedLabel: "Updated",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro: "By using Servana Order, Servana Studio or Servana Counter you agree to the rules below.",
   sections: [
     {
@@ -322,6 +328,7 @@ const deleteId: LegalCopy = {
   title: "Hapus akun dan data",
   updatedLabel: "Diperbarui",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro: "Halaman ini untuk staf dan pemilik yang ingin akunnya dihapus, dan untuk tamu yang ingin data pribadinya dihapus. Penghapusan dilakukan oleh tim Servana setelah Anda mengirim permintaan.",
   sections: [
     {
@@ -368,6 +375,7 @@ const deleteEn: LegalCopy = {
   title: "Delete account and data",
   updatedLabel: "Updated",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro: "This page is for staff and owners who want their account deleted, and for guests who want their personal data deleted. The Servana team carries out the deletion after you send a request.",
   sections: [
     {
@@ -408,14 +416,184 @@ const deleteEn: LegalCopy = {
   contactMessage: "Hello Servana, I want to request deletion of my account and data. Restaurant name: … Account number or email: …",
 };
 
+const refundId: LegalCopy = {
+  metaTitle: "Refund dan pembatalan · Servana",
+  metaDescription: "Cara membatalkan pesanan dan meminta pengembalian dana untuk tamu restoran, dan untuk langganan Servana Emas.",
+  title: "Refund dan pembatalan",
+  updatedLabel: "Diperbarui",
+  updated: "9 November 2026",
+  updatedIso: "2026-11-09",
+  intro: "Halaman ini menjelaskan cara tamu meminta pembatalan atau pengembalian dana atas pesanan, dan cara restoran menghentikan langganan Servana Emas. Teks ini draf dan menunggu tinjauan pemilik dan penasihat hukum.",
+  sections: [
+    {
+      heading: "Pesanan di restoran",
+      items: [
+        "Pesanan dipenuhi oleh restoran tempat Anda memesan, jadi restoran yang memutuskan pembatalan dan pengembalian dana. Hubungi restoran itu lebih dulu, misalnya lewat kasir.",
+        "Pesanan yang belum diproses dapat dibatalkan lewat restoran. Pesanan yang sudah dibuat dinilai oleh restoran.",
+        "Pesanan yang dibayar di kasir dengan tunai dikembalikan oleh restoran dengan cara yang sama.",
+      ],
+    },
+    {
+      heading: "Pembayaran online",
+      items: [
+        "Pembayaran online (QRIS dan kanal lain) tersedia untuk restoran paket Emas. Dana yang disetujui untuk dikembalikan dikirim ke kanal pembayaran yang Anda pakai.",
+        "Lama dana tiba bergantung pada kanal pembayaran dan bank atau dompet digital Anda.",
+        "Saat ini pengembalian dana online diproses oleh tim Servana bersama restoran dan penyedia pembayaran, setelah restoran menyetujuinya. Fitur pengembalian dana di dalam Servana sedang disiapkan.",
+        "Bila Anda membayar dua kali atau pesanan tidak tercatat padahal dana terpotong, kirim bukti pembayaran dan nomor pesanan lewat kontak di bawah.",
+      ],
+    },
+    {
+      heading: "Langganan Servana Emas",
+      items: [
+        "Langganan Emas ditagih bulanan per toko, ditambah biaya layanan atas pesanan yang dibayar online.",
+        "Restoran dapat berhenti kapan saja dengan menghubungi kami. Langganan berakhir di akhir periode yang sudah dibayar.",
+        "Biaya periode berjalan tidak dikembalikan, kecuali ada kesalahan penagihan dari pihak kami. Kesalahan itu kami koreksi pada tagihan berikutnya atau kami kembalikan.",
+      ],
+    },
+    {
+      heading: "Cara meminta",
+      paragraphs: ["Sebutkan nama restoran, nomor pesanan atau waktu pesanan, dan alasannya. Kami membalas dalam beberapa hari kerja."],
+    },
+  ],
+  contactTitle: "Minta pembatalan atau refund",
+  contactBody: "Pesan WhatsApp di bawah sudah berisi permintaan. Tambahkan nama restoran, nomor pesanan, dan bukti pembayaran. Bisa juga lewat email ke hello@jamalullail.id.",
+  contactCta: "Minta lewat WhatsApp",
+  contactMessage: "Halo Servana, saya ingin meminta pembatalan atau pengembalian dana. Nama restoran: … Nomor pesanan: … Alasan: …",
+};
+
+const refundEn: LegalCopy = {
+  metaTitle: "Refunds and cancellations · Servana",
+  metaDescription: "How to cancel an order and ask for a refund as a restaurant guest, and how to stop a Servana Gold subscription.",
+  title: "Refunds and cancellations",
+  updatedLabel: "Updated",
+  updated: "9 November 2026",
+  updatedIso: "2026-11-09",
+  intro: "This page explains how guests ask for an order to be cancelled or refunded, and how a restaurant stops its Servana Gold subscription. The text is a draft and awaits review by the owner and legal counsel.",
+  sections: [
+    {
+      heading: "Orders at a restaurant",
+      items: [
+        "The restaurant where you ordered fulfils the order, so the restaurant decides on cancellations and refunds. Contact that restaurant first, for example at the till.",
+        "An order that has not been started can be cancelled through the restaurant. The restaurant assesses an order that has already been made.",
+        "An order paid in cash at the till is refunded by the restaurant the same way.",
+      ],
+    },
+    {
+      heading: "Online payments",
+      items: [
+        "Online payment (QRIS and other channels) is available to restaurants on the Gold plan. Money approved for refund goes back to the payment channel you used.",
+        "How long it takes to arrive depends on the payment channel and your bank or e-wallet.",
+        "For now, online refunds are handled by the Servana team together with the restaurant and the payment provider, once the restaurant approves them. A refund feature inside Servana is being prepared.",
+        "If you paid twice, or money left your account but no order was recorded, send the proof of payment and the order number through the contact below.",
+      ],
+    },
+    {
+      heading: "The Servana Gold subscription",
+      items: [
+        "Gold is billed monthly per store, plus a service fee on orders paid online.",
+        "A restaurant can stop at any time by contacting us. The subscription ends at the end of the period already paid.",
+        "The fee for the current period is not refunded, except for a billing mistake on our side. We correct such a mistake on the next invoice or refund it.",
+      ],
+    },
+    {
+      heading: "How to ask",
+      paragraphs: ["Give the restaurant name, the order number or time of the order, and the reason. We reply within a few working days."],
+    },
+  ],
+  contactTitle: "Ask for a cancellation or refund",
+  contactBody: "The WhatsApp message below already holds the request. Add the restaurant name, order number and proof of payment. You can also email hello@jamalullail.id.",
+  contactCta: "Ask on WhatsApp",
+  contactMessage: "Hello Servana, I want to ask for a cancellation or refund. Restaurant name: … Order number: … Reason: …",
+};
+
+const complaintId: LegalCopy = {
+  metaTitle: "Cara komplain · Servana",
+  metaDescription: "Cara menyampaikan keluhan tentang pesanan, pembayaran, atau layanan Servana, dan apa yang terjadi setelahnya.",
+  title: "Cara komplain",
+  updatedLabel: "Diperbarui",
+  updated: "9 November 2026",
+  updatedIso: "2026-11-09",
+  intro: "Halaman ini menjelaskan ke mana keluhan tentang pesanan, pembayaran, atau layanan Servana disampaikan dan bagaimana kami menanganinya.",
+  sections: [
+    {
+      heading: "Keluhan tentang makanan atau pelayanan",
+      paragraphs: ["Sampaikan ke restoran tempat Anda memesan. Restoran yang menyiapkan pesanan dan memutuskan penggantian atau pengembalian dana."],
+    },
+    {
+      heading: "Keluhan tentang pembayaran atau Servana",
+      items: [
+        "Pembayaran terpotong tetapi pesanan tidak tercatat, pembayaran ganda, atau status pesanan yang salah.",
+        "Kesalahan tagihan langganan atau biaya layanan.",
+        "Masalah pada menu, aplikasi kasir, atau pesan promo dari Servana.",
+      ],
+    },
+    {
+      heading: "Cara menyampaikan",
+      items: [
+        "Kirim pesan WhatsApp di bawah atau email ke hello@jamalullail.id.",
+        "Sebutkan nama restoran, nomor pesanan atau waktu kejadian, dan lampirkan bukti seperti tangkapan layar pembayaran.",
+        "Kami mencatat keluhan Anda dan membalas dalam beberapa hari kerja dengan langkah berikutnya.",
+      ],
+    },
+    {
+      heading: "Bila belum selesai",
+      paragraphs: ["Balas pesan yang sama dan sebut bahwa keluhan belum selesai. Kami meninjau ulang dan menjelaskan hasilnya secara tertulis."],
+    },
+  ],
+  contactTitle: "Sampaikan keluhan",
+  contactBody: "Pesan WhatsApp di bawah sudah berisi keluhan. Tambahkan nama restoran, nomor pesanan, dan buktinya. Bisa juga lewat email ke hello@jamalullail.id.",
+  contactCta: "Sampaikan lewat WhatsApp",
+  contactMessage: "Halo Servana, saya ingin menyampaikan keluhan. Nama restoran: … Nomor pesanan atau waktu: … Keluhan: …",
+};
+
+const complaintEn: LegalCopy = {
+  metaTitle: "How to complain · Servana",
+  metaDescription: "How to raise a complaint about an order, a payment or the Servana service, and what happens next.",
+  title: "How to complain",
+  updatedLabel: "Updated",
+  updated: "9 November 2026",
+  updatedIso: "2026-11-09",
+  intro: "This page explains where to send a complaint about an order, a payment or the Servana service, and how we handle it.",
+  sections: [
+    {
+      heading: "Complaints about food or service",
+      paragraphs: ["Raise them with the restaurant where you ordered. The restaurant prepares the order and decides on a replacement or refund."],
+    },
+    {
+      heading: "Complaints about a payment or Servana",
+      items: [
+        "Money taken but no order recorded, a double payment, or a wrong order status.",
+        "A mistake in a subscription invoice or the service fee.",
+        "A problem with the menu, the cashier app or a promo message from Servana.",
+      ],
+    },
+    {
+      heading: "How to send it",
+      items: [
+        "Send the WhatsApp message below or email hello@jamalullail.id.",
+        "Give the restaurant name, the order number or time it happened, and attach proof such as a payment screenshot.",
+        "We record your complaint and reply within a few working days with the next step.",
+      ],
+    },
+    {
+      heading: "If it is not resolved",
+      paragraphs: ["Reply to the same message and say the complaint is still open. We review it again and explain the result in writing."],
+    },
+  ],
+  contactTitle: "Send a complaint",
+  contactBody: "The WhatsApp message below already holds the complaint. Add the restaurant name, order number and proof. You can also email hello@jamalullail.id.",
+  contactCta: "Send on WhatsApp",
+  contactMessage: "Hello Servana, I want to raise a complaint. Restaurant name: … Order number or time: … Complaint: …",
+};
+
 export const legalCopy: Record<SiteLocale, Record<LegalDoc, LegalCopy>> = {
-  id: { privacy: privacyId, terms: termsId, delete: deleteId },
-  en: { privacy: privacyEn, terms: termsEn, delete: deleteEn },
+  id: { privacy: privacyId, terms: termsId, delete: deleteId, refund: refundId, complaint: complaintId },
+  en: { privacy: privacyEn, terms: termsEn, delete: deleteEn, refund: refundEn, complaint: complaintEn },
 };
 
 export const legalNavLabel: Record<SiteLocale, string> = { id: "Hukum", en: "Legal" };
 
 export const legalFooter: Record<SiteLocale, Record<LegalDoc, string>> = {
-  id: { privacy: "Kebijakan privasi", terms: "Syarat dan ketentuan", delete: "Hapus akun dan data" },
-  en: { privacy: "Privacy policy", terms: "Terms of service", delete: "Delete account and data" },
+  id: { privacy: "Kebijakan privasi", terms: "Syarat dan ketentuan", delete: "Hapus akun dan data", refund: "Refund dan pembatalan", complaint: "Cara komplain" },
+  en: { privacy: "Privacy policy", terms: "Terms of service", delete: "Delete account and data", refund: "Refunds and cancellations", complaint: "How to complain" },
 };

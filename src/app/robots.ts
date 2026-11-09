@@ -11,7 +11,7 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
-      allow: ["/", "/en", "/produk/", "/en/products/", "/integrasi", "/en/integrations", "/demo", "/en/demo", "/kebijakan-privasi", "/syarat-ketentuan", "/hapus-akun", "/en/privacy", "/en/terms", "/en/delete-account"],
+      allow: ["/", "/en", "/produk/", "/en/products/", "/integrasi", "/en/integrations", "/demo", "/en/demo", "/kebijakan-privasi", "/syarat-ketentuan", "/hapus-akun", "/refund-pembatalan", "/cara-komplain", "/en/privacy", "/en/terms", "/en/delete-account", "/en/refunds", "/en/complaints"],
       disallow: ["/admin", "/counter", "/api", "/order", "/monitoring"],
     },
     ...(base ? { sitemap: new URL("/sitemap.xml", base).toString() } : {}),

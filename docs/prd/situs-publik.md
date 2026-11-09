@@ -29,6 +29,8 @@ Situs publik sudah ada sejak 27 Sep 2026 (PR #48, #52). SITE-02 memperbaikinya, 
 
 **Pertanyaan terbuka.** Apakah merek boleh disebut di komparasi (default: tidak). Papan Figcraft.
 
+**Update 9 Nov 2026 (owner): harga dan paket.** Syarat review payment gateway (doit.id): situs harus menampilkan apa yang dijual, harga, dan alur pesan sampai bayar. Keputusan owner: paket Silver gratis dan Emas Rp199.000 per toko per bulan; biaya layanan Emas 2% dari nilai (gross) pesanan yang dibayar online, ditagih bulanan bersama langganan, tidak dipotong dari dana tamu; tunai dan bayar di kasir tanpa biaya. Footer memuat PT Sakina Sejahtera Sentosa, NIB 0611260112239, alamat, email. Ilustrasi yang ada tidak diganti; ditambah satu ilustrasi animasi enam tahap (pesan, scan QR, bayar berhasil, pembayaran terkonfirmasi, pesanan dibuat, siap disantap), `PayFlow.tsx`. Halaman Refund dan pembatalan serta Cara komplain (draf) ditambahkan, ID dan EN. Nama gateway tidak ditampilkan (owner: logo saja, belum ada berkas logo). Desain: Figcraft halaman "Landing" (16 frame; ilustrasi layar bayar di sana tidak dipakai). Bayar online tetap berlabel Segera di tabel komparasi dan integrasi sampai gateway disetujui dan jalan; ubah saat itu. Terbuka: nama gateway, halaman refund dan komplain, izin Nostro untuk tangkapan layar demo.
+
 **Pemilik.** Engineering, PM ordering.
 
 ### SITE-03. Halaman legal: privasi, syarat, hapus akun, daftar periksa rilis (#956)

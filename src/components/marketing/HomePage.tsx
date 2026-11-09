@@ -5,6 +5,7 @@ import { integrations, products, siteCopy } from "@/lib/marketing/content";
 import { PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
 import { Scene, type SceneName } from "./Illustrations";
 import { IntegrationChip } from "./IntegrationChip";
+import { PayFlow } from "./PayFlow";
 import { Journey } from "./Journey";
 import { PhoneShot } from "./Mockups";
 import { ProductIcon } from "./ProductIcon";
@@ -147,6 +148,19 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
         </div>
       </section>
 
+      <section className="site-section" id="alur-bayar" aria-labelledby="payflow-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.payFlow.eyebrow}</p>
+            <h2 id="payflow-title">{home.payFlow.title}</h2>
+            <p>{home.payFlow.body}</p>
+          </header>
+          <div data-reveal>
+            <PayFlow copy={home.payFlow} />
+          </div>
+        </div>
+      </section>
+
       <section className="site-section" id="produk" aria-labelledby="products-title">
         <div className="site-container">
           <header className="site-section__head" data-reveal>
@@ -279,12 +293,31 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
       </section>
 
       <section className="site-section site-section--tint" id="harga" aria-labelledby="pricing-title">
-        <div className="site-container pricing" data-reveal>
-          <span className="site-badge">{home.pricingBadge}</span>
-          <p className="site-eyebrow">{home.pricingEyebrow}</p>
-          <h2 id="pricing-title">{home.pricingTitle}</h2>
-          <p>{home.pricingBody}</p>
-          <WhatsAppButton locale={locale} placement="pricing" message={wa.message.pricing} label={home.pricingCta} hint={wa.opensNewTab} />
+        <div className="site-container" data-reveal>
+          <header className="site-section__head">
+            <p className="site-eyebrow">{home.pricingEyebrow}</p>
+            <h2 id="pricing-title">{home.pricingTitle}</h2>
+            <p>{home.pricingBody}</p>
+          </header>
+          <ul className="plans">
+            {home.pricingPlans.map((plan) => (
+              <li key={plan.name} className="plan-card">
+                <h3>{plan.name}</h3>
+                <p className="plan-card__price">
+                  <strong>{plan.price}</strong>
+                  {plan.unit ? <span> {plan.unit}</span> : null}
+                </p>
+                <p>{plan.blurb}</p>
+                <ul className="plan-card__features">
+                  {plan.features.map((feature) => (
+                    <li key={feature}>{feature}</li>
+                  ))}
+                </ul>
+                <WhatsAppButton locale={locale} placement="pricing" message={wa.message.pricing(plan.name)} label={plan.cta} hint={wa.opensNewTab} />
+              </li>
+            ))}
+          </ul>
+          <p className="plans__fee">{home.pricingFee}</p>
         </div>
       </section>
 

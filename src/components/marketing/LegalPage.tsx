@@ -12,7 +12,7 @@ export function LegalPage({ locale, doc }: { locale: SiteLocale; doc: LegalDoc }
           {page.title}
         </h1>
         <p className="legal__updated">
-          {page.updatedLabel} <time dateTime="2026-11-07">{page.updated}</time>
+          {page.updatedLabel} <time dateTime={page.updatedIso}>{page.updated}</time>
         </p>
         <p className="legal__intro">{page.intro}</p>
         {page.sections.map((section) => (

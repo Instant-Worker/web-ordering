@@ -209,6 +209,17 @@ describe("legal pages", () => {
     expect(sitePaths.legal("en", "privacy")).toBe("/en/privacy");
   });
 
+  it("gives every legal page the machine date of its own printed date", async () => {
+    const { legalCopy } = await import("@/lib/marketing/legal");
+    const months: Record<string, string> = { November: "11" };
+    for (const locale of ["id", "en"] as const) {
+      for (const [doc, page] of Object.entries(legalCopy[locale])) {
+        const [day, month, year] = page.updated.split(" ");
+        expect(page.updatedIso, `${locale}/${doc}`).toBe(`${year}-${months[month]}-${day.padStart(2, "0")}`);
+      }
+    }
+  });
+
   it("never promises a payment gateway or self-service deletion that does not exist", async () => {
     const { legalCopy } = await import("@/lib/marketing/legal");
     const text = JSON.stringify(legalCopy).toLowerCase();

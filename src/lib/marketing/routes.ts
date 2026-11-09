@@ -21,11 +21,11 @@ export const sitePaths = {
 };
 
 /** The legal pages every store listing and sign-up screen links to. */
-export const LEGAL_DOCS = ["privacy", "terms", "delete"] as const;
+export const LEGAL_DOCS = ["privacy", "terms", "delete", "refund", "complaint"] as const;
 export type LegalDoc = (typeof LEGAL_DOCS)[number];
 const LEGAL_SLUGS: Record<SiteLocale, Record<LegalDoc, string>> = {
-  id: { privacy: "kebijakan-privasi", terms: "syarat-ketentuan", delete: "hapus-akun" },
-  en: { privacy: "privacy", terms: "terms", delete: "delete-account" },
+  id: { privacy: "kebijakan-privasi", terms: "syarat-ketentuan", delete: "hapus-akun", refund: "refund-pembatalan", complaint: "cara-komplain" },
+  en: { privacy: "privacy", terms: "terms", delete: "delete-account", refund: "refunds", complaint: "complaints" },
 };
 
 export type SitePage = { kind: "home" } | { kind: "product"; slug: ProductSlug } | { kind: "integrations" } | { kind: "demo" } | { kind: "legal"; doc: LegalDoc };
