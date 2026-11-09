@@ -62,7 +62,7 @@ The design's `slow`, `travel`, `ambient` and `stagger` are the existing tokens; 
 
 ## Shared keyframes
 
-`motion.css` defines `motion-fade-in`, `motion-rise-in`, `motion-pop-in`, `motion-shake` (a rejected form), `motion-spin`, `motion-pulse` (a live dot, in `currentColor`) and `motion-shimmer` (loading placeholders). The loader scenes keep their own keyframes in `src/app/serving-loader.css`. A service keeps its own keyframes only for motion that exists nowhere else, such as the route curtain in Servana Order.
+`motion.css` defines `motion-fade-in`, `motion-rise-in`, `motion-pop-in`, `motion-shake` (a rejected form), `motion-spin`, `motion-pulse` (a live dot, in `currentColor`) and `motion-shimmer` (loading placeholders). The loader scenes keep their own keyframes in `src/app/serving-loader.css`. A service keeps its own keyframes only for motion that exists nowhere else, such as the page fade (`route-in`, fade plus 98% zoom, `motionV2.quick`) in Servana Order.
 
 ## Loaders
 
