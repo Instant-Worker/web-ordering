@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import type { SiteLocale } from "@/lib/marketing/routes";
+import { Scene } from "./Illustrations";
 import { CounterMock, CrmMock, PhoneShot } from "./Mockups";
 
 interface Step {
@@ -94,7 +95,7 @@ function JourneyVisual({ index, locale, label }: { index: number; locale: SiteLo
     case 2:
       return <PhoneShot shot="cart" label={label} />;
     case 3:
-      return <PhoneShot shot="cart" label={label} />;
+      return <Scene name="scan" />;
     case 4:
       return (
         <div className="journey__pair">

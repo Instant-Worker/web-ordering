@@ -18,6 +18,8 @@ export interface LegalCopy {
   title: string;
   updatedLabel: string;
   updated: string;
+  /** Machine-readable date of `updated`, for the page's <time> element. */
+  updatedIso: string;
   intro: string;
   sections: LegalSection[];
   contactTitle: string;
@@ -32,6 +34,7 @@ const privacyId: LegalCopy = {
   title: "Kebijakan privasi",
   updatedLabel: "Diperbarui",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro:
     "Servana terdiri dari Servana Order (menu dan pesanan untuk tamu), Servana Studio (pengaturan untuk pemilik dan admin), dan Servana Counter (aplikasi kasir Android). Halaman ini menjelaskan data yang kami proses di ketiganya.",
   sections: [
@@ -119,6 +122,7 @@ const privacyEn: LegalCopy = {
   title: "Privacy policy",
   updatedLabel: "Updated",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro:
     "Servana has three parts: Servana Order (menus and orders for guests), Servana Studio (settings for owners and admins) and Servana Counter (the Android cashier app). This page explains the data we process in all three.",
   sections: [
@@ -206,6 +210,7 @@ const termsId: LegalCopy = {
   title: "Syarat dan ketentuan",
   updatedLabel: "Diperbarui",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro: "Dengan memakai Servana Order, Servana Studio, atau Servana Counter, Anda menyetujui aturan di bawah ini.",
   sections: [
     {
@@ -264,6 +269,7 @@ const termsEn: LegalCopy = {
   title: "Terms of service",
   updatedLabel: "Updated",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro: "By using Servana Order, Servana Studio or Servana Counter you agree to the rules below.",
   sections: [
     {
@@ -322,6 +328,7 @@ const deleteId: LegalCopy = {
   title: "Hapus akun dan data",
   updatedLabel: "Diperbarui",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro: "Halaman ini untuk staf dan pemilik yang ingin akunnya dihapus, dan untuk tamu yang ingin data pribadinya dihapus. Penghapusan dilakukan oleh tim Servana setelah Anda mengirim permintaan.",
   sections: [
     {
@@ -368,6 +375,7 @@ const deleteEn: LegalCopy = {
   title: "Delete account and data",
   updatedLabel: "Updated",
   updated: "7 November 2026",
+  updatedIso: "2026-11-07",
   intro: "This page is for staff and owners who want their account deleted, and for guests who want their personal data deleted. The Servana team carries out the deletion after you send a request.",
   sections: [
     {
@@ -414,6 +422,7 @@ const refundId: LegalCopy = {
   title: "Refund dan pembatalan",
   updatedLabel: "Diperbarui",
   updated: "9 November 2026",
+  updatedIso: "2026-11-09",
   intro: "Halaman ini menjelaskan cara tamu meminta pembatalan atau pengembalian dana atas pesanan, dan cara restoran menghentikan langganan Servana Emas. Teks ini draf dan menunggu tinjauan pemilik dan penasihat hukum.",
   sections: [
     {
@@ -458,6 +467,7 @@ const refundEn: LegalCopy = {
   title: "Refunds and cancellations",
   updatedLabel: "Updated",
   updated: "9 November 2026",
+  updatedIso: "2026-11-09",
   intro: "This page explains how guests ask for an order to be cancelled or refunded, and how a restaurant stops its Servana Gold subscription. The text is a draft and awaits review by the owner and legal counsel.",
   sections: [
     {
@@ -502,6 +512,7 @@ const complaintId: LegalCopy = {
   title: "Cara komplain",
   updatedLabel: "Diperbarui",
   updated: "9 November 2026",
+  updatedIso: "2026-11-09",
   intro: "Halaman ini menjelaskan ke mana keluhan tentang pesanan, pembayaran, atau layanan Servana disampaikan dan bagaimana kami menanganinya.",
   sections: [
     {
@@ -541,6 +552,7 @@ const complaintEn: LegalCopy = {
   title: "How to complain",
   updatedLabel: "Updated",
   updated: "9 November 2026",
+  updatedIso: "2026-11-09",
   intro: "This page explains where to send a complaint about an order, a payment or the Servana service, and how we handle it.",
   sections: [
     {
