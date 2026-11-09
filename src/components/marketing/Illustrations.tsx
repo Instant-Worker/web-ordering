@@ -36,7 +36,7 @@ type PersonProps = {
   children?: ReactNode;
 };
 
-function Person({ x, y, skin = "light", shirt = "green", hair = "short", seated = false, reach, children }: PersonProps) {
+export function Person({ x, y, skin = "light", shirt = "green", hair = "short", seated = false, reach, children }: PersonProps) {
   const torsoTop = seated ? y - 40 : y - 62;
   const headY = torsoTop - 14;
   const shoulderY = torsoTop + 8;
@@ -72,7 +72,7 @@ function Person({ x, y, skin = "light", shirt = "green", hair = "short", seated 
   );
 }
 
-function Phone({ x, y, w = 22, h = 38, children }: { x: number; y: number; w?: number; h?: number; children?: ReactNode }) {
+export function Phone({ x, y, w = 22, h = 38, children }: { x: number; y: number; w?: number; h?: number; children?: ReactNode }) {
   return (
     <g>
       <rect className="site-illo__device" x={x} y={y} width={w} height={h} rx="4" />
@@ -82,7 +82,7 @@ function Phone({ x, y, w = 22, h = 38, children }: { x: number; y: number; w?: n
   );
 }
 
-function Table({ x, y, w = 90 }: { x: number; y: number; w?: number }) {
+export function Table({ x, y, w = 90 }: { x: number; y: number; w?: number }) {
   return (
     <g>
       <rect className="site-illo__table" x={x} y={y} width={w} height="7" rx="3" />
@@ -91,7 +91,7 @@ function Table({ x, y, w = 90 }: { x: number; y: number; w?: number }) {
   );
 }
 
-function Plate({ x, y, r = 10, food = "saffron" }: { x: number; y: number; r?: number; food?: "saffron" | "tomato" | "green" }) {
+export function Plate({ x, y, r = 10, food = "saffron" }: { x: number; y: number; r?: number; food?: "saffron" | "tomato" | "green" }) {
   return (
     <g>
       <ellipse className="site-illo__plate" cx={x} cy={y} rx={r + 4} ry={(r + 4) / 3} />
@@ -100,7 +100,7 @@ function Plate({ x, y, r = 10, food = "saffron" }: { x: number; y: number; r?: n
   );
 }
 
-function Cup({ x, y }: { x: number; y: number }) {
+export function Cup({ x, y }: { x: number; y: number }) {
   return (
     <g>
       <path className="site-illo__cup" d={`M${x - 6} ${y - 14}h12l-2 14h-8z`} />
@@ -109,7 +109,7 @@ function Cup({ x, y }: { x: number; y: number }) {
   );
 }
 
-function QrStand({ x, y }: { x: number; y: number }) {
+export function QrStand({ x, y }: { x: number; y: number }) {
   return (
     <g>
       <path className="site-illo__device" d={`M${x - 9} ${y}l3-22h12l3 22z`} />
@@ -119,7 +119,7 @@ function QrStand({ x, y }: { x: number; y: number }) {
   );
 }
 
-function Bubble({ x, y, w, children, tone = "card" }: { x: number; y: number; w: number; children?: ReactNode; tone?: "card" | "green" }) {
+export function Bubble({ x, y, w, children, tone = "card" }: { x: number; y: number; w: number; children?: ReactNode; tone?: "card" | "green" }) {
   return (
     <g>
       <rect className={`site-illo__bubble--${tone}`} x={x} y={y} width={w} height="24" rx="10" />
@@ -129,7 +129,7 @@ function Bubble({ x, y, w, children, tone = "card" }: { x: number; y: number; w:
   );
 }
 
-function Check({ x, y }: { x: number; y: number }) {
+export function Check({ x, y }: { x: number; y: number }) {
   return (
     <g>
       <circle className="site-illo__badge--green" cx={x} cy={y} r="9" />
@@ -147,7 +147,7 @@ function Plus({ x, y }: { x: number; y: number }) {
   );
 }
 
-function Lines({ x, y, widths, gap = 6 }: { x: number; y: number; widths: number[]; gap?: number }) {
+export function Lines({ x, y, widths, gap = 6 }: { x: number; y: number; widths: number[]; gap?: number }) {
   return (
     <g className="site-illo__lines">
       {widths.map((w, i) => (

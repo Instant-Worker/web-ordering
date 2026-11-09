@@ -3084,22 +3084,11 @@ html:has(.site) {
   font-size: 0.85rem;
 }
 
-.pricing {
-  display: grid;
-  justify-items: center;
-  gap: 14px;
-  max-width: 640px;
-  text-align: center;
-}
-
-.pricing p {
-  color: var(--site-muted);
-}
-
 @media (max-width: 640px) {
   .strength-card {
     padding: 22px;
   }
+}
 
 /* Legal pages */
 
@@ -3219,5 +3208,154 @@ html:has(.site) {
 
   .plan-card {
     padding: 22px;
+  }
+}
+
+/* Pay flow (PayFlow.tsx). Six beats share one loop; each lights up in turn. */
+
+.payflow {
+  --payflow-cycle: calc(var(--motion-ambient) * 8);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.payflow__beat {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 20px 20px 24px;
+  border: 1px solid var(--site-line);
+  border-radius: 24px;
+  background: var(--site-card);
+  animation: payflow-beat var(--payflow-cycle) var(--ease-standard) infinite backwards;
+  animation-delay: calc(var(--payflow-cycle) / 6 * var(--beat));
+}
+
+.payflow__beat h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.payflow__beat p {
+  margin: 0;
+  color: var(--site-muted);
+}
+
+.payflow__num {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--site-green);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.payflow__scene {
+  margin-bottom: 8px;
+}
+
+.payflow__scan,
+.payflow__spark,
+.payflow__pop,
+.payflow__slide,
+.payflow__steam {
+  animation-duration: var(--payflow-cycle);
+  animation-timing-function: var(--ease-pop);
+  animation-iteration-count: infinite;
+  animation-delay: calc(var(--payflow-cycle) / 6 * var(--beat));
+  animation-fill-mode: backwards;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.payflow__scan {
+  fill: var(--site-green);
+  animation-name: payflow-scan;
+}
+
+.payflow__spark {
+  animation-name: payflow-spark;
+}
+
+.payflow__pop {
+  animation-name: payflow-pop;
+}
+
+.payflow__slide {
+  animation-name: payflow-slide;
+  animation-timing-function: var(--ease-enter);
+}
+
+.payflow__steam {
+  fill: none;
+  stroke: color-mix(in srgb, var(--site-muted) 50%, transparent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  animation-name: payflow-steam;
+}
+
+@keyframes payflow-beat {
+  0% { transform: translateY(0); border-color: var(--site-line); box-shadow: none; }
+  3%, 15% { transform: translateY(-6px); border-color: var(--site-green); box-shadow: var(--site-shadow-soft); }
+  19%, 100% { transform: translateY(0); border-color: var(--site-line); box-shadow: none; }
+}
+
+@keyframes payflow-scan {
+  0% { transform: translateY(0); }
+  8% { transform: translateY(20px); }
+  15%, 100% { transform: translateY(0); }
+}
+
+@keyframes payflow-spark {
+  0%, 2% { opacity: 0; transform: scale(0.4); }
+  6%, 15% { opacity: 1; transform: scale(1); }
+  19%, 100% { opacity: 0; transform: scale(0.4); }
+}
+
+@keyframes payflow-pop {
+  0%, 2% { opacity: 0.2; transform: scale(0.3); }
+  7%, 15% { opacity: 1; transform: scale(1); }
+  19%, 100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes payflow-slide {
+  0%, 2% { transform: translateY(26px); }
+  10%, 100% { transform: translateY(0); }
+}
+
+@keyframes payflow-steam {
+  0%, 2% { opacity: 0; transform: translateY(6px); }
+  8%, 15% { opacity: 1; transform: translateY(0); }
+  19%, 100% { opacity: 0.4; transform: translateY(0); }
+}
+
+@media (max-width: 959px) {
+  .payflow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .payflow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .payflow__beat,
+  .payflow__scan,
+  .payflow__spark,
+  .payflow__pop,
+  .payflow__slide,
+  .payflow__steam {
+    animation: none;
   }
 }

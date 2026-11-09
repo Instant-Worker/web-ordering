@@ -5,6 +5,7 @@ import { integrations, products, siteCopy } from "@/lib/marketing/content";
 import { PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
 import { Scene, type SceneName } from "./Illustrations";
 import { IntegrationChip } from "./IntegrationChip";
+import { PayFlow } from "./PayFlow";
 import { Journey } from "./Journey";
 import { PhoneShot } from "./Mockups";
 import { ProductIcon } from "./ProductIcon";
@@ -143,6 +144,19 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
           </header>
           <div data-reveal>
             <Journey locale={locale} steps={home.journey} label={home.journeyLabel} />
+          </div>
+        </div>
+      </section>
+
+      <section className="site-section" id="alur-bayar" aria-labelledby="payflow-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.payFlow.eyebrow}</p>
+            <h2 id="payflow-title">{home.payFlow.title}</h2>
+            <p>{home.payFlow.body}</p>
+          </header>
+          <div data-reveal>
+            <PayFlow copy={home.payFlow} />
           </div>
         </div>
       </section>
