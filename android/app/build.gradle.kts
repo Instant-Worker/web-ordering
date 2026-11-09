@@ -28,7 +28,7 @@ if (!hasEpson && !withoutEpson) {
 val sentryDsn: String = providers.gradleProperty("servana.sentryDsn").getOrElse("")
 
 /** Where the WebView loads Counter from: Servana's production server unless a build names another. */
-val serverUrl: String = providers.gradleProperty("servana.serverUrl").getOrElse("https://servana.jamalullail.id")
+val serverUrl: String = providers.gradleProperty("servana.serverUrl").getOrElse("https://servana.id")
 
 android {
     namespace = "id.servana.counter"

@@ -41,7 +41,7 @@ const privacyId: LegalCopy = {
     {
       heading: "Siapa kami",
       paragraphs: [
-        "Servana dikelola oleh PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, Jakarta Timur, DKI Jakarta 13340. Email: hello@jamalullail.id.",
+        "Servana dikelola oleh PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, Jakarta Timur, DKI Jakarta 13340. Email: jamal@servana.id.",
       ],
     },
     {
@@ -129,7 +129,7 @@ const privacyEn: LegalCopy = {
     {
       heading: "Who we are",
       paragraphs: [
-        "Servana is operated by PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, East Jakarta, DKI Jakarta 13340, Indonesia. Email: hello@jamalullail.id.",
+        "Servana is operated by PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, East Jakarta, DKI Jakarta 13340, Indonesia. Email: jamal@servana.id.",
       ],
     },
     {
@@ -216,7 +216,7 @@ const termsId: LegalCopy = {
     {
       heading: "Siapa kami",
       paragraphs: [
-        "Servana dikelola oleh PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, Jakarta Timur, DKI Jakarta 13340. Email: hello@jamalullail.id.",
+        "Servana dikelola oleh PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, Jakarta Timur, DKI Jakarta 13340. Email: jamal@servana.id.",
       ],
     },
     {
@@ -275,7 +275,7 @@ const termsEn: LegalCopy = {
     {
       heading: "Who we are",
       paragraphs: [
-        "Servana is operated by PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, East Jakarta, DKI Jakarta 13340, Indonesia. Email: hello@jamalullail.id.",
+        "Servana is operated by PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, East Jakarta, DKI Jakarta 13340, Indonesia. Email: jamal@servana.id.",
       ],
     },
     {
@@ -364,7 +364,7 @@ const deleteId: LegalCopy = {
     },
   ],
   contactTitle: "Kirim permintaan hapus",
-  contactBody: "Pesan WhatsApp di bawah sudah berisi permintaan hapus. Tambahkan nama restoran dan nomor atau email akun Anda. Bisa juga lewat email ke hello@jamalullail.id.",
+  contactBody: "Pesan WhatsApp di bawah sudah berisi permintaan hapus. Tambahkan nama restoran dan nomor atau email akun Anda. Bisa juga lewat email ke jamal@servana.id.",
   contactCta: "Minta hapus lewat WhatsApp",
   contactMessage: "Halo Servana, saya ingin meminta penghapusan akun dan data saya. Nama restoran: … Nomor atau email akun: …",
 };
@@ -411,7 +411,7 @@ const deleteEn: LegalCopy = {
     },
   ],
   contactTitle: "Send a deletion request",
-  contactBody: "The WhatsApp message below already holds the request. Add the restaurant name and your account number or email. You can also email hello@jamalullail.id.",
+  contactBody: "The WhatsApp message below already holds the request. Add the restaurant name and your account number or email. You can also email jamal@servana.id.",
   contactCta: "Request deletion on WhatsApp",
   contactMessage: "Hello Servana, I want to request deletion of my account and data. Restaurant name: … Account number or email: …",
 };
@@ -456,7 +456,7 @@ const refundId: LegalCopy = {
     },
   ],
   contactTitle: "Minta pembatalan atau refund",
-  contactBody: "Pesan WhatsApp di bawah sudah berisi permintaan. Tambahkan nama restoran, nomor pesanan, dan bukti pembayaran. Bisa juga lewat email ke hello@jamalullail.id.",
+  contactBody: "Pesan WhatsApp di bawah sudah berisi permintaan. Tambahkan nama restoran, nomor pesanan, dan bukti pembayaran. Bisa juga lewat email ke jamal@servana.id.",
   contactCta: "Minta lewat WhatsApp",
   contactMessage: "Halo Servana, saya ingin meminta pembatalan atau pengembalian dana. Nama restoran: … Nomor pesanan: … Alasan: …",
 };
@@ -501,7 +501,7 @@ const refundEn: LegalCopy = {
     },
   ],
   contactTitle: "Ask for a cancellation or refund",
-  contactBody: "The WhatsApp message below already holds the request. Add the restaurant name, order number and proof of payment. You can also email hello@jamalullail.id.",
+  contactBody: "The WhatsApp message below already holds the request. Add the restaurant name, order number and proof of payment. You can also email jamal@servana.id.",
   contactCta: "Ask on WhatsApp",
   contactMessage: "Hello Servana, I want to ask for a cancellation or refund. Restaurant name: … Order number: … Reason: …",
 };
@@ -530,7 +530,7 @@ const complaintId: LegalCopy = {
     {
       heading: "Cara menyampaikan",
       items: [
-        "Kirim pesan WhatsApp di bawah atau email ke hello@jamalullail.id.",
+        "Kirim pesan WhatsApp di bawah atau email ke jamal@servana.id.",
         "Sebutkan nama restoran, nomor pesanan atau waktu kejadian, dan lampirkan bukti seperti tangkapan layar pembayaran.",
         "Kami mencatat keluhan Anda dan membalas dalam beberapa hari kerja dengan langkah berikutnya.",
       ],
@@ -541,7 +541,7 @@ const complaintId: LegalCopy = {
     },
   ],
   contactTitle: "Sampaikan keluhan",
-  contactBody: "Pesan WhatsApp di bawah sudah berisi keluhan. Tambahkan nama restoran, nomor pesanan, dan buktinya. Bisa juga lewat email ke hello@jamalullail.id.",
+  contactBody: "Pesan WhatsApp di bawah sudah berisi keluhan. Tambahkan nama restoran, nomor pesanan, dan buktinya. Bisa juga lewat email ke jamal@servana.id.",
   contactCta: "Sampaikan lewat WhatsApp",
   contactMessage: "Halo Servana, saya ingin menyampaikan keluhan. Nama restoran: … Nomor pesanan atau waktu: … Keluhan: …",
 };
@@ -570,7 +570,7 @@ const complaintEn: LegalCopy = {
     {
       heading: "How to send it",
       items: [
-        "Send the WhatsApp message below or email hello@jamalullail.id.",
+        "Send the WhatsApp message below or email jamal@servana.id.",
         "Give the restaurant name, the order number or time it happened, and attach proof such as a payment screenshot.",
         "We record your complaint and reply within a few working days with the next step.",
       ],
@@ -581,7 +581,7 @@ const complaintEn: LegalCopy = {
     },
   ],
   contactTitle: "Send a complaint",
-  contactBody: "The WhatsApp message below already holds the complaint. Add the restaurant name, order number and proof. You can also email hello@jamalullail.id.",
+  contactBody: "The WhatsApp message below already holds the complaint. Add the restaurant name, order number and proof. You can also email jamal@servana.id.",
   contactCta: "Send on WhatsApp",
   contactMessage: "Hello Servana, I want to raise a complaint. Restaurant name: … Order number or time: … Complaint: …",
 };

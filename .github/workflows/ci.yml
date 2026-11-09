@@ -472,7 +472,9 @@ jobs:
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
       APP_UUID: ke4wbvhinavug5x1j9nrfzlr
       IMAGE: 127.0.0.1:5000/web-ordering:latest
-      DOMAIN: servana.jamalullail.id
+      # The host the post-deploy probe resolves to 127.0.0.1. `servana.jamalullail.id` was retired on
+      # 2026-11-09 (DNS deleted at the owner's request); probing it would now fail every deploy.
+      DOMAIN: servana.id
     steps:
       - uses: actions/checkout@v4
         with:

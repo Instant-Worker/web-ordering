@@ -8,7 +8,7 @@ Needs JDK 17 or later (Android Studio's bundled JBR works) and the Android SDK w
 
 ```bash
 cd android
-./gradlew assembleDebug                                        # loads https://servana.jamalullail.id/counter (production)
+./gradlew assembleDebug                                        # loads https://servana.id/counter (production)
 ./gradlew assembleDebug -Pservana.serverUrl=http://localhost:3000  # a local server, with `adb reverse tcp:3000 tcp:3000` (and tcp:3901 for the live socket)
 ./gradlew assembleRelease
 ./gradlew testDebugUnitTest

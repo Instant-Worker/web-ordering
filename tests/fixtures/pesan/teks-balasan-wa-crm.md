@@ -57,8 +57,8 @@ Dihasilkan dari kode kanvas Fase 2 (v64+). Teks persis seperti di bubble. `*x*` 
 - Catatan: Kasus poin kurang (disetujui PM CRM): daftar hanya memuat hadiah terjangkau. Kalau tidak ada, balasan menyebut hadiah termurah. "Hadiah ini butuh" hanya muncul bila poin berubah di tengah jalan.
 
 **YA dua struk** (pengirim: Servana)
-- Servana: Makasih sudah mampir ke Nostro Cafe Tebet! Struk pesanan #A-133 (Rp79.200) bisa dilihat di servana.jamalullail.id/s/k7Qm2x ya. / Balas POIN untuk cek poin. / Mau terima kabar dari Nostro Cafe Tebet? Balas YA.
-- Servana: Makasih sudah mampir ke Kedai Contoh! Struk pesanan #B-27 bisa dilihat di servana.jamalullail.id/s/p3Wz8n ya. / Mau terima kabar dari Kedai Contoh? Balas YA.
+- Servana: Makasih sudah mampir ke Nostro Cafe Tebet! Struk pesanan #A-133 (Rp79.200) bisa dilihat di servana.id/s/k7Qm2x ya. / Balas POIN untuk cek poin. / Mau terima kabar dari Nostro Cafe Tebet? Balas YA.
+- Servana: Makasih sudah mampir ke Kedai Contoh! Struk pesanan #B-27 bisa dilihat di servana.id/s/p3Wz8n ya. / Mau terima kabar dari Kedai Contoh? Balas YA.
 - Tamu: `YA`
 - Servana: Kami menemukan lebih dari satu struk. Sebut nama cabangnya, atau balas BANTUAN.
 - Tamu: `Nostro Tebet`
@@ -77,13 +77,13 @@ Dihasilkan dari kode kanvas Fase 2 (v64+). Teks persis seperti di bubble. `*x*` 
 - Catatan: Nama cabang tidak cocok: ulangi sekali, lalu diam. Pencocokan tidak peka huruf besar/kecil dan boleh nama sebagian ("tebet" cocok dengan Nostro Cafe Tebet). Izin hanya tercatat untuk satu merchant yang dipilih, 24 jam dari struk itu.
 
 **YA** (pengirim: Servana)
-- Servana: Makasih sudah mampir ke Nostro Cafe Tebet! Struk pesanan #A-133 (Rp79.200) bisa dilihat di servana.jamalullail.id/s/k7Qm2x ya. / Balas POIN untuk cek poin. / Mau terima kabar dari Nostro Cafe Tebet? Balas YA.
+- Servana: Makasih sudah mampir ke Nostro Cafe Tebet! Struk pesanan #A-133 (Rp79.200) bisa dilihat di servana.id/s/k7Qm2x ya. / Balas POIN untuk cek poin. / Mau terima kabar dari Nostro Cafe Tebet? Balas YA.
 - Tamu: `YA`
 - Servana: Terima kasih, Kak Rani. Kakak akan menerima kabar dan promo dari Nostro Cafe Tebet. Balas BERHENTI kapan saja untuk berhenti.
 - Catatan: YA dibalas 20 jam setelah struk: izin promo tercatat dengan sumber "balasan WA". Baris "Mau terima kabar dari {{cabang}}? Balas YA." hanya untuk tamu yang belum berizin promo, tanpa hadiah atau keuntungan: permintaan izin, bukan promo (keputusan PM CRM).
 
 **YA lewat 24 jam** (pengirim: Servana)
-- Servana: Makasih sudah mampir ke Nostro Cafe Tebet! Struk pesanan #A-133 (Rp79.200) bisa dilihat di servana.jamalullail.id/s/k7Qm2x ya. / Balas POIN untuk cek poin. / Mau terima kabar dari Nostro Cafe Tebet? Balas YA.
+- Servana: Makasih sudah mampir ke Nostro Cafe Tebet! Struk pesanan #A-133 (Rp79.200) bisa dilihat di servana.id/s/k7Qm2x ya. / Balas POIN untuk cek poin. / Mau terima kabar dari Nostro Cafe Tebet? Balas YA.
 - Tamu: `YA`
 - Servana: Kata YA hanya berlaku sampai 24 jam setelah struk. Ini yang bisa Kakak kirim: / POIN: cek poin dan voucher / VOUCHER: lihat voucher aktif / TUKAR: tukar poin dengan hadiah / BANTUAN: daftar ini / BERHENTI: berhenti terima promo
 - Catatan: YA lewat 24 jam: tidak mencatat izin, dibalas daftar BANTUAN. Kalimat pembuka disetujui PM CRM; berlaku 24 jam.
