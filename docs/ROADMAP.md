@@ -35,7 +35,7 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
   - Servana Studio: merchant mengatur menu, cabang, uang, dan CRM.
   - Servana Counter: aplikasi kasir Android.
 - **Merchant pertama:** Nostro Cafe, yang memakai ESB POS.
-- **Belum diluncurkan.** Belum ada cabang aktif yang melayani tamu sungguhan. Production ada di https://servana.jamalullail.id (Coolify, app `servana`).
+- **Belum diluncurkan.** Belum ada cabang aktif yang melayani tamu sungguhan. Production ada di https://servana.id (Coolify, app `servana`).
 - **Sudah selesai:**
   - fondasi Order, Studio, dan Counter;
   - pembayaran Midtrans Snap;

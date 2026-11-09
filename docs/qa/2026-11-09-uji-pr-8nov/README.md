@@ -1,7 +1,7 @@
 # Uji PR #1145–#1181 di produksi — 9 Nov 2026
 
 Dijalankan Hermes pada **9 November 2026, 07.52–08.45 WIB** terhadap
-`https://servana.jamalullail.id`, image `127.0.0.1:5000/web-ordering:latest` yang
+`https://servana.id`, image `127.0.0.1:5000/web-ordering:latest` yang
 dideploy dari `14c6b775` (merge PR #1182), kontainer
 `ke4wbvhinag...234500` → `healthy`.
 

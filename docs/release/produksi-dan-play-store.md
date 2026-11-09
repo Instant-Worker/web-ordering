@@ -36,8 +36,8 @@ Status per 6 Nov 2026, dari kode di main. **Ada** = terbukti di repo. **Perlu** 
 
 | Butir | Status |
 | --- | --- |
-| Domain dan nama merek final (servana.id tidak bisa dipakai, nama baru belum dipilih, situs sekarang di servana.jamalullail.id) | Owner |
-| `SITE_URL` di Coolify agar canonical dan sitemap benar | Owner |
+| Domain dan nama merek final: **servana.id** (aktif 2026-11-09, lihat `docs/ops/domain-servana-id.md`) | Selesai |
+| `SITE_URL` di Coolify agar canonical dan sitemap benar | Ada (`https://servana.id`) |
 | Basis data produksi baru (reset butuh persetujuan owner) | Owner |
 | Payment gateway (Midtrans) disetujui, kunci server di Coolify; sampai itu, bayar di kasir | Owner, tertunda |
 | SPF/DKIM Resend untuk domain pengirim (#808), kuota Resend | Owner |
