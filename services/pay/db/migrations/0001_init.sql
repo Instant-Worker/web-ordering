@@ -110,6 +110,7 @@ CREATE TABLE attempts (
   failure_code       text,
   created_at         timestamptz NOT NULL DEFAULT now(),
   updated_at         timestamptz NOT NULL DEFAULT now(),
+  -- Stricter than the PRD (provider_config_id, provider_ref): a ref is never shared by sandbox and live.
   UNIQUE (provider, provider_ref)
 );
 -- At most one attempt of a payment can succeed (PAY-D5).
@@ -134,6 +135,7 @@ CREATE TABLE refunds (
   updated_at          timestamptz NOT NULL DEFAULT now(),
   UNIQUE (payment_id, idempotency_key)
 );
+CREATE INDEX refunds_payment ON refunds (payment_id);
 
 CREATE TABLE webhook_events_in (
   webhook_event_id   uuid PRIMARY KEY,

@@ -50,6 +50,10 @@ describe.skipIf(!base)("migrations", () => {
     await db.query("INSERT INTO events (merchant_id, seq, event_id, type, livemode, data) VALUES ('00000000-0000-0000-0000-0000000000a1',1,'00000000-0000-0000-0000-0000000000e1','payment.created',false,'{}')");
     await expect(db.query("UPDATE events SET type = 'x'")).rejects.toThrow(/append-only/);
     await expect(db.query("DELETE FROM events")).rejects.toThrow(/append-only/);
+    await db.query("INSERT INTO ledger_entries (ledger_entry_id, merchant_id, payment_id, entry_type, amount, source) VALUES ('00000000-0000-0000-0000-0000000000f1','00000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000000b1','charge',1000,'webhook')");
+    await expect(db.query("UPDATE ledger_entries SET amount = 1")).rejects.toThrow(/append-only/);
+    await db.query("INSERT INTO audit_log (audit_id, actor, action, object_type) VALUES ('00000000-0000-0000-0000-0000000000f2','t','x','y')");
+    await expect(db.query("DELETE FROM audit_log")).rejects.toThrow(/append-only/);
   });
 
   it("rejects a non-positive amount and a non-IDR currency", async () => {

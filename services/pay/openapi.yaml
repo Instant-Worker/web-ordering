@@ -162,7 +162,7 @@ components:
       properties:
         merchant_id: { type: string, format: uuid }
         store_id: { type: string, format: uuid }
-        reference: { type: string, maxLength: 128, description: The client's id for what is paid, such as an order id. }
+        reference: { type: string, minLength: 1, maxLength: 128, description: The client's id for what is paid, such as an order id. }
         purpose: { type: string, default: order }
         amount: { $ref: "#/components/schemas/Rupiah" }
         method: { type: string, description: Servana method code (qris, va_bca, ewallet_gopay, card, cashier, ...). }

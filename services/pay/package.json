@@ -5,7 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
-    "dev": "tsx --env-file-if-exists=.env watch src/main.ts",
+    "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
     "start": "tsx src/main.ts",
     "migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "typecheck": "tsc --noEmit",
