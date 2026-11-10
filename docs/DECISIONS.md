@@ -1317,3 +1317,15 @@ Extends ADR-112. Plan: `docs/prd/payment-service.md` section 19.
 - **Access.** `finance.*` permissions are separate, held by the Owner role and a new Akuntan role only, and are excluded from the platform-admin shortcut in `hasPermission` and from support memberships unless a platform finance permission is granted. Re-authentication before export and refund, an audit entry for every view, export and change, and no finance figures in WhatsApp summaries, analytics or Sentry.
 - **Reference implementation (11 Nov 2026).** The owner built the UMKMall repo (a company they run) and says it may be used. Take its patterns (RBAC feature registry and guard-coverage test, escalation subset rule, atomic append-only ledger, Xendit client timeouts and recovery, underpaid/overpaid rule, admin refund rules) and the PDF/XLSX statement approach. Port the logic into this repo, name the source file in the PR, check third-party licences, and do not import its packages. The owner's finance-ledger tool is not reused: it is the business owner's own cash book, not commission accounting.
 - **Open.** The commission base; tax treatment (for the company's accountant).
+
+### ADR-114: Servana Admin replaces the platform console, with fixed platform roles (proposed, owner request 11 Nov 2026, issue #1199)
+
+Extends ADR-033 and ADR-113. Plan: `docs/prd/servana-admin.md`.
+
+- **Same code, new shape.** The platform console (`/admin/platform`, `src/server/platform/`) is redesigned as Servana Admin: Servana dashboard, merchant commission tab, cross-merchant payments, gateway health, platform finance, platform settings, people and roles, activity. No new service. The address stays `/admin/platform` (owner, 11 Nov 2026).
+- **Fixed platform roles.** `owner`, `admin`, `finance`, `support`, stored as one column on the account (migration approved by the owner, 11 Nov 2026) with the permission map in code. Today any platform admin passes every check; that ends. `platform.finance.*` is not covered by the shortcut. It should land together with the `finance.*` change in PAY-11, since both change `hasPermission`.
+- **Commission approval.** One person proposes a rate, another approves; only `owner` approves. While the owner is alone, a one-person approval is allowed with a recorded note.
+- **Support.** Sees order counts only, never commission values.
+- **Tax and invoices deferred.** Until an accountant decides: the document is a "Tagihan layanan", amounts are stored ex-tax with empty tax fields, numbering is sequential and immutable, corrections are adjustment invoices, and no tax claim is printed.
+- **Data.** Order and merchant data from the existing database; payment figures from Servana Pay's admin API once it exists.
+

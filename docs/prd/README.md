@@ -7,6 +7,7 @@ PRD per layanan dan fase. Dibaca dan diperbarui oleh owner, PM, dan semua agent 
 | Berkas | Isi | Status fase |
 | --- | --- | --- |
 | [payment-service.md](payment-service.md) | Servana Pay: service pembayaran mandiri lintas gateway (Midtrans, Xendit, doit.id), adapter, API, refund, realtime, migrasi web-ordering | Rencana, 10 Nov 2026 (PAY-00, #1195) |
+| [servana-admin.md](servana-admin.md) | Servana Admin: konsol platform baru (dasbor Servana, komisi per merchant, pembayaran, kesehatan gateway, pengaturan, peran platform termasuk staf keuangan) | Rencana, 11 Nov 2026 (ADM-00, #1199) |
 | [situs-publik.md](situs-publik.md) | Landing page, komparasi jenis alat, harga segera hadir, halaman legal | Berjalan sejak 6 Nov 2026 |
 | [ordering-fase-2.md](ordering-fase-2.md) | Rekonsiliasi QRIS, order WhatsApp dengan agen AI, edit massal, tema, PB1 | Berjalan sejak 3 Nov 2026 |
 | [servana-kasir.md](servana-kasir.md) | Servana Kasir (Counter v2): UI adaptif Sunmi V2 dan T2, Station cetak, alarm tiket terlambat, stok, buka tutup toko, layar pelanggan | Direncanakan sejak 8 Nov 2026 |
