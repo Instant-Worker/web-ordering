@@ -1,0 +1,247 @@
+openapi: 3.1.0
+info:
+  title: Servana Pay API
+  version: 1.0.0
+  description: |
+    One API for every payment gateway (docs/prd/payment-service.md). Money is integer rupiah.
+    Every POST that creates something needs `Idempotency-Key`: same key and same body returns the
+    first answer (200), same key and another body is 422. Clients ignore fields they do not know.
+servers:
+  - url: https://pay.example.invalid/v1
+security:
+  - bearer: []
+paths:
+  /auth/token:
+    post:
+      operationId: createToken
+      security: []
+      summary: Exchange client credentials for a 10-minute JWT scoped to the merchants granted to the client.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TokenRequest" }
+      responses:
+        "200": { description: Token, content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /payments:
+    post:
+      operationId: createPayment
+      summary: Create a payment and its first attempt.
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreatePayment" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        "200": { description: Same key and same body as an earlier call, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    get:
+      operationId: listPayments
+      summary: List payments of one merchant (basis for client-side reconciliation).
+      parameters:
+        - { name: merchant_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: reference, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/PaymentStatus" } }
+        - { name: updated_since, in: query, schema: { type: string, format: date-time } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { description: A page, content: { application/json: { schema: { $ref: "#/components/schemas/PaymentList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /payments/{id}:
+    get:
+      operationId: getPayment
+      summary: Current status, payment instruction and refunds. The final truth; events are hints.
+      parameters:
+        - { $ref: "#/components/parameters/PaymentId" }
+        - { name: refresh, in: query, schema: { type: boolean }, description: Ask the gateway now (rate limited). }
+      responses:
+        "200": { description: Payment, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /payments/{id}/cancel:
+    post:
+      operationId: cancelPayment
+      summary: Stop waiting for the payment. A late confirmation after this is auto-cancelled and refunded.
+      parameters:
+        - { $ref: "#/components/parameters/PaymentId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "200": { description: Cancelled or cancelling, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /payments/{id}/refunds:
+    post:
+      operationId: createRefund
+      summary: Refund all or part of a paid payment.
+      parameters:
+        - { $ref: "#/components/parameters/PaymentId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateRefund" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Refund" } } } }
+        "200": { description: Same key and same body as an earlier call, content: { application/json: { schema: { $ref: "#/components/schemas/Refund" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    get:
+      operationId: listRefunds
+      summary: Refunds of one payment.
+      parameters: [{ $ref: "#/components/parameters/PaymentId" }]
+      responses:
+        "200": { description: Refunds, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Refund" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /events:
+    get:
+      operationId: listEvents
+      summary: Read the ordered event log of one merchant after a cursor (replay).
+      parameters:
+        - { name: merchant_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: after, in: query, schema: { type: integer, format: int64, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: Events with seq greater than after, content: { application/json: { schema: { $ref: "#/components/schemas/EventList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    IdempotencyKey:
+      { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+    PaymentId:
+      { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code:
+              type: string
+              description: Stable code such as method_not_enabled, amount_out_of_range, provider_unavailable, refund_not_supported, refund_exceeds_paid, payment_not_cancellable, idempotency_key_reused.
+            message: { type: string }
+            param: { type: string }
+            request_id: { type: string }
+    TokenRequest:
+      type: object
+      required: [client_id, client_secret]
+      properties:
+        client_id: { type: string, format: uuid }
+        client_secret: { type: string }
+    Token:
+      type: object
+      required: [access_token, expires_in]
+      properties:
+        access_token: { type: string }
+        expires_in: { type: integer }
+    PaymentStatus:
+      type: string
+      enum: [created, pending, paid, partially_refunded, refunded, failed, expired, cancelled]
+    CancelReason:
+      type: string
+      enum: [expired_unpaid, late_payment, duplicate_payment, underpaid, client_cancelled, staff_cancelled, provider_cancelled, replaced_by_other_attempt]
+    Rupiah:
+      type: integer
+      format: int64
+      minimum: 1
+      description: Integer rupiah. Never a decimal.
+    CreatePayment:
+      type: object
+      required: [merchant_id, reference, amount, method]
+      properties:
+        merchant_id: { type: string, format: uuid }
+        store_id: { type: string, format: uuid }
+        reference: { type: string, minLength: 1, maxLength: 128, description: The client's id for what is paid, such as an order id. }
+        purpose: { type: string, default: order }
+        amount: { $ref: "#/components/schemas/Rupiah" }
+        method: { type: string, description: Servana method code (qris, va_bca, ewallet_gopay, card, cashier, ...). }
+        expires_in: { type: integer, minimum: 60, description: Seconds the guest sees. Pay adds the merchant's grace period. }
+        description: { type: string, maxLength: 200 }
+        metadata: { type: object, additionalProperties: { type: string }, maxProperties: 20 }
+    Instruction:
+      type: object
+      required: [kind]
+      description: How the payer pays, in one shape for every gateway.
+      properties:
+        kind: { type: string, enum: [qr_string, va_number, redirect_url, snap_token, deeplink, payment_code, cashier] }
+        value: { type: string }
+        url: { type: string }
+        bank: { type: string }
+        number: { type: string }
+        token: { type: string }
+        expires_at: { type: string, format: date-time }
+    Payment:
+      type: object
+      required: [payment_id, merchant_id, reference, amount, currency, status, version, livemode, expires_at, accept_until]
+      properties:
+        payment_id: { type: string, format: uuid }
+        merchant_id: { type: string, format: uuid }
+        store_id: { type: [string, "null"], format: uuid }
+        reference: { type: string }
+        amount: { $ref: "#/components/schemas/Rupiah" }
+        currency: { type: string, const: IDR }
+        method: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/PaymentStatus" }
+        substatus: { type: [string, "null"], enum: [grace, review, null] }
+        version: { type: integer }
+        livemode: { type: boolean }
+        expires_at: { type: string, format: date-time }
+        accept_until: { type: string, format: date-time }
+        paid_at: { type: [string, "null"], format: date-time }
+        cancel_reason: { oneOf: [{ $ref: "#/components/schemas/CancelReason" }, { type: "null" }] }
+        cancel_reason_text: { type: [string, "null"] }
+        instruction: { oneOf: [{ $ref: "#/components/schemas/Instruction" }, { type: "null" }] }
+        refunds: { type: array, items: { $ref: "#/components/schemas/Refund" } }
+    PaymentList:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Payment" } }
+        next_cursor: { type: [string, "null"] }
+    CreateRefund:
+      type: object
+      required: [reason]
+      properties:
+        amount: { $ref: "#/components/schemas/Rupiah" }
+        reason: { type: string, maxLength: 200 }
+    Refund:
+      type: object
+      required: [refund_id, payment_id, amount, status, automatic]
+      properties:
+        refund_id: { type: string, format: uuid }
+        payment_id: { type: string, format: uuid }
+        amount: { $ref: "#/components/schemas/Rupiah" }
+        status: { type: string, enum: [pending, succeeded, failed, pending_manual] }
+        automatic: { type: boolean }
+        reason: { type: string }
+    Event:
+      type: object
+      required: [event_id, seq, type, created_at, merchant_id, livemode, data]
+      properties:
+        event_id: { type: string, format: uuid }
+        seq: { type: integer, format: int64 }
+        type:
+          type: string
+          enum:
+            [payment.created, payment.requires_action, payment.pending, payment.paid, payment.failed, payment.expired, payment.cancelled, payment.auto_cancelled, refund.created, refund.succeeded, refund.failed]
+        created_at: { type: string, format: date-time }
+        merchant_id: { type: string, format: uuid }
+        livemode: { type: boolean }
+        data:
+          type: object
+          description: Snapshot of the payment at that moment. expired, cancelled and auto_cancelled also carry reason and reason_text (Indonesian sentence for staff and guests).
+    EventList:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Event" } }
+        head_seq: { type: integer, format: int64 }
