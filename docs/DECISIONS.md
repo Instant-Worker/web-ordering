@@ -1292,3 +1292,17 @@ Amends ADR-023 and ADR-049.
 - **Guest delivery.** Published structure reaches Servana Order and Studio previews as `--theme-*` custom properties next to `--brand-*`. Kustom with no changes emits none, so existing merchants render as before.
 - **Where the brand shows.** Studio, kitchen screen, Counter and digital receipts follow the brand colours; the thermal printer receipt stays black and white and status colours never follow the brand.
 - **Deferred.** Colours per store (Unit 7) need their own migration and design frames.
+
+### ADR-112: Servana Pay is a separate payment service that hides every gateway behind one API (proposed, owner request 10 Nov 2026, issue #1195)
+
+Extends ADR-034 and ADR-074. Plan: `docs/prd/payment-service.md` (PAY-00). Status: proposed until the owner approves the PR; no code yet, and no gateway is approved for Servana.
+
+- **One service.** Order, Counter and later services create, read, cancel and refund payments only through Servana Pay's API. They never call a gateway and never hold gateway keys. Servana Pay has its own repository and PostgreSQL database and stores every payment, attempt, refund, raw webhook (redacted) and audit entry.
+- **Merchant's own account.** Each merchant connects its own gateway account (Midtrans, Xendit, doit.id first) and switches on the methods it wants per gateway in Studio. Servana does not hold or split funds (26 Sep 2026).
+- **Capability-based adapters.** Each gateway declares what it can do (methods, cancel, refund, webhook authentication). Operations it cannot do are refused before the gateway is called. Methods use Servana method codes, not gateway codes.
+- **Payment and attempt.** A payment is the intent to pay an amount for a client reference; each charge to a gateway is an attempt. At most one attempt can succeed. Late payments after expiry or cancel raise an event and are refunded unless the client accepts them.
+- **Payment state comes only from an authenticated gateway notification or a server-to-server status check**, as before. For a gateway whose notification authentication is a shared token (Xendit), the status check is always made first.
+- **One event log, three ways to read it.** Every change writes an ordered event (cursor per merchant) in the same transaction. WebSocket, SSE and outgoing signed webhooks are readers of that log: at-least-once delivery, replay from a cursor, `GET` on the payment is the final truth. Guests never connect to Servana Pay; Order relays.
+- **Between services.** Client credentials exchanged for short-lived tokens scoped to merchants; `Idempotency-Key` on every create. Studio stays the only merchant UI and calls Servana Pay's admin API.
+- **Migration.** A per-merchant `payment_backend` setting (`local` or `pay`) lets web-ordering move over one merchant at a time, then the local Midtrans code is deleted.
+- **Open.** Whether orchestrating several gateways needs a Bank Indonesia licence or notice is for legal; the plan makes no compliance claim.
