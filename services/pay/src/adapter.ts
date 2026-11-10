@@ -1,0 +1,105 @@
+/*
+ * The gateway contract (docs/prd/payment-service.md section 6). Each gateway implements it in its own
+ * folder under src/adapters and is the only code that knows that gateway's request and response
+ * shapes. Money is integer rupiah here; an adapter converts at its own boundary. An adapter states
+ * what it can do (capabilities); Pay refuses what it cannot before calling the gateway.
+ */
+
+export type PaymentInstruction =
+  | { kind: "qr_string"; value: string; expires_at?: string }
+  | { kind: "va_number"; bank: string; number: string; expires_at: string }
+  | { kind: "redirect_url"; url: string }
+  | { kind: "snap_token"; token: string; client_key: string }
+  | { kind: "deeplink"; url: string }
+  | { kind: "payment_code"; code: string; outlet: string; expires_at: string }
+  | { kind: "cashier" };
+
+export interface MethodCap {
+  /** Servana method code: qris, va_bca, ewallet_gopay, card, retail_alfamart, ... */
+  method: string;
+  minAmount?: number;
+  maxAmount?: number;
+  /** The longest time a charge can wait for payment on this method, in seconds. */
+  maxExpirySeconds?: number;
+}
+
+export interface ProviderCapabilities {
+  methods: MethodCap[];
+  /** `api`: the gateway can cancel; `expire_only`: it only lets the charge expire; `none`: neither. */
+  cancel: "api" | "expire_only" | "none";
+  refund: { full: boolean; partial: boolean; unsupportedMethods: string[] };
+  webhookAuth: "hmac" | "shared_token" | "signature_key_hash";
+  /** Can a payment still arrive after the charge expired (Pay then auto-cancels and refunds it). */
+  lateSettlement: boolean;
+}
+
+export interface ProviderConfig {
+  environment: "sandbox" | "live";
+  config: Record<string, unknown>;
+}
+
+export interface ChargeInput {
+  /** Made by Pay, unique, never reused for another charge. */
+  providerRef: string;
+  method: string;
+  amount: number;
+  /** When the gateway should expire the charge: Pay's `accept_until`, not the time the guest sees. */
+  expireAt: Date;
+  description: string | null;
+  idempotencyKey: string;
+}
+
+export interface ChargeResult {
+  instruction: PaymentInstruction;
+  providerFee: number | null;
+}
+
+export type ChargeState = "pending" | "paid" | "failed" | "expired" | "cancelled" | "not_found";
+
+export interface ChargeSnapshot {
+  providerRef: string;
+  state: ChargeState;
+  /** What the gateway says arrived, integer rupiah. */
+  paidAmount: number | null;
+  /** The gateway's own payment time, when it gives one we trust. */
+  paidAt: Date | null;
+  providerFee: number | null;
+}
+
+export interface RefundInput {
+  providerRef: string;
+  amount: number;
+  reason: string;
+  /** Our refund id: the same key on a retry asks for the same refund. */
+  idempotencyKey: string;
+}
+
+export interface RefundResult {
+  outcome: "succeeded" | "pending" | "refused";
+  providerRefundRef: string | null;
+  message: string | null;
+}
+
+/** A gateway call that failed. `retryable` says whether trying again can help. */
+export class ProviderError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = "ProviderError";
+  }
+}
+
+export interface ProviderAdapter {
+  readonly id: string;
+  capabilities(cfg: ProviderConfig): ProviderCapabilities;
+  createCharge(cfg: ProviderConfig, input: ChargeInput): Promise<ChargeResult>;
+  getCharge(cfg: ProviderConfig, providerRef: string): Promise<ChargeSnapshot>;
+  /** Only called when `capabilities().cancel === "api"`. */
+  cancelCharge?(cfg: ProviderConfig, providerRef: string): Promise<ChargeSnapshot>;
+  /** Only called when the capabilities allow the refund. */
+  refund?(cfg: ProviderConfig, input: RefundInput): Promise<RefundResult>;
+}
+
+export type AdapterRegistry = Record<string, ProviderAdapter>;

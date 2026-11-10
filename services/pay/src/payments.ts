@@ -1,0 +1,290 @@
+import type { Selectable, Transaction } from "kysely";
+import { sql } from "kysely";
+import { ProviderError } from "./adapter.ts";
+import { assertMerchant, type AuthClaims } from "./auth.ts";
+import type { DB, Payments } from "./db-types.ts";
+import { adapterFor, configOf, type Deps } from "./deps.ts";
+import { ApiError } from "./errors.ts";
+import { appendEvent, type EventType } from "./events.ts";
+import { uuidv7 } from "./ids.ts";
+import { idempotent } from "./idempotency.ts";
+import { executeRefund, insertRefund } from "./refunds.ts";
+import { assertAttemptMove, assertPaymentMove, canMoveAttempt, decideConfirmation, type AttemptStatus, type CancelReason, type PaymentStatus } from "./state.ts";
+import { eventData, paymentView, reasonOf } from "./view.ts";
+
+type PaymentRow = Selectable<Payments>;
+const DEFAULT_EXPIRES_IN = 900;
+const OPEN: PaymentStatus[] = ["created", "pending", "failed"];
+
+/** Moves a payment along the state machine, bumps its version, and returns the new row. */
+async function movePayment(deps: Deps, trx: Transaction<DB>, p: PaymentRow, to: PaymentStatus, patch: Partial<Selectable<Payments>> = {}): Promise<PaymentRow> {
+  assertPaymentMove(p.status as PaymentStatus, to);
+  return trx.updateTable("payments").set({ ...patch, status: to, version: p.version + 1, updated_at: deps.now() }).where("payment_id", "=", p.payment_id).returningAll().executeTakeFirstOrThrow();
+}
+
+async function emit(deps: Deps, trx: Transaction<DB>, p: PaymentRow, type: EventType, extra: Record<string, unknown> = {}) {
+  await appendEvent(trx, { merchantId: p.merchant_id, paymentId: p.payment_id, type, paymentVersion: p.version, livemode: p.livemode, now: deps.now(), data: eventData(p, extra) });
+}
+
+export interface CreatePaymentInput {
+  merchantId: string;
+  storeId: string | null;
+  reference: string;
+  purpose: string;
+  amount: number;
+  method: string;
+  expiresIn: number;
+  description: string | null;
+  metadata: Record<string, string>;
+}
+
+export async function createPayment(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput) {
+  assertMerchant(claims, input.merchantId);
+  return idempotent(deps, claims.sub, key, { route: "createPayment", body: input }, async (trx) => {
+    const now = deps.now();
+    const merchant = await trx.selectFrom("merchants").selectAll().where("merchant_id", "=", input.merchantId).executeTakeFirst();
+    if (!merchant) throw new ApiError(404, "merchant_not_found", "No such merchant");
+
+    // The method must be on for this store (a store row beats the merchant-wide row), at a gateway that is set up.
+    const candidates = await trx
+      .selectFrom("enabled_methods as em")
+      .innerJoin("provider_configs as pc", "pc.provider_config_id", "em.provider_config_id")
+      .select(["em.store_id", "em.priority", "em.min_amount", "em.max_amount", "pc.provider_config_id", "pc.provider", "pc.environment", "pc.config"])
+      .where("em.merchant_id", "=", input.merchantId)
+      .where("em.method", "=", input.method)
+      .where("em.enabled", "=", true)
+      .where("pc.status", "in", ["sandbox_ok", "active"])
+      .where((eb) => (input.storeId ? eb.or([eb("em.store_id", "is", null), eb("em.store_id", "=", input.storeId)]) : eb("em.store_id", "is", null)))
+      .execute();
+    const chosen = candidates.sort((a, b) => Number(b.store_id !== null) - Number(a.store_id !== null) || a.priority - b.priority)[0];
+    if (!chosen) throw new ApiError(422, "method_not_enabled", `${input.method} is not enabled for this merchant`, "method");
+    const cfg = configOf(chosen);
+    const adapter = adapterFor(deps, chosen.provider);
+    const cap = adapter.capabilities(cfg).methods.find((m) => m.method === input.method);
+    if (!cap) throw new ApiError(422, "method_not_enabled", `${chosen.provider} cannot do ${input.method}`, "method");
+    const min = Math.max(chosen.min_amount ?? 0, cap.minAmount ?? 0);
+    const max = Math.min(chosen.max_amount ?? Infinity, cap.maxAmount ?? Infinity);
+    if (input.amount < min || input.amount > max) throw new ApiError(422, "amount_out_of_range", `Amount must be between ${min} and ${max === Infinity ? "no limit" : max}`, "amount");
+    if (cap.maxExpirySeconds && input.expiresIn + merchant.grace_seconds > cap.maxExpirySeconds) throw new ApiError(422, "expires_in_out_of_range", `${input.method} cannot wait longer than ${cap.maxExpirySeconds - merchant.grace_seconds} seconds`, "expires_in");
+
+    const expiresAt = new Date(now.getTime() + input.expiresIn * 1000);
+    const acceptUntil = new Date(expiresAt.getTime() + merchant.grace_seconds * 1000);
+    const paymentId = uuidv7(now);
+    let payment: PaymentRow;
+    try {
+      payment = await trx
+        .insertInto("payments")
+        .values({ payment_id: paymentId, merchant_id: input.merchantId, store_id: input.storeId, client_id: claims.sub, reference: input.reference, purpose: input.purpose, amount: input.amount, method: input.method, livemode: chosen.environment === "live", description: input.description, metadata: JSON.stringify(input.metadata), expires_at: expiresAt, accept_until: acceptUntil, created_at: now, updated_at: now })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") throw new ApiError(409, "reference_in_use", "A payment for this reference and purpose already exists", "reference");
+      throw error;
+    }
+    await emit(deps, trx, payment, "payment.created");
+
+    const attemptId = uuidv7(now);
+    const providerRef = `pay_${attemptId.replaceAll("-", "")}`;
+    await trx.insertInto("attempts").values({ attempt_id: attemptId, payment_id: paymentId, merchant_id: input.merchantId, provider_config_id: chosen.provider_config_id, provider: chosen.provider, provider_ref: providerRef, method: input.method, created_at: now, updated_at: now }).execute();
+    // The gateway is asked inside the transaction: if it fails, nothing is written and the same key can be retried.
+    let charge;
+    try {
+      charge = await adapter.createCharge(cfg, { providerRef, method: input.method, amount: input.amount, expireAt: acceptUntil, description: input.description, idempotencyKey: attemptId });
+    } catch (error) {
+      if (error instanceof ProviderError) throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
+      throw error;
+    }
+    const attempt = await trx.updateTable("attempts").set({ status: "pending", instruction: JSON.stringify(charge.instruction), provider_fee: charge.providerFee, updated_at: now }).where("attempt_id", "=", attemptId).returningAll().executeTakeFirstOrThrow();
+    payment = await movePayment(deps, trx, payment, "pending");
+    await emit(deps, trx, payment, "payment.pending");
+    return { status: 201, body: paymentView(payment, [attempt], [], now) };
+  });
+}
+
+async function load(deps: Deps, claims: AuthClaims, paymentId: string) {
+  const payment = await deps.db.selectFrom("payments").selectAll().where("payment_id", "=", paymentId).executeTakeFirst();
+  // A payment of a merchant the client has no grant for looks like a payment that does not exist.
+  if (!payment || !claims.merchants.includes(payment.merchant_id)) throw new ApiError(404, "payment_not_found", "No such payment");
+  const attempts = await deps.db.selectFrom("attempts").selectAll().where("payment_id", "=", paymentId).orderBy("attempt_id").execute();
+  const refunds = await deps.db.selectFrom("refunds").selectAll().where("payment_id", "=", paymentId).orderBy("refund_id").execute();
+  return { payment, attempts, refunds };
+}
+
+const lastRefresh = new Map<string, number>();
+const REFRESH_EVERY_MS = 5000;
+
+export async function getPayment(deps: Deps, claims: AuthClaims, paymentId: string, refresh = false) {
+  let { payment, attempts, refunds } = await load(deps, claims, paymentId);
+  // `refresh` asks the gateway now, at most once every few seconds per payment.
+  if (refresh && OPEN.includes(payment.status as PaymentStatus) && deps.now().getTime() - (lastRefresh.get(paymentId) ?? 0) >= REFRESH_EVERY_MS) {
+    lastRefresh.set(paymentId, deps.now().getTime());
+    const open = attempts.filter((a) => a.status === "pending" || a.status === "requires_action").at(-1);
+    if (open) {
+      await pollAttempt(deps, open.attempt_id);
+      ({ payment, attempts, refunds } = await load(deps, claims, paymentId));
+    }
+  }
+  return paymentView(payment, attempts, refunds, deps.now());
+}
+
+export async function listPayments(deps: Deps, claims: AuthClaims, q: { merchantId: string; reference?: string; status?: string; updatedSince?: Date; cursor?: string; limit: number }) {
+  assertMerchant(claims, q.merchantId);
+  let query = deps.db.selectFrom("payments").selectAll().where("merchant_id", "=", q.merchantId);
+  if (q.reference) query = query.where("reference", "=", q.reference);
+  if (q.status) query = query.where("status", "=", q.status);
+  if (q.updatedSince) query = query.where("updated_at", ">=", q.updatedSince);
+  if (q.cursor) {
+    const [at, id] = Buffer.from(q.cursor, "base64url").toString().split("|");
+    if (!at || !id || Number.isNaN(Date.parse(at))) throw new ApiError(400, "invalid_cursor", "Bad cursor", "cursor");
+    query = query.where(sql<boolean>`(updated_at, payment_id) > (${new Date(at)}, ${id})`);
+  }
+  const rows = await query.orderBy("updated_at").orderBy("payment_id").limit(q.limit + 1).execute();
+  const page = rows.slice(0, q.limit);
+  const ids = page.map((p) => p.payment_id);
+  const attempts = ids.length ? await deps.db.selectFrom("attempts").selectAll().where("payment_id", "in", ids).orderBy("attempt_id").execute() : [];
+  const refunds = ids.length ? await deps.db.selectFrom("refunds").selectAll().where("payment_id", "in", ids).orderBy("refund_id").execute() : [];
+  const last = page.at(-1);
+  return {
+    data: page.map((p) => paymentView(p, attempts.filter((a) => a.payment_id === p.payment_id), refunds.filter((r) => r.payment_id === p.payment_id), deps.now())),
+    next_cursor: rows.length > q.limit && last ? Buffer.from(`${last.updated_at.toISOString()}|${last.payment_id}`).toString("base64url") : null,
+  };
+}
+
+/** Stops waiting for a payment. A confirmation that arrives after this is auto-cancelled and refunded. */
+export async function cancelPayment(deps: Deps, claims: AuthClaims, key: string, paymentId: string) {
+  await load(deps, claims, paymentId); // 404 unless the client is granted this payment's merchant
+  const answer = await idempotent<{ attempts: string[] }>(deps, claims.sub, key, { route: `cancel:${paymentId}`, body: {} }, async (trx) => {
+    const payment = await trx.selectFrom("payments").selectAll().where("payment_id", "=", paymentId).forUpdate().executeTakeFirstOrThrow();
+    if (payment.status === "cancelled") return { status: 200, body: { attempts: [] } };
+    if (!OPEN.includes(payment.status as PaymentStatus)) throw new ApiError(409, "payment_not_cancellable", `A ${payment.status} payment cannot be cancelled`);
+    const now = deps.now();
+    const open = await trx.selectFrom("attempts").selectAll().where("payment_id", "=", paymentId).where("status", "in", ["created", "requires_action", "pending"]).execute();
+    for (const a of open) {
+      assertAttemptMove(a.status as AttemptStatus, "cancelled");
+      await trx.updateTable("attempts").set({ status: "cancelled", updated_at: now }).where("attempt_id", "=", a.attempt_id).execute();
+    }
+    const cancelled = await movePayment(deps, trx, payment, "cancelled", { cancelled_at: now, cancel_reason: "client_cancelled", cancelled_by: "client" });
+    await emit(deps, trx, cancelled, "payment.cancelled", { reason: "client_cancelled", reason_text: reasonOf(cancelled)?.reason_text });
+    return { status: 200, body: { attempts: open.map((a) => a.attempt_id) } };
+  });
+  // Best effort: a gateway that can cancel is asked to; if it does not answer, a late payment is auto-cancelled anyway.
+  for (const id of answer.body.attempts) await cancelAtGateway(deps, id);
+  return getPayment(deps, claims, paymentId);
+}
+
+async function cancelAtGateway(deps: Deps, attemptId: string): Promise<void> {
+  const attempt = await deps.db.selectFrom("attempts").selectAll().where("attempt_id", "=", attemptId).executeTakeFirstOrThrow();
+  const cfg = attempt.provider_config_id ? await deps.db.selectFrom("provider_configs").selectAll().where("provider_config_id", "=", attempt.provider_config_id).executeTakeFirst() : undefined;
+  const adapter = adapterFor(deps, attempt.provider);
+  const c = configOf(cfg ?? { environment: "sandbox", config: {} });
+  if (adapter.capabilities(c).cancel !== "api" || !adapter.cancelCharge) return;
+  try {
+    await adapter.cancelCharge(c, attempt.provider_ref);
+  } catch (error) {
+    console.error("gateway cancel failed", attempt.provider, error instanceof Error ? error.message : "unknown");
+  }
+}
+
+export interface PaidNotice {
+  provider: string;
+  providerRef: string;
+  /** What the gateway says arrived. */
+  paidAmount: number;
+  /** The gateway's own payment time, when trusted. */
+  paidAt: Date | null;
+  source: "webhook" | "status_check" | "fake";
+}
+
+export type ConfirmOutcome = { kind: "unknown_attempt" } | { kind: "already_processed" } | { kind: "accepted" | "auto_cancelled" | "duplicate_refunded"; paymentId: string };
+
+/**
+ * A gateway says a payment arrived. The caller has already authenticated the notice or fetched it from
+ * the gateway (never from a browser); this decides what it means (state.ts) and writes the result,
+ * the ledger entry, the refund and the event in one transaction. Repeating a notice changes nothing.
+ */
+export async function confirmPaid(deps: Deps, notice: PaidNotice): Promise<ConfirmOutcome> {
+  let refundId: string | null = null;
+  const outcome = await deps.db.transaction().execute(async (trx): Promise<ConfirmOutcome> => {
+    const found = await trx.selectFrom("attempts").select("payment_id").where("provider", "=", notice.provider).where("provider_ref", "=", notice.providerRef).executeTakeFirst();
+    if (!found) return { kind: "unknown_attempt" };
+    const payment = await trx.selectFrom("payments").selectAll().where("payment_id", "=", found.payment_id).forUpdate().executeTakeFirstOrThrow();
+    const attempt = await trx.selectFrom("attempts").selectAll().where("provider", "=", notice.provider).where("provider_ref", "=", notice.providerRef).forUpdate().executeTakeFirstOrThrow();
+    if (attempt.paid_amount !== null) return { kind: "already_processed" };
+
+    const now = deps.now();
+    const decision = decideConfirmation({ status: payment.status as PaymentStatus, amount: payment.amount, expiresAt: payment.expires_at, acceptUntil: payment.accept_until }, { paidAmount: notice.paidAmount, paidAt: notice.paidAt, now });
+    await trx.insertInto("ledger_entries").values({ ledger_entry_id: uuidv7(now), merchant_id: payment.merchant_id, payment_id: payment.payment_id, entry_type: "charge", amount: notice.paidAmount, source: notice.source, ref: notice.providerRef, created_at: now }).execute();
+
+    if (decision.kind === "accept") {
+      assertAttemptMove(attempt.status as AttemptStatus, "succeeded");
+      await trx.updateTable("attempts").set({ status: "succeeded", paid_amount: notice.paidAmount, updated_at: now }).where("attempt_id", "=", attempt.attempt_id).execute();
+      // Any other attempt still open is no longer needed.
+      await trx.updateTable("attempts").set({ status: "cancelled", updated_at: now }).where("payment_id", "=", payment.payment_id).where("attempt_id", "<>", attempt.attempt_id).where("status", "in", ["created", "requires_action", "pending"]).execute();
+      if (decision.overpaid > 0) await trx.insertInto("ledger_entries").values({ ledger_entry_id: uuidv7(now), merchant_id: payment.merchant_id, payment_id: payment.payment_id, entry_type: "overpaid", amount: decision.overpaid, source: notice.source, ref: notice.providerRef, created_at: now }).execute();
+      const paid = await movePayment(deps, trx, payment, "paid", { paid_at: notice.paidAt ?? now, substatus: null });
+      await emit(deps, trx, paid, "payment.paid", { within_grace: decision.withinGrace, overpaid: decision.overpaid });
+      return { kind: "accepted", paymentId: payment.payment_id };
+    }
+
+    // Money arrived that must go back: record it, refund it, and say why.
+    const attemptPatch = { paid_amount: notice.paidAmount, failure_code: decision.reason, updated_at: now, ...(canMoveAttempt(attempt.status as AttemptStatus, "cancelled") ? { status: "cancelled" as const } : {}) };
+    await trx.updateTable("attempts").set(attemptPatch).where("attempt_id", "=", attempt.attempt_id).execute();
+    const refund = await insertRefund(deps, trx, { paymentId: payment.payment_id, merchantId: payment.merchant_id, attemptId: attempt.attempt_id, amount: decision.refundAmount, paidAmount: notice.paidAmount, reason: decision.reason, automatic: true, idempotencyKey: `auto:${attempt.attempt_id}`, requestedBy: "system" });
+    if (refund.mode === "provider") refundId = refund.refund_id;
+
+    if (decision.reason === "duplicate_payment") {
+      // The payment stays paid; only the second payment goes back.
+      await emit(deps, trx, payment, "refund.created", { refund_id: refund.refund_id, refund_amount: refund.amount, refund_status: refund.status, reason: decision.reason, reason_text: reasonOf({ ...payment, cancel_reason: decision.reason })?.reason_text });
+      return { kind: "duplicate_refunded", paymentId: payment.payment_id };
+    }
+    const detail = { paid_at: (notice.paidAt ?? now).toISOString(), paid_amount: notice.paidAmount, previous_status: payment.status, previous_reason: payment.cancel_reason, attempt_id: attempt.attempt_id };
+    const patch = { cancelled_at: now, cancel_reason: decision.reason as CancelReason, cancelled_by: "system", cancel_detail: JSON.stringify(detail), substatus: null };
+    const cancelled =
+      payment.status === "cancelled"
+        ? await trx.updateTable("payments").set({ ...patch, version: payment.version + 1, updated_at: now }).where("payment_id", "=", payment.payment_id).returningAll().executeTakeFirstOrThrow()
+        : await movePayment(deps, trx, payment, "cancelled", patch);
+    const reason = reasonOf(cancelled)!;
+    await emit(deps, trx, cancelled, "payment.auto_cancelled", { reason: reason.reason, reason_text: reason.reason_text, paid_at: detail.paid_at, paid_amount: notice.paidAmount, refund_id: refund.refund_id, refund_status: refund.status });
+    return { kind: "auto_cancelled", paymentId: payment.payment_id };
+  });
+  if (refundId) await executeRefund(deps, refundId).catch((error: unknown) => console.error("auto refund failed", error instanceof Error ? error.message : "unknown"));
+  return outcome;
+}
+
+/** Asks the gateway about an open attempt and applies the answer through the same path as a webhook. */
+export async function pollAttempt(deps: Deps, attemptId: string): Promise<void> {
+  const attempt = await deps.db.selectFrom("attempts").selectAll().where("attempt_id", "=", attemptId).executeTakeFirstOrThrow();
+  const cfg = attempt.provider_config_id ? await deps.db.selectFrom("provider_configs").selectAll().where("provider_config_id", "=", attempt.provider_config_id).executeTakeFirst() : undefined;
+  const snap = await adapterFor(deps, attempt.provider).getCharge(configOf(cfg ?? { environment: "sandbox", config: {} }), attempt.provider_ref);
+  if (snap.state === "paid" && snap.paidAmount !== null) {
+    await confirmPaid(deps, { provider: attempt.provider, providerRef: attempt.provider_ref, paidAmount: snap.paidAmount, paidAt: snap.paidAt, source: "status_check" });
+  }
+}
+
+/** Expires every open payment whose accept_until has passed. Run by the worker; safe to repeat. */
+export async function expireDue(deps: Deps, limit = 100): Promise<number> {
+  const due = await deps.db.selectFrom("payments").select("payment_id").where("status", "in", OPEN).where("accept_until", "<=", deps.now()).orderBy("accept_until").limit(limit).execute();
+  let done = 0;
+  for (const { payment_id } of due) {
+    await deps.db.transaction().execute(async (trx) => {
+      const payment = await trx.selectFrom("payments").selectAll().where("payment_id", "=", payment_id).forUpdate().executeTakeFirstOrThrow();
+      if (!OPEN.includes(payment.status as PaymentStatus) || payment.accept_until.getTime() > deps.now().getTime()) return;
+      const now = deps.now();
+      await trx.updateTable("attempts").set({ status: "expired", updated_at: now }).where("payment_id", "=", payment_id).where("status", "in", ["created", "requires_action", "pending"]).execute();
+      const expired = await movePayment(deps, trx, payment, "expired", { expired_at: now, cancel_reason: "expired_unpaid", substatus: null });
+      await emit(deps, trx, expired, "payment.expired", { reason: "expired_unpaid", reason_text: reasonOf(expired)?.reason_text });
+      done += 1;
+    });
+  }
+  return done;
+}
+
+export async function listEvents(deps: Deps, claims: AuthClaims, q: { merchantId: string; after: number; limit: number }) {
+  assertMerchant(claims, q.merchantId);
+  const rows = await deps.db.selectFrom("events").selectAll().where("merchant_id", "=", q.merchantId).where("seq", ">", q.after).orderBy("seq").limit(q.limit).execute();
+  const head = await deps.db.selectFrom("merchant_event_cursors").select("last_seq").where("merchant_id", "=", q.merchantId).executeTakeFirst();
+  return {
+    data: rows.map((e) => ({ event_id: e.event_id, seq: e.seq, type: e.type, created_at: e.created_at.toISOString(), merchant_id: e.merchant_id, livemode: e.livemode, data: e.data })),
+    head_seq: head?.last_seq ?? 0,
+  };
+}

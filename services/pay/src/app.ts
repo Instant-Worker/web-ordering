@@ -1,24 +1,131 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { z } from "zod";
+import { assertMerchant, signToken, verifySecret, verifyToken, type AuthClaims, type TokenKeys } from "./auth.ts";
+import type { Deps } from "./deps.ts";
+import { ApiError } from "./errors.ts";
+import { cancelPayment, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
+import { createRefund, listRefunds } from "./refunds.ts";
 
-export type Env = { Variables: { requestId: string } };
+export type Env = { Variables: { requestId: string; claims: AuthClaims } };
 
 /** The stable error body of every non-2xx answer (openapi.yaml, Error). */
-export function errorBody(code: string, message: string, requestId: string) {
-  return { error: { code, message, request_id: requestId } };
+export function errorBody(code: string, message: string, requestId: string, param?: string) {
+  return { error: { code, message, ...(param ? { param } : {}), request_id: requestId } };
 }
 
-export function createApp(): Hono<Env> {
+const uuid = z.string().uuid();
+const rupiah = z.number().int().safe().positive();
+
+const createPaymentBody = z.object({
+  merchant_id: uuid,
+  store_id: uuid.nullish(),
+  reference: z.string().min(1).max(128),
+  purpose: z.string().min(1).max(32).default("order"),
+  amount: rupiah,
+  method: z.string().min(1).max(64),
+  expires_in: z.number().int().min(60).max(86_400).default(900),
+  description: z.string().max(200).nullish(),
+  metadata: z.record(z.string(), z.string().max(200)).refine((m) => Object.keys(m).length <= 20, "At most 20 keys").default({}),
+});
+const createRefundBody = z.object({ amount: rupiah.optional(), reason: z.string().min(1).max(200) });
+const tokenBody = z.object({ client_id: uuid, client_secret: z.string().min(1).max(200) });
+
+export function createApp(deps: Deps, keys: TokenKeys): Hono<Env> {
   const app = new Hono<Env>();
 
   app.use(async (c, next) => {
     c.set("requestId", c.req.header("x-request-id") ?? crypto.randomUUID());
     await next();
   });
+  app.use("/v1/*", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json(errorBody("payload_too_large", "Body is too large", c.get("requestId")), 413) }));
 
   app.get("/healthz", (c) => c.json({ ok: true }));
 
+  async function parse<T extends z.ZodType>(c: Context<Env>, schema: T): Promise<z.output<T>> {
+    let json: unknown;
+    try {
+      json = await c.req.json();
+    } catch {
+      throw new ApiError(400, "invalid_json", "Body must be JSON");
+    }
+    const result = schema.safeParse(json);
+    if (!result.success) {
+      const issue = result.error.issues[0]!;
+      throw new ApiError(400, "invalid_request", issue.message, issue.path.join(".") || undefined);
+    }
+    return result.data;
+  }
+  const idempotencyKey = (c: Context<Env>) => {
+    const key = c.req.header("idempotency-key");
+    if (!key) throw new ApiError(400, "invalid_idempotency_key", "Idempotency-Key header is required", "Idempotency-Key");
+    return key;
+  };
+  const pathId = (c: Context<Env>) => {
+    const id = c.req.param("id");
+    if (!id || !uuid.safeParse(id).success) throw new ApiError(404, "payment_not_found", "No such payment");
+    return id;
+  };
+
+  app.post("/v1/auth/token", async (c) => {
+    const body = await parse(c, tokenBody);
+    const client = await deps.db.selectFrom("clients").selectAll().where("client_id", "=", body.client_id).executeTakeFirst();
+    const ok = await verifySecret(body.client_secret, client?.secret_hash ?? "scrypt$00$00");
+    if (!client || !ok || client.status !== "active") throw new ApiError(401, "unauthorized", "Wrong client id or secret");
+    const grants = await deps.db.selectFrom("client_grants").select("merchant_id").where("client_id", "=", client.client_id).execute();
+    const { token, expiresIn } = signToken(keys, client.client_id, grants.map((g) => g.merchant_id), deps.now());
+    return c.json({ access_token: token, expires_in: expiresIn });
+  });
+
+  app.use("/v1/*", async (c, next) => {
+    if (c.req.path === "/v1/auth/token") return next();
+    const header = c.req.header("authorization") ?? "";
+    if (!header.startsWith("Bearer ")) throw new ApiError(401, "unauthorized", "Missing or invalid token");
+    c.set("claims", verifyToken(keys, header.slice(7), deps.now()));
+    await next();
+  });
+
+  app.post("/v1/payments", async (c) => {
+    const b = await parse(c, createPaymentBody);
+    const answer = await createPayment(deps, c.get("claims"), idempotencyKey(c), {
+      merchantId: b.merchant_id,
+      storeId: b.store_id ?? null,
+      reference: b.reference,
+      purpose: b.purpose,
+      amount: b.amount,
+      method: b.method,
+      expiresIn: b.expires_in,
+      description: b.description ?? null,
+      metadata: b.metadata,
+    });
+    return c.json(answer.body, answer.status as 200 | 201);
+  });
+
+  app.get("/v1/payments", async (c) => {
+    const q = z.object({ merchant_id: uuid, reference: z.string().optional(), status: z.string().optional(), updated_since: z.string().datetime().optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
+    if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
+    return c.json(await listPayments(deps, c.get("claims"), { merchantId: q.data.merchant_id, reference: q.data.reference, status: q.data.status, updatedSince: q.data.updated_since ? new Date(q.data.updated_since) : undefined, cursor: q.data.cursor, limit: q.data.limit }));
+  });
+
+  app.get("/v1/payments/:id", async (c) => c.json(await getPayment(deps, c.get("claims"), pathId(c), c.req.query("refresh") === "true")));
+  app.post("/v1/payments/:id/cancel", async (c) => c.json(await cancelPayment(deps, c.get("claims"), idempotencyKey(c), pathId(c))));
+
+  app.post("/v1/payments/:id/refunds", async (c) => {
+    const answer = await createRefund(deps, c.get("claims"), pathId(c), idempotencyKey(c), await parse(c, createRefundBody));
+    return c.json(answer.body, answer.status as 200 | 201);
+  });
+  app.get("/v1/payments/:id/refunds", async (c) => c.json(await listRefunds(deps, c.get("claims"), pathId(c))));
+
+  app.get("/v1/events", async (c) => {
+    const q = z.object({ merchant_id: uuid, after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(500).default(100) }).safeParse(c.req.query());
+    if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
+    assertMerchant(c.get("claims"), q.data.merchant_id);
+    return c.json(await listEvents(deps, c.get("claims"), { merchantId: q.data.merchant_id, after: q.data.after, limit: q.data.limit }));
+  });
+
   app.notFound((c) => c.json(errorBody("not_found", "No such route", c.get("requestId")), 404));
   app.onError((error, c) => {
+    if (error instanceof ApiError) return c.json(errorBody(error.code, error.message, c.get("requestId"), error.param), error.status as 400);
     console.error("unhandled", error instanceof Error ? error.message : "unknown");
     return c.json(errorBody("internal_error", "Something went wrong", c.get("requestId")), 500);
   });
