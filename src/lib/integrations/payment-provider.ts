@@ -75,6 +75,11 @@ export interface QrisCharge {
   providerPaymentId: string;
   /** The QRIS payload to draw as a QR code. Not a secret: anyone who scans it pays this payment. */
   qrString: string;
+  /**
+   * The gateway's own id for the charge, when it cannot be found again from our payment id (Singapay).
+   * The caller keeps it and passes it back to getStatus. Null for a gateway that looks up by our id.
+   */
+  providerTransactionId?: string | null;
 }
 
 /** Gives a settled payment's money back to the guest (#489, ADR-074). */
@@ -104,7 +109,8 @@ export interface RefundResult {
 export interface PaymentProvider {
   readonly provider: string;
   createCheckout(input: PaymentRequest): Promise<CheckoutSession>;
-  getStatus(providerPaymentId: string): Promise<ProviderPaymentStatus>;
+  /** `providerTransactionId` is the `QrisCharge` one; a gateway that looks up by our id ignores it. */
+  getStatus(providerPaymentId: string, providerTransactionId?: string | null): Promise<ProviderPaymentStatus>;
   /**
    * Optional capability: a QRIS charge whose QR the counter shows (#154). A gateway without it
    * cannot take QRIS at the counter. The charge is paid only when getStatus or a verified
