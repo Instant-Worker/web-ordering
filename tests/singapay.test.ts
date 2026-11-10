@@ -139,6 +139,12 @@ describe("Singapay webhook signature", () => {
     expect(verifyWebhook({ ...check, keys: [] }, NOW)).toBe(false);
   });
 
+  it("reads a millisecond timestamp as milliseconds", () => {
+    const check = signed(PAID, "hmac-key", { timestamp: NOW.getTime() });
+    expect(verifyWebhook({ ...check, keys: ["hmac-key"] }, NOW)).toBe(true);
+    expect(verifyWebhook({ ...check, keys: ["hmac-key"] }, new Date(NOW.getTime() + 6 * 60_000))).toBe(false);
+  });
+
   it("dateStamp follows the zone", () => {
     expect(dateStamp(NOW, "Asia/Jakarta")).toBe("20261111");
     expect(dateStamp(NOW, "UTC")).toBe("20261110");
@@ -148,6 +154,7 @@ describe("Singapay webhook signature", () => {
 describe("Singapay webhook body", () => {
   it("reads a paid QRIS event and ignores other money-in events", () => {
     expect(parseSingapayNotification(PAID)).toEqual({ kind: "qris_paid", transactionId: "42", reffNo: "6601K62BH34X445J046C4W5249E6", merchantReffNo: PAYMENT, totalAmountRupiah: 45_500 });
+    expect(parseSingapayNotification({ ...PAID, data: { ...PAID.data, transaction: { ...PAID.data.transaction, status: "success" } } })).toMatchObject({ kind: "qris_paid" });
     expect(parseSingapayNotification({ event: "va-transaction", data: {} })).toEqual({ kind: "ignored", event: "va-transaction" });
   });
 

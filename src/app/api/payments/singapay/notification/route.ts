@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
   if (!(await consumeRate(getDb(), "payment_notification_ip", ip))) return Response.json({ error: "rate_limited" }, { status: 429 });
 
   const text = await request.text();
-  if (text.length > MAX_BYTES) return Response.json({ status: "error", message: "too large" }, { status: 413 });
+  if (Buffer.byteLength(text) > MAX_BYTES) return Response.json({ status: "error", message: "too large" }, { status: 413 });
   const { pathname, search } = request.nextUrl;
   const valid = verifyWebhook({
     rawBody: text,

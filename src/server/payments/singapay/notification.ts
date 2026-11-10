@@ -33,8 +33,8 @@ export function parseSingapayNotification(body: unknown): SingapayNotification {
   const amount = total?.value;
   const reffNo = str(transaction?.reff_no);
   if (!transaction || !reffNo || typeof id !== "number" || !Number.isSafeInteger(id)) throw new SingapayNotificationError("QRIS webhook has no transaction id");
-  // "paid" is the only status this webhook sends; anything else is not a payment to act on.
-  if (transaction.status !== "paid") throw new SingapayNotificationError("QRIS webhook status is not paid");
+  // The docs say this webhook always sends "paid" while the status API says "success"; either means paid, anything else is not a payment to act on.
+  if (transaction.status !== "paid" && transaction.status !== "success") throw new SingapayNotificationError("QRIS webhook status is not paid");
   if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0 || total?.currency !== "IDR") throw new SingapayNotificationError("QRIS webhook amount is not whole rupiah");
   return { kind: "qris_paid", transactionId: String(id), reffNo, merchantReffNo: str(transaction.merchant_reff_no, 255), totalAmountRupiah: amount };
 }

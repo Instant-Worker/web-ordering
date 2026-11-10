@@ -63,8 +63,10 @@ export interface WebhookCheck {
 /** Whether the webhook is authentic and fresh. Constant-time on the digest; false for anything malformed. */
 export function verifyWebhook(check: WebhookCheck, now: Date = new Date()): boolean {
   const { signature, timestamp, authorization } = check;
-  if (!signature || !/^[0-9a-f]{128}$/i.test(signature) || !timestamp || !/^\d{9,12}$/.test(timestamp) || !authorization) return false;
-  if (Math.abs(now.getTime() / 1000 - Number(timestamp)) > WEBHOOK_TOLERANCE_SECONDS) return false;
+  if (!signature || !/^[0-9a-f]{128}$/i.test(signature) || !timestamp || !/^\d{9,13}$/.test(timestamp) || !authorization) return false;
+  // The docs say seconds; a 13-digit value is milliseconds and is read as such rather than refusing every webhook.
+  const seconds = timestamp.length >= 13 ? Number(timestamp) / 1000 : Number(timestamp);
+  if (Math.abs(now.getTime() / 1000 - seconds) > WEBHOOK_TOLERANCE_SECONDS) return false;
   const token = authorization.replace(/^Bearer\s+/i, "");
   const toSign = webhookStringToSign(check.rawBody, check.endpoint, token, timestamp);
   if (!toSign) return false;
