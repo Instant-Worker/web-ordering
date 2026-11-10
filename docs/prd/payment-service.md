@@ -551,9 +551,9 @@ Aturan:
 
 Desain di papan **PAY** di Figcraft https://figcraft.instantserver.dev/ (belum digambar; gerbang kesiapan berlaku). Daftar: **Pembayaran** (riwayat dan filter), **Refund**, **Komisi** (tarif berlaku, pernyataan bulanan, tagihan, unduh), dan untuk staf Servana **Keuangan platform** (merchant, perjanjian, tagihan, selisih). Menu hanya muncul bila izinnya ada.
 
-### 19.6 Pajak dan pembukuan: perlu akuntan
+### 19.6 Pajak dan pembukuan: ditunda ke akuntan, praktik sementara
 
-Perlakuan pajak komisi (mis. PPN atas jasa), faktur pajak, dan pembukuan menurut standar tidak saya tetapkan di rencana ini; tanyakan ke akuntan atau konsultan pajak PT. Sakina Sejahtera Sentosa sebelum tagihan pertama terbit. Rencana hanya menyediakan data yang rapi dan tidak berubah.
+Owner memutuskan pajak dan faktur dibahas belakangan (11 Nov 2026). Sementara dipakai praktik yang tidak perlu dibongkar nanti: dokumen bernama «Tagihan layanan» (bukan faktur pajak), jumlah disimpan tanpa pajak dengan kolom pajak kosong (`tax_rate_bps` null, `tax_amount` 0), nomor urut tunggal per tahun tanpa celah dan tidak bisa diubah, koreksi lewat tagihan penyesuaian, hitungan dibekukan saat bulan ditutup. Perlakuan PPN atas komisi dan bentuk faktur pajak tetap ditanyakan ke akuntan PT. Sakina Sejahtera Sentosa sebelum tagihan pertama diterbitkan sebagai dokumen pajak. Rincian: `docs/prd/servana-admin.md` bagian 6.
 
 ### 19.7 Yang sudah ada di repo UMKMall dan yang kita ambil (irisan fitur, owner 11 Nov 2026)
 
