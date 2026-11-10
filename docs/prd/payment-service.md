@@ -488,6 +488,16 @@ Yang **tidak** dibangun: buku besar umum (general ledger) atau aplikasi akuntans
 | **Merchant** (owner, staf akunting)  | pembayaran per toko dan metode, refund, komisi yang dikenakan, pernyataan bulanan, tagihan, ekspor | tidak ada tarif; hanya mengunduh dan menandai tagihan sudah dibayar (opsional) |
 | **Servana** (staf keuangan platform) | komisi lintas merchant, piutang, tagihan, selisih                                                  | membuat dan mengubah perjanjian komisi, menerbitkan tagihan                    |
 
+**Yang dilihat owner dan staf akunting merchant (semua di bawah `finance.read`, owner 11 Nov 2026):**
+
+1. **Pemasukan:** daftar pembayaran berhasil per toko, metode, gateway, hari, dengan total, biaya gateway bila ada, dan selisih terhadap yang dicairkan (rekonsiliasi, ADR-089).
+2. **Komisi:** tarif berlaku, entri komisi per pembayaran, pembalikan karena refund, pernyataan bulanan, tagihan dan statusnya.
+3. **Refund:** semua refund (penuh, parsial, otomatis, manual), statusnya, alasan, siapa yang memulai, dan antrean refund manual yang belum selesai.
+4. **Batal dan kedaluwarsa:** pembayaran yang dibatalkan oleh klien, staf, atau sistem, yang kedaluwarsa tanpa dibayar, dan yang **dibatalkan otomatis** (bayar telat, bayar ganda, nominal tidak cocok), masing-masing dengan alasan (kode dan kalimat) dan nasib dananya.
+5. **Masalah pembukuan:** pembayaran bermasalah (`status_mismatch`, perlu tinjauan kartu, refund gagal), selisih rekonsiliasi, dan penyesuaian, supaya semua yang perlu ditindaklanjuti ada di satu daftar "Perlu dicek".
+6. **Jejak per pembayaran:** garis waktu satu pembayaran (dibuat, dibayar, dibatalkan, refund) lengkap dengan sumber (webhook atau cek status) dan siapa yang bertindak.
+7. **Ekspor** semua daftar di atas (CSV), dengan verifikasi ulang dan tercatat di audit.
+
 Tarif tidak pernah bisa diubah oleh merchant. Merchant melihat tarif dan sejak kapan berlaku, tanpa catatan internal Servana.
 
 ### 19.3 Model komisi
