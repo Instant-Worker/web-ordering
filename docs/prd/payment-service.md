@@ -551,7 +551,7 @@ Perlakuan pajak komisi (mis. PPN atas jasa), faktur pajak, dan pembukuan menurut
 
 Owner minta tidak membangun dari nol dan boleh melihat UMKMall sebagai **contoh implementasi** (owner 11 Nov 2026). Repo ini satu-satunya yang terlihat selain web-ordering di akun GitHub proyek ini: `UMKMall/umkmall` (privat, monorepo; dibaca 11 Nov 2026 pada commit `ce75cfb`). Saya tidak menemukan repo bernama akunting; yang ada adalah potongan akunting dan pembayaran di dalamnya. Dibaca: dokumen fitur, skema, dan berkas utama; belum dibaca baris demi baris (terutama `packages/billing`).
 
-**Cara mengambil:** hanya sebagai contoh: tulis ulang logika dan pola di sini, **jangan** mengimpor paketnya dan jangan menyalin berkas begitu saja. Stack berbeda (di sana Drizzle, Hono, Next, paket `@umkmall/*`; di sini Kysely dan PostgreSQL, ADR-008), dan aturan proses repo itu tidak berlaku di sini.
+**Cara mengambil:** tulis ulang atau pindahkan logika dan pola ke repo ini; **jangan** mengimpor paketnya `@umkmall/*` (stack berbeda dan repo terpisah). Stack berbeda (di sana Drizzle, Hono, Next, paket `@umkmall/*`; di sini Kysely dan PostgreSQL, ADR-008), dan aturan proses repo itu tidak berlaku di sini.
 
 | Dari UMKMall                                                                                                                                                                                                                       | Lokasi                                                                                                           | Keputusan                                                                                     | Dipakai untuk                                                                                                                                                                                                                                    |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -570,7 +570,7 @@ Owner minta tidak membangun dari nol dan boleh melihat UMKMall sebagai **contoh 
 
 **Yang masih harus dibangun baru** (belum ada di mana pun): perjanjian komisi dan tarif berjenjang waktu, entri komisi dari event Pay, pernyataan dan tagihan komisi, daftar pembayaran, refund, dan pembatalan untuk akunting merchant, serta penyamaran data pelanggan.
 
-**Catatan:** repo itu produk lain (organisasi `UMKMall`). Dipakai sebagai contoh bacaan saja; tidak ada kode yang disalin ke repo ini.
+**Kepemilikan dan penggunaan:** repo itu milik perusahaan UMKMall (organisasi GitHub `UMKMall`); owner membuatnya dan menyatakan boleh memakainya (11 Nov 2026). Kode yang nanti dipindahkan ke repo ini ditulis di PR dengan sumber berkasnya, dan pustaka pihak ketiga yang ikut (mis. pdfkit, exceljs) dicek lisensinya. Sampai kartu PAY-11 dikerjakan, tidak ada kode yang disalin.
 
 ## 20. Cara memperbarui
 
