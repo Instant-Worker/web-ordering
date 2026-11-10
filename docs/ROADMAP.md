@@ -281,6 +281,8 @@ Setiap item mulai dengan `/team-plan` dan issue sendiri.
 | C9     | Satu profil pelanggan lintas kanal                          | P2              | Ingest pesanan ESB/POS ke CRM                             |
 | A10    | Kamera dan AI untuk antrean dan SOP                         | P2 (enterprise) | -                                                         |
 
+**Servana Pay (PAY-00, issue #1195, 10 Nov 2026):** rencana service pembayaran mandiri yang agnostik gateway (Midtrans, Xendit, doit.id). Merchant memilih gateway dan metode; Order dan Counter hanya membuat, mengecek, membatalkan, dan me-refund lewat API kita, dengan konfirmasi lewat webhook, WebSocket/SSE, dan webhook keluar. Baru dokumen: `docs/prd/payment-service.md`, ADR-112 (usulan). Tidak ada kode atau uji bayar nyata sampai gateway disetujui (legalitas masih diurus, doit.id diajukan). Kartu PAY-01 sampai PAY-10 ada di PRD.
+
 Dari peta layanan, ada juga yang termasuk Fase 3: device management, aplikasi pelanggan white-label, dan data warehouse.
 
 ## 9. Backlog dan yang tidak dikerjakan
@@ -456,6 +458,7 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 | 092            | Undangan staf juga dikirim lewat email, dan Studio menyebut hasil kirimnya (#630 bagian c, #765) |
 | 093            | "WhatsApp dan email" di saran harian dan form kampanye (#768) |
 | 094            | Ajakan ulasan Google lewat antrean CRM yang sama (#778) |
+| 112            | Servana Pay: service pembayaran mandiri lintas gateway, satu API, satu log event (usulan, #1195) |
 
 Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md` di main (4 Nov 2026): 89.
 
