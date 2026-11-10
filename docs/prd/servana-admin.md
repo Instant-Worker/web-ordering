@@ -1,0 +1,103 @@
+# PRD: Servana Admin, konsol platform baru
+
+Status: **rencana, belum ada kode** (11 Nov 2026, ID ADM-00, #1199). Peminta: owner. Melanjutkan konsol platform yang ada (ADR-033, `/admin/platform`) dan melengkapi Servana Pay (`docs/prd/payment-service.md`, PAY-D15, ADR-113).
+
+Desain UI: papan **ADM** di Figcraft https://figcraft.instantserver.dev/ (belum digambar; gerbang kesiapan di `docs/prd/README.md` berlaku sebelum UI ditulis).
+
+## 1. Ringkasan
+
+Staf keuangan Servana belum ada, dan komisi tiap merchant butuh tempat untuk diatur. Konsol platform hari ini hanya daftar merchant, buat merchant, orang, admin, dan log aktivitas. Rencana ini mendesain ulang konsol itu menjadi **Servana Admin**: dasbor Servana (jumlah merchant dan toko, order sekarang, payment aktif, payment terbanyak), pengaturan komisi per merchant, pembayaran lintas merchant, kesehatan gateway, tagihan, dan semua pengaturan platform, dengan peran platform yang terpisah (termasuk staf keuangan).
+
+Bukan service baru: tetap bagian Studio (alamat `/admin/platform` atau `/admin/servana`, dipilih di ADM-01), memakai lapisan data `src/server/platform/` yang ada. Modul Keuangan merchant (ADR-113) dan Servana Admin sama-sama membaca dari Pay lewat API; tabel komisi `acct_*` dimiliki modul Keuangan.
+
+## 2. Yang sudah ada (dibaca dari kode, 11 Nov 2026)
+
+| Ada                                                                                                                                                | Lokasi                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Daftar merchant dengan hitungan toko, staf, hidangan, order 7 hari, penjualan 7 hari, order terakhir; filter status (aktif, ditangguhkan, ditutup) | `src/server/platform/merchants.ts`, `src/app/admin/(app)/platform/page.tsx` |
+| Buat merchant (tautan undangan owner), tambah atau matikan toko, tangguhkan, tutup, aktifkan kembali dengan alasan                                 | `merchants/new`, `merchants/[slug]`                                         |
+| Cari akun staf, nonaktifkan, keluarkan dari semua sesi, tautan reset kata sandi 24 jam                                                             | `people/page.tsx`, `src/server/platform/people.ts`                          |
+| Admin platform: undang, cabut                                                                                                                      | `admins/page.tsx`                                                           |
+| Log aktivitas platform                                                                                                                             | `activity/page.tsx`, `platform_audit_log`                                   |
+| Masuk ke merchant lewat keanggotaan dukungan tersembunyi                                                                                           | `src/server/platform/support.ts`                                            |
+
+Satu peran saja: siapa pun admin platform (`isPlatformAdmin`) lolos semua izin (`src/server/auth/policy.ts`). Itu harus berubah (bagian 5).
+
+## 3. Persona (simulasi sampai diuji pengguna nyata)
+
+- **Owner Servana**: melihat kesehatan bisnis sekilas, menyetujui tarif, menambah staf.
+- **Staf keuangan Servana** (belum ada orangnya): mengatur komisi, menerbitkan tagihan, memeriksa selisih. Tidak perlu masuk ke menu merchant.
+- **Dukungan Servana**: membantu merchant (masuk sebagai dukungan, reset akun), tidak boleh melihat uang.
+
+## 4. Layar yang dibutuhkan
+
+| ID     | Layar                            | Isi                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ADM-01 | **Dasbor Servana**               | Kartu: jumlah merchant (aktif, ditangguhkan), jumlah toko (aktif), order berjalan sekarang, payment aktif sekarang (pending), pembayaran sukses hari ini dan 7 hari, nilai bruto, komisi bulan berjalan (bila perannya boleh). Daftar: merchant dengan order terbanyak, metode dan gateway terbanyak, payment bermasalah (gagal, batal otomatis, perlu ditinjau). Kondisi kosong, galat, dan data lambat dirancang di Figcraft. |
+| ADM-02 | **Merchant** (daftar dan detail) | Daftar yang ada, ditambah kolom paket dan tarif komisi. Detail: toko, gateway aktif, tab **Komisi**: perjanjian berlaku, riwayat, usul perubahan (satu orang), persetujuan (orang lain), berlaku sejak tanggal, catatan dan berkas perjanjian. Tidak berlaku mundur (ADR-113).                                                                                                                                                  |
+| ADM-03 | **Pembayaran** (lintas merchant) | Daftar payment langsung dari Pay dengan filter merchant, toko, gateway, metode, status; payment aktif sekarang; batal otomatis dan alasannya; refund menunggu. Hanya baca; tindakan uang dilakukan merchant atau lewat refund yang tercatat.                                                                                                                                                                                    |
+| ADM-04 | **Kesehatan gateway**            | Per gateway: laju sukses, latensi, jumlah mismatch, status webhook, merchant yang terdampak. Sumber: Pay `/v1/admin/health`.                                                                                                                                                                                                                                                                                                    |
+| ADM-05 | **Keuangan platform**            | Pernyataan bulanan per merchant, tagihan (draf, terbit, dibayar), selisih rekonsiliasi, ekspor. Aturan tagihan di bagian 6.                                                                                                                                                                                                                                                                                                     |
+| ADM-06 | **Pengaturan platform**          | Komisi bawaan (2%), masa tenggang pembayaran (3 menit), batas waras tarif, masa simpan log event, kuota dan batas lain yang hari ini tersebar. Setiap perubahan tercatat.                                                                                                                                                                                                                                                       |
+| ADM-07 | **Orang dan peran**              | Admin platform yang ada, ditambah peran (bagian 5) dan undangan staf keuangan. Perubahan peran tercatat.                                                                                                                                                                                                                                                                                                                        |
+| ADM-08 | **Aktivitas**                    | Log yang ada, ditambah kejadian keuangan (tarif diusulkan, disetujui, tagihan terbit).                                                                                                                                                                                                                                                                                                                                          |
+
+## 5. Peran platform (RBAC)
+
+Hari ini satu peran lolos semua. Usulan: **peran tetap, bukan peran buatan sendiri** (pola kecil; peran merchant sudah bisa disesuaikan, platform tidak perlu), disimpan sebagai satu kolom pada akun (migrasi, butuh persetujuan owner) dengan peta izin di kode:
+
+| Peran     | Izin                                                                                                                                         |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owner`   | semuanya, termasuk menyetujui tarif dan mengelola orang                                                                                      |
+| `admin`   | merchant, toko, orang, pengaturan non-uang, aktivitas; **tanpa** `platform.finance.*`                                                        |
+| `finance` | `platform.finance.read`, `platform.finance.manage` (usul tarif, terbit tagihan), dasbor dan pembayaran hanya baca; **tanpa** mengelola orang |
+| `support` | merchant dan toko (baca), masuk sebagai dukungan, reset akun; **tanpa** uang                                                                 |
+
+Aturan: persetujuan tarif (`platform.finance.approve`) hanya `owner`, dan pengusul tidak boleh menyetujui usulannya sendiri (dua orang; owner sendirian di awal boleh menyetujui dengan catatan "satu orang" yang tercatat, karena staf keuangan belum ada). Izin `finance.*` merchant tidak ikut jalan pintas admin platform (ADR-113). Uji yang menggagalkan build memastikan setiap route Servana Admin dibuka dengan guard peran.
+
+## 6. Tagihan dan pajak: praktik terbaik sementara (owner: dibahas belakangan)
+
+Owner belum memutuskan pajak dan faktur. Yang dipakai dulu supaya tidak perlu dibongkar nanti:
+
+1. **Dokumen bernama "Tagihan layanan"**, bukan faktur pajak. Tidak ada klaim pajak di dokumen sampai akuntan memutuskan.
+2. **Jumlah disimpan tanpa pajak** (nilai komisi bersih) di `acct_*`, dengan kolom pajak terpisah yang kosong (`tax_rate_bps` null, `tax_amount` 0) dan siap diisi. Mengubahnya nanti cukup mengisi kolom, bukan mengubah data lama.
+3. **Nomor urut tunggal** per tahun tanpa celah (mis. `INV-2026-000001`), tidak bisa diubah setelah terbit; koreksi lewat tagihan penyesuaian pada bulan berikut (bukan mengedit yang lama).
+4. **Identitas penerbit** dari data perusahaan (PT. Sakina Sejahtera Sentosa, alamat), tanpa mencantumkan nomor pajak sampai diputuskan.
+5. **Periode, waktu WIB, jumlah rupiah bulat**, rincian per pembayaran bisa diunduh sebagai lampiran, dan arsip tidak dihapus.
+6. **Hitungan dibekukan** saat pernyataan bulan ditutup (ADR-113).
+
+Yang ditunda ke akuntan: apakah PT ini dikenai PPN atas komisi, bentuk faktur pajak, dan cara menyimpan bukti potong.
+
+## 7. Sumber data
+
+- **Merchant, toko, order, staf:** database Order/Studio yang sudah ada (`src/server/platform/`), dengan agregat yang di-cache pendek agar dasbor tidak membebani kueri order.
+- **Payment aktif, pembayaran, gateway, batal otomatis:** API admin Pay (`/v1/admin/stats`, `/v1/admin/health`, daftar payment lintas merchant) dan aliran event Pay untuk kartu "sekarang". Karena Pay belum ada, ADM-01 fase awal hanya menampilkan data Order dan merchant; kartu payment menyusul setelah PAY-04.
+- **Komisi dan tagihan:** modul Keuangan (`acct_*`, PAY-11).
+
+## 8. Fase dan kartu
+
+| ID             | Isi                                                                                                           | Bergantung pada                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| ADM-01         | Dasbor Servana, fase 1: merchant, toko, order, penjualan (tanpa data Pay), dan penataan ulang navigasi konsol | gerbang desain                  |
+| ADM-07         | Peran platform tetap (migrasi, peta izin, pengecualian jalan pintas, uji guard)                               | persetujuan owner untuk migrasi |
+| ADM-02         | Merchant: tab Komisi, usul dan persetujuan tarif                                                              | ADM-07; PAY-11                  |
+| ADM-06         | Pengaturan platform (komisi bawaan 2%, masa tenggang 3 menit)                                                 | PAY-02                          |
+| ADM-03, ADM-04 | Pembayaran dan kesehatan gateway                                                                              | PAY-04, PAY-03                  |
+| ADM-05         | Keuangan platform: pernyataan dan tagihan                                                                     | PAY-11                          |
+| ADM-08         | Aktivitas keuangan                                                                                            | ADM-02, ADM-05                  |
+
+Urutan: ADM-07 dan ADM-01 bisa jalan lebih dulu (tidak menunggu Pay), lalu ADM-02 dan ADM-06, lalu yang bergantung pada Pay. Setiap PR kecil, ke `main`, "Closes #N", ditugaskan ke `jamalbaharun-umk`.
+
+## 9. Pertanyaan terbuka
+
+1. Alamat konsol: tetap `/admin/platform` atau baru (`/admin/servana`)? Rekomendasi: tetap, ganti isinya (tautan lama tidak putus).
+2. Siapa staf keuangan pertama dan kapan masuk? Sampai ada, owner menjalankan peran `finance` sendiri dengan catatan.
+3. Dasar hitung komisi (pertanyaan 11 di PRD Pay) menentukan kolom `basis`.
+4. Pajak dan faktur: dibahas belakangan (bagian 6).
+5. Apakah staf dukungan boleh melihat angka penjualan merchant (bukan uang Servana)? Usulan: ya, hanya hitungan order, bukan nilai komisi.
+
+## 10. Cara memperbarui
+
+Perbarui kartu ADM-xx di sini, `docs/ROADMAP.md`, dan `docs/prd/README.md` bersama setiap PR dibuka, digabung, atau keputusan berubah.
+
+Riwayat: 11 Nov 2026, rencana pertama (ADM-00), dari permintaan owner dan pembacaan konsol platform yang ada.
