@@ -300,6 +300,8 @@ jobs:
           set -o pipefail
           npm ci --no-audit --no-fund --prefer-offline
           npm run check 2>&1 | tee ../../reports/pay.log
+          # The image must build; it keeps dev dependencies because `start` and `migrate` run through tsx.
+          docker build -q -t "servana-pay-ci-${GITHUB_RUN_ID}" . && docker rmi -f "servana-pay-ci-${GITHUB_RUN_ID}" >/dev/null
 
       - name: Stop disposable PostgreSQL
         if: always()
