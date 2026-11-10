@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { confirmPaid, expireDue } from "../src/payments.ts";
-import { retryPendingRefunds } from "../src/refunds.ts";
+import { executeRefund, retryPendingRefunds } from "../src/refunds.ts";
 import { BASE_URL, MERCHANT, makeWorld, paymentBody, type World } from "./helpers.ts";
 
 let w: World;
@@ -96,6 +96,20 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
       w.fake.state.failCreate = false;
       expect((await w.call("POST", "/v1/payments", { body, key: "idem-down" })).status).toBe(201);
     });
+  });
+
+  describe("gateway retries", () => {
+    it("a retry after the gateway answered too late asks for the same charge, not a second one", async () => {
+      const body = paymentBody();
+      w.fake.state.failAfterCreate = true;
+      expect((await w.call("POST", "/v1/payments", { body, key: "late-answer" })).status).toBe(502);
+      w.fake.state.failAfterCreate = false;
+      const before = w.fake.charges.size;
+      const ok = await w.call("POST", "/v1/payments", { body, key: "late-answer" });
+      expect(ok.status).toBe(201);
+      expect(w.fake.charges.size).toBe(before); // the charge from the first call was reused
+    });
+
   });
 
   describe("confirmation", () => {
@@ -235,6 +249,19 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
       expect([a.status, b.status]).toEqual([201, 200]);
       expect(b.body.refund_id).toBe(a.body.refund_id);
       expect((await w.call("GET", `/v1/payments/${p.id}/refunds`)).body.data).toHaveLength(1);
+    });
+
+    it("two callers finishing one refund at once write one ledger entry and one event", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 20_000 });
+      await confirm(p.ref, 20_000);
+      w.fake.state.failRefund = true;
+      const r = await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { amount: 1_000, reason: "x" }, key: key() });
+      w.fake.state.failRefund = false;
+      await Promise.all([executeRefund(w.deps, r.body.refund_id), executeRefund(w.deps, r.body.refund_id)]);
+      expect(await w.db.selectFrom("ledger_entries").select("amount").where("payment_id", "=", p.id).where("entry_type", "=", "refund").execute()).toEqual([{ amount: -1_000 }]);
+      const done = (await events("refund.succeeded")).filter((e: { data: { payment_id: string } }) => e.data.payment_id === p.id);
+      expect(done).toHaveLength(1);
     });
 
     it("keeps a refund pending while the gateway is down and finishes it on retry", async () => {

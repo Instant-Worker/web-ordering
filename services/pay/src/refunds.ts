@@ -124,7 +124,9 @@ export async function executeRefund(deps: Deps, refundId: string): Promise<strin
   return deps.db.transaction().execute(async (trx) => {
     const payment = await trx.selectFrom("payments").selectAll().where("payment_id", "=", refund.payment_id).forUpdate().executeTakeFirstOrThrow();
     const status = outcome === "succeeded" ? "succeeded" : "pending_manual";
-    await trx.updateTable("refunds").set({ status, provider_refund_ref: providerRef, failure_code: outcome === "refused" ? (failure ?? "refused") : null, updated_at: deps.now() }).where("refund_id", "=", refundId).where("status", "=", "pending").execute();
+    const moved = await trx.updateTable("refunds").set({ status, provider_refund_ref: providerRef, failure_code: outcome === "refused" ? (failure ?? "refused") : null, updated_at: deps.now() }).where("refund_id", "=", refundId).where("status", "=", "pending").executeTakeFirst();
+    // Another caller finished this refund first: it wrote the ledger entry and the event, so this one writes nothing.
+    if (moved.numUpdatedRows === 0n) return (await trx.selectFrom("refunds").select("status").where("refund_id", "=", refundId).executeTakeFirstOrThrow()).status;
     if (outcome !== "succeeded") return status;
     await trx.insertInto("ledger_entries").values({ ledger_entry_id: uuidv7(deps.now()), merchant_id: refund.merchant_id, payment_id: refund.payment_id, entry_type: "refund", amount: -refund.amount, source: "status_check", ref: providerRef, created_at: deps.now() }).execute();
     let current = payment;

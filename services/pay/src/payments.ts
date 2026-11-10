@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Selectable, Transaction } from "kysely";
 import { sql } from "kysely";
 import { ProviderError } from "./adapter.ts";
@@ -24,6 +25,12 @@ async function movePayment(deps: Deps, trx: Transaction<DB>, p: PaymentRow, to: 
 
 async function emit(deps: Deps, trx: Transaction<DB>, p: PaymentRow, type: EventType, extra: Record<string, unknown> = {}) {
   await appendEvent(trx, { merchantId: p.merchant_id, paymentId: p.payment_id, type, paymentVersion: p.version, livemode: p.livemode, now: deps.now(), data: eventData(p, extra) });
+}
+
+/** A uuid-shaped id derived from the client and its Idempotency-Key. */
+function deterministicId(clientId: string, key: string): string {
+  const h = createHash("sha256").update(`attempt:${clientId}:${key}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 export interface CreatePaymentInput {
@@ -83,7 +90,9 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
     }
     await emit(deps, trx, payment, "payment.created");
 
-    const attemptId = uuidv7(now);
+    // The attempt id comes from the client and its key, so a retry after a failed commit asks the gateway for the
+    // same charge (same ref, same idempotency key) instead of a second one.
+    const attemptId = deterministicId(claims.sub, key);
     const providerRef = `pay_${attemptId.replaceAll("-", "")}`;
     await trx.insertInto("attempts").values({ attempt_id: attemptId, payment_id: paymentId, merchant_id: input.merchantId, provider_config_id: chosen.provider_config_id, provider: chosen.provider, provider_ref: providerRef, method: input.method, created_at: now, updated_at: now }).execute();
     // The gateway is asked inside the transaction: if it fails, nothing is written and the same key can be retried.

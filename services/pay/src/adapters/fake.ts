@@ -19,7 +19,7 @@ export function createFakeAdapter(overrides: Partial<ProviderCapabilities> = {})
     lateSettlement: true,
     ...overrides,
   };
-  const state = { failCreate: false, failRefund: false, refundOutcome: "succeeded" as RefundResult["outcome"] };
+  const state = { failCreate: false, failAfterCreate: false, failRefund: false, refundOutcome: "succeeded" as RefundResult["outcome"] };
 
   const adapter: ProviderAdapter = {
     id: "fake",
@@ -30,6 +30,8 @@ export function createFakeAdapter(overrides: Partial<ProviderCapabilities> = {})
       const existing = [...charges.values()].find((c) => c.idempotencyKey === input.idempotencyKey);
       const stored = existing ?? { ...input, snapshot: { providerRef: input.providerRef, state: "pending" as const, paidAmount: null, paidAt: null, providerFee: null } };
       charges.set(stored.providerRef, stored);
+      // The gateway took the charge but the answer never reached Pay (a timeout, or a commit that failed after it).
+      if (state.failAfterCreate) throw new ProviderError("fake gateway answered too late", true);
       return { instruction: { kind: "qr_string", value: `FAKEQR:${stored.providerRef}:${stored.amount}` }, providerFee: null };
     },
     async getCharge(_cfg, providerRef) {
