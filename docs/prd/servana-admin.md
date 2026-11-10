@@ -8,7 +8,7 @@ Desain UI: papan **ADM** di Figcraft https://figcraft.instantserver.dev/ (belum 
 
 Staf keuangan Servana belum ada, dan komisi tiap merchant butuh tempat untuk diatur. Konsol platform hari ini hanya daftar merchant, buat merchant, orang, admin, dan log aktivitas. Rencana ini mendesain ulang konsol itu menjadi **Servana Admin**: dasbor Servana (jumlah merchant dan toko, order sekarang, payment aktif, payment terbanyak), pengaturan komisi per merchant, pembayaran lintas merchant, kesehatan gateway, tagihan, dan semua pengaturan platform, dengan peran platform yang terpisah (termasuk staf keuangan).
 
-Bukan service baru: tetap bagian Studio (alamat `/admin/platform` atau `/admin/servana`, dipilih di ADM-01), memakai lapisan data `src/server/platform/` yang ada. Modul Keuangan merchant (ADR-113) dan Servana Admin sama-sama membaca dari Pay lewat API; tabel komisi `acct_*` dimiliki modul Keuangan.
+Bukan service baru: tetap bagian Studio (alamat tetap `/admin/platform`, owner 11 Nov 2026), memakai lapisan data `src/server/platform/` yang ada. Modul Keuangan merchant (ADR-113) dan Servana Admin sama-sama membaca dari Pay lewat API; tabel komisi `acct_*` dimiliki modul Keuangan.
 
 ## 2. Yang sudah ada (dibaca dari kode, 11 Nov 2026)
 
@@ -92,7 +92,7 @@ Urutan: ADM-07 dan ADM-01 bisa jalan lebih dulu (tidak menunggu Pay), lalu ADM-0
 
 Owner 11 Nov 2026: migrasi kolom peran (ADM-07) **disetujui**, dan rekomendasi untuk pertanyaan 1, 2, dan 5 diikuti: alamat tetap `/admin/platform`, owner menjalankan peran `finance` sendiri dengan catatan sampai ada staf keuangan, dukungan hanya melihat hitungan order (bukan nilai komisi). Pertanyaan 3 dan 4 tetap terbuka.
 
-1. Alamat konsol: tetap `/admin/platform` atau baru (`/admin/servana`)? Rekomendasi: tetap, ganti isinya (tautan lama tidak putus).
+1. ~~Alamat konsol~~: diputuskan tetap `/admin/platform`, isinya diganti (owner, 11 Nov 2026).
 2. Siapa staf keuangan pertama dan kapan masuk? Sampai ada, owner menjalankan peran `finance` sendiri dengan catatan.
 3. Dasar hitung komisi (pertanyaan 11 di PRD Pay) menentukan kolom `basis`.
 4. Pajak dan faktur: dibahas belakangan (bagian 6).
