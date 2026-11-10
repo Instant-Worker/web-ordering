@@ -1307,3 +1307,12 @@ Extends ADR-034 and ADR-074. Plan: `docs/prd/payment-service.md` (PAY-00). Statu
 - **Between services.** Client credentials exchanged for short-lived tokens scoped to merchants; `Idempotency-Key` on every create. Studio stays the only merchant UI and calls Servana Pay's admin API.
 - **Migration.** A per-merchant `payment_backend` setting (`local` or `pay`) lets web-ordering move over one merchant at a time, then the local Midtrans code is deleted.
 - **Open.** Whether orchestrating several gateways needs a Bank Indonesia licence or notice is for legal; the plan makes no compliance claim.
+
+### ADR-113: Commission accounting is a Studio module with its own finance permissions, not a third service (proposed, owner request 11 Nov 2026, issue #1197)
+
+Extends ADR-112. Plan: `docs/prd/payment-service.md` section 19.
+
+- **Studio module.** Accounting for payments and commission is a "Keuangan" module in Studio (`src/server/accounting`, tables prefixed `acct_`). It reads facts from Servana Pay only through its API and events and never reads Pay's tables, so it can be split out later (a second consumer, an audit duty, or load). It is a commission sub-ledger and payment reports, not a general ledger.
+- **Commission.** Agreed per brand or store, 5% to 10%, stored as integer basis points (500 to 1000, enforced in the database). Effective-dated, never retroactive, changed by one platform person and approved by another. Each commission entry snapshots the rate at payment time; refunds and auto-cancelled payments reverse it. Billed monthly on an invoice; Servana never deducts it from funds.
+- **Access.** `finance.*` permissions are separate, held by the Owner role and a new Akuntan role only, and are excluded from the platform-admin shortcut in `hasPermission` and from support memberships unless a platform finance permission is granted. Re-authentication before export and refund, an audit entry for every view, export and change, and no finance figures in WhatsApp summaries, analytics or Sentry.
+- **Open.** Whether the 5% to 10% commission replaces the 2% online-payment fee decided on 9 Nov 2026; the commission base; tax treatment (for the company's accountant).
