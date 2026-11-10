@@ -291,6 +291,16 @@ jobs:
           npm run test 2>&1 | tee reports/test.log
           touch reports/test.ran
 
+      # Servana Pay (services/pay, ADR-112) is its own package: own lockfile, own tests, no import from `src/`.
+      # Its suites create their own databases next to TEST_DATABASE_URL.
+      - name: Servana Pay
+        shell: bash
+        working-directory: services/pay
+        run: |-
+          set -o pipefail
+          npm ci --no-audit --no-fund --prefer-offline
+          npm run check 2>&1 | tee ../../reports/pay.log
+
       - name: Stop disposable PostgreSQL
         if: always()
         shell: bash
