@@ -239,6 +239,17 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
       expect((await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { reason: "lagi" }, key: key() })).status).toBe(409);
     });
 
+    it("refunds an overpayment too, and only then calls the payment refunded", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 20_000 });
+      await confirm(p.ref, 22_000);
+      expect((await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { amount: 22_001, reason: "x" }, key: key() })).body.error.code).toBe("refund_exceeds_paid");
+      await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { amount: 20_000, reason: "tagihan" }, key: key() });
+      expect((await get(p.id)).status).toBe("partially_refunded"); // 2.000 of the overpayment is still with the merchant
+      await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { amount: 2_000, reason: "kelebihan" }, key: key() });
+      expect((await get(p.id)).status).toBe("refunded");
+    });
+
     it("an idempotent repeat makes one refund and one gateway call", async () => {
       w.clock.now = at(0);
       const p = await create({ amount: 20_000 });

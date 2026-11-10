@@ -31,6 +31,29 @@ const createPaymentBody = z.object({
 const createRefundBody = z.object({ amount: rupiah.optional(), reason: z.string().min(1).max(200) });
 const tokenBody = z.object({ client_id: uuid, client_secret: z.string().min(1).max(200) });
 
+/** At most `max` failed token requests per client and address in a window; then 429 until it passes. */
+function createFailureLimiter(max: number, windowMs: number, maxKeys = 10_000) {
+  const seen = new Map<string, { count: number; resetAt: number }>();
+  return {
+    blocked(key: string, now: number) {
+      const e = seen.get(key);
+      return Boolean(e && e.resetAt > now && e.count >= max);
+    },
+    fail(key: string, now: number) {
+      const e = seen.get(key);
+      if (e && e.resetAt > now) e.count += 1;
+      else {
+        seen.delete(key);
+        seen.set(key, { count: 1, resetAt: now + windowMs });
+        if (seen.size > maxKeys) seen.delete(seen.keys().next().value!);
+      }
+    },
+    clear(key: string) {
+      seen.delete(key);
+    },
+  };
+}
+
 export function createApp(deps: Deps, keys: TokenKeys): Hono<Env> {
   const app = new Hono<Env>();
 
@@ -67,11 +90,18 @@ export function createApp(deps: Deps, keys: TokenKeys): Hono<Env> {
     return id;
   };
 
+  const tokenFailures = createFailureLimiter(10, 60_000);
   app.post("/v1/auth/token", async (c) => {
     const body = await parse(c, tokenBody);
+    const who = `${body.client_id}|${c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "-"}`;
+    if (tokenFailures.blocked(who, deps.now().getTime())) throw new ApiError(429, "too_many_attempts", "Too many failed attempts, try again in a minute");
     const client = await deps.db.selectFrom("clients").selectAll().where("client_id", "=", body.client_id).executeTakeFirst();
     const ok = await verifySecret(body.client_secret, client?.secret_hash ?? "scrypt$00$00");
-    if (!client || !ok || client.status !== "active") throw new ApiError(401, "unauthorized", "Wrong client id or secret");
+    if (!client || !ok || client.status !== "active") {
+      tokenFailures.fail(who, deps.now().getTime());
+      throw new ApiError(401, "unauthorized", "Wrong client id or secret");
+    }
+    tokenFailures.clear(who);
     const grants = await deps.db.selectFrom("client_grants").select("merchant_id").where("client_id", "=", client.client_id).execute();
     const { token, expiresIn } = signToken(keys, client.client_id, grants.map((g) => g.merchant_id), deps.now());
     return c.json({ access_token: token, expires_in: expiresIn });

@@ -24,4 +24,12 @@ describe("app", () => {
     const res = await app.request("/v1/payments", { method: "POST", body: "{}" });
     expect(res.status).toBe(401);
   });
+
+  it("stops guessing a client secret: 10 failures, then 429, per client", async () => {
+    const guarded = createApp({ db: { selectFrom: () => ({ selectAll: () => ({ where: () => ({ executeTakeFirst: async () => undefined }) }) }) }, now: () => new Date("2026-11-10T12:00:00Z") } as unknown as Deps, loadKeys());
+    const body = JSON.stringify({ client_id: "00000000-0000-7000-8000-0000000000c1", client_secret: "x" });
+    const post = () => guarded.request("/v1/auth/token", { method: "POST", headers: { "content-type": "application/json" }, body });
+    for (let i = 0; i < 10; i++) expect((await post()).status).toBe(401);
+    expect((await post()).status).toBe(429);
+  });
 });

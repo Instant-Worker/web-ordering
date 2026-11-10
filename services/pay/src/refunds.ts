@@ -56,22 +56,24 @@ export async function createRefund(deps: Deps, claims: AuthClaims, paymentId: st
     const payment = await trx.selectFrom("payments").selectAll().where("payment_id", "=", paymentId).forUpdate().executeTakeFirst();
     if (!payment || !claims.merchants.includes(payment.merchant_id)) throw new ApiError(404, "payment_not_found", "No such payment");
     if (payment.status !== "paid" && payment.status !== "partially_refunded") throw new ApiError(409, "payment_not_refundable", `A ${payment.status} payment cannot be refunded`);
+    const attempt = await trx.selectFrom("attempts").selectAll().where("payment_id", "=", paymentId).where("status", "=", "succeeded").executeTakeFirstOrThrow();
+    // The cap is what the gateway took (an overpayment can go back), not the amount billed.
+    const paid = attempt.paid_amount ?? payment.amount;
     const used = await trx
       .selectFrom("refunds")
       .select((eb) => eb.fn.coalesce(eb.fn.sum<number>("amount"), eb.lit(0)).as("total"))
       .where("payment_id", "=", paymentId)
       .where("status", "in", ["pending", "succeeded", "pending_manual"])
       .executeTakeFirstOrThrow();
-    const remaining = payment.amount - Number(used.total);
+    const remaining = paid - Number(used.total);
     const amount = input.amount ?? remaining;
     if (amount < 1 || amount > remaining) throw new ApiError(422, "refund_exceeds_paid", `At most ${remaining} can still be refunded`, "amount");
-    const attempt = await trx.selectFrom("attempts").selectAll().where("payment_id", "=", paymentId).where("status", "=", "succeeded").executeTakeFirstOrThrow();
     const refund = await insertRefund(deps, trx, {
       paymentId,
       merchantId: payment.merchant_id,
       attemptId: attempt.attempt_id,
       amount,
-      paidAmount: payment.amount,
+      paidAmount: paid,
       reason: input.reason,
       automatic: false,
       idempotencyKey: key,
@@ -99,7 +101,7 @@ export async function listRefunds(deps: Deps, claims: AuthClaims, paymentId: str
  * that cannot be reached leaves the refund `pending` for the sweeper; one that refuses it makes it a
  * manual refund for staff. Returns the refund's status afterwards.
  */
-export async function executeRefund(deps: Deps, refundId: string): Promise<string> {
+export async function executeRefund(deps: Deps, refundId: string, source: "webhook" | "status_check" = "status_check"): Promise<string> {
   const refund = await deps.db.selectFrom("refunds").selectAll().where("refund_id", "=", refundId).executeTakeFirstOrThrow();
   if (refund.status !== "pending" || refund.mode !== "provider" || !refund.attempt_id) return refund.status;
   const attempt = await deps.db.selectFrom("attempts").selectAll().where("attempt_id", "=", refund.attempt_id).executeTakeFirstOrThrow();
@@ -128,14 +130,14 @@ export async function executeRefund(deps: Deps, refundId: string): Promise<strin
     // Another caller finished this refund first: it wrote the ledger entry and the event, so this one writes nothing.
     if (moved.numUpdatedRows === 0n) return (await trx.selectFrom("refunds").select("status").where("refund_id", "=", refundId).executeTakeFirstOrThrow()).status;
     if (outcome !== "succeeded") return status;
-    await trx.insertInto("ledger_entries").values({ ledger_entry_id: uuidv7(deps.now()), merchant_id: refund.merchant_id, payment_id: refund.payment_id, entry_type: "refund", amount: -refund.amount, source: "status_check", ref: providerRef, created_at: deps.now() }).execute();
+    await trx.insertInto("ledger_entries").values({ ledger_entry_id: uuidv7(deps.now()), merchant_id: refund.merchant_id, payment_id: refund.payment_id, entry_type: "refund", amount: -refund.amount, source, ref: providerRef, created_at: deps.now() }).execute();
     let current = payment;
     // A refund of a still-paid payment moves it to (partially) refunded; an auto-refund of a cancelled payment leaves it cancelled.
     // A refund of a second, duplicate payment (its attempt never succeeded) leaves the payment as it is.
-    const paidAttempt = await trx.selectFrom("attempts").select("status").where("attempt_id", "=", refund.attempt_id!).executeTakeFirstOrThrow();
+    const paidAttempt = await trx.selectFrom("attempts").select(["status", "paid_amount"]).where("attempt_id", "=", refund.attempt_id!).executeTakeFirstOrThrow();
     if (paidAttempt.status === "succeeded" && (payment.status === "paid" || payment.status === "partially_refunded")) {
       const done = await trx.selectFrom("refunds").select((eb) => eb.fn.sum<number>("amount").as("total")).where("payment_id", "=", payment.payment_id).where("status", "=", "succeeded").executeTakeFirstOrThrow();
-      const to: PaymentStatus = Number(done.total) >= payment.amount ? "refunded" : "partially_refunded";
+      const to: PaymentStatus = Number(done.total) >= (paidAttempt.paid_amount ?? payment.amount) ? "refunded" : "partially_refunded";
       assertPaymentMove(payment.status as PaymentStatus, to);
       current = await trx.updateTable("payments").set({ status: to, version: payment.version + 1, updated_at: deps.now() }).where("payment_id", "=", payment.payment_id).returningAll().executeTakeFirstOrThrow();
     }

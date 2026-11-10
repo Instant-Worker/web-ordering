@@ -119,14 +119,18 @@ async function load(deps: Deps, claims: AuthClaims, paymentId: string) {
   return { payment, attempts, refunds };
 }
 
+// When each payment was last asked about; the oldest entries go first so it cannot grow without limit.
 const lastRefresh = new Map<string, number>();
+const MAX_TRACKED = 5000;
 const REFRESH_EVERY_MS = 5000;
 
 export async function getPayment(deps: Deps, claims: AuthClaims, paymentId: string, refresh = false) {
   let { payment, attempts, refunds } = await load(deps, claims, paymentId);
   // `refresh` asks the gateway now, at most once every few seconds per payment.
   if (refresh && OPEN.includes(payment.status as PaymentStatus) && deps.now().getTime() - (lastRefresh.get(paymentId) ?? 0) >= REFRESH_EVERY_MS) {
+    lastRefresh.delete(paymentId);
     lastRefresh.set(paymentId, deps.now().getTime());
+    if (lastRefresh.size > MAX_TRACKED) lastRefresh.delete(lastRefresh.keys().next().value!);
     const open = attempts.filter((a) => a.status === "pending" || a.status === "requires_action").at(-1);
     if (open) {
       await pollAttempt(deps, open.attempt_id);

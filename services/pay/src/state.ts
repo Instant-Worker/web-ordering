@@ -18,7 +18,7 @@ export type CancelReason =
 const PAYMENT_TRANSITIONS: Record<PaymentStatus, PaymentStatus[]> = {
   created: ["pending", "failed", "expired", "cancelled"],
   pending: ["paid", "failed", "expired", "cancelled"],
-  failed: ["pending", "expired", "cancelled"],
+  failed: ["pending", "paid", "expired", "cancelled"],
   // A payment the sweeper expired is still paid when the gateway proves it was paid before expires_at.
   expired: ["paid", "cancelled"],
   paid: ["partially_refunded", "refunded"],
@@ -28,7 +28,7 @@ const PAYMENT_TRANSITIONS: Record<PaymentStatus, PaymentStatus[]> = {
 };
 
 const ATTEMPT_TRANSITIONS: Record<AttemptStatus, AttemptStatus[]> = {
-  created: ["requires_action", "pending", "failed", "cancelled"],
+  created: ["requires_action", "pending", "succeeded", "failed", "cancelled"],
   requires_action: ["pending", "succeeded", "failed", "expired", "cancelled"],
   pending: ["succeeded", "failed", "expired", "cancelled"],
   succeeded: [],
