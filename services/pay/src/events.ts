@@ -1,18 +1,20 @@
-import type { Transaction } from "kysely";
+import { sql, type Transaction } from "kysely";
 import type { DB } from "./db-types.ts";
 import { uuidv7 } from "./ids.ts";
 
-export type EventType =
-  | "payment.created"
-  | "payment.pending"
-  | "payment.paid"
-  | "payment.failed"
-  | "payment.expired"
-  | "payment.cancelled"
-  | "payment.auto_cancelled"
-  | "refund.created"
-  | "refund.succeeded"
-  | "refund.failed";
+export const EVENT_TYPES = [
+  "payment.created",
+  "payment.pending",
+  "payment.paid",
+  "payment.failed",
+  "payment.expired",
+  "payment.cancelled",
+  "payment.auto_cancelled",
+  "refund.created",
+  "refund.succeeded",
+  "refund.failed",
+] as const;
+export type EventType = (typeof EVENT_TYPES)[number];
 
 /**
  * Appends one event to the merchant's log inside the caller's transaction (outbox). The cursor row is
@@ -43,5 +45,17 @@ export async function appendEvent(
       created_at: e.now,
     })
     .execute();
+  // Outbox for webhooks: one delivery per active subscription of a client granted this merchant, in the same transaction.
+  const subs = await trx
+    .selectFrom("subscriptions_out as s")
+    .innerJoin("client_grants as g", "g.client_id", "s.client_id")
+    .select("s.subscription_id")
+    .where("g.merchant_id", "=", e.merchantId)
+    .where("s.status", "=", "active")
+    .where((eb) => eb.or([eb("s.event_types", "=", sql<string[]>`'{}'`), eb(sql`${e.type}`, "=", sql`any(s.event_types)`)]))
+    .execute();
+  if (subs.length > 0) {
+    await trx.insertInto("deliveries_out").values(subs.map((s) => ({ delivery_id: uuidv7(e.now), subscription_id: s.subscription_id, merchant_id: e.merchantId, seq: cursor.last_seq, next_attempt_at: e.now }))).execute();
+  }
   return cursor.last_seq;
 }

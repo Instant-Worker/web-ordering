@@ -5,6 +5,7 @@ import { createApp } from "../src/app.ts";
 import { hashSecret, loadKeys } from "../src/auth.ts";
 import { createDb, type Db } from "../src/db.ts";
 import type { Deps } from "../src/deps.ts";
+import type { DeliveryRequest } from "../src/outbound.ts";
 import { migrate } from "../src/migrate.ts";
 
 export const BASE_URL = process.env.TEST_DATABASE_URL;
@@ -21,6 +22,8 @@ export interface World {
   fake: ReturnType<typeof createFakeAdapter>;
   clock: { now: Date };
   call: (method: string, url: string, opts?: { body?: unknown; key?: string; token?: string | null; as?: "main" | "other" }) => Promise<{ status: number; body: any }>;
+  /** What the fake outgoing webhook endpoint received, and what it answers next (a status, or an Error for a network failure). */
+  sink: { calls: DeliveryRequest[]; answer: number | Error };
   close: () => Promise<void>;
 }
 
@@ -41,7 +44,18 @@ export async function makeWorld(name: string): Promise<World> {
   const db = createDb(url.toString());
   const fake = createFakeAdapter();
   const clock = { now: new Date("2026-11-10T12:00:00Z") };
-  const deps: Deps = { db, adapters: { fake: fake.adapter }, now: () => clock.now };
+  const sink: World["sink"] = { calls: [], answer: 200 };
+  const deps: Deps = {
+    db,
+    adapters: { fake: fake.adapter },
+    now: () => clock.now,
+    deliver: async (req) => {
+      sink.calls.push(req);
+      if (sink.answer instanceof Error) throw sink.answer;
+      return { status: sink.answer };
+    },
+    secretsKey: Buffer.alloc(32, 7),
+  };
   const secretHash = await hashSecret(SECRET);
   await db.insertInto("merchants").values([{ merchant_id: MERCHANT, slug: "m1", name: "M1" }, { merchant_id: OTHER_MERCHANT, slug: "m2", name: "M2" }]).execute();
   await db.insertInto("clients").values([{ client_id: CLIENT, name: "order", secret_hash: secretHash }, { client_id: OTHER_CLIENT, name: "counter", secret_hash: secretHash }]).execute();
@@ -73,6 +87,7 @@ export async function makeWorld(name: string): Promise<World> {
     deps,
     fake,
     clock,
+    sink,
     call,
     close: async () => {
       await db.destroy();
