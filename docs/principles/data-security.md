@@ -5,7 +5,7 @@ The product rules for payments, ordering and ESB are in `CLAUDE.md` ("Required i
 **D1. Every merchant-owned query scopes by `merchant_id`**, and by `store_id` where relevant. A query that reads across merchants lives in `src/server/platform` and checks platform-admin access (ADR-033).
 Enforced by: review; database tests with two merchants.
 
-**D2. Migrations are forward-only.** Never edit an applied migration; add a new one in `db/migrations`, then run `npm run db:types`. The migration number comes from the coordinator (next free number in project memory). Production applies migrations on start (ADR-031), so a migration must be safe while the previous app version is still serving.
+**D2. Migrations are forward-only.** Never edit an applied migration; add a new one in `db/migrations`, then run `npm run db:types`. The migration number comes from the coordinator (next free number in project memory). Production applies migrations on start (ADR-031), so a migration must be safe while the previous app version is still serving. An index on a large table (`orders`, `order_items`, `payments`) is built `CONCURRENTLY` from a file whose first line is `-- servana:no-transaction`, and every statement in such a file must be safe to run again (ADR-031 amendment, issue #304).
 Enforced by: `tests/db-migrations.test.ts` (checksums); `CODEOWNERS`.
 
 **D3. Money is integer rupiah.** Convert to a provider's format only at the integration boundary.
