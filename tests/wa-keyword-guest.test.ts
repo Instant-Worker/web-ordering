@@ -504,6 +504,10 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
         await say(number, "halo lagi", two, { at: hours(50) });
         expect(two.bodies[0]).toContain("https://order.example.com/order/kopi-tiga?chat=1");
         expect(two.bodies[0]).not.toContain("store=");
+        // Asking to order gets the link alone.
+        const order = new Capture();
+        await say(number, "PESAN NOSTRO-TBT", order, { at: hours(75) });
+        expect(order.bodies[0]).toBe("Untuk bertanya atau memesan, chat dengan Kak Servi di sini: https://order.example.com/order/kopi-tiga?chat=1");
       } finally {
         vi.unstubAllEnvs();
       }

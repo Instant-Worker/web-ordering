@@ -339,7 +339,9 @@ export async function answerOther(ctx: Ctx): Promise<Answer> {
   const mode: ReplyMode = enabled.length > 0 && enabled.every((m) => m.mode === "stamps") ? "stamps" : "points";
   const link = await webChatLink(ctx.trx, enabled.map((m) => m.merchantId));
   const text = unknownWordReply(mode, REPLY_OPTIONS);
-  return { outcome: "not_keyword", merchantId: null, reply: { key: "unknown_word", text: link ? `${text}\n\n${webChatReply(link)}` : text, once: "wa_unknown_word" } };
+  // A guest who asks to order (PESAN, while the order agent is off at their merchants) is sent to the web chat, not told which words we know.
+  const ordering = /^\s*pesan\b/i.test(ctx.message.text);
+  return { outcome: "not_keyword", merchantId: null, reply: { key: "unknown_word", text: link ? (ordering ? webChatReply(link) : `${text}\n\n${webChatReply(link)}`) : text, once: "wa_unknown_word" } };
 }
 
 /** The one sentence that moves a guest's conversation from WhatsApp to the web chat. */
