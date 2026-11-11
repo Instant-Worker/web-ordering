@@ -48,11 +48,18 @@ function posthog(): PostHog | null {
         // Events are batched in memory; a restart can lose the last few seconds of them.
         flushInterval: 5_000,
         featureFlagsPollingInterval: 60_000,
+        traces: { serviceName: "servana", environment: process.env.NODE_ENV ?? "development" },
         // The server's address is not the guest's or the cashier's; don't let it set their location.
         disableGeoip: true,
       })
     : null;
   return client;
+}
+
+/** Measures an operation in PostHog's distributed tracing view when configured, with no telemetry dependency. */
+export function withServerSpan<T>(name: string, operation: () => T): T {
+  const ph = posthog();
+  return ph ? ph.withSpan(name, operation) : operation();
 }
 
 function groupsOf(actor: Actor): Record<string, string> {

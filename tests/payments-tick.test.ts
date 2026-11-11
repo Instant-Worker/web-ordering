@@ -41,7 +41,7 @@ describe("payments tick", () => {
 
   it("sweeps when the flag is on, which is its default without PostHog", async () => {
     vi.stubEnv("PAYMENTS_CRON_SECRET", SECRET);
-    recordTelemetry();
+    const events = recordTelemetry();
     const response = await call();
     expect(response.status).toBe(200);
     // Guest payments and the counter's QRIS.
@@ -49,6 +49,9 @@ describe("payments tick", () => {
     // Expired test orders go on the same tick (ADR-058).
     expect(sweep.testCalls).toBe(1);
     expect(await response.json()).toMatchObject({ testOrdersDeleted: 0 });
+    expect(events.map((event) => event.event)).toEqual(["order.payment_tick_completed"]);
+    expect(events[0].properties).toMatchObject({ checked: 0, expired: 0, paid: 0, failed: 0, counter_qris_checked: 0, counter_qris_ended: 0, counter_qris_failed: 0, test_orders_deleted: 0 });
+    expect(events[0].properties.duration_ms).toEqual(expect.any(Number));
   });
 
   it("is paused by the payments-background-jobs flag, and says so", async () => {

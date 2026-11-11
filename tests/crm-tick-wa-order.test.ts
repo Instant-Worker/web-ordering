@@ -17,6 +17,7 @@ vi.mock("@/server/telemetry/posthog", () => ({
   isFlagEnabled: m.flag,
   systemActor: () => ({}),
   trackServer: vi.fn(),
+  withServerSpan: (_name: string, operation: () => unknown) => operation(),
 }));
 
 import { POST } from "@/app/api/internal/crm/tick/route";

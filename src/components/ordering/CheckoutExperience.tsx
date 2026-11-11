@@ -389,7 +389,7 @@ function ServerCheckout({
         router.push(statusHref);
         return;
       }
-      track("order.payment_opened", { channel: selectedChannel!, total_rupiah: order.grandTotal, demo: false });
+      track("order.payment_opened", { channel: selectedChannel!, total_rupiah: order.grandTotal, demo: false, payment_id: order.payment.paymentId });
       // Whatever Snap reports (paid, pending, closed), the status page asks the server what happened.
       const opened = await openPayment(tenant.onlinePayment, { token: order.payment.token, redirectUrl: order.payment.redirectUrl }, () => router.push(statusHref));
       if (opened === "failed") {
