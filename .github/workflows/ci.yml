@@ -353,6 +353,12 @@ jobs:
 
       - name: Build
         shell: bash
+        # The runners' cgroup holds memory at MemoryHigh=4 GiB and a 4096 MB heap pushed `next build` (~4.4 GB
+        # resident) past it, so the kernel reclaimed pages for 25 minutes and the inner `timeout` killed the
+        # build with no compile error (#1253, three runs in a row, 2026-11-11). 3 GiB keeps it under the cap;
+        # the other jobs keep the 4096 set above.
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
         run: |-
           set -o pipefail
           # Two concurrent `next build`s peak at ~4.1 GB each; with ~7.5 GB of non-CI services that
