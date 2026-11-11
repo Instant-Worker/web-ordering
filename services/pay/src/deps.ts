@@ -1,12 +1,17 @@
 import type { AdapterRegistry, ProviderAdapter, ProviderConfig } from "./adapter.ts";
 import type { Db } from "./db.ts";
 import { ApiError } from "./errors.ts";
+import type { DeliveryRequest } from "./outbound.ts";
 
 export interface Deps {
   db: Db;
   adapters: AdapterRegistry;
   /** Pay's own clock. Tests move it. */
   now: () => Date;
+  /** Sends one outgoing webhook. Tests replace it. */
+  deliver: (req: DeliveryRequest) => Promise<{ status: number }>;
+  /** Encrypts signing secrets at rest; without it subscriptions cannot be created. */
+  secretsKey?: Buffer;
 }
 
 export function adapterFor(deps: Deps, provider: string): ProviderAdapter {

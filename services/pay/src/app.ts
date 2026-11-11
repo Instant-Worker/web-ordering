@@ -4,9 +4,11 @@ import { z } from "zod";
 import { assertMerchant, signTicket, signToken, verifySecret, verifyTicket, verifyToken, type AuthClaims, type TokenKeys } from "./auth.ts";
 import type { Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
+import { EVENT_TYPES } from "./events.ts";
 import { cancelPayment, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
 import { eventStream } from "./stream.ts";
 import { completeManualRefund, createRefund, listRefunds } from "./refunds.ts";
+import { createSubscription, disableSubscription, listDeliveries, listSubscriptions, replayDelivery } from "./subscriptions.ts";
 import { handleSingapayWebhook, type SingapayWebhookConfig } from "./webhooks.ts";
 
 export type Env = { Variables: { requestId: string; claims: AuthClaims } };
@@ -32,6 +34,7 @@ const createPaymentBody = z.object({
 });
 const createRefundBody = z.object({ amount: rupiah.optional(), reason: z.string().min(1).max(200) });
 const completeRefundBody = z.object({ note: z.string().trim().min(1).max(500) });
+const createSubscriptionBody = z.object({ url: z.string().max(2000), event_types: z.array(z.enum(EVENT_TYPES)).max(EVENT_TYPES.length).default([]) });
 const tokenBody = z.object({ client_id: uuid, client_secret: z.string().min(1).max(200) });
 
 /** At most `max` failed token requests per client and address in a window; then 429 until it passes. */
@@ -186,6 +189,28 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
     if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
     assertMerchant(c.get("claims"), q.data.merchant_id);
     return c.json(await listEvents(deps, c.get("claims"), { merchantId: q.data.merchant_id, after: q.data.after, limit: q.data.limit }));
+  });
+
+  const subscriptionId = (c: Context<Env>) => {
+    const id = c.req.param("id");
+    if (!id || !uuid.safeParse(id).success) throw new ApiError(404, "subscription_not_found", "No such subscription");
+    return id;
+  };
+  app.post("/v1/subscriptions", async (c) => {
+    const b = await parse(c, createSubscriptionBody);
+    return c.json(await createSubscription(deps, c.get("claims"), { url: b.url, eventTypes: b.event_types }), 201);
+  });
+  app.get("/v1/subscriptions", async (c) => c.json(await listSubscriptions(deps, c.get("claims"))));
+  app.delete("/v1/subscriptions/:id", async (c) => c.json(await disableSubscription(deps, c.get("claims"), subscriptionId(c))));
+  app.get("/v1/subscriptions/:id/deliveries", async (c) => {
+    const q = z.object({ status: z.enum(["pending", "delivered", "dead"]).optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
+    if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
+    return c.json(await listDeliveries(deps, c.get("claims"), subscriptionId(c), q.data));
+  });
+  app.post("/v1/deliveries/:id/replay", async (c) => {
+    const id = c.req.param("id");
+    if (!uuid.safeParse(id).success) throw new ApiError(404, "delivery_not_found", "No such delivery");
+    return c.json(await replayDelivery(deps, c.get("claims"), id));
   });
 
   app.post("/v1/stream/tickets", (c) => {

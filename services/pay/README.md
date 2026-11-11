@@ -21,3 +21,7 @@ TEST_DATABASE_URL=postgres://... npm run check
 ## Image
 
 `services/pay/Dockerfile` (build context `services/pay`, bukan akar repo, karena `.dockerignore` akar mengecualikan `services`). Port 8080, `npm start`; jalankan `npm run migrate` sekali sebelum start. Tanpa `NODE_ENV=production`: proses menolak jalan di production selama belum ada adapter gateway nyata.
+
+## Outgoing webhooks (PAY-04b)
+
+Set `PAY_SECRETS_KEY` (32 random bytes, base64) so signing secrets can be stored encrypted; without it `POST /v1/subscriptions` answers 503 and nothing is sent. The worker in `main.ts` sends due deliveries every 15 seconds.

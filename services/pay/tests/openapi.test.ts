@@ -43,7 +43,9 @@ describe("openapi.yaml", () => {
   it("requires Idempotency-Key on every POST that creates something", () => {
     for (const [route, item] of Object.entries(spec.paths as Json)) {
       const post = (item as Json).post as Json | undefined;
-      if (!post || route === "/auth/token" || route === "/stream/tickets") continue;
+      // Not keyed: the token call; a stream ticket (one use, 60 seconds); a subscription (its secret must not be kept in a stored answer, and a duplicate is
+      // harmless and can be disabled); and replay, which only moves a dead delivery to pending and so repeats safely.
+      if (!post || ["/auth/token", "/stream/tickets", "/subscriptions", "/deliveries/{id}/replay"].includes(route)) continue;
       expect(JSON.stringify(post.parameters), route).toContain("IdempotencyKey");
     }
   });

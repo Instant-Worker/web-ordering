@@ -226,8 +226,9 @@ export interface Stores {
 
 export interface SubscriptionsOut {
   client_id: string;
+  created_at: Generated<Timestamp>;
   event_types: Generated<string[]>;
-  signing_secret_ref: string | null;
+  signing_secret_enc: Buffer;
   status: Generated<string>;
   subscription_id: string;
   url: string;
