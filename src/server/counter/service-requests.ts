@@ -89,10 +89,11 @@ export async function resolveServiceRequest(ctx: CounterContext, input: { reques
   if (current.status === "done") return view(current);
   await ctx.db
     .updateTable("table_service_requests")
-    .set({ status: "done", resolved_at: ctx.at, resolved_by: ctx.actor.membershipId, resolved_device_id: ctx.device.id })
+    // The guest's own words are kept only while the call is open (owner, 11 Nov 2026, #1178).
+    .set({ status: "done", resolved_at: ctx.at, resolved_by: ctx.actor.membershipId, resolved_device_id: ctx.device.id, guest_note: null })
     .where("id", "=", current.id)
     .where("merchant_id", "=", ctx.device.merchantId)
     .where("store_id", "=", ctx.device.storeId)
     .execute();
-  return view({ ...current, status: "done", resolved_at: ctx.at });
+  return view({ ...current, status: "done", resolved_at: ctx.at, guest_note: null });
 }
