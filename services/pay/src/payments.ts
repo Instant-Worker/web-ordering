@@ -274,6 +274,44 @@ export async function pollAttempt(deps: Deps, attemptId: string): Promise<void> 
   }
 }
 
+// When each attempt was last asked about, so the worker does not hammer a gateway: bounded like `lastRefresh`.
+const lastPolled = new Map<string, number>();
+
+/** How long to leave an attempt alone between status checks: often while the guest is likely paying, rarely after. */
+export function pollEveryMs(ageMs: number): number {
+  return ageMs < 5 * 60_000 ? 10_000 : 60_000;
+}
+
+/**
+ * The webhook is the fast path; this is the safety net for one that never arrives. Asks the gateway about
+ * open attempts that are due (see `pollEveryMs`) and applies the answer through `confirmPaid`. A gateway that
+ * does not answer is skipped, never fatal. Run by the worker; safe to repeat. Returns how many were asked.
+ */
+export async function pollOpenAttempts(deps: Deps, limit = 50): Promise<number> {
+  const now = deps.now().getTime();
+  const open = await deps.db
+    .selectFrom("attempts as a")
+    .innerJoin("payments as p", "p.payment_id", "a.payment_id")
+    .select(["a.attempt_id", "a.created_at"])
+    .where("a.status", "in", ["pending", "requires_action"])
+    .where("p.status", "in", OPEN)
+    .where("p.accept_until", ">", deps.now())
+    .orderBy("a.created_at")
+    .limit(limit * 4)
+    .execute();
+  let asked = 0;
+  for (const a of open) {
+    if (asked >= limit) break;
+    if (now - (lastPolled.get(a.attempt_id) ?? 0) < pollEveryMs(now - a.created_at.getTime())) continue;
+    lastPolled.delete(a.attempt_id);
+    lastPolled.set(a.attempt_id, now);
+    if (lastPolled.size > MAX_TRACKED) lastPolled.delete(lastPolled.keys().next().value!);
+    asked += 1;
+    await pollAttempt(deps, a.attempt_id).catch((error: unknown) => console.error("poll failed", a.attempt_id, error instanceof Error ? error.message : "unknown"));
+  }
+  return asked;
+}
+
 /** Expires every open payment whose accept_until has passed. Run by the worker; safe to repeat. */
 export async function expireDue(deps: Deps, limit = 100): Promise<number> {
   const due = await deps.db.selectFrom("payments").select("payment_id").where("status", "in", OPEN).where("accept_until", "<=", deps.now()).orderBy("accept_until").limit(limit).execute();

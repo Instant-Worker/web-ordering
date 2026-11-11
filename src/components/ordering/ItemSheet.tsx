@@ -329,6 +329,12 @@ export function ItemSheet({
               onIncrease={() => setQuantity((current) => Math.min(current + 1, room))}
             />
           )}
+          {/* Why the button is off: the same sentence the menu's notice uses, so the guest is never left with a bare label (#1184). */}
+          {orderingBlock && item.available ? (
+            <p className="qty-limit-note" id="item-block-note" role="status">
+              {copy.storeNotice[orderingBlock].title}. {copy.storeNotice[orderingBlock].body}
+            </p>
+          ) : null}
           <button
             className="primary-button"
             type="button"
@@ -336,7 +342,7 @@ export function ItemSheet({
             disabled={!item.available || Boolean(orderingBlock) || (!editLine && quantity > room)}
             // Still tappable while a group needs picks: the tap shows which one.
             aria-disabled={shortfall && item.available && !orderingBlock ? true : undefined}
-            aria-describedby={!editLine && limit !== undefined && quantity >= room ? "item-qty-limit" : undefined}
+            aria-describedby={orderingBlock && item.available ? "item-block-note" : !editLine && limit !== undefined && quantity >= room ? "item-qty-limit" : undefined}
           >
             {!item.available
               ? copy.soldOutButton
