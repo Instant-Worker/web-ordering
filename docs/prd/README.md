@@ -6,6 +6,7 @@ PRD per layanan dan fase. Dibaca dan diperbarui oleh owner, PM, dan semua agent 
 
 | Berkas | Isi | Status fase |
 | --- | --- | --- |
+| [whatsapp-resmi.md](whatsapp-resmi.md) | WhatsApp Business API resmi: checklist owner, dokumen PT, template, biaya, rancangan adapter di balik `MessageSender` | Rencana, 11 Nov 2026 (WABA-00, #1240) |
 | [payment-service.md](payment-service.md) | Servana Pay: service pembayaran mandiri lintas gateway (Midtrans, Xendit, doit.id), adapter, API, refund, realtime, migrasi web-ordering | Rencana, 10 Nov 2026 (PAY-00, #1195) |
 | [servana-admin.md](servana-admin.md) | Servana Admin: konsol platform baru (dasbor Servana, komisi per merchant, pembayaran, kesehatan gateway, pengaturan, peran platform termasuk staf keuangan) | Rencana, 11 Nov 2026 (ADM-00, #1199) |
 | [situs-publik.md](situs-publik.md) | Landing page, komparasi jenis alat, harga segera hadir, halaman legal | Berjalan sejak 6 Nov 2026 |
