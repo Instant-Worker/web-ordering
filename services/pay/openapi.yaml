@@ -94,6 +94,25 @@ paths:
       responses:
         "200": { description: Refunds, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Refund" } } } } } } }
         default: { $ref: "#/components/responses/Error" }
+  /refunds/{id}/complete:
+    post:
+      operationId: completeManualRefund
+      summary: Say that a manual refund (status pending_manual) was paid back at the gateway. Repeating it on a completed manual refund returns it unchanged.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string, minLength: 1, maxLength: 500, description: Who returned the money and how. Kept in the audit log. }
+      responses:
+        "200": { description: The refund, now succeeded, content: { application/json: { schema: { $ref: "#/components/schemas/Refund" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /events:
     get:
       operationId: listEvents
