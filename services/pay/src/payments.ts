@@ -292,12 +292,16 @@ export async function expireDue(deps: Deps, limit = 100): Promise<number> {
   return done;
 }
 
+export function eventView(e: { event_id: string; seq: number; type: string; created_at: Date; merchant_id: string; livemode: boolean; data: unknown }) {
+  return { event_id: e.event_id, seq: e.seq, type: e.type, created_at: e.created_at.toISOString(), merchant_id: e.merchant_id, livemode: e.livemode, data: e.data };
+}
+
 export async function listEvents(deps: Deps, claims: AuthClaims, q: { merchantId: string; after: number; limit: number }) {
   assertMerchant(claims, q.merchantId);
   const rows = await deps.db.selectFrom("events").selectAll().where("merchant_id", "=", q.merchantId).where("seq", ">", q.after).orderBy("seq").limit(q.limit).execute();
   const head = await deps.db.selectFrom("merchant_event_cursors").select("last_seq").where("merchant_id", "=", q.merchantId).executeTakeFirst();
   return {
-    data: rows.map((e) => ({ event_id: e.event_id, seq: e.seq, type: e.type, created_at: e.created_at.toISOString(), merchant_id: e.merchant_id, livemode: e.livemode, data: e.data })),
+    data: rows.map(eventView),
     head_seq: head?.last_seq ?? 0,
   };
 }
