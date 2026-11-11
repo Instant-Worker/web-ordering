@@ -52,6 +52,8 @@ export interface ChargeInput {
 export interface ChargeResult {
   instruction: PaymentInstruction;
   providerFee: number | null;
+  /** The gateway's own id for the charge, when it has one and needs it for later lookups. */
+  providerTxnId?: string | null;
 }
 
 export type ChargeState = "pending" | "paid" | "failed" | "expired" | "cancelled" | "not_found";
@@ -95,7 +97,8 @@ export interface ProviderAdapter {
   readonly id: string;
   capabilities(cfg: ProviderConfig): ProviderCapabilities;
   createCharge(cfg: ProviderConfig, input: ChargeInput): Promise<ChargeResult>;
-  getCharge(cfg: ProviderConfig, providerRef: string): Promise<ChargeSnapshot>;
+  /** `hint.providerTxnId` is what `createCharge` returned, for gateways that look a charge up by their own id. */
+  getCharge(cfg: ProviderConfig, providerRef: string, hint?: { providerTxnId: string | null }): Promise<ChargeSnapshot>;
   /** Only called when `capabilities().cancel === "api"`. */
   cancelCharge?(cfg: ProviderConfig, providerRef: string): Promise<ChargeSnapshot>;
   /** Only called when the capabilities allow the refund. */

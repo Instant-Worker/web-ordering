@@ -103,7 +103,7 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
       if (error instanceof ProviderError) throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
       throw error;
     }
-    const attempt = await trx.updateTable("attempts").set({ status: "pending", instruction: JSON.stringify(charge.instruction), provider_fee: charge.providerFee, updated_at: now }).where("attempt_id", "=", attemptId).returningAll().executeTakeFirstOrThrow();
+    const attempt = await trx.updateTable("attempts").set({ status: "pending", instruction: JSON.stringify(charge.instruction), provider_fee: charge.providerFee, provider_txn_id: charge.providerTxnId ?? null, updated_at: now }).where("attempt_id", "=", attemptId).returningAll().executeTakeFirstOrThrow();
     payment = await movePayment(deps, trx, payment, "pending");
     await emit(deps, trx, payment, "payment.pending");
     return { status: 201, body: paymentView(payment, [attempt], [], now) };
@@ -268,7 +268,7 @@ export async function confirmPaid(deps: Deps, notice: PaidNotice): Promise<Confi
 export async function pollAttempt(deps: Deps, attemptId: string): Promise<void> {
   const attempt = await deps.db.selectFrom("attempts").selectAll().where("attempt_id", "=", attemptId).executeTakeFirstOrThrow();
   const cfg = attempt.provider_config_id ? await deps.db.selectFrom("provider_configs").selectAll().where("provider_config_id", "=", attempt.provider_config_id).executeTakeFirst() : undefined;
-  const snap = await adapterFor(deps, attempt.provider).getCharge(configOf(cfg ?? { environment: "sandbox", config: {} }), attempt.provider_ref);
+  const snap = await adapterFor(deps, attempt.provider).getCharge(configOf(cfg ?? { environment: "sandbox", config: {} }), attempt.provider_ref, { providerTxnId: attempt.provider_txn_id });
   if (snap.state === "paid" && snap.paidAmount !== null) {
     await confirmPaid(deps, { provider: attempt.provider, providerRef: attempt.provider_ref, paidAmount: snap.paidAmount, paidAt: snap.paidAt, source: "status_check" });
   }

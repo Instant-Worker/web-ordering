@@ -3,17 +3,23 @@ import { createApp } from "./app.ts";
 import { loadKeys } from "./auth.ts";
 import { createDb } from "./db.ts";
 import { createFakeAdapter } from "./adapters/fake.ts";
+import { createSingapayAdapter, singapayCredentialsFromEnv } from "./adapters/singapay/adapter.ts";
+import { fetchTransport } from "./adapters/singapay/transport.ts";
 import { expireDue } from "./payments.ts";
 import { retryPendingRefunds } from "./refunds.ts";
 
 const url = process.env.PAY_DATABASE_URL;
 if (!url) throw new Error("PAY_DATABASE_URL is not set");
-// No gateway is approved yet (ADR-112): only the fake adapter exists, and only outside production.
-if (process.env.NODE_ENV === "production") throw new Error("Servana Pay has no real gateway adapter yet; do not run it in production");
+// No gateway is approved for production (ADR-112): the fake and the Singapay sandbox adapters exist, and only outside production.
+if (process.env.NODE_ENV === "production") throw new Error("Servana Pay has no approved gateway yet; do not run it in production");
 
-const deps = { db: createDb(url), adapters: { fake: createFakeAdapter().adapter }, now: () => new Date() };
+// Singapay is on only when its sandbox credentials are in the environment.
+const singapayCredentials = singapayCredentialsFromEnv();
+const adapters = { fake: createFakeAdapter().adapter, ...(singapayCredentials ? { singapay: createSingapayAdapter({ credentials: singapayCredentials, transport: fetchTransport() }) } : {}) };
+const deps = { db: createDb(url), adapters, now: () => new Date() };
+const webhooks = singapayCredentials ? { singapay: { keys: [singapayCredentials.clientSecret, ...(singapayCredentials.hmacKey ? [singapayCredentials.hmacKey] : [])], endpoint: "/v1/webhooks/singapay" } } : {};
 const port = Number(process.env.PORT ?? 8080);
-serve({ fetch: createApp(deps, loadKeys(process.env.PAY_JWT_PRIVATE_KEY)).fetch, port });
+serve({ fetch: createApp(deps, loadKeys(process.env.PAY_JWT_PRIVATE_KEY), webhooks).fetch, port });
 console.log(`servana-pay listening on :${port}`);
 
 // The worker, in the same process for now: expire unpaid payments and retry refunds the gateway did not answer.
