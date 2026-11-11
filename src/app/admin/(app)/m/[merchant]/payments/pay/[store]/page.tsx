@@ -62,7 +62,7 @@ export default async function PayStorePage({ params }: { params: Promise<{ merch
 
           <div>
             <h4>URL webhook</h4>
-            <CopyText value={`${data.config.baseUrl}/v1/webhooks/${gateway.provider}`} label="URL webhook Singapay" />
+            <CopyText value={`${data.config.baseUrl}/webhooks/${gateway.provider}`} label="URL webhook Singapay" />
             <p className="admin-muted">Tempel URL ini di dasbor Singapay. Kunci gateway diisi operator Servana, tidak lewat Studio.</p>
           </div>
 

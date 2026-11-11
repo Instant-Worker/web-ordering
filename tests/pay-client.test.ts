@@ -1,86 +1,117 @@
-import { describe, expect, it } from "vitest";
-import { createPayClient, payConfigFromEnv, PayError } from "@/server/payments/pay-client";
+import { createHmac } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
 
-const config = { baseUrl: "https://pay.test", clientId: "c1", clientSecret: "s3cret" };
-const MERCHANT = "00000000-0000-7000-8000-0000000000a1";
+vi.mock("server-only", () => ({}));
 
-type Call = { method: string; url: string; auth: string | null; body: unknown };
-function fakePay(answer: (call: Call) => { status: number; body: unknown }) {
-  const calls: Call[] = [];
-  const fetchImpl = (async (input: string, init: RequestInit) => {
-    const headers = new Headers(init.headers);
-    const call: Call = { method: init.method ?? "GET", url: String(input), auth: headers.get("authorization"), body: init.body ? JSON.parse(String(init.body)) : undefined };
-    calls.push(call);
-    const { status, body } = call.url.endsWith("/v1/auth/token") ? { status: 200, body: { access_token: `t${calls.length}`, expires_in: 600 } } : answer(call);
-    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  }) as unknown as typeof fetch;
-  return { calls, fetchImpl };
+import { PaymentProviderError } from "@/lib/integrations/payment-provider";
+import { PayPaymentProvider, payState, type PayHttpRequest, type PayHttpResponse } from "@/server/payments/pay/client";
+import { payConfigFromEnv } from "@/server/payments/pay/config";
+import { handlePayEvent, verifyPaySignature } from "@/server/payments/pay/webhook";
+import { gatewayCanTake } from "@/server/payments/providers";
+
+const MERCHANT = "11111111-1111-4111-8111-111111111111";
+const PAYMENT = "22222222-2222-4222-8222-222222222222";
+const config = { baseUrl: "https://pay.test/v1", clientId: "c", clientSecret: "s" };
+
+function fake(routes: (req: PayHttpRequest) => PayHttpResponse) {
+  const calls: PayHttpRequest[] = [];
+  const transport = async (req: PayHttpRequest) => {
+    calls.push(req);
+    if (req.url.endsWith("/auth/token")) return { status: 200, body: { access_token: "jwt", expires_in: 600 } };
+    return routes(req);
+  };
+  return { calls, provider: new PayPaymentProvider(config, MERCHANT, transport) };
 }
 
-describe("payConfigFromEnv", () => {
-  it("needs all three variables and an http(s) address, and drops a trailing slash", () => {
-    expect(payConfigFromEnv({ PAY_URL: "https://pay.test/", PAY_CLIENT_ID: "a", PAY_CLIENT_SECRET: "b" })).toEqual({ baseUrl: "https://pay.test", clientId: "a", clientSecret: "b" });
-    expect(payConfigFromEnv({ PAY_URL: "https://pay.test", PAY_CLIENT_ID: "a" })).toBeNull();
-    expect(payConfigFromEnv({ PAY_URL: "pay.test", PAY_CLIENT_ID: "a", PAY_CLIENT_SECRET: "b" })).toBeNull();
-    expect(payConfigFromEnv({})).toBeNull();
+describe("Servana Pay provider", () => {
+  it("maps Pay statuses to contract states", () => {
+    expect(payState("paid", null)).toBe("paid");
+    expect(payState("paid", "review")).toBe("review");
+    expect(payState("pending", "grace")).toBe("pending");
+    expect(payState("refunded", null)).toBe("other");
+    expect(payState("cancelled", null)).toBe("cancelled");
+  });
+
+  it("creates a QRIS charge with integer rupiah and a stable idempotency key", async () => {
+    const { calls, provider } = fake(() => ({ status: 201, body: { payment_id: "p1", instruction: { kind: "qr_string", value: "000201QR" } } }));
+    const qr = await provider.createQrisCharge({ providerPaymentId: PAYMENT, amountRupiah: 25000, currency: "IDR", expiryMinutes: 5 });
+    expect(qr).toMatchObject({ qrString: "000201QR", providerTransactionId: "p1" });
+    const create = calls.find((c) => c.url.endsWith("/payments"))!;
+    expect(create.headers["idempotency-key"]).toBe(`order-payment:${PAYMENT}`);
+    expect(JSON.parse(create.body!)).toMatchObject({ merchant_id: MERCHANT, reference: PAYMENT, amount: 25000, method: "qris", expires_in: 300 });
+    expect(create.headers.authorization).toBe("Bearer jwt");
+  });
+
+  it("reads status by reference and returns the amount and Pay id for the order's checks", async () => {
+    const { provider } = fake(() => ({ status: 200, body: { data: [{ payment_id: "p1", reference: PAYMENT, amount: 25000, status: "paid", method: "qris" }] } }));
+    expect(await provider.getStatus(PAYMENT)).toMatchObject({ state: "paid", transactionId: "p1", grossAmountRupiah: 25000, methodCode: "qris" });
+  });
+
+  it("says not_found when Pay has no payment for the reference, and ignores another reference", async () => {
+    const { provider } = fake(() => ({ status: 200, body: { data: [{ payment_id: "x", reference: "other", amount: 1, status: "paid" }] } }));
+    expect((await provider.getStatus(PAYMENT)).state).toBe("not_found");
+  });
+
+  it("marks 5xx retryable and 4xx not", async () => {
+    const down = fake(() => ({ status: 503, body: null }));
+    await expect(down.provider.getStatus(PAYMENT)).rejects.toMatchObject({ retryable: true });
+    const bad = fake(() => ({ status: 422, body: { error: { code: "method_not_enabled" } } }));
+    await expect(bad.provider.createQrisCharge({ providerPaymentId: PAYMENT, amountRupiah: 1000, currency: "IDR", expiryMinutes: 5 })).rejects.toMatchObject({ retryable: false });
+  });
+
+  it("refuses a refund Pay rejects and treats a pending-manual one as not returned", async () => {
+    const rejected = fake((req) => (req.url.includes("/refunds") ? { status: 422, body: { error: { code: "refund_not_supported", message: "no" } } } : { status: 200, body: { data: [{ payment_id: "p1", reference: PAYMENT, amount: 1, status: "paid" }] } }));
+    expect((await rejected.provider.refund({ providerPaymentId: PAYMENT, amountRupiah: 1000, reason: "x", idempotencyKey: "k" })).outcome).toBe("refused");
+    const manual = fake((req) => (req.url.includes("/refunds") ? { status: 201, body: { refund_id: "r1", status: "pending_manual", mode: "manual" } } : { status: 200, body: { data: [{ payment_id: "p1", reference: PAYMENT, amount: 1, status: "paid" }] } }));
+    expect((await manual.provider.refund({ providerPaymentId: PAYMENT, amountRupiah: 1000, reason: "x", idempotencyKey: "k" })).outcome).toBe("refused");
+  });
+
+  it("counts a refund as returned only when Pay says succeeded, and caps the payment window at Pay's 24 hours", async () => {
+    const refund = (status: string) => fake((req) => (req.url.includes("/refunds") ? { status: 201, body: { refund_id: "r1", status } } : { status: 200, body: { data: [{ payment_id: "p1", reference: PAYMENT, amount: 1, status: "paid" }] } }));
+    const ask = { providerPaymentId: PAYMENT, amountRupiah: 1000, reason: "x", idempotencyKey: "k" };
+    expect((await refund("succeeded").provider.refund(ask)).outcome).toBe("refunded");
+    expect((await refund("pending").provider.refund(ask)).outcome).toBe("refused");
+    const { calls, provider } = fake(() => ({ status: 201, body: { payment_id: "p1", instruction: { kind: "qr_string", value: "QR" } } }));
+    await provider.createQrisCharge({ providerPaymentId: PAYMENT, amountRupiah: 1000, currency: "IDR", expiryMinutes: 5000 });
+    expect(JSON.parse(calls.find((c) => c.url.endsWith("/payments"))!.body!).expires_in).toBe(86_400);
+  });
+
+  it("rejects a non-integer amount before calling Pay", async () => {
+    const { calls, provider } = fake(() => ({ status: 201, body: {} }));
+    await expect(provider.createQrisCharge({ providerPaymentId: PAYMENT, amountRupiah: 10.5, currency: "IDR", expiryMinutes: 5 })).rejects.toBeInstanceOf(PaymentProviderError);
+    expect(calls).toHaveLength(0);
   });
 });
 
-describe("Pay client", () => {
-  it("gets a token once and reuses it, sending the merchant's own path", async () => {
-    const pay = fakePay(() => ({ status: 200, body: { stores: [], gateways: [] } }));
-    const client = createPayClient(config, pay.fetchImpl, () => 1_000);
-    await client.getSetup(MERCHANT);
-    await client.getSetup(MERCHANT);
-    expect(pay.calls.filter((c) => c.url.endsWith("/auth/token"))).toHaveLength(1);
-    expect(pay.calls[0]!.body).toEqual({ client_id: "c1", client_secret: "s3cret" });
-    expect(pay.calls[1]).toMatchObject({ method: "GET", url: `https://pay.test/v1/merchants/${MERCHANT}/setup`, auth: "Bearer t1" });
+describe("Pay webhook signature", () => {
+  const secret = "whsec";
+  const sign = (body: string, t: number) => `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")}`;
+  const now = Date.now();
+  const t = Math.floor(now / 1000);
+
+  it("accepts a good signature and rejects tampering, wrong secret, old timestamps and junk", () => {
+    expect(verifyPaySignature(sign("{}", t), "{}", secret, now)).toBe(true);
+    expect(verifyPaySignature(sign("{}", t), "{ }", secret, now)).toBe(false);
+    expect(verifyPaySignature(sign("{}", t), "{}", "other", now)).toBe(false);
+    expect(verifyPaySignature(sign("{}", t - 600), "{}", secret, now)).toBe(false);
+    expect(verifyPaySignature("garbage", "{}", secret, now)).toBe(false);
+    expect(verifyPaySignature(null, "{}", secret, now)).toBe(false);
   });
+});
 
-  it("asks for a new token when the old one is about to expire, or Pay refuses it once", async () => {
-    let clock = 0;
-    let refuse = false;
-    const pay = fakePay(() => (refuse ? ((refuse = false), { status: 401, body: { error: { code: "unauthorized", message: "x" } } }) : { status: 200, body: { stores: [], gateways: [] } }));
-    const client = createPayClient(config, pay.fetchImpl, () => clock);
-    await client.getSetup(MERCHANT);
-    clock = 580_000;
-    await client.getSetup(MERCHANT);
-    expect(pay.calls.filter((c) => c.url.endsWith("/auth/token"))).toHaveLength(2);
-    refuse = true;
-    await client.getSetup(MERCHANT);
-    expect(pay.calls.filter((c) => c.url.endsWith("/auth/token"))).toHaveLength(3);
+describe("Pay event handling", () => {
+  const noDb = {} as never;
+  it("refuses a malformed event and acknowledges a reference that is not one of our payment ids, without touching the database", async () => {
+    expect(await handlePayEvent(noDb, { nope: 1 })).toEqual({ status: 400, outcome: "invalid" });
+    expect(await handlePayEvent(noDb, { type: "payment.paid", merchant_id: MERCHANT, data: { reference: "order-42" } })).toEqual({ status: 200, outcome: "unknown_payment" });
   });
+});
 
-  it("sends the method switch with its limits and the store registration", async () => {
-    const pay = fakePay(() => ({ status: 200, body: {} }));
-    const client = createPayClient(config, pay.fetchImpl);
-    await client.putMethod(MERCHANT, "singapay", "qris", { enabled: true, storeId: null, minAmount: 1000, maxAmount: null });
-    await client.putStore(MERCHANT, "00000000-0000-7000-8000-0000000000b1", "Cabang A");
-    expect(pay.calls[1]).toMatchObject({ method: "PUT", url: `https://pay.test/v1/merchants/${MERCHANT}/gateways/singapay/methods/qris`, body: { enabled: true, store_id: null, min_amount: 1000, max_amount: null } });
-    expect(pay.calls[2]).toMatchObject({ method: "PUT", body: { name: "Cabang A" } });
-  });
-
-  it("turns Pay's error body into a PayError with its code and status", async () => {
-    const pay = fakePay(() => ({ status: 403, body: { error: { code: "merchant_not_granted", message: "no", request_id: "r" } } }));
-    const error = await createPayClient(config, pay.fetchImpl).getSetup(MERCHANT).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(PayError);
-    expect(error).toMatchObject({ code: "merchant_not_granted", status: 403 });
-  });
-
-  it("treats an unreachable Pay, a refused client, and an unknown answer shape as faults", async () => {
-    const down = createPayClient(config, (async () => { throw new Error("offline"); }) as unknown as typeof fetch);
-    expect(await down.getSetup(MERCHANT).catch((e: PayError) => e.code)).toBe("unreachable");
-
-    const denied = (async () => new Response(JSON.stringify({ error: { code: "unauthorized" } }), { status: 401 })) as unknown as typeof fetch;
-    expect(await createPayClient(config, denied).getSetup(MERCHANT).catch((e: PayError) => e.code)).toBe("unauthorized");
-
-    const odd = fakePay(() => ({ status: 200, body: { hello: "world" } }));
-    expect(await createPayClient(config, odd.fetchImpl).getSetup(MERCHANT).catch((e: PayError) => e.code)).toBe("bad_response");
-    expect(await createPayClient(config, odd.fetchImpl).startTest(MERCHANT, "singapay").catch((e: PayError) => e.code)).toBe("bad_response");
-  });
-
-  it("reads a test's state and paid amount", async () => {
-    const pay = fakePay(() => ({ status: 200, body: { test_id: "t", state: "paid", paid_amount: 10_000 } }));
-    expect(await createPayClient(config, pay.fetchImpl).checkTest(MERCHANT, "singapay", "t")).toEqual({ state: "paid", paidAmount: 10_000 });
+describe("Pay configuration", () => {
+  it("is off without the three client settings, and Pay takes only QRIS", () => {
+    expect(payConfigFromEnv({})).toBeNull();
+    expect(payConfigFromEnv({ PAY_API_URL: "https://p/v1/", PAY_CLIENT_ID: "a", PAY_CLIENT_SECRET: "b" })).toMatchObject({ baseUrl: "https://p/v1", webhookSecret: null });
+    expect(gatewayCanTake("servana_pay", "qris")).toBe(true);
+    expect(gatewayCanTake("servana_pay", "va_bca")).toBe(false);
   });
 });

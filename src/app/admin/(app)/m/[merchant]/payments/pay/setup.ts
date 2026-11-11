@@ -1,17 +1,21 @@
-import { getPayClient, payConfigFromEnv, PayError, type PayConfig, type PaySetup } from "@/server/payments/pay-client";
+import { PaymentProviderError } from "@/lib/integrations/payment-provider";
+import { payClientFor } from "@/server/payments/pay/client";
+import { payConfigFromEnv, type PayConfig } from "@/server/payments/pay/config";
+import type { PaySetup } from "@/server/payments/pay/client";
 
 export type PayPageData = { ok: true; setup: PaySetup; config: PayConfig } | { ok: false; kind: "not_configured" | "not_registered" | "unreachable" };
 
 /** What the Servana Pay pages show: the merchant's setup in Pay, or the reason there is none. */
 export async function loadPaySetup(merchantId: string): Promise<PayPageData> {
-  const client = getPayClient();
+  const pay = payClientFor(merchantId);
   const config = payConfigFromEnv();
-  if (!client || !config) return { ok: false, kind: "not_configured" };
+  if (!pay || !config) return { ok: false, kind: "not_configured" };
   try {
-    return { ok: true, setup: await client.getSetup(merchantId), config };
+    return { ok: true, setup: await pay.getSetup(), config };
   } catch (error) {
-    if (!(error instanceof PayError)) throw error;
-    return { ok: false, kind: error.code === "merchant_not_granted" || error.code === "merchant_not_found" ? "not_registered" : "unreachable" };
+    if (!(error instanceof PaymentProviderError)) throw error;
+    const code = (error.detail as { code?: string | null } | undefined)?.code;
+    return { ok: false, kind: code === "merchant_not_granted" || code === "merchant_not_found" ? "not_registered" : "unreachable" };
   }
 }
 

@@ -11,6 +11,9 @@ import type { CounterDevice } from "@/server/counter/auth";
 import type { MidtransHttpRequest, MidtransHttpResponse } from "@/server/payments/midtrans/transport";
 import type { ProviderPaymentStatus } from "@/lib/integrations/payment-provider";
 
+import type { GatewayCredentials } from "@/server/payments/gateway";
+type MidtransCreds = { environment: "sandbox" | "production"; serverKey: string };
+
 vi.mock("server-only", () => ({}));
 // Kitchen tickets belong to Servana Counter; here they are counted, to show a paid order prints once and an unpaid one never.
 const kitchen = vi.hoisted(() => ({ calls: [] as string[] }));
@@ -142,7 +145,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
   let db: Kysely<DB>;
   let midtrans: FakeMidtrans;
   let kopi = "";
-  const options = () => ({ providerFactory: (credentials: { environment: "sandbox" | "production"; serverKey: string }) => new MidtransPaymentProvider(credentials, midtrans.transport), finishUrl: (id: string) => `https://order.example.test/order/nostro-cafe/status/${id}` });
+  const options = () => ({ providerFactory: (credentials: GatewayCredentials) => new MidtransPaymentProvider(credentials as MidtransCreds, midtrans.transport), finishUrl: (id: string) => `https://order.example.test/order/nostro-cafe/status/${id}` });
   const deps = () => ({ providerFactory: options().providerFactory });
 
   const cart = (qty = 1): { dishId: string; qty: number; note: string | null; options: never[] }[] => [{ dishId: kopi, qty, note: null, options: [] }];
@@ -666,7 +669,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
   });
 
   it("lets the counter void or cancel such an order even when Midtrans cannot be reached", async () => {
-    const offline = { providerFactory: (credentials: { environment: "sandbox" | "production"; serverKey: string }) => new MidtransPaymentProvider(credentials, async () => { throw new Error("connect ETIMEDOUT"); }) };
+    const offline = { providerFactory: (credentials: GatewayCredentials) => new MidtransPaymentProvider(credentials as MidtransCreds, async () => { throw new Error("connect ETIMEDOUT"); }) };
     const voided = (await place({ qty: 2 })).result.order;
     const cancelled = (await place()).result.order;
     const later = await pastGrace(cancelled.id);

@@ -8,7 +8,7 @@ PAY-07: setup merchant di Pay (toko, gateway, metode) hanya bisa lewat SQL. Staf
 
 - Pay tidak punya API untuk `stores`, `provider_configs`, atau `enabled_methods`; `createPayment` hanya menerima gateway berstatus `sandbox_ok` atau `active` (`services/pay/src/payments.ts`), jadi gateway baru tidak bisa dipakai tanpa jalur uji.
 - Kunci Singapay dibaca dari lingkungan Pay (`src/adapters/singapay`), jadi layar tidak menerima kunci: tidak ada rahasia lewat Studio, chat, atau GitHub.
-- Web-ordering belum punya klien Pay; Studio perlu satu klien server-side (`PAY_URL`, `PAY_CLIENT_ID`, `PAY_CLIENT_SECRET`).
+- Setelah PAY-08a (#1237) web-ordering punya klien Pay (`src/server/payments/pay/client.ts`, env `PAY_API_URL`, `PAY_CLIENT_ID`, `PAY_CLIENT_SECRET`); Studio memakai klien yang sama, bukan klien kedua.
 
 ## Keputusan yang dibuat di sini
 
@@ -26,7 +26,7 @@ https://figcraft.instantserver.dev/ (halaman "Desain PR 11 Nov", frame "STUDIO S
 ## Units
 
 1. **Pay admin API** (`services/pay/src/admin.ts`, `app.ts`, `openapi.yaml`): `tests/admin.test.ts` (8 uji: toko, isolasi merchant, sambung, metode, gerbang draft, uji sandbox).
-2. **Klien Pay** (`src/server/payments/pay-client.ts`): `tests/pay-client.test.ts`.
+2. **Klien Pay**: metode setup ditambahkan ke `PayPaymentProvider` (`pay/client.ts`): `tests/pay-setup-client.test.ts`.
 3. **Layar Studio** (`payments/pay` daftar toko, `payments/pay/[store]` detail, `PayTabs`, `PayMethodSwitch`, `PayGatewayTest`): `tests/pay-setup-dom.test.ts`.
 
 ## Definition of Done
@@ -38,11 +38,11 @@ https://figcraft.instantserver.dev/ (halaman "Desain PR 11 Nov", frame "STUDIO S
 
 ## Verification
 
-`services/pay`: `npm run check` (94 uji dengan PostgreSQL). Root: `npx vitest run tests/pay-client.test.ts tests/pay-setup-dom.test.ts`, `tsc --noEmit`, eslint pada berkas yang disentuh.
+`services/pay`: `npm run check` (94 uji dengan PostgreSQL). Root: `npx vitest run tests/pay-setup-client.test.ts tests/pay-setup-dom.test.ts`, `tsc --noEmit`, eslint pada berkas yang disentuh.
 
 ## Rollout
 
-Env baru di web-ordering: `PAY_URL`, `PAY_CLIENT_ID`, `PAY_CLIENT_SECRET` (operator mendaftarkan klien Studio di Pay dan memberi grant per merchant). Tanpa env, halaman hanya menampilkan catatan. Rollback: hapus env atau revert PR; tidak ada data baru selain baris Pay.
+Tanpa env baru: memakai `PAY_API_URL`, `PAY_CLIENT_ID`, `PAY_CLIENT_SECRET` dari PAY-08a (klien itu perlu grant per merchant di Pay). Tanpa env, halaman hanya menampilkan catatan. Rollback: hapus env atau revert PR; tidak ada data baru selain baris Pay.
 
 ## Plan review
 
