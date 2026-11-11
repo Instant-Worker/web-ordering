@@ -42,7 +42,7 @@ function render(mode: "points" | "stamps", m: LoyaltyMember): string {
   };
   const noop = () => {};
   return renderToStaticMarkup(
-    createElement(LoyaltySummary, { copy, view, member: m, voucherCode: null, busy: null, date: (iso: string) => iso.slice(0, 10), onUse: noop, onRedeem: noop, onVerify: noop, onSignOut: noop }),
+    createElement(LoyaltySummary, { copy, view, member: m, voucherCode: null, busy: null, date: (iso: string) => iso.slice(0, 10), onUse: noop, onRedeem: noop, onVerify: noop, onRejoin: noop, onSignOut: noop }),
   );
 }
 
@@ -137,7 +137,7 @@ describe("an unverified number in stamp mode (#405, PM CRM: no exception to #365
     };
     const noop = () => {};
     return renderToStaticMarkup(
-      createElement(LoyaltySummary, { copy, view, member: m, voucherCode: null, busy: null, date: (iso: string) => iso.slice(0, 10), onUse: noop, onRedeem: noop, onVerify: noop, onSignOut: noop }),
+      createElement(LoyaltySummary, { copy, view, member: m, voucherCode: null, busy: null, date: (iso: string) => iso.slice(0, 10), onUse: noop, onRedeem: noop, onVerify: noop, onRejoin: noop, onSignOut: noop }),
     );
   }
 

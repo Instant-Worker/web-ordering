@@ -4358,6 +4358,58 @@ html[data-route-transition="entering"] .app-shell { animation: route-in var(--mo
   accent-color: var(--tenant-primary);
 }
 
+.loyalty-email__consent-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.86rem;
+}
+
+/* "Daftar lagi" (#748, Figcraft "Desain PR 11 Nov"): the erased-number card, and the result after signing up again. */
+.loyalty-erased {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tenant-primary) 6%, var(--tenant-surface));
+}
+
+.loyalty-erased h3,
+.loyalty-rejoin-done h3 {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+}
+
+.loyalty-erased p,
+.loyalty-rejoin-done p {
+  margin: 0;
+  color: var(--tenant-muted-ink);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.loyalty-rejoin-done {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding-top: 18px;
+  text-align: center;
+}
+
+.loyalty-rejoin-done__mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  color: var(--tenant-primary);
+  background: color-mix(in srgb, var(--tenant-primary) 12%, transparent);
+}
+
+.loyalty-rejoin-done .primary-button {
+  width: 100%;
+  margin-top: 14px;
+}
+
 .loyalty-email__consent:has(input:focus-visible) {
   border-color: var(--tenant-primary);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--tenant-primary) 22%, transparent);
