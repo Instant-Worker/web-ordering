@@ -237,6 +237,17 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     await db.updateTable("whatsapp_channels").set({ phone: null }).where("session_id", "=", SHARED).execute();
   });
 
+  it("records that a guest wrote first, and not for our own echo, a stale body or a group (ADR-071)", async () => {
+    const guest = phone();
+    const echo = phone();
+    const contact = (n: string) => db.selectFrom("crm_whatsapp_contacts").select("last_inbound_at").where("phone", "=", n).executeTakeFirst();
+    expect(await contact(guest)).toBeUndefined();
+    await post(delivery(guest, "halo kak"));
+    expect((await contact(guest))?.last_inbound_at).toEqual(T0);
+    expect(await post(delivery(echo, "halo", { data: { fromMe: true } }))).toMatchObject({ outcome: "not_customer" });
+    expect(await contact(echo)).toBeUndefined();
+  });
+
   it("stops one merchant only on that merchant's own number, and the merchants that wrote over the shared one", async () => {
     const number = phone();
     const atKopi = await member(kopi, number);

@@ -275,3 +275,13 @@ export async function seedPromo(
     .executeTakeFirstOrThrow();
   return row.id;
 }
+
+/** Every guest phone on file has written to our number first, so a WhatsApp promo may reach it (ADR-071). */
+export async function allWroteFirst(db: Kysely<DB> | import("@/server/crm/db").CrmDb, at: Date): Promise<void> {
+  await (db as Kysely<DB>)
+    .insertInto("crm_whatsapp_contacts")
+    .columns(["phone", "last_inbound_at"])
+    .expression((eb) => eb.selectFrom("crm_identities").select(["value", sql<Date>`${at.toISOString()}::timestamptz`.as("t")]).where("kind", "=", "phone").where("value", "like", "+%").distinct())
+    .onConflict((oc) => oc.column("phone").doUpdateSet({ last_inbound_at: at }))
+    .execute();
+}

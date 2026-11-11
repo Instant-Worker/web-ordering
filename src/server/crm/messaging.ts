@@ -16,6 +16,7 @@ import { receiptDetailError, type ReceiptDetail } from "@/lib/crm/receipt-detail
 import { emailBlockedReason } from "./email-suppression";
 import { pausedEmailPromoMerchants } from "./email-pause";
 import type { SuppressedReason } from "./suppressed-reasons";
+import { PROMO_REPLY_WINDOW_DAYS, wroteFirst } from "./wa-sender-state";
 import { CrmError } from "./errors";
 import { PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
 import { CRM_TIME_ZONE, localDate } from "./time";
@@ -1536,7 +1537,7 @@ const voucherReasonOf = (trigger: AutomationTrigger): VoucherReason =>
   trigger === "birthday" ? "birthday" : trigger === "inactive" ? "winback" : trigger === "first_order" ? "welcome" : "automation";
 
 /** Why WhatsApp could not take an automation's message, so its email may go instead (#540). */
-const WHATSAPP_UNREACHABLE: ReadonlySet<SuppressedReason> = new Set<SuppressedReason>(["no_address", "no_consent"]);
+const WHATSAPP_UNREACHABLE: ReadonlySet<SuppressedReason> = new Set<SuppressedReason>(["no_address", "no_consent", "not_messaged_first"]);
 
 /** The dedupe key of an automation's email sent because WhatsApp could not reach the customer. */
 const emailFallbackKey = (key: string) => `${key}:email`;
@@ -1966,6 +1967,8 @@ async function sendBlockedReason(
   },
   now: Date,
   testList?: TestListLookup,
+  /** WhatsApp is live: a promo then goes only to a number that wrote to ours first (ADR-071). */
+  requireInbound = false,
 ): Promise<SuppressedReason | null> {
   const optIn = needsPromoConsent(message);
   // A test customer is written to only at an address on the owner's test list, read now: the list can
@@ -1998,6 +2001,7 @@ async function sendBlockedReason(
       .executeTakeFirst();
     if (!consent?.granted) return "no_consent";
   }
+  if (requireInbound && message.channel === "whatsapp" && message.purpose === "marketing" && !(await wroteFirst(db, message.to_address, now))) return "not_messaged_first";
   // Still an address the guest confirmed: an erasure or a merge can take it away while it waits (ADR-082).
   if (message.channel === "email" && optIn && message.to_address && !message.customer_is_test) {
     const confirmed = await db
@@ -2184,6 +2188,42 @@ async function closeWithdrawnWhatsAppPromos(db: CrmConn, now: Date, limit = 500)
   for (const row of closed) if (row.automation_id) await queueEmailAfterWhatsApp(db, row.merchant_id, row.id, now);
 }
 
+/**
+ * Guarded WhatsApp promos to a number that did not write to ours in the last 90 days (ADR-071). The
+ * number's promo turn skips them, so, as with withdrawn consent, they are closed here instead of waiting
+ * for good. An automation under "WhatsApp, lalu email" falls back to its email. Never reaches WhatsApp.
+ */
+async function closeUnsolicitedWhatsAppPromos(db: CrmConn, now: Date, limit = 500): Promise<void> {
+  const since = new Date(now.getTime() - PROMO_REPLY_WINDOW_DAYS * 86_400_000);
+  const closed = await inTransaction(db, async (trx) => {
+    const ids = await trx
+      .selectFrom("crm_messages as m")
+      .select("m.id")
+      .where("m.status", "=", "queued")
+      .where("m.channel", "=", "whatsapp")
+      .where("m.purpose", "=", "marketing")
+      .where("m.send_after", "<=", now)
+      .where("m.claimed_at", "is", null)
+      .where((eb) => eb.not(eb.exists(eb.selectFrom("crm_whatsapp_contacts as w").select("w.phone").whereRef("w.phone", "=", "m.to_address").where("w.last_inbound_at", ">", since))))
+      .limit(limit)
+      .forUpdate("m")
+      .skipLocked()
+      .execute();
+    if (!ids.length) return [];
+    return trx
+      .updateTable("crm_messages")
+      .set({ status: "suppressed", suppressed_reason: "not_messaged_first" satisfies SuppressedReason, error: null })
+      .where("id", "in", ids.map((r) => r.id))
+      .where("status", "=", "queued")
+      .returning(["id", "merchant_id", "automation_id", "voucher_id"])
+      .execute();
+  });
+  const byMerchant = new Map<string, string[]>();
+  for (const row of closed) if (row.voucher_id) byMerchant.set(row.merchant_id, [...(byMerchant.get(row.merchant_id) ?? []), row.voucher_id]);
+  for (const [merchantId, voucherIds] of byMerchant) await voidUnusedVouchers(db, merchantId, voucherIds);
+  for (const row of closed) if (row.automation_id) await queueEmailAfterWhatsApp(db, row.merchant_id, row.id, now);
+}
+
 export async function dispatchDueMessages(
   db: CrmConn,
   sender: MessageSender | null,
@@ -2201,7 +2241,10 @@ export async function dispatchDueMessages(
   await expireStalePromos(db, now);
   if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
   // A guarded WhatsApp promo that lost its consent never gets a turn, so it is closed here (#686).
-  if (guard && sender.channels.includes("whatsapp")) await closeWithdrawnWhatsAppPromos(db, now);
+  if (guard && sender.channels.includes("whatsapp")) {
+    await closeWithdrawnWhatsAppPromos(db, now);
+    await closeUnsolicitedWhatsAppPromos(db, now);
+  }
   // Asked outside the claim's transaction: it may call OpenWA when a pause has run out.
   // One promo turn per number that can send: the shared one (when its channel is connected) and each merchant's own.
   const turns: { guard: WhatsAppGuard; scope: PromoScope }[] = [];
@@ -2303,7 +2346,7 @@ export async function dispatchDueMessages(
   // The platform's emails a day (Resend's plan), struks first: a promo may use only what the struk reserve leaves.
   const budget = emailBudget(env);
   for (const message of due) {
-    const blocked = await sendBlockedReason(db, message, now, email.testList);
+    const blocked = await sendBlockedReason(db, message, now, email.testList, Boolean(guard));
     if (blocked) {
       await db.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: blocked, error: null }).where("id", "=", message.id).where("status", "=", "queued").execute();
       // An expired promo's voucher is withdrawn with it, as cancelling does; so is a test copy's that
@@ -2315,7 +2358,7 @@ export async function dispatchDueMessages(
       // address off the list never reached WhatsApp, so it gives the day's slot back (ADR-079).
       if (blocked === "test_customer" && guard && message.channel === "whatsapp" && message.purpose === "marketing") await returnPromoTurn(db, guard, now);
       // The guest withdrew WhatsApp promo consent while it waited: "WhatsApp, lalu email" tries email (#540).
-      if (blocked === "no_consent" && message.automation_id && message.channel === "whatsapp") await queueEmailAfterWhatsApp(db, message.merchant_id, message.id, now);
+      if ((blocked === "no_consent" || blocked === "not_messaged_first") && message.automation_id && message.channel === "whatsapp") await queueEmailAfterWhatsApp(db, message.merchant_id, message.id, now);
       continue;
     }
     // Email promos and automatic emails keep the WhatsApp promo hours (09.00–20.00 in the guest's branch

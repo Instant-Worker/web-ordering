@@ -22,6 +22,26 @@ export interface StoreTimeZones {
 export type StoreTimeZonesLookup = (merchantId: string) => Promise<StoreTimeZones>;
 
 /** What the dispatcher needs to guard WhatsApp promos. Absent, promos are not guarded (the development fake). */
+/** A promo goes only to a number that wrote to us within this many days (ADR-071). */
+export const PROMO_REPLY_WINDOW_DAYS = 90;
+
+/** Records that a guest's number wrote to ours. Per phone: the sender is one number, so no merchant is stored. */
+export async function touchWhatsAppContact(db: CrmConn, phone: string, now: Date): Promise<void> {
+  await db
+    .insertInto("crm_whatsapp_contacts")
+    .values({ phone, last_inbound_at: now })
+    .onConflict((oc) => oc.column("phone").doUpdateSet({ last_inbound_at: now }).where("crm_whatsapp_contacts.last_inbound_at", "<", now))
+    .execute();
+}
+
+/** Whether the number wrote to ours within the window: the only numbers a WhatsApp promo may reach. */
+export async function wroteFirst(db: CrmConn, phone: string | null, now: Date): Promise<boolean> {
+  if (!phone) return false;
+  const since = new Date(now.getTime() - PROMO_REPLY_WINDOW_DAYS * 86_400_000);
+  const row = await db.selectFrom("crm_whatsapp_contacts").select("phone").where("phone", "=", phone).where("last_inbound_at", ">", since).executeTakeFirst();
+  return row !== undefined;
+}
+
 export interface WhatsAppGuard {
   config: WaGuardConfig;
   /** The sending number's key: the OpenWA session id. */
@@ -172,6 +192,16 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
       // pushes the gap out, and the row is then suppressed at dispatch without ever reaching WhatsApp.
       // BERHENTI (this PR) withdraws consent while a campaign is still queued, so those rows are common.
       // Dispatch still re-checks consent as the second line of defence.
+      // Likewise a number that never wrote to us takes no turn (ADR-071): it is never sent a promo.
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("crm_whatsapp_contacts as w")
+            .select("w.phone")
+            .whereRef("w.phone", "=", "m.to_address")
+            .where("w.last_inbound_at", ">", new Date(now.getTime() - PROMO_REPLY_WINDOW_DAYS * 86_400_000)),
+        ),
+      )
       .where((eb) =>
         eb.exists(
           eb

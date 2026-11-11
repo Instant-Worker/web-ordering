@@ -824,6 +824,11 @@ export interface CrmWaRedeemCodes {
   used_order_id: string | null;
 }
 
+export interface CrmWhatsappContacts {
+  last_inbound_at: Timestamp;
+  phone: string;
+}
+
 export interface CrmWhatsappOfflinePeriods {
   ended_at: Timestamp | null;
   id: Generated<Int8>;
@@ -2883,6 +2888,7 @@ export interface DB {
   crm_vouchers: CrmVouchers;
   crm_wa_redeem_codes: CrmWaRedeemCodes;
   crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
+  crm_whatsapp_contacts: CrmWhatsappContacts;
   crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;
   crm_win_draws: CrmWinDraws;

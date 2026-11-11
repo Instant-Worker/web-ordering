@@ -9,7 +9,7 @@ import { applyOrderSnapshot } from "@/server/crm/orders";
 import { OpenWaSessionDown } from "@/server/crm/providers/openwa";
 import { ProviderError, type MessageSender, type OutgoingMessage } from "@/server/crm/sender";
 import { PROMO_STOP_LINE, waGuardConfig } from "@/server/crm/wa-guard";
-import { liveWhatsAppGuard, promoGate, promoGateView, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
+import { liveWhatsAppGuard, promoGate, promoGateView, touchWhatsAppContact, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -51,6 +51,8 @@ describe.skipIf(!testDatabaseUrl)("OpenWA guards in the CRM queue", () => {
     const phone = `+62812990${String(++seq).padStart(5, "0")}`;
     const customerId = (await identifyCustomer(crm, m.merchantId, { phone }, T0))!.customerId;
     await recordConsent(crm, m.merchantId, customerId, "whatsapp", true, "checkout", null, T0);
+    // The guest wrote to our number first; without it no promo goes (ADR-071).
+    await touchWhatsAppContact(crm, phone, T0);
     if (storeIndex !== undefined) await applyOrderSnapshot(crm, orderSnapshot(m, { phone, lines: [{ dish: "Kopi Susu" }], storeIndex, at: T0 }), T0, { rewardOnSale: ALWAYS_ON_SALE });
     return { customerId, phone };
   };
@@ -117,6 +119,27 @@ describe.skipIf(!testDatabaseUrl)("OpenWA guards in the CRM queue", () => {
     expect(await statusOf(promos[2])).toBe("queued");
     // Receipts are not counted toward the day's limit.
     expect((await senderRow()).promo_count).toBe(2);
+  });
+
+  it("never sends a promo to a number that did not write first, and the day's limit still holds for the ones that did", async () => {
+    const silent = { ...(await guest()), phone: "+628129901234" };
+    const silentCustomer = (await identifyCustomer(crm, menu.merchantId, { phone: silent.phone }, T0))!.customerId;
+    await recordConsent(crm, menu.merchantId, silentCustomer, "whatsapp", true, "checkout", null, T0);
+    const unsolicited = await queue("marketing", menu, { customerId: silentCustomer, phone: silent.phone });
+    const receipt = await queue("transactional", menu, { customerId: silentCustomer, phone: silent.phone });
+    const wrote = await queue("marketing");
+    const sender = new Scripted();
+    await dispatchDueMessages(crm, sender, at(1), 100, { whatsAppGuard: guard() });
+    // The receipt to the silent number goes (a transactional message); its promo does not, and takes no turn of the day.
+    expect(sender.sent.map((m) => m.id).sort()).toEqual([receipt, wrote].sort());
+    const row = await db.selectFrom("crm_messages").select(["status", "suppressed_reason"]).where("id", "=", unsolicited).executeTakeFirstOrThrow();
+    expect(row).toEqual({ status: "suppressed", suppressed_reason: "not_messaged_first" });
+    expect((await senderRow()).promo_count).toBe(1);
+    // A reply from 91 days ago no longer counts.
+    await touchWhatsAppContact(crm, silent.phone, T0);
+    const stale = await queue("marketing", menu, { customerId: silentCustomer, phone: silent.phone }, new Date(T0.getTime() + 91 * 86_400_000));
+    await dispatchDueMessages(crm, sender, new Date(T0.getTime() + 91 * 86_400_000 + 1000), 100, { whatsAppGuard: guard() });
+    expect(await statusOf(stale)).toBe("suppressed");
   });
 
   it("ends every WhatsApp promo with the BERHENTI line, and never a receipt", async () => {

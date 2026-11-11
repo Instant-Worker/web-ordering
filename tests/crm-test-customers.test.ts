@@ -27,7 +27,7 @@ import { promoRecipientsText, promoSendNowLabel, promoTestNote } from "@/app/adm
 import { issueVoucher, listVoucherPrograms, saveVoucherProgram } from "@/server/crm/vouchers";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { loadTestList } from "@/server/crm-bridge";
-import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu, allWroteFirst } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -147,6 +147,7 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       { rewardOnSale: ALWAYS_ON_SALE },
     );
     await recordConsent(crm, menu.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(minutes));
+    await allWroteFirst(crm, at(minutes));
     await recordConsent(crm, menu.merchantId, r.customerId!, "email", true, "checkout", null, at(minutes));
     // Confirmed, as through Poin saya: a guest's email promo needs it (ADR-082).
     await crm.updateTable("crm_identities").set({ verified_at: at(minutes) }).where("customer_id", "=", r.customerId!).where("kind", "=", "email").execute();
@@ -409,6 +410,7 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
 
     it("a WhatsApp test copy keeps the number's hours, its daily limit and its pacing; a held one gives its slot back", async () => {
       const waPromo = await saveTemplate(crm, shop.merchantId, null, { name: "Kabar WA", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}", providerTemplateName: null });
+      await allWroteFirst(crm, at(30));
       // Only the listed test customer agrees to WhatsApp promos now, so the turn order is known.
       await recordConsent(crm, shop.merchantId, unlisted, "whatsapp", false, "studio", null, at(30));
       const segmentId = await saveSegment(crm, shop.merchantId, null, { name: "Semua WA", description: null, rules: {} }, at(30));
@@ -444,6 +446,7 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       // the day's only slot back, so the guest's promo still goes that day.
       const nextDay = new Date("2026-10-22T03:00:00Z");
       await recordConsent(crm, shop.merchantId, unlisted, "whatsapp", true, "studio", null, nextDay);
+      await allWroteFirst(crm, nextDay);
       await inTransaction(crm, (trx) =>
         enqueueMessage(trx, { merchantId: shop.merchantId, customerId: unlisted, template, dedupeKey: "wa-uji-lain", now: nextDay, sendAfter: new Date(morning.getTime() - 1), skipPromoCap: true }),
       );
