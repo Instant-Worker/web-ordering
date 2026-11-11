@@ -6,7 +6,7 @@ import { consumeRate } from "@/server/limits";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, gatewayFrom, loadCredentials, type ProviderFactory } from "../gateway";
 import { syncCounterQris } from "@/server/counter/qris";
-import { syncPayment } from "../online";
+import { paymentActor, syncPayment } from "../online";
 import { parseMidtransGrossAmount } from "./money";
 import { MidtransNotificationError, parseMidtransNotification, redactMidtransPayload } from "./notification";
 import { verifyMidtransSignature } from "./signature";
@@ -31,7 +31,8 @@ const MISMATCH = "status_mismatch";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const rejected = (reason: string) => trackServer("order.payment_notification_rejected", { provider: "midtrans", reason }, systemActor("payments"));
+const rejected = (reason: string, paymentId?: string) =>
+  trackServer("order.payment_notification_rejected", { provider: "midtrans", reason, ...(paymentId ? { payment_id: paymentId } : {}) }, systemActor("payments"));
 
 export async function handleMidtransNotification(
   db: Kysely<DB>,
@@ -74,7 +75,7 @@ export async function handleMidtransNotification(
   // whoever can reach this address cannot fill webhook_events; a redacted line in the log is enough.
   if (!verifyMidtransSignature(notification, credentials.serverKey)) {
     console.warn(`midtrans notification with a bad signature for payment ${payment.id} (status ${notification.transactionStatus.slice(0, 40)}) was refused`);
-    rejected("bad_signature");
+    rejected("bad_signature", payment.id);
     return { status: 401, outcome: "bad_signature" };
   }
   // One row per distinct signed notification; Midtrans resending the same one is the same row.
@@ -116,6 +117,9 @@ export async function handleMidtransNotification(
   // Another request may have stored the same notification a moment ago.
   const event = inserted ? { id: inserted.id, processed_at: null, error: null } : (earlier ?? (await stored()));
   if (!event) throw new Error(`midtrans notification ${externalId} was neither stored nor found`);
+  if (inserted) {
+    trackServer("order.payment_notification_received", { payment_id: payment.id, provider: "midtrans", status: notification.transactionStatus.slice(0, 40) }, paymentActor(payment.id, payment.merchant_id));
+  }
   if (!inserted && event.processed_at) return { status: 200, outcome: "duplicate" };
   // A resend of a notification already found not to match is not reported again.
   const reportedMismatch = !inserted && event.error === MISMATCH;
@@ -126,7 +130,7 @@ export async function handleMidtransNotification(
   // A signed notification for another amount is not trusted to prompt anything; an operator looks at it.
   if (parseMidtransGrossAmount(notification.grossAmount) !== Number(payment.amount)) {
     await finish("amount_mismatch");
-    rejected("mismatch");
+    rejected("mismatch", payment.id);
     captureServerError(new Error("Midtrans notification amount does not match the payment"), { service: "order", tags: { area: "payments", payment_id: payment.id } });
     return { status: 200, outcome: "amount_mismatch" };
   }
@@ -142,7 +146,7 @@ export async function handleMidtransNotification(
       // retry reuses this row), keeps the reason, and an operator is told once. It is closed when the
       // payment is settled another way (online.ts closeMismatchEvents).
       if (!reportedMismatch) {
-        rejected("mismatch");
+        rejected("mismatch", payment.id);
         await db.updateTable("webhook_events").set({ error: MISMATCH }).where("id", "=", event.id).where("integration_id", "=", integrationId).execute();
         console.error(`midtrans notification for payment ${payment.id} does not match it (amount or transaction); left for Midtrans to resend and for an operator`);
       }

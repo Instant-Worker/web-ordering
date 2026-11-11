@@ -188,7 +188,7 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
 }
 
 /** A payment is its own anonymous analytics actor, so its started and terminal events form a funnel. */
-function paymentActor(paymentId: string, merchantId: string, storeId?: string): Actor {
+export function paymentActor(paymentId: string, merchantId: string, storeId?: string): Actor {
   return { distinctId: `anonymous:payment:${paymentId}`, merchantId, storeId };
 }
 

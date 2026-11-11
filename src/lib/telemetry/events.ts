@@ -111,7 +111,9 @@ export type EventCatalog = {
   /** A payment ended without settlement; tied to the same anonymous payment actor as payment_started. */
   "order.payment_ended": { order_id: string; payment_id: string; status: "expired" | "failed" | "cancelled"; source: "notification" | "status_check" };
   /** A gateway notification was not applied: bad signature, unknown payment, or a status that did not match. */
-  "order.payment_notification_rejected": { provider: string; reason: string };
+  "order.payment_notification_rejected": { provider: string; reason: string; payment_id?: string };
+  /** A signed gateway notification for a payment was stored (not a resend); status is the gateway's own word. Same payment actor as payment_started. */
+  "order.payment_notification_received": { payment_id: string; provider: string; status: string };
   /** A gateway payment settled for more than its order could take (paid twice, cancelled, changed, or partly paid at the counter); a refund row waits for staff. */
   "order.payment_needs_refund": { order_id: string; payment_id: string; reason: "duplicate_payment" | "needs_refund" | "overpaid"; refund_rupiah: number };
   "order.payment_tick_skipped": { reason: "flag_off" };

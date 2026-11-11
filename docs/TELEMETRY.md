@@ -106,7 +106,8 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | `order.payment_started` | `order_id`, `payment_id`, `provider`, `total_rupiah` | A gateway payment (Midtrans Snap) is opened for an order paid online first (ADR-034). Uses an anonymous actor scoped to this payment, plus merchant/store groups. |
 | `order.payment_verified` | `order_id`, `payment_id`, `source` (`notification`, `status_check`) | The server verified the payment with the gateway and the order went to the kitchen. Uses the same payment actor as `payment_started`. |
 | `order.payment_ended` | `order_id`, `payment_id`, `status` (`expired`, `failed`, `cancelled`), `source` (`notification`, `status_check`) | The gateway ended the payment without settlement. Uses the same payment actor as `payment_started`, so started → verified/ended funnels count each payment independently. |
-| `order.payment_notification_rejected` | `provider`, `reason` | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
+| `order.payment_notification_received` | `payment_id`, `provider`, `status` | A new signed Midtrans notification was stored for a payment (a resend is not counted again). Uses the payment actor, so it sits between `payment_started` and `payment_verified`/`payment_ended` in one payment's journey. |
+| `order.payment_notification_rejected` | `provider`, `reason`, `payment_id` (when the payment is known) | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
 | `order.payment_needs_refund` | `order_id`, `payment_id`, `reason` (`duplicate_payment`, `needs_refund`, `overpaid`), `refund_rupiah` | A gateway payment settled for more than its order could take. `duplicate_payment` / `needs_refund`: the order was already paid, cancelled by the shop, owes more than the payment, or expired and could not be revived (store closed, item unavailable or price changed, #366), so it is left as it is and the whole payment is to be refunded. `overpaid`: the order was partly paid at the counter (or its total went down), so the payment paid what was outstanding and the rest is to be refunded. Either way a pending `refunds` row waits in Studio > Pembayaran > Refund menunggu. Sent as `system:payments`, with a Sentry error. |
 | `order.payment_tick_skipped` | `reason` (`flag_off`) | The `payments-background-jobs` flag paused the payment expiry sweep. Sent as `system:payments`. |
 | `order.payment_tick_completed` | `checked`, `expired`, `paid`, `failed`, `counter_qris_checked`, `counter_qris_ended`, `counter_qris_paid`, `counter_qris_failed`, `test_orders_deleted`, `duration_ms` | Each authorized expiry tick finished, including guest payments, Counter QRIS and expired test orders. A failed payment check is also reported to Sentry. Sent as `system:payments`. |
@@ -288,6 +289,16 @@ Native crashes in the Android shell (outside the WebView) need the Sentry Androi
 - Counter API `500` answers, tagged with the route without ids.
 - A dish photo or brand image left in storage after a failed save (warning).
 - A PostHog capture or flag request that failed (warning), so broken analytics is noticed.
+
+## Following one payment
+
+Everything about a payment carries its `payment_id` (also the Midtrans order id and `payments.id`), so one id finds the whole story:
+
+1. PostHog: filter events by `payment_id`: `order.payment_opened` (browser) → `payment_started` → `payment_notification_received` (one per distinct gateway status) → `payment_verified`, `payment_ended` or `payment_needs_refund`. A rejected notification (`bad_signature`, `mismatch`) carries the id too.
+2. Sentry: payment errors are tagged `payment_id` (and `order_id`); search `payment_id:<id>`.
+3. Database: `payments` (status, `provider_status`), `webhook_events` (the stored notifications, `error` = why one was not applied) and `refunds` by `payment_id`.
+
+A payment that has `payment_started` but no later event is still open or lost its notification: the expiry tick checks it with the gateway once its time is up.
 
 ## Coverage for common product and operations metrics
 
