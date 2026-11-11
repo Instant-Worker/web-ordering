@@ -3,10 +3,9 @@
 FROM node:24-alpine
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
-RUN npm ci --no-audit --no-fund
-COPY . .
-# Not root: the app only needs to read its files.
-RUN chown -R node:node /app
+RUN npm ci --no-audit --no-fund && chown -R node:node /app
+# Not root: the app only needs to read its files. --chown here, not a later chown -R, which would copy node_modules into a new layer.
+COPY --chown=node:node . .
 USER node
 ENV PORT=8080
 EXPOSE 8080
