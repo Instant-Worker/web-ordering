@@ -105,6 +105,16 @@ describe.skipIf(!BASE_URL)("Singapay sandbox adapter and webhook", () => {
     expect(await status(p.id)).toBe("paid");
   });
 
+  it("answers the dashboard's unsigned test ping 200 and does nothing, but still refuses an unsigned event", async () => {
+    const ping = { raw: JSON.stringify({ status: 200, success: true, data: "VA Payment Notification testing" }), headers: { "content-type": "application/json" } };
+    expect(await post(ping)).toEqual({ status: 200, body: { status: "success", outcome: "test_ping" } });
+    const p = await create();
+    sg.pay(p.attempt.provider_ref);
+    const unsigned = { raw: JSON.stringify(notice(Number(p.attempt.provider_txn_id), p.attempt.provider_ref, 54_500)), headers: { "content-type": "application/json" } };
+    expect((await post(unsigned)).status).toBe(401);
+    expect(await status(p.id)).toBe("pending");
+  });
+
   it("refuses a bad signature, a missing signature and an old timestamp, and changes nothing", async () => {
     const p = await create();
     sg.pay(p.attempt.provider_ref);
