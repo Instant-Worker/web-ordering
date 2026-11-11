@@ -1,0 +1,334 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { confirmPaid, expireDue } from "../src/payments.ts";
+import { executeRefund, retryPendingRefunds } from "../src/refunds.ts";
+import { BASE_URL, MERCHANT, makeWorld, paymentBody, type World } from "./helpers.ts";
+
+let w: World;
+beforeAll(async () => {
+  w = await makeWorld("payments");
+});
+afterAll(async () => {
+  await w?.close();
+});
+
+const at = (min: number) => new Date(new Date("2026-11-10T12:00:00Z").getTime() + min * 60_000);
+let k = 0;
+const key = () => `key-${++k}`;
+
+async function create(over: Record<string, unknown> = {}) {
+  const res = await w.call("POST", "/v1/payments", { body: paymentBody(over), key: key() });
+  expect(res.status).toBe(201);
+  const attempt = await w.db.selectFrom("attempts").selectAll().where("payment_id", "=", res.body.payment_id).executeTakeFirstOrThrow();
+  return { id: res.body.payment_id as string, ref: attempt.provider_ref, attemptId: attempt.attempt_id, body: res.body };
+}
+const confirm = (ref: string, amount: number, paidAt: Date | null = null) => confirmPaid(w.deps, { provider: "fake", providerRef: ref, paidAmount: amount, paidAt, source: "fake" });
+const get = async (id: string) => (await w.call("GET", `/v1/payments/${id}`)).body;
+const events = async (type?: string) => (await w.call("GET", `/v1/events?merchant_id=${MERCHANT}&limit=500`)).body.data.filter((e: { type: string }) => !type || e.type === type);
+
+describe.skipIf(!BASE_URL)("Servana Pay core", () => {
+  it("creates a payment with the guest's and Pay's deadlines, and logs two events", async () => {
+    w.clock.now = at(0);
+    const p = await create({ amount: 54_500 });
+    expect(p.body).toMatchObject({ status: "pending", amount: 54_500, currency: "IDR", livemode: false, version: 2, substatus: null });
+    expect(p.body.instruction.kind).toBe("qr_string");
+    expect(p.body.expires_at).toBe("2026-11-10T12:15:00.000Z");
+    expect(p.body.accept_until).toBe("2026-11-10T12:18:00.000Z");
+    expect(w.fake.charges.get(p.ref)?.expireAt.toISOString()).toBe("2026-11-10T12:18:00.000Z");
+    const created = (await events()).filter((e: { data: { payment_id: string } }) => e.data.payment_id === p.id).map((e: { type: string }) => e.type);
+    expect(created).toEqual(["payment.created", "payment.pending"]);
+  });
+
+  describe("requests", () => {
+    it("rejects money that is not a whole positive rupiah, and a missing key", async () => {
+      expect((await w.call("POST", "/v1/payments", { body: paymentBody({ amount: 1.5 }), key: key() })).status).toBe(400);
+      expect((await w.call("POST", "/v1/payments", { body: paymentBody({ amount: "100" }), key: key() })).status).toBe(400);
+      expect((await w.call("POST", "/v1/payments", { body: paymentBody({ amount: 0 }), key: key() })).status).toBe(400);
+      expect((await w.call("POST", "/v1/payments", { body: paymentBody() })).body.error.code).toBe("invalid_idempotency_key");
+    });
+
+    it("refuses a method that is off, an amount out of range, a wait the method cannot do, and a reused reference", async () => {
+      expect((await w.call("POST", "/v1/payments", { body: paymentBody({ method: "card" }), key: key() })).body.error.code).toBe("method_not_enabled");
+      expect((await w.call("POST", "/v1/payments", { body: paymentBody({ method: "va_bca", amount: 5_000 }), key: key() })).body.error.code).toBe("amount_out_of_range");
+      expect((await w.call("POST", "/v1/payments", { body: paymentBody({ expires_in: 3_500 }), key: key() })).body.error.code).toBe("expires_in_out_of_range");
+      const first = paymentBody();
+      expect((await w.call("POST", "/v1/payments", { body: first, key: key() })).status).toBe(201);
+      expect((await w.call("POST", "/v1/payments", { body: first, key: key() })).body.error.code).toBe("reference_in_use");
+    });
+
+    it("authenticates: no token, a bad token, an expired token, another merchant", async () => {
+      expect((await w.call("GET", "/v1/payments/x", { token: null })).status).toBe(401);
+      expect((await w.call("GET", `/v1/events?merchant_id=${MERCHANT}`, { token: "a.b.c" })).status).toBe(401);
+      const wrongSecret = await w.call("POST", "/v1/auth/token", { token: null, body: { client_id: "00000000-0000-7000-8000-0000000000c1", client_secret: "nope" } });
+      expect(wrongSecret.status).toBe(401);
+      expect((await w.call("POST", "/v1/payments", { body: paymentBody({ merchant_id: "00000000-0000-7000-8000-0000000000a2" }), key: key(), as: "main" })).body.error.code).toBe("merchant_not_granted");
+      const p = await create();
+      expect((await w.call("GET", `/v1/payments/${p.id}`, { as: "other" })).status).toBe(404);
+      expect((await w.call("GET", `/v1/events?merchant_id=${MERCHANT}`, { as: "other" })).status).toBe(403);
+      const old = (await w.call("POST", "/v1/auth/token", { token: null, body: { client_id: "00000000-0000-7000-8000-0000000000c1", client_secret: "test-secret" } })).body.access_token;
+      w.clock.now = at(20);
+      expect((await w.call("GET", `/v1/payments/${p.id}`, { token: old })).status).toBe(401);
+      w.clock.now = at(0);
+    });
+  });
+
+  describe("idempotency", () => {
+    it("same key and body returns the first answer (200); another body is 422; a race makes one payment", async () => {
+      const body = paymentBody();
+      const a = await w.call("POST", "/v1/payments", { body, key: "idem-1" });
+      const b = await w.call("POST", "/v1/payments", { body, key: "idem-1" });
+      expect([a.status, b.status]).toEqual([201, 200]);
+      expect(b.body.payment_id).toBe(a.body.payment_id);
+      expect((await w.call("POST", "/v1/payments", { body: { ...body, amount: 1_000 }, key: "idem-1" })).body.error.code).toBe("idempotency_key_reused");
+
+      const race = paymentBody();
+      const [x, y] = await Promise.all([w.call("POST", "/v1/payments", { body: race, key: "idem-race" }), w.call("POST", "/v1/payments", { body: race, key: "idem-race" })]);
+      expect(x.body.payment_id).toBe(y.body.payment_id);
+      expect((await w.db.selectFrom("payments").select("payment_id").where("reference", "=", race.reference).execute()).length).toBe(1);
+    });
+
+    it("a gateway failure writes nothing and leaves the key free to retry", async () => {
+      const body = paymentBody();
+      w.fake.state.failCreate = true;
+      const down = await w.call("POST", "/v1/payments", { body, key: "idem-down" });
+      expect(down.status).toBe(502);
+      expect(down.body.error.code).toBe("provider_unavailable");
+      expect(await w.db.selectFrom("payments").select("payment_id").where("reference", "=", body.reference).executeTakeFirst()).toBeUndefined();
+      w.fake.state.failCreate = false;
+      expect((await w.call("POST", "/v1/payments", { body, key: "idem-down" })).status).toBe(201);
+    });
+  });
+
+  describe("gateway retries", () => {
+    it("a retry after the gateway answered too late asks for the same charge, not a second one", async () => {
+      const body = paymentBody();
+      w.fake.state.failAfterCreate = true;
+      expect((await w.call("POST", "/v1/payments", { body, key: "late-answer" })).status).toBe(502);
+      w.fake.state.failAfterCreate = false;
+      const before = w.fake.charges.size;
+      const ok = await w.call("POST", "/v1/payments", { body, key: "late-answer" });
+      expect(ok.status).toBe(201);
+      expect(w.fake.charges.size).toBe(before); // the charge from the first call was reused
+    });
+
+  });
+
+  describe("confirmation", () => {
+    it("pays in time once; a repeated notice changes nothing", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 20_000 });
+      w.clock.now = at(5);
+      expect(await confirm(p.ref, 20_000)).toMatchObject({ kind: "accepted" });
+      expect(await confirm(p.ref, 20_000)).toEqual({ kind: "already_processed" });
+      expect(await confirm("pay_unknown", 1)).toEqual({ kind: "unknown_attempt" });
+      const v = await get(p.id);
+      expect(v).toMatchObject({ status: "paid", paid_at: at(5).toISOString(), version: 3 });
+      expect(await events("payment.paid").then((e) => e.filter((x: { data: { payment_id: string } }) => x.data.payment_id === p.id))).toHaveLength(1);
+      expect(await w.db.selectFrom("ledger_entries").select("amount").where("payment_id", "=", p.id).execute()).toEqual([{ amount: 20_000 }]);
+    });
+
+    it("shows grace after expires_at and still accepts until accept_until, flagged within_grace", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 20_000 });
+      w.clock.now = at(16);
+      expect((await get(p.id)).substatus).toBe("grace");
+      await confirm(p.ref, 20_000);
+      const ev = (await events("payment.paid")).find((e: { data: { payment_id: string } }) => e.data.payment_id === p.id);
+      expect(ev.data.within_grace).toBe(true);
+    });
+
+    it("records an overpayment and accepts it", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 20_000 });
+      await confirm(p.ref, 22_000);
+      expect((await get(p.id)).status).toBe("paid");
+      expect(await w.db.selectFrom("ledger_entries").select(["entry_type", "amount"]).where("payment_id", "=", p.id).orderBy("entry_type").execute()).toEqual([{ entry_type: "charge", amount: 22_000 }, { entry_type: "overpaid", amount: 2_000 }]);
+    });
+
+    it("auto-cancels a late payment with a reason, refunds it, and says so in one event", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 30_000 });
+      w.clock.now = at(19); // after accept_until (12:18), before any sweeper ran
+      expect(await confirm(p.ref, 30_000)).toMatchObject({ kind: "auto_cancelled" });
+      const v = await get(p.id);
+      expect(v).toMatchObject({ status: "cancelled", cancel_reason: "late_payment" });
+      expect(v.cancel_reason_text).toContain("setelah batas waktu pukul 19.15");
+      expect(v.refunds).toMatchObject([{ amount: 30_000, status: "succeeded", automatic: true }]);
+      expect(w.fake.refunds.size).toBeGreaterThan(0);
+      const ev = (await events("payment.auto_cancelled")).find((e: { data: { payment_id: string } }) => e.data.payment_id === p.id);
+      expect(ev.data).toMatchObject({ reason: "late_payment", paid_amount: 30_000, refund_status: "pending" });
+      expect(ev.data.reason_text).toBeTruthy();
+      expect(await w.db.selectFrom("ledger_entries").select(["entry_type", "amount"]).where("payment_id", "=", p.id).orderBy("entry_type").execute()).toEqual([{ entry_type: "charge", amount: 30_000 }, { entry_type: "refund", amount: -30_000 }]);
+    });
+
+    it("an expired payment is auto-cancelled by a late notice, but paid when the gateway's own time proves it was on time", async () => {
+      w.clock.now = at(0);
+      const late = await create({ amount: 10_000 });
+      const proven = await create({ amount: 10_000 });
+      w.clock.now = at(30);
+      expect(await expireDue(w.deps)).toBeGreaterThanOrEqual(2);
+      expect((await get(late.id)).status).toBe("expired");
+      await confirm(late.ref, 10_000, at(16));
+      expect(await get(late.id)).toMatchObject({ status: "cancelled", cancel_reason: "late_payment" });
+      await confirm(proven.ref, 10_000, at(14));
+      expect((await get(proven.id)).status).toBe("paid");
+    });
+
+    it("refunds a second payment of a paid payment and keeps the payment paid", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 15_000 });
+      await confirm(p.ref, 15_000);
+      await w.db.insertInto("attempts").values({ attempt_id: "00000000-0000-7000-8000-00000000dd01", payment_id: p.id, merchant_id: MERCHANT, provider: "fake", provider_ref: "pay_second", method: "qris", status: "pending" }).execute();
+      expect(await confirm("pay_second", 15_000)).toMatchObject({ kind: "duplicate_refunded" });
+      const v = await get(p.id);
+      expect(v.status).toBe("paid");
+      expect(v.refunds).toMatchObject([{ amount: 15_000, automatic: true }]);
+    });
+
+    it("refunds an underpayment in full and cancels", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 40_000 });
+      await confirm(p.ref, 39_000);
+      expect(await get(p.id)).toMatchObject({ status: "cancelled", cancel_reason: "underpaid", refunds: [{ amount: 39_000 }] });
+    });
+
+    it("records a manual refund when the gateway cannot refund that method", async () => {
+      w.clock.now = at(0);
+      const p = await create({ method: "va_bca", amount: 50_000 });
+      const before = w.fake.refunds.size;
+      w.clock.now = at(19);
+      await confirm(p.ref, 50_000);
+      expect((await get(p.id)).refunds).toMatchObject([{ status: "pending_manual", mode: "manual" }]);
+      expect(w.fake.refunds.size).toBe(before);
+    });
+  });
+
+  describe("cancel", () => {
+    it("cancels an open payment, asks the gateway, and is repeatable", async () => {
+      w.clock.now = at(0);
+      const p = await create();
+      const a = await w.call("POST", `/v1/payments/${p.id}/cancel`, { key: key() });
+      expect(a.body).toMatchObject({ status: "cancelled", cancel_reason: "client_cancelled" });
+      expect(w.fake.charges.get(p.ref)?.snapshot.state).toBe("cancelled");
+      expect((await w.call("POST", `/v1/payments/${p.id}/cancel`, { key: key() })).body.status).toBe("cancelled");
+      expect(await events("payment.cancelled")).not.toHaveLength(0);
+    });
+
+    it("refuses to cancel a paid payment, and refunds money that arrives after a cancel", async () => {
+      w.clock.now = at(0);
+      const paid = await create();
+      await confirm(paid.ref, paid.body.amount);
+      expect((await w.call("POST", `/v1/payments/${paid.id}/cancel`, { key: key() })).body.error.code).toBe("payment_not_cancellable");
+      const p = await create({ amount: 12_000 });
+      await w.call("POST", `/v1/payments/${p.id}/cancel`, { key: key() });
+      await confirm(p.ref, 12_000);
+      expect(await get(p.id)).toMatchObject({ status: "cancelled", cancel_reason: "late_payment", refunds: [{ amount: 12_000 }] });
+    });
+  });
+
+  describe("refunds", () => {
+    it("refunds in parts, moves the payment to partially_refunded then refunded, and stops at the paid amount", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 20_000 });
+      await confirm(p.ref, 20_000);
+      const r1 = await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { amount: 5_000, reason: "salah pesan" }, key: key() });
+      expect(r1.body).toMatchObject({ status: "succeeded", amount: 5_000 });
+      expect((await get(p.id)).status).toBe("partially_refunded");
+      expect((await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { amount: 15_001, reason: "x" }, key: key() })).body.error.code).toBe("refund_exceeds_paid");
+      await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { reason: "sisanya" }, key: key() });
+      expect((await get(p.id)).status).toBe("refunded");
+      expect((await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { reason: "lagi" }, key: key() })).status).toBe(409);
+    });
+
+    it("refunds an overpayment too, and only then calls the payment refunded", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 20_000 });
+      await confirm(p.ref, 22_000);
+      expect((await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { amount: 22_001, reason: "x" }, key: key() })).body.error.code).toBe("refund_exceeds_paid");
+      await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { amount: 20_000, reason: "tagihan" }, key: key() });
+      expect((await get(p.id)).status).toBe("partially_refunded"); // 2.000 of the overpayment is still with the merchant
+      await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { amount: 2_000, reason: "kelebihan" }, key: key() });
+      expect((await get(p.id)).status).toBe("refunded");
+    });
+
+    it("an idempotent repeat makes one refund and one gateway call", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 20_000 });
+      await confirm(p.ref, 20_000);
+      const body = { amount: 1_000, reason: "x" };
+      const a = await w.call("POST", `/v1/payments/${p.id}/refunds`, { body, key: "rf-1" });
+      const b = await w.call("POST", `/v1/payments/${p.id}/refunds`, { body, key: "rf-1" });
+      expect([a.status, b.status]).toEqual([201, 200]);
+      expect(b.body.refund_id).toBe(a.body.refund_id);
+      expect((await w.call("GET", `/v1/payments/${p.id}/refunds`)).body.data).toHaveLength(1);
+    });
+
+    it("two callers finishing one refund at once write one ledger entry and one event", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 20_000 });
+      await confirm(p.ref, 20_000);
+      w.fake.state.failRefund = true;
+      const r = await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { amount: 1_000, reason: "x" }, key: key() });
+      w.fake.state.failRefund = false;
+      await Promise.all([executeRefund(w.deps, r.body.refund_id), executeRefund(w.deps, r.body.refund_id)]);
+      expect(await w.db.selectFrom("ledger_entries").select("amount").where("payment_id", "=", p.id).where("entry_type", "=", "refund").execute()).toEqual([{ amount: -1_000 }]);
+      const done = (await events("refund.succeeded")).filter((e: { data: { payment_id: string } }) => e.data.payment_id === p.id);
+      expect(done).toHaveLength(1);
+    });
+
+    it("keeps a refund pending while the gateway is down and finishes it on retry", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 20_000 });
+      await confirm(p.ref, 20_000);
+      w.fake.state.failRefund = true;
+      const r = await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { reason: "x" }, key: key() });
+      expect(r.body.status).toBe("pending");
+      w.fake.state.failRefund = false;
+      w.clock.now = at(1);
+      expect(await retryPendingRefunds(w.deps)).toBeGreaterThan(0);
+      expect((await get(p.id)).status).toBe("refunded");
+    });
+  });
+
+  describe("expiry, refresh, events, listing", () => {
+    it("expires only after accept_until, with a reason, once", async () => {
+      w.clock.now = at(0);
+      const p = await create();
+      w.clock.now = at(17);
+      await expireDue(w.deps);
+      expect((await get(p.id)).status).toBe("pending");
+      w.clock.now = at(18);
+      await expireDue(w.deps);
+      await expireDue(w.deps);
+      expect(await get(p.id)).toMatchObject({ status: "expired", cancel_reason: "expired_unpaid" });
+      expect((await events("payment.expired")).filter((e: { data: { payment_id: string } }) => e.data.payment_id === p.id)).toHaveLength(1);
+    });
+
+    it("refresh=true asks the gateway and applies a payment it reports", async () => {
+      w.clock.now = at(0);
+      const p = await create({ amount: 8_000 });
+      w.fake.markPaid(p.ref);
+      expect((await w.call("GET", `/v1/payments/${p.id}?refresh=true`)).body.status).toBe("paid");
+    });
+
+    it("keeps one gapless, ordered event log per merchant and replays from a cursor", async () => {
+      const all = (await w.call("GET", `/v1/events?merchant_id=${MERCHANT}&limit=500`)).body;
+      expect(all.data.map((e: { seq: number }) => e.seq)).toEqual(all.data.map((_: unknown, i: number) => i + 1));
+      expect(all.head_seq).toBe(all.data.length);
+      const tail = (await w.call("GET", `/v1/events?merchant_id=${MERCHANT}&after=${all.head_seq - 2}`)).body;
+      expect(tail.data.map((e: { seq: number }) => e.seq)).toEqual([all.head_seq - 1, all.head_seq]);
+    });
+
+    it("lists payments in pages without repeating or skipping", async () => {
+      const seen: string[] = [];
+      let cursor = "";
+      do {
+        const page = (await w.call("GET", `/v1/payments?merchant_id=${MERCHANT}&limit=7${cursor ? `&cursor=${cursor}` : ""}`)).body;
+        seen.push(...page.data.map((p: { payment_id: string }) => p.payment_id));
+        cursor = page.next_cursor ?? "";
+      } while (cursor);
+      const total = await w.db.selectFrom("payments").select("payment_id").where("merchant_id", "=", MERCHANT).execute();
+      expect(seen).toHaveLength(total.length);
+      expect(new Set(seen).size).toBe(seen.length);
+    });
+  });
+});

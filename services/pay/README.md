@@ -17,3 +17,7 @@ TEST_DATABASE_URL=postgres://... npm run check
 - `openapi.yaml`: kontrak API `/v1`.
 - `db/migrations/`: migrasi SQL; migrasi yang sudah berlaku tidak diedit, perubahan = berkas baru.
 - Uang adalah integer rupiah (`bigint`); setiap kueri merchant berlingkup `merchant_id`.
+
+## Image
+
+`services/pay/Dockerfile` (build context `services/pay`, bukan akar repo, karena `.dockerignore` akar mengecualikan `services`). Port 8080, `npm start`; jalankan `npm run migrate` sekali sebelum start. Tanpa `NODE_ENV=production`: proses menolak jalan di production selama belum ada adapter gateway nyata.
