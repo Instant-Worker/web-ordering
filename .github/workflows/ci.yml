@@ -353,12 +353,13 @@ jobs:
 
       - name: Build
         shell: bash
-        # The runners' cgroup holds memory at MemoryHigh=4 GiB and a 4096 MB heap pushed `next build` (~4.4 GB
-        # resident) past it, so the kernel reclaimed pages for 25 minutes and the inner `timeout` killed the
-        # build with no compile error (#1253, three runs in a row, 2026-11-11). 3 GiB keeps it under the cap;
-        # the other jobs keep the 4096 set above.
+        # The runners' cgroup holds memory at MemoryHigh=4 GiB and `next build` (~4.4 GB resident) went past it,
+        # so the kernel reclaimed pages for 25 minutes and the inner `timeout` killed the build with no compile
+        # error (#1253, 2026-11-11). Measured on webord-hetzner-2 with a 3072 heap: the unit peaked at 4.07 GiB,
+        # because about 0.8 GB (Turbopack workers, runner agent, shell) sits in the same cgroup. 2560 leaves room;
+        # `tsc` alone needs about 2.2 GB (see the comment above `jobs:`). The other jobs keep the 4096 set above.
         env:
-          NODE_OPTIONS: --max-old-space-size=3072
+          NODE_OPTIONS: --max-old-space-size=2560
         run: |-
           set -o pipefail
           # Two concurrent `next build`s peak at ~4.1 GB each; with ~7.5 GB of non-CI services that
