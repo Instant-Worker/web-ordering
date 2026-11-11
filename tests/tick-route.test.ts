@@ -53,11 +53,15 @@ describe("POST /api/internal/pos/tick (kitchen release)", () => {
   });
 
   it("runs a pass and answers 200 with how many it released", async () => {
+    const events = recordTelemetry();
     const response = await call(`Bearer ${SECRET}`);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ kitchen: { released: 1 }, errors: [] });
     expect(tick.release).toHaveBeenCalledTimes(1);
     expect(tick.messages).toHaveLength(0);
+    expect(events.map((event) => event.event)).toEqual(["pos.tick_completed"]);
+    expect(events[0].properties).toMatchObject({ kitchen_released: 1, errors: 0 });
+    expect(events[0].properties.duration_ms).toEqual(expect.any(Number));
   });
 
   it("answers 500 and reports when the pass has errors", async () => {

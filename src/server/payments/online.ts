@@ -6,7 +6,7 @@ import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
 import { commitOrderLoyalty, holdOrderVouchersForPayment, releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import type { DB } from "@/server/db/types";
 import { promotionsOverLimit } from "@/server/promotions/runtime";
-import { captureServerError, captureServerMessage, systemActor, trackServer } from "@/server/telemetry/posthog";
+import { captureServerError, captureServerMessage, trackServer, type Actor } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type ProviderFactory } from "./gateway";
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { revalidateLateOrder } from "@/server/order/late-payment";
@@ -183,8 +183,13 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
     if (!error.retryable) captureServerError(error, { service: "order", tags: { area: "payments", order_id: input.orderId, payment_id: paymentId } });
     throw new OnlinePaymentError("payment_unavailable", error.message);
   }
-  trackServer("order.payment_started", { order_id: input.orderId, payment_id: paymentId, provider: gateway.provider.provider, total_rupiah: input.amount }, systemActor("payments"));
+  trackServer("order.payment_started", { order_id: input.orderId, payment_id: paymentId, provider: gateway.provider.provider, total_rupiah: input.amount }, paymentActor(paymentId, input.merchantId, input.storeId));
   return (await latestPaymentSession(db, input.merchantId, input.orderId))!;
+}
+
+/** A payment is its own anonymous analytics actor, so its started and terminal events form a funnel. */
+export function paymentActor(paymentId: string, merchantId: string, storeId?: string): Actor {
+  return { distinctId: `anonymous:payment:${paymentId}`, merchantId, storeId };
 }
 
 export type ApplyOutcome =
@@ -231,6 +236,7 @@ export interface AppliedStatus {
   outcome: ApplyOutcome;
   orderId: string;
   storeId: string;
+  endedStatus?: OnlinePaymentStatus;
   refundRupiah?: number;
   /** A refund row to send back through the gateway once this commits (#489). */
   autoRefundId?: string;
@@ -301,7 +307,7 @@ async function applyIn(
       .where("o.merchant_id", "=", merchantId)
       .forUpdate("p")
       .executeTakeFirstOrThrow();
-    const result = (outcome: ApplyOutcome, refundRupiah?: number): AppliedStatus => ({ outcome, orderId: payment.order_id, storeId: payment.store_id, ...(refundRupiah ? { refundRupiah } : {}) });
+    const result = (outcome: ApplyOutcome, refundRupiah?: number, endedStatus?: OnlinePaymentStatus): AppliedStatus => ({ outcome, orderId: payment.order_id, storeId: payment.store_id, ...(endedStatus ? { endedStatus } : {}), ...(refundRupiah ? { refundRupiah } : {}) });
     const provider = {
       provider_status: status.rawStatus,
       provider_fraud_status: status.fraudStatus,
@@ -476,7 +482,7 @@ async function applyIn(
       // ended is never revived (ADR-074).
       await releaseOrderLoyalty(trx, merchantId, payment.order_id, now);
     }
-    return result(ended === "expired" ? "expired" : "ended");
+    return result(ended === "expired" ? "expired" : "ended", undefined, ended);
   }
 }
 
@@ -501,6 +507,7 @@ async function expirePaymentLocally(db: Kysely<DB>, merchantId: string, paymentI
   );
   if (applied.outcome === "expired") {
     captureServerMessage("online payment expired without the gateway's answer", { service: "order", tags: { area: "payments", payment_id: paymentId, order_id: applied.orderId, reason } });
+    trackServer("order.payment_ended", { order_id: applied.orderId, payment_id: paymentId, status: "expired", source: "status_check" }, paymentActor(paymentId, merchantId, applied.storeId));
   }
   return applied.outcome;
 }
@@ -533,7 +540,7 @@ export async function checkOverduePayment(db: Kysely<DB>, merchantId: string, or
     const status = await gateway.provider.getStatus(payment.id);
     if (status.state !== "paid" && status.state !== "review") return;
     const applied = await applyProviderStatus(db, merchantId, payment.id, status, "status_check", now);
-    await afterPaid(db, applied, payment.id, "status_check", now);
+    await afterPaid(db, applied, payment.id, "status_check", now, merchantId);
     await refundAfterCommit(db, gateway, applied, now);
   } catch (error) {
     console.error(`overdue payment ${payment.id} could not be checked before a counter command`, error);
@@ -551,16 +558,24 @@ async function afterPaid(
   paymentId: string,
   source: "notification" | "status_check",
   now: Date,
+  merchantId: string,
 ) {
   if (applied.refundRupiah) {
     trackServer(
       "order.payment_needs_refund",
       { order_id: applied.orderId, payment_id: paymentId, reason: applied.outcome === "paid" ? "overpaid" : (applied.outcome as "duplicate_payment" | "needs_refund"), refund_rupiah: applied.refundRupiah },
-      systemActor("payments"),
+      paymentActor(paymentId, merchantId, applied.storeId),
     );
   }
+  if (applied.outcome === "expired" || applied.outcome === "ended") {
+    const status = applied.endedStatus;
+    if (status === "expired" || status === "failed" || status === "cancelled") {
+      trackServer("order.payment_ended", { order_id: applied.orderId, payment_id: paymentId, status, source }, paymentActor(paymentId, merchantId, applied.storeId));
+    }
+    return;
+  }
   if (applied.outcome !== "paid") return;
-  trackServer("order.payment_verified", { order_id: applied.orderId, payment_id: paymentId, source }, systemActor("payments"));
+  trackServer("order.payment_verified", { order_id: applied.orderId, payment_id: paymentId, source }, paymentActor(paymentId, merchantId, applied.storeId));
   try {
     await queueKitchenTicketsForOrder(db, applied.storeId, applied.orderId, now);
   } catch (error) {
@@ -593,7 +608,7 @@ export async function syncPayment(
 ): Promise<ApplyOutcome> {
   const status = await gateway.provider.getStatus(paymentId);
   const applied = await applyProviderStatus(db, merchantId, paymentId, status, source, now, options);
-  await afterPaid(db, applied, paymentId, source, now);
+  await afterPaid(db, applied, paymentId, source, now, merchantId);
   await refundAfterCommit(db, gateway, applied, now);
   return applied.outcome;
 }

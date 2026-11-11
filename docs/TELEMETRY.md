@@ -80,7 +80,7 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | `order.language_changed` | `from`, `to` | The ID/EN toggle is used. |
 | `order.checkout_started` | `line_count`, `item_count`, `subtotal_rupiah` | The guest moves from cart to checkout. |
 | `order.payment_channel_selected` | `channel` | A payment method is picked. |
-| `order.payment_opened` | `channel`, `total_rupiah`, `demo` | The demo payment sheet opens (`demo: true`), or the order was saved and the Midtrans payment page is being opened (`demo: false`). |
+| `order.payment_opened` | `channel`, `total_rupiah`, `demo`, `payment_id` (real payments) | The demo payment sheet opens (`demo: true`), or the order was saved and the Midtrans payment page is being opened (`demo: false`). The payment id joins this browser event to server payment events. |
 | `order.payment_cancelled` | `channel` | The payment sheet is closed without paying. |
 | `order.payment_completed` | `channel`, `total_rupiah`, `demo` | The demo payment is confirmed (`demo: true`). A real online payment is recorded on the server instead, as `order.payment_verified`, because only the server may say it is paid. |
 | `order.order_sent` | `order_id`, `payment_status`, `item_count`, `total_rupiah` | The server accepted an order paid at the cashier or on a table's open bill. |
@@ -103,11 +103,14 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | --- | --- | --- |
 | `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay`, `test` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). `test: true` is a test order from Studio's "Coba" (ADR-058). |
 | `order.order_refused` | `merchant_slug`, `error_code` | The order is refused for a business reason (`GuestOrderError`). Server errors go to Sentry. |
-| `order.payment_started` | `order_id`, `payment_id`, `provider`, `total_rupiah` | A gateway payment (Midtrans Snap) is opened for an order paid online first (ADR-034). Sent as `system:payments`. |
-| `order.payment_verified` | `order_id`, `payment_id`, `source` (`notification`, `status_check`) | The server verified the payment with the gateway and the order went to the kitchen. Sent as `system:payments`. |
-| `order.payment_notification_rejected` | `provider`, `reason` | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
+| `order.payment_started` | `order_id`, `payment_id`, `provider`, `total_rupiah` | A gateway payment (Midtrans Snap) is opened for an order paid online first (ADR-034). Uses an anonymous actor scoped to this payment, plus merchant/store groups. |
+| `order.payment_verified` | `order_id`, `payment_id`, `source` (`notification`, `status_check`) | The server verified the payment with the gateway and the order went to the kitchen. Uses the same payment actor as `payment_started`. |
+| `order.payment_ended` | `order_id`, `payment_id`, `status` (`expired`, `failed`, `cancelled`), `source` (`notification`, `status_check`) | The gateway ended the payment without settlement. Uses the same payment actor as `payment_started`, so started → verified/ended funnels count each payment independently. |
+| `order.payment_notification_received` | `payment_id`, `provider`, `status` | A new signed Midtrans notification was stored for a payment (a resend is not counted again). Uses the payment actor, so it sits between `payment_started` and `payment_verified`/`payment_ended` in one payment's journey. |
+| `order.payment_notification_rejected` | `provider`, `reason`, `payment_id` (when the payment is known) | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
 | `order.payment_needs_refund` | `order_id`, `payment_id`, `reason` (`duplicate_payment`, `needs_refund`, `overpaid`), `refund_rupiah` | A gateway payment settled for more than its order could take. `duplicate_payment` / `needs_refund`: the order was already paid, cancelled by the shop, owes more than the payment, or expired and could not be revived (store closed, item unavailable or price changed, #366), so it is left as it is and the whole payment is to be refunded. `overpaid`: the order was partly paid at the counter (or its total went down), so the payment paid what was outstanding and the rest is to be refunded. Either way a pending `refunds` row waits in Studio > Pembayaran > Refund menunggu. Sent as `system:payments`, with a Sentry error. |
 | `order.payment_tick_skipped` | `reason` (`flag_off`) | The `payments-background-jobs` flag paused the payment expiry sweep. Sent as `system:payments`. |
+| `order.payment_tick_completed` | `checked`, `expired`, `paid`, `failed`, `counter_qris_checked`, `counter_qris_ended`, `counter_qris_paid`, `counter_qris_failed`, `test_orders_deleted`, `duration_ms` | Each authorized expiry tick finished, including guest payments, Counter QRIS and expired test orders. A failed payment check is also reported to Sentry. Sent as `system:payments`. |
 | `order.feedback_submitted` | `order_id`, `merchant_slug`, `rating` | A guest rated a completed order from its status page (ADR-041). The comment and contact details are never sent. |
 
 ## Public site (browser)
@@ -205,7 +208,7 @@ Background work:
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `nightly_merchants`, `owner_summaries_built`, `owner_summaries_sent`, `failed_steps` | Each minute's tick finished. `owner_summaries_built` and `owner_summaries_sent` count the owner's daily summaries made and WhatsApp messages of the summary sent (ADR-054). `waiting` counts messages kept queued until the set-up is finished (an email promo without its unsubscribe link). `sent` and `failed` include the confirmation emails from Poin saya (#630, ADR-080). `status_checked` and `status_updated` were dropped on 2026-10-21 (#585): no provider is polled for delivery status (ADR-035 as amended), so both were always 0. |
+| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `nightly_merchants`, `owner_summaries_built`, `owner_summaries_sent`, `failed_steps`, `duration_ms` | Each minute's tick finished. `owner_summaries_built` and `owner_summaries_sent` count the owner's daily summaries made and WhatsApp messages of the summary sent (ADR-054). `waiting` counts messages kept queued until the set-up is finished (an email promo without its unsubscribe link). `sent` and `failed` include the confirmation emails from Poin saya (#630, ADR-080). `status_checked` and `status_updated` were dropped on 2026-10-21 (#585): no provider is polled for delivery status (ADR-035 as amended), so both were always 0. |
 | `crm.tick_skipped` | `reason` (`flag_off`) | The `crm-background-jobs` flag paused the tick. |
 | `crm.whatsapp_inbound` | `outcome`, `status`, `reply` | OpenWA's inbound webhook answered a call (ADR-065, ADR-073). `outcome` is what it decided: `activated`, `promo_stopped` (a BERHENTI, STOP or STOP PROMO reply, ADR-071; `reply` then says whether its answer was `sent`, `failed` or had `no_sender`), `not_keyword`, `not_locked`, `ambiguous`, `unknown_merchant`, `other_channel`, `not_customer`, `unrecognised`, `duplicate`, `unauthorized`, `not_configured`, or `ignored` (an OpenWA delivery ack or session event). The message, the number and the merchant are not sent. Counting by `outcome` shows whether the first real OpenWA message was read. |
 
@@ -277,7 +280,7 @@ Native crashes in the Android shell (outside the WebView) need the Sentry Androi
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `pos.tick_completed` | `kitchen_released`, `errors` | Each minute's tick finished: how many scheduled orders had their kitchen tickets released (ADR-043). A tick with errors also sends a Sentry warning. The ESB push counts it carried were removed with the ESB code (ADR-102). |
+| `pos.tick_completed` | `kitchen_released`, `errors`, `duration_ms` | Each minute's tick finished: how many scheduled orders had their kitchen tickets released (ADR-043). A tick with errors also sends a Sentry warning. The ESB push counts it carried were removed with the ESB code (ADR-102). |
 
 ## Other errors sent to Sentry
 
@@ -286,6 +289,28 @@ Native crashes in the Android shell (outside the WebView) need the Sentry Androi
 - Counter API `500` answers, tagged with the route without ids.
 - A dish photo or brand image left in storage after a failed save (warning).
 - A PostHog capture or flag request that failed (warning), so broken analytics is noticed.
+
+## Following one payment
+
+Everything about a payment carries its `payment_id` (also the Midtrans order id and `payments.id`), so one id finds the whole story:
+
+1. PostHog: filter events by `payment_id`: `order.payment_opened` (browser) → `payment_started` → `payment_notification_received` (one per distinct gateway status) → `payment_verified`, `payment_ended` or `payment_needs_refund`. A rejected notification (`bad_signature`, `mismatch`) carries the id too.
+2. Sentry: payment errors are tagged `payment_id` (and `order_id`); search `payment_id:<id>`.
+3. Database: `payments` (status, `provider_status`), `webhook_events` (the stored notifications, `error` = why one was not applied) and `refunds` by `payment_id`.
+
+A payment that has `payment_started` but no later event is still open or lost its notification: the expiry tick checks it with the gateway once its time is up.
+
+## Coverage for common product and operations metrics
+
+- **Onboarding funnel:** `studio.merchant_signed_up` → Studio setup actions such as `studio.dish_created`, `studio.tables_added`, and `studio.payment_gateway_saved` → first `order.order_saved`. The app does not emit one synthetic “setup complete” event; use the real setup actions so partial completion stays visible.
+- **Errors and crashes:** browser/server exceptions, route errors, and handled integration failures go to Sentry. PostHog autocapture of exceptions is not enabled in this app; PostHog product events should not be used as a substitute for Sentry issues.
+- **Feature usage:** use the typed service events listed above, including Studio action events, Counter commands/screens, Order interactions, and CRM/POS jobs. Existing event coverage should be extended when a feature adds a new user-visible action.
+- **Payment funnel abandonment:** `order.payment_opened` includes `payment_id`; server `order.payment_started`, `order.payment_verified`, and `order.payment_ended` use the same payment-scoped anonymous actor. For a real payment, `payment_ended` means the provider or server confirmed expiry/failure/cancellation, not merely that the guest closed a browser tab. Join the browser event to server events by `payment_id`.
+- **DAU/MAU and retention:** these are derived from unique actors on the service's activity events (`order.visit_started`, Studio events, and Counter screen/command events) over daily/monthly windows and return intervals. Guests remain anonymous; staff use their stable user id. Do not include `system:*` job actors in user activity cohorts.
+- **API latency:** Sentry server tracing is configured at `SENTRY_TRACES_SAMPLE_RATE` (default 10%). PostHog distributed spans measure Counter API requests and CRM/POS/payment background operations when the PostHog key is set. Studio and Order server rendering/actions still rely on Sentry's sampled traces.
+- **Slow database queries:** the Kysely plugin emits `platform.database_query_slow` for successful queries at or above 500 ms, with operation and duration only. It never sends SQL, parameters, or rows. Query errors are reported through the normal Sentry error path.
+- **Background jobs:** CRM, POS, and payment expiry ticks emit completion/skip events. Job errors also reach Sentry and failed ticks answer HTTP 500 for the scheduler.
+- **Uptime alerts:** `GET /api/health` checks app readiness and the database, returning 503 without database details on failure. This repository does not provision an external uptime monitor or alert destination. Configure an external checker against this endpoint and route its alerts to the on-call destination. PostHog can import UptimeRobot monitor and downtime data for reporting, but that source does not itself provision an alert.
 
 ## Feature flags
 
@@ -302,7 +327,7 @@ Flags are read on the server with `isFlagEnabled(flag, actor)`. Tests pin values
 ## Adding an event
 
 1. Add it to `src/lib/telemetry/events.ts` with typed properties. Use `<service>.<object>_<past-tense verb>`, ids instead of names for people, and codes instead of messages.
-2. Call `track()` in the browser or `trackServer()` on the server.
+2. Call `track()` in the browser or `trackServer()` on the server. For payment funnels, use `payment_id` to join browser `order.payment_opened` to the payment-scoped server events; payment status is always server-authoritative.
 3. Add it to this page. `tests/telemetry.test.ts` fails if the catalogue, the Studio and CRM actions, the Counter commands and this page disagree.
 
 ## Tests

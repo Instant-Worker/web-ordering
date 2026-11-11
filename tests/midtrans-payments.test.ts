@@ -559,6 +559,8 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
   });
 
   it("expires an unpaid order after the payment time, and still accepts a payment that arrives late", async () => {
+    const telemetry = recordTelemetry();
+    try {
     const { result } = await place();
     const order = result.order;
     const paymentId = order.payment!.paymentId;
@@ -578,6 +580,19 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await handleMidtransNotification(db, notification(paymentId, order.grandTotal, "settlement"), deps(), new Date(NOON.getTime() + 16 * 60_000))).toMatchObject({ outcome: "paid" });
     expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
     expect(kitchen.calls).toEqual([order.id]);
+    const paymentEvents = telemetry.filter((event) => event.properties.payment_id === paymentId && ["order.payment_started", "order.payment_ended", "order.payment_verified"].includes(event.event));
+    expect(paymentEvents.map((event) => event.event)).toEqual(["order.payment_started", "order.payment_ended", "order.payment_verified"]);
+    expect(new Set(paymentEvents.map((event) => event.distinctId))).toEqual(new Set([`anonymous:payment:${paymentId}`]));
+    expect(paymentEvents[0]).toMatchObject({ groups: { merchant: MERCHANT, store: STORE } });
+    // The signed settlement was stored once and counted once, with the store; Midtrans sending it again adds no event.
+    const received = () => telemetry.filter((event) => event.event === "order.payment_notification_received" && event.properties.payment_id === paymentId);
+    expect(received()).toHaveLength(1);
+    expect(received()[0]).toMatchObject({ properties: { provider: "midtrans", status: "settlement" }, groups: { merchant: MERCHANT, store: STORE } });
+    expect(await handleMidtransNotification(db, notification(paymentId, order.grandTotal, "settlement"), deps(), new Date(NOON.getTime() + 17 * 60_000))).toMatchObject({ outcome: "duplicate" });
+    expect(received()).toHaveLength(1);
+    } finally {
+      stopRecordingTelemetry();
+    }
   });
 
   it("reads Midtrans's status code 407 as an expired transaction, from a status check or a notification", async () => {

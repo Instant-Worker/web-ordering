@@ -3,6 +3,9 @@ import { payClientFor } from "@/server/payments/pay/client";
 import { payConfigFromEnv, type PayConfig } from "@/server/payments/pay/config";
 import type { PaySetup } from "@/server/payments/pay/client";
 
+/** The only gateway Studio offers for now (ADR-112: nothing else is approved). */
+export const PAY_PROVIDER = "singapay";
+
 export type PayPageData = { ok: true; setup: PaySetup; config: PayConfig } | { ok: false; kind: "not_configured" | "not_registered" | "unreachable" };
 
 /** What the Servana Pay pages show: the merchant's setup in Pay, or the reason there is none. */

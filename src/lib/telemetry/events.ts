@@ -85,7 +85,7 @@ export type EventCatalog = {
   "order.language_changed": { from: string; to: string };
   "order.checkout_started": CartTotals;
   "order.payment_channel_selected": { channel: PaymentChannel };
-  "order.payment_opened": { channel: PaymentChannel; total_rupiah: number; demo: boolean };
+  "order.payment_opened": { channel: PaymentChannel; total_rupiah: number; demo: boolean; payment_id?: string };
   "order.payment_completed": { channel: PaymentChannel; total_rupiah: number; demo: boolean };
   "order.payment_cancelled": { channel: PaymentChannel };
   /** The server saved a guest order paid at the cashier or on a table's open bill. */
@@ -108,11 +108,16 @@ export type EventCatalog = {
   "order.payment_started": { order_id: string; payment_id: string; provider: string; total_rupiah: number };
   /** The server verified a gateway payment and the order went to the kitchen. */
   "order.payment_verified": { order_id: string; payment_id: string; source: "notification" | "status_check" };
+  /** A payment ended without settlement; tied to the same anonymous payment actor as payment_started. */
+  "order.payment_ended": { order_id: string; payment_id: string; status: "expired" | "failed" | "cancelled"; source: "notification" | "status_check" };
   /** A gateway notification was not applied: bad signature, unknown payment, or a status that did not match. */
-  "order.payment_notification_rejected": { provider: string; reason: string };
+  "order.payment_notification_rejected": { provider: string; reason: string; payment_id?: string };
+  /** A signed gateway notification for a payment was stored (not a resend); status is the gateway's own word. Same payment actor as payment_started. */
+  "order.payment_notification_received": { payment_id: string; provider: string; status: string };
   /** A gateway payment settled for more than its order could take (paid twice, cancelled, changed, or partly paid at the counter); a refund row waits for staff. */
   "order.payment_needs_refund": { order_id: string; payment_id: string; reason: "duplicate_payment" | "needs_refund" | "overpaid"; refund_rupiah: number };
   "order.payment_tick_skipped": { reason: "flag_off" };
+  "order.payment_tick_completed": { checked: number; expired: number; paid: number; failed: number; counter_qris_checked: number; counter_qris_ended: number; counter_qris_paid: number; counter_qris_failed: number; test_orders_deleted: number; duration_ms: number };
   /** A guest rated a completed order (ADR-041). The comment and any contact stay out of the event. */
   "order.feedback_submitted": { order_id: string; merchant_slug: string; rating: number };
 
@@ -149,7 +154,7 @@ export type EventCatalog = {
   "studio.platform_action_rejected": { action: string };
   "studio.platform_admin_joined": { new_account: boolean };
   "studio.password_reset_used": Record<string, never>;
-} & StudioActionEvents & CrmActionEvents & CounterEvents & SystemEvents;
+} & StudioActionEvents & CrmActionEvents & CounterEvents & SystemEvents & PlatformEvents;
 
 /** Studio form actions: one event each, `studio.<action>`, all with {@link StaffActionProps}. */
 export const STUDIO_ACTIONS = [
@@ -310,6 +315,7 @@ type SystemEvents = {
     owner_summaries_built: number;
     owner_summaries_sent: number;
     failed_steps: number;
+    duration_ms: number;
   };
   "crm.tick_skipped": { reason: "flag_off" };
   /** One call to the inbound WhatsApp webhook (ADR-065, ADR-073) and what it decided; never the message itself. */
@@ -321,7 +327,12 @@ type SystemEvents = {
     /** For a BERHENTI that stopped promos: whether its reply went out (ADR-071). */
     reply?: "sent" | "failed" | "no_sender";
   };
-  "pos.tick_completed": { kitchen_released: number; errors: number };
+  "pos.tick_completed": { kitchen_released: number; errors: number; duration_ms: number };
+};
+
+/** Aggregate database timings without SQL, values, or row data. */
+type PlatformEvents = {
+  "platform.database_query_slow": { operation: "select" | "insert" | "update" | "delete" | "other"; duration_ms: number };
 };
 
 export type TelemetryEvent = keyof EventCatalog;
