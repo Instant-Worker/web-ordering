@@ -124,6 +124,21 @@ paths:
       responses:
         "200": { description: Events with seq greater than after, content: { application/json: { schema: { $ref: "#/components/schemas/EventList" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /stream:
+    get:
+      operationId: streamEvents
+      summary: Follow the event log of one merchant as server-sent events (replay, then live).
+      description: |
+        Same events as listEvents, framed as `id: <seq>`, `event: <type>`, `data: <Event JSON>`; a `:keepalive` comment every 25 seconds. Resume with the `Last-Event-ID` header (the last seq processed) or `after`; with neither, the stream follows from now. Delivery is at least once: dedupe by event_id. The token is checked when the stream opens, so reconnect after it expires.
+      parameters:
+        - { name: merchant_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: after, in: query, schema: { type: integer, format: int64, minimum: 0 } }
+        - { name: types, in: query, description: "Comma-separated event types or prefix.* patterns (at most 20).", schema: { type: string } }
+        - { name: payment_ids, in: query, description: Comma-separated payment ids (at most 50)., schema: { type: string } }
+        - { name: Last-Event-ID, in: header, schema: { type: string } }
+      responses:
+        "200": { description: The event stream, content: { text/event-stream: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
