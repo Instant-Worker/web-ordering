@@ -38,6 +38,7 @@ export interface Attempts {
   provider_config_id: string | null;
   provider_fee: Int8 | null;
   provider_ref: string;
+  provider_txn_id: string | null;
   request_hash: string | null;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;

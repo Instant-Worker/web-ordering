@@ -6,6 +6,7 @@ import type { Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
 import { cancelPayment, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
 import { createRefund, listRefunds } from "./refunds.ts";
+import { handleSingapayWebhook, type SingapayWebhookConfig } from "./webhooks.ts";
 
 export type Env = { Variables: { requestId: string; claims: AuthClaims } };
 
@@ -54,7 +55,7 @@ function createFailureLimiter(max: number, windowMs: number, maxKeys = 10_000) {
   };
 }
 
-export function createApp(deps: Deps, keys: TokenKeys): Hono<Env> {
+export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: SingapayWebhookConfig } = {}): Hono<Env> {
   const app = new Hono<Env>();
 
   app.use(async (c, next) => {
@@ -108,12 +109,21 @@ export function createApp(deps: Deps, keys: TokenKeys): Hono<Env> {
   });
 
   app.use("/v1/*", async (c, next) => {
-    if (c.req.path === "/v1/auth/token") return next();
+    // Gateways call the webhook routes with their own signature, not a client token.
+    if (c.req.path === "/v1/auth/token" || c.req.path.startsWith("/v1/webhooks/")) return next();
     const header = c.req.header("authorization") ?? "";
     if (!header.startsWith("Bearer ")) throw new ApiError(401, "unauthorized", "Missing or invalid token");
     c.set("claims", verifyToken(keys, header.slice(7), deps.now()));
     await next();
   });
+
+  const singapay = webhooks.singapay;
+  if (singapay) {
+    app.post("/v1/webhooks/singapay", async (c) => {
+      const result = await handleSingapayWebhook(deps, singapay, { rawBody: await c.req.text(), headers: Object.fromEntries(c.req.raw.headers) });
+      return c.json(result.body, result.status);
+    });
+  }
 
   app.post("/v1/payments", async (c) => {
     const b = await parse(c, createPaymentBody);
