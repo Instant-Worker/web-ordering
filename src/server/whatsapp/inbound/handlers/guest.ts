@@ -7,6 +7,8 @@ import { senderNameFor, senderNameForCustomer } from "@/server/crm/sender-names"
 import type { InboundWhatsAppMessage } from "@/server/crm/providers/whatsapp-inbound";
 import { emailOrderUrl, stampRewardOnSale } from "@/server/crm-bridge";
 import type { DB } from "@/server/db/types";
+import { splitActive } from "@/server/robot/arms";
+import { getRobotSettings } from "@/server/robot/settings";
 import type { ChannelContext } from "../../channels";
 import type { KeywordId } from "../keywords";
 import {
@@ -356,7 +358,7 @@ export interface WebChatLink {
 
 /**
  * The page of Kak Servi's web chat for a guest known at these merchants, or null when it cannot be told
- * where to go: no branch has the web switch on, or ORDER_BASE_URL is not set. One branch in all gets its
+ * where to go: no branch has the web switch on, ORDER_BASE_URL is not set, or a random split is running (the control arm sees no chat). One branch in all gets its
  * own link; one merchant with several branches gets the merchant's link, where the guest picks a branch.
  */
 export async function webChatLink(trx: Transaction<DB>, merchantIds: readonly string[], env: Record<string, string | undefined> = process.env): Promise<WebChatLink | null> {
@@ -365,7 +367,7 @@ export async function webChatLink(trx: Transaction<DB>, merchantIds: readonly st
     .selectFrom("robot_store_settings as r")
     .innerJoin("stores as s", (join) => join.onRef("s.id", "=", "r.store_id").onRef("s.merchant_id", "=", "r.merchant_id"))
     .innerJoin("merchants as m", "m.id", "r.merchant_id")
-    .select(["m.slug", "s.code"])
+    .select(["r.merchant_id", "m.slug", "s.code"])
     .where("r.merchant_id", "in", [...merchantIds])
     .where("r.web_enabled", "=", true)
     .where("s.is_active", "=", true)
@@ -375,6 +377,9 @@ export async function webChatLink(trx: Transaction<DB>, merchantIds: readonly st
     .execute();
   const slugs = new Set(rows.map((r) => r.slug));
   if (slugs.size !== 1) return null;
+  // Under a random split (ROB-06a) a guest in the control arm never sees the chat, and the arm is settled in the browser; the link waits until the split ends.
+  const settings = await getRobotSettings(trx, rows[0].merchant_id);
+  if (splitActive(settings.offerLevel, settings.arms)) return null;
   const base = emailOrderUrl(rows[0].slug, env);
   if (!base) return null;
   return rows.length === 1 ? { url: `${base}?store=${encodeURIComponent(rows[0].code)}&chat=1`, branch: true } : { url: `${base}?chat=1`, branch: false };
