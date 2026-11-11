@@ -72,7 +72,12 @@ describe.skipIf(!testDatabaseUrl)("Counter QRIS through Servana Pay against Post
   let deviceToken = "";
   let session = "";
   let dish = "";
-  const deps = () => ({ providerFactory: (credentials: GatewayCredentials) => new PayPaymentProvider({ baseUrl: "https://pay.test/v1", clientId: "c", clientSecret: "s" }, (credentials as { merchantId: string }).merchantId, pay.transport) });
+  const deps = () => ({ providerFactory: (credentials: GatewayCredentials) => {
+      // The integration must route to Pay, not only be answered by the fake.
+      expect(credentials.provider).toBe("servana_pay");
+      return new PayPaymentProvider({ baseUrl: "https://pay.test/v1", clientId: "c", clientSecret: "s" }, (credentials as { merchantId: string }).merchantId, pay.transport);
+    },
+  });
 
   const call = async (method: string, route: string, opts: { body?: unknown; now?: Date } = {}) => {
     const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": deviceToken };
@@ -131,7 +136,9 @@ describe.skipIf(!testDatabaseUrl)("Counter QRIS through Servana Pay against Post
     const again = await data(call("POST", "payments/qris", { body: { id, orderId, amount: 50_000 } }));
     expect(first.payment).toMatchObject({ id, status: "pending", amount: 50_000, qrString: `PAYQR-${id}` });
     expect(again.payment.qrString).toBe(first.payment.qrString);
-    expect(pay.created.filter((c) => c.reference === id).every((c) => c.amount === 50_000 && c.method === "qris")).toBe(true);
+    const charged = pay.created.filter((c) => c.reference === id);
+    expect(charged).toHaveLength(1);
+    expect(charged[0]).toMatchObject({ amount: 50_000, method: "qris" });
   });
 
   it("is paid only from Pay's own status; a signed event prompts that check and a wrong amount is not paid", async () => {
