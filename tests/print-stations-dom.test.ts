@@ -43,6 +43,19 @@ const list = (canManage: boolean) =>
   createElement(StationList, { storeId: "st", stations, categories, uncategorized: [], canManage, actions: { save: noop, remove: noop, routes: noop } });
 
 describe("station list", () => {
+  it("names the other station that prints the same category instead of staying silent (#1183)", () => {
+    const two: StationView[] = [
+      { id: "s1", name: "Kasir", isCashier: true, categoryIds: ["c1"], dishIds: [], deviceCodes: [] },
+      { id: "s2", name: "Dapur panas", isCashier: false, categoryIds: ["c1"], dishIds: [], deviceCodes: [] },
+    ];
+    show(createElement(StationList, { storeId: "st", stations: two, categories, uncategorized: [], canManage: true, actions: { save: noop, remove: noop, routes: noop } }));
+    const forms = [...host.querySelectorAll("form")];
+    expect(forms.find((f) => f.getAttribute("aria-label") === "Penugasan Kasir")!.textContent).toContain("juga di Dapur panas");
+    expect(forms.find((f) => f.getAttribute("aria-label") === "Penugasan Dapur panas")!.textContent).toContain("juga di Kasir");
+    // Minuman is in neither: no note.
+    expect(host.textContent).not.toContain("Minuman · juga di");
+  });
+
   it("gives every control an accessible name and keeps the Kasir station from being switched off", () => {
     show(list(true));
     const names = [...host.querySelectorAll("form")].map((f) => f.getAttribute("aria-label"));
