@@ -46,5 +46,19 @@ export async function isPhoneErased(db: CrmConn, merchantId: string, phone: stri
   return row !== undefined;
 }
 
+/**
+ * Lifts the marker for one number (#748): a number recycled to someone else, or an erasure made by mistake.
+ * The owner types the number again; only its hash is compared. Returns whether a marker was there.
+ */
+export async function revokePhoneErased(db: CrmConn, merchantId: string, phone: string): Promise<boolean> {
+  const result = await db
+    .deleteFrom("crm_erased_identities")
+    .where("merchant_id", "=", merchantId)
+    .where("kind", "=", "phone")
+    .where("value_hash", "=", erasedPhoneHash(phone))
+    .executeTakeFirst();
+  return Number(result.numDeletedRows) > 0;
+}
+
 /** What a guest reads when their number was erased and they try to use it as a member (#624). */
 export const ERASED_NUMBER_MESSAGE = "Data nomor ini sudah dihapus dari program pelanggan, jadi voucher dan poin tidak bisa dipakai dengan nomor ini.";

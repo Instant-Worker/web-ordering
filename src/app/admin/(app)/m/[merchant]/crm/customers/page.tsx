@@ -17,6 +17,7 @@ import { ensureMerchantProgram, loadTestList } from "@/server/crm-bridge";
 import { isOwner } from "@/server/anomaly/shifts";
 import { listTestCustomers } from "@/server/crm/test-customers";
 import { TestCustomers } from "../_ui/TestCustomers";
+import { RevokeErased } from "../_ui/RevokeErased";
 import { ListLoyaltyCells, ListLoyaltyHead, PanelLoyaltyFacts } from "../_ui/LoyaltyFacts";
 import { avatarColor, customerSummary, formatAgo, formatDate, formatIdr, formatNumber, initials } from "../_ui/format";
 
@@ -265,6 +266,7 @@ export default async function CustomersPage({
       )}
 
       {tests && <TestCustomers slug={slug} customers={tests[0]} list={tests[1]} />}
+      {tests && <RevokeErased slug={slug} />}
     </>
   );
 }
