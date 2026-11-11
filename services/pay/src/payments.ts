@@ -55,7 +55,7 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
     // The method must be on for this store (a store row beats the merchant-wide row), at a gateway that is set up.
     const candidates = await trx
       .selectFrom("enabled_methods as em")
-      .innerJoin("provider_configs as pc", "pc.provider_config_id", "em.provider_config_id")
+      .innerJoin("provider_configs as pc", (join) => join.onRef("pc.provider_config_id", "=", "em.provider_config_id").onRef("pc.merchant_id", "=", "em.merchant_id"))
       .select(["em.store_id", "em.priority", "em.min_amount", "em.max_amount", "pc.provider_config_id", "pc.provider", "pc.environment", "pc.config"])
       .where("em.merchant_id", "=", input.merchantId)
       .where("em.method", "=", input.method)
@@ -233,6 +233,7 @@ export async function confirmPaid(deps: Deps, notice: PaidNotice): Promise<Confi
       await trx.updateTable("attempts").set({ status: "succeeded", paid_amount: notice.paidAmount, updated_at: now }).where("attempt_id", "=", attempt.attempt_id).execute();
       // Any other attempt still open is no longer needed.
       await trx.updateTable("attempts").set({ status: "cancelled", updated_at: now }).where("payment_id", "=", payment.payment_id).where("attempt_id", "<>", attempt.attempt_id).where("status", "in", ["created", "requires_action", "pending"]).execute();
+      // `overpaid` is a marker for the excess, not extra money: the `charge` entry above already holds everything that arrived.
       if (decision.overpaid > 0) await trx.insertInto("ledger_entries").values({ ledger_entry_id: uuidv7(now), merchant_id: payment.merchant_id, payment_id: payment.payment_id, entry_type: "overpaid", amount: decision.overpaid, source: notice.source, ref: notice.providerRef, created_at: now }).execute();
       const paid = await movePayment(deps, trx, payment, "paid", { paid_at: notice.paidAt ?? now, substatus: null });
       await emit(deps, trx, paid, "payment.paid", { within_grace: decision.withinGrace, overpaid: decision.overpaid });
@@ -330,12 +331,16 @@ export async function expireDue(deps: Deps, limit = 100): Promise<number> {
   return done;
 }
 
+export function eventView(e: { event_id: string; seq: number; type: string; created_at: Date; merchant_id: string; livemode: boolean; data: unknown }) {
+  return { event_id: e.event_id, seq: e.seq, type: e.type, created_at: e.created_at.toISOString(), merchant_id: e.merchant_id, livemode: e.livemode, data: e.data };
+}
+
 export async function listEvents(deps: Deps, claims: AuthClaims, q: { merchantId: string; after: number; limit: number }) {
   assertMerchant(claims, q.merchantId);
   const rows = await deps.db.selectFrom("events").selectAll().where("merchant_id", "=", q.merchantId).where("seq", ">", q.after).orderBy("seq").limit(q.limit).execute();
   const head = await deps.db.selectFrom("merchant_event_cursors").select("last_seq").where("merchant_id", "=", q.merchantId).executeTakeFirst();
   return {
-    data: rows.map((e) => ({ event_id: e.event_id, seq: e.seq, type: e.type, created_at: e.created_at.toISOString(), merchant_id: e.merchant_id, livemode: e.livemode, data: e.data })),
+    data: rows.map(eventView),
     head_seq: head?.last_seq ?? 0,
   };
 }

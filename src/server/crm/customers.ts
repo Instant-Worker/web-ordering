@@ -654,7 +654,7 @@ export async function eraseCustomer(db: CrmConn, merchantId: string, customerId:
     await markPhonesErased(trx, merchantId, phones.map((p) => p.value), now);
     // Guest sessions and spent verification codes keep the raw number only to sign the guest in, so they
     // go with the profile (ADR-109, #748). A code still open stays until it expires: Counter may be
-    // checking it right now, and the daily purge removes it. Orders and table bills keep their number.
+    // checking it right now, and the daily purge removes it. Orders and table bills keep only the last four digits of the number.
     if (phones.length > 0) {
       const numbers = phones.map((p) => p.value);
       await trx.deleteFrom("crm_guest_sessions").where("merchant_id", "=", merchantId).where("phone", "in", numbers).execute();
@@ -664,6 +664,16 @@ export async function eraseCustomer(db: CrmConn, merchantId: string, customerId:
         .where("phone", "in", numbers)
         .where((eb) => eb.or([eb("consumed_at", "is not", null), eb("expires_at", "<=", now)]))
         .execute();
+    }
+    // Orders and table bills keep the number for the till, the receipts and the books, but only its last four digits
+    // remain (owner, 2026-11-07, #748). A masked value is not a valid number, so Counter cannot send a bill struk to it.
+    if (phones.length > 0) {
+      const numbers = sql.join(phones.map((p) => p.value));
+      await sql`update orders set customer_phone = '****' || right(customer_phone, 4) where merchant_id = ${merchantId} and customer_phone in (${numbers})`.execute(trx);
+      await sql`
+        update table_sessions set customer_phone = '****' || right(customer_phone, 4)
+        where customer_phone in (${numbers}) and store_id in (select id from stores where merchant_id = ${merchantId})
+      `.execute(trx);
     }
     await trx.deleteFrom("crm_identities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx.deleteFrom("crm_member_tokens").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();

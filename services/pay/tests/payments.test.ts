@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { confirmPaid, expireDue, pollEveryMs, pollOpenAttempts } from "../src/payments.ts";
 import { executeRefund, retryPendingRefunds } from "../src/refunds.ts";
-import { BASE_URL, MERCHANT, makeWorld, paymentBody, type World } from "./helpers.ts";
+import { BASE_URL, MERCHANT, OTHER_MERCHANT, makeWorld, paymentBody, type World } from "./helpers.ts";
 
 let w: World;
 beforeAll(async () => {
@@ -299,6 +299,27 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
         w.deps.adapters.fake!.getCharge = original;
       }
       expect((await get(p.id)).status).toBe("pending");
+    });
+  });
+
+  describe("gateway setup of another merchant", () => {
+    it("never uses a gateway config that belongs to another merchant, even when a method row points at it", async () => {
+      const storeId = "00000000-0000-7000-8000-0000000000b1";
+      const foreign = "00000000-0000-7000-8000-0000000000f9";
+      await w.db.insertInto("provider_configs").values({ provider_config_id: foreign, merchant_id: OTHER_MERCHANT, provider: "fake", environment: "sandbox", status: "active" }).execute();
+      // A store-level row would win over the merchant-wide one, but its config is another merchant's.
+      await w.db.insertInto("enabled_methods").values({ enabled_method_id: "00000000-0000-7000-8000-0000000000e9", merchant_id: MERCHANT, store_id: storeId, provider_config_id: foreign, method: "qris" }).execute();
+      w.clock.now = at(0);
+      const p = await create({ store_id: storeId });
+      const attempt = await w.db.selectFrom("attempts").select("provider_config_id").where("payment_id", "=", p.id).executeTakeFirstOrThrow();
+      expect(attempt.provider_config_id).toBe("00000000-0000-7000-8000-0000000000f1");
+    });
+  });
+
+  describe("listing", () => {
+    it("accepts updated_since with a time zone offset", async () => {
+      const res = await w.call("GET", `/v1/payments?merchant_id=${MERCHANT}&updated_since=${encodeURIComponent("2026-11-10T19:00:00+07:00")}`);
+      expect(res.status).toBe(200);
     });
   });
 

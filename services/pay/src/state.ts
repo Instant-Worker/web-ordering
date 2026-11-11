@@ -32,7 +32,8 @@ const ATTEMPT_TRANSITIONS: Record<AttemptStatus, AttemptStatus[]> = {
   requires_action: ["pending", "succeeded", "failed", "expired", "cancelled"],
   pending: ["succeeded", "failed", "expired", "cancelled"],
   succeeded: [],
-  failed: [],
+  // A gateway that once said "failed" can still prove the money arrived (the payment table allows failed -> paid too).
+  failed: ["succeeded"],
   // Expired by the sweeper, then proven paid on time by the gateway (see PAYMENT_TRANSITIONS.expired).
   expired: ["succeeded"],
   cancelled: [],

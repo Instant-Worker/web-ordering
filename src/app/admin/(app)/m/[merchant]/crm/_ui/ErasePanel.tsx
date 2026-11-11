@@ -8,7 +8,7 @@ export function ErasePanel({ slug, customerId, unit, open }: { slug: string; cus
       <summary>Hapus data pribadi</summary>
       <div className="crm-details-body" id="hapus-data">
         <p className="admin-muted">
-          Untuk permintaan pelanggan sesuai UU PDP. Nama, nomor HP, email, dan tanggal lahir dihapus, {unit} hangus, voucher dibatalkan. Angka penjualan tetap tercatat tanpa identitas. Tidak bisa dibatalkan.
+          Untuk permintaan pelanggan sesuai UU PDP. Nama, nomor HP, email, dan tanggal lahir dihapus, {unit} hangus, voucher dibatalkan. Angka penjualan tetap tercatat; di pesanan, nomor HP hanya tersisa empat digit terakhir. Tidak bisa dibatalkan.
         </p>
         <ActionForm action={eraseCustomerAction.bind(null, slug, customerId)} className="admin-form">
           <label>

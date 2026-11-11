@@ -6,6 +6,7 @@ import type { Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
 import { EVENT_TYPES } from "./events.ts";
 import { cancelPayment, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
+import { eventStream } from "./stream.ts";
 import { completeManualRefund, createRefund, listRefunds } from "./refunds.ts";
 import { createSubscription, disableSubscription, listDeliveries, listSubscriptions, replayDelivery } from "./subscriptions.ts";
 import { handleSingapayWebhook, type SingapayWebhookConfig } from "./webhooks.ts";
@@ -59,7 +60,7 @@ function createFailureLimiter(max: number, windowMs: number, maxKeys = 10_000) {
   };
 }
 
-export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: SingapayWebhookConfig } = {}): Hono<Env> {
+export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: SingapayWebhookConfig } = {}, stream = { pollMs: 1_000, keepaliveMs: 25_000 }): Hono<Env> {
   const app = new Hono<Env>();
 
   app.use(async (c, next) => {
@@ -146,7 +147,7 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
   });
 
   app.get("/v1/payments", async (c) => {
-    const q = z.object({ merchant_id: uuid, reference: z.string().optional(), status: z.string().optional(), updated_since: z.string().datetime().optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
+    const q = z.object({ merchant_id: uuid, reference: z.string().optional(), status: z.string().optional(), updated_since: z.string().datetime({ offset: true }).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
     if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
     return c.json(await listPayments(deps, c.get("claims"), { merchantId: q.data.merchant_id, reference: q.data.reference, status: q.data.status, updatedSince: q.data.updated_since ? new Date(q.data.updated_since) : undefined, cursor: q.data.cursor, limit: q.data.limit }));
   });
@@ -194,6 +195,22 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
     const id = c.req.param("id");
     if (!uuid.safeParse(id).success) throw new ApiError(404, "delivery_not_found", "No such delivery");
     return c.json(await replayDelivery(deps, c.get("claims"), id));
+  });
+
+  const csv = (max: number, item: z.ZodString) => z.string().transform((s) => s.split(",").filter(Boolean)).pipe(z.array(item).max(max)).default([]);
+  const eventType = z.string().regex(/^[a-z_]+(\.([a-z_]+|\*))?$/, "Not an event type");
+  app.get("/v1/stream", async (c) => {
+    const lastEventId = c.req.header("last-event-id");
+    const q = z.object({ merchant_id: uuid, types: csv(20, eventType), payment_ids: csv(50, uuid), after: z.coerce.number().int().min(0).optional() }).safeParse(c.req.query());
+    if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
+    if (lastEventId !== undefined && !/^\d{1,15}$/.test(lastEventId)) throw new ApiError(400, "invalid_request", "Last-Event-ID must be a seq", "Last-Event-ID");
+    assertMerchant(c.get("claims"), q.data.merchant_id);
+    // Resume from Last-Event-ID, else ?after=, else follow from now.
+    const resume = lastEventId !== undefined ? Number(lastEventId) : q.data.after;
+    const after = resume ?? (await deps.db.selectFrom("merchant_event_cursors").select("last_seq").where("merchant_id", "=", q.data.merchant_id).executeTakeFirst())?.last_seq ?? 0;
+    return new Response(eventStream(deps, { merchantId: q.data.merchant_id, after, types: q.data.types, paymentIds: q.data.payment_ids }, { ...stream, signal: c.req.raw.signal }), {
+      headers: { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" },
+    });
   });
 
   app.notFound((c) => c.json(errorBody("not_found", "No such route", c.get("requestId")), 404));

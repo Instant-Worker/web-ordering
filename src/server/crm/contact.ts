@@ -22,8 +22,9 @@ export function maskName(name: string | null | undefined): string {
   return `${first.slice(0, 3)}***`;
 }
 
-/** "+6281234567890" → "+62 812-****-7890". */
+/** "+6281234567890" → "+62 812-****-7890"; a number erased with its guest (#748) is already "****7890" and stays so. */
 export function maskPhone(phone: string): string {
+  if (/^\*{4}\d{4}$/.test(phone)) return phone;
   const digits = phone.replace(/\D/g, "");
   if (digits.length < 8) return "****";
   const country = digits.startsWith("62") ? "62" : digits.slice(0, 2);
