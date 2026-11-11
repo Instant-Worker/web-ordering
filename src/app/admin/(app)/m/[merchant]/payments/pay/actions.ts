@@ -22,6 +22,9 @@ function explain(error: PaymentProviderError): string {
   const { status, code, message } = detailOf(error);
   if (code === "merchant_not_granted" || code === "merchant_not_found") return "Merchant ini belum didaftarkan di Servana Pay. Hubungi tim Servana.";
   if (code === "gateway_not_connected") return "Sambungkan gateway dulu.";
+  if (code === "store_id_in_use") return "Toko ini sudah terdaftar di merchant lain di Servana Pay. Hubungi tim Servana.";
+  if (code === "method_not_supported") return "Metode ini tidak didukung gateway.";
+  if (code === "store_not_found") return "Toko tidak ditemukan.";
   if (status === undefined || status >= 500 || code === "provider_unavailable") return "Gateway atau Servana Pay sedang tidak bisa dihubungi. Coba lagi sebentar lagi.";
   return message ?? "Servana Pay menolak permintaan.";
 }
