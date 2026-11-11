@@ -23,7 +23,8 @@ import {
 } from "@/server/crm/guest";
 import { PROGRAM_DEFAULTS, readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
-import { ERASED_NUMBER_MESSAGE, isPhoneErased } from "@/server/crm/erased-identities";
+import { ERASED_NUMBER_MESSAGE, isPhoneErased, revokePhoneErased } from "@/server/crm/erased-identities";
+import { identifyCustomer, recordConsent } from "@/server/crm/customers";
 import { redeemReward } from "@/server/crm/vouchers";
 import { issueMemberToken } from "@/server/crm/members";
 import { loadEmailSender, loadSenderNames, loadTestList, stampRewardOnSale } from "@/server/crm-bridge";
@@ -111,6 +112,8 @@ export interface GuestLoyaltyView {
    */
   canSpend: boolean;
   member: GuestLoyalty["member"];
+  /** A verified number whose data was erased at this merchant: the sheet offers "Daftar lagi" (#748). Never set for an unverified session. */
+  erased: boolean;
   /** Stamp mode (#405) shows a card of `stampsPerCard` circles and says stempel. */
   mode: GuestLoyalty["mode"];
   stampsPerCard: number;
@@ -182,6 +185,7 @@ export async function loyaltyView(
     verificationAvailable,
     available,
     canSpend: false,
+    erased: false,
     mode: program?.mode ?? PROGRAM_DEFAULTS.mode,
     stampsPerCard: program?.stampsPerCard ?? PROGRAM_DEFAULTS.stampsPerCard,
   };
@@ -192,7 +196,8 @@ export async function loyaltyView(
   if (!session.verified) return { ...base, session: view, member: null, email: null };
   const loyalty = await guestLoyalty(crm, { merchantId, storeId, phone: session.phone, now, rewardOnSale: stampRewardOnSale(db, merchantId, storeId) });
   const customerId = emailAvailable && loyalty.member ? await memberIdForPhone(crm, merchantId, session.phone) : null;
-  return { ...base, canSpend: true, session: view, member: loyalty.member, email: customerId ? await guestEmail(crm, merchantId, customerId, now) : null };
+  const erased = !loyalty.member && (await isPhoneErased(crm, merchantId, session.phone));
+  return { ...base, canSpend: true, erased, session: view, member: loyalty.member, email: customerId ? await guestEmail(crm, merchantId, customerId, now) : null };
 }
 
 /** The member's email as Poin saya shows it: a link still to open wins, then promos on, then an address without promos. */
@@ -339,7 +344,7 @@ export async function verifyGuest(
   db: Kysely<DB>,
   merchantSlug: string,
   entryRequest: EntryRequest,
-  input: { phone: unknown; code: unknown; ip: string; token?: string | null },
+  input: { phone: unknown; code: unknown; ip: string; token?: string | null; rejoin?: unknown; promo?: unknown },
   now: Date = new Date(),
 ): Promise<{ token: string; expiresAt: Date }> {
   const code = typeof input.code === "string" ? input.code.trim() : "";
@@ -356,6 +361,14 @@ export async function verifyGuest(
     }
     if (check.reason === "too_many") throw new GuestLoyaltyError("code_too_many", "Terlalu banyak kode salah. Minta kode baru.");
     throw new GuestLoyaltyError("code_expired", "Kodenya sudah tidak berlaku. Minta kode baru.");
+  }
+  // "Daftar lagi" (#748): a guest whose data was erased proves the number with a new code and agrees to a new profile.
+  // That lifts the marker for this number only; points and vouchers of the old profile do not come back. WhatsApp
+  // promos stay off unless the guest ticked the box.
+  if (input.rejoin === true && (await isPhoneErased(crm, merchantId, phone))) {
+    await revokePhoneErased(crm, merchantId, phone);
+    const made = await identifyCustomer(crm, merchantId, { phone }, now);
+    if (made && input.promo === true) await recordConsent(crm, merchantId, made.customerId, "whatsapp", true, "poin_saya", null, now);
   }
   return startGuestSession(crm, { merchantId, phone, verified: true, now, rewardOnSale: stampRewardOnSale(db, merchantId, storeId) });
 }

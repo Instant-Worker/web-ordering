@@ -44,7 +44,7 @@ describe("QR untuk kasir", () => {
       const view: LoyaltyView = { active: true, requiresVerification: false, verificationAvailable: true, available: true, session: { phone: "+62 812-xxxx-7890", verified }, canSpend: verified, member };
       const noop = () => {};
       return renderToStaticMarkup(
-        createElement(LoyaltySummary, { copy, view, member, voucherCode: null, busy: null, date: (iso: string) => iso, onUse: noop, onRedeem: noop, onVerify: noop, onSignOut: noop, memberQr: async () => ({ ok: true as const, value: { token: "t", refreshInSeconds: 60 } }) }),
+        createElement(LoyaltySummary, { copy, view, member, voucherCode: null, busy: null, date: (iso: string) => iso, onUse: noop, onRedeem: noop, onVerify: noop, onRejoin: noop, onSignOut: noop, memberQr: async () => ({ ok: true as const, value: { token: "t", refreshInSeconds: 60 } }) }),
       );
     };
     expect(html(true)).toContain(copy.loyalty.memberQrShow);
@@ -58,7 +58,7 @@ describe("QR untuk kasir", () => {
       const noop = () => {};
       act(() =>
         root!.render(
-          createElement(LoyaltySummary, { copy: words, view, member, voucherCode: null, busy: null, date: (iso: string) => iso, onUse: noop, onRedeem: noop, onVerify: noop, onSignOut: noop, memberQr: async () => ({ ok: true as const, value: { token: "t", refreshInSeconds: 60 } }) }),
+          createElement(LoyaltySummary, { copy: words, view, member, voucherCode: null, busy: null, date: (iso: string) => iso, onUse: noop, onRedeem: noop, onVerify: noop, onRejoin: noop, onSignOut: noop, memberQr: async () => ({ ok: true as const, value: { token: "t", refreshInSeconds: 60 } }) }),
         ),
       );
       await act(async () => host.querySelector<HTMLButtonElement>("button[aria-controls=loyalty-qr-panel]")!.click());

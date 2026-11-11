@@ -279,6 +279,41 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, again, NOON))).toMatchObject({ code: "not_found", message: ERASED_NUMBER_MESSAGE });
     });
 
+    it("lets an erased guest sign up again with a new code, and only then lifts the marker (#748)", async () => {
+      for (const promo of [false, true]) {
+        const phone = nextPhone();
+        const customerId = await member(phone, 10);
+        await signIn(phone);
+        await eraseCustomer(crm, MERCHANT, customerId, null, NOON);
+        const token = await signIn(phone);
+        // The verified view says the data was erased; it is not offered to anyone who has not proven the number.
+        expect(await loyaltyView(db, SLUG, TAKEAWAY, token, true, NOON)).toMatchObject({ erased: true, member: null });
+
+        const ip = nextIp();
+        const later = new Date(NOON.getTime() + 60_000);
+        const sent = await identifyGuest(db, SLUG, TAKEAWAY, { phone: undefined, verify: true, token, ip }, whatsapp, later);
+        expect(sent.state).toBe("code_sent");
+        const code = whatsapp.sent.at(-1)!.otp!.code;
+        const rejoined = await verifyGuest(db, SLUG, TAKEAWAY, { phone: null, code, ip, token, rejoin: true, promo }, later);
+
+        const view = await loyaltyView(db, SLUG, TAKEAWAY, rejoined.token, true, later);
+        expect(view.erased).toBe(false);
+        expect(view.member).toMatchObject({ points: 0 });
+        const again = await identifyCustomer(crm, MERCHANT, { phone }, NOON);
+        const consent = await db.selectFrom("crm_consents").select("granted").where("customer_id", "=", again!.customerId).where("channel", "=", "whatsapp").where("source", "=", "poin_saya").execute();
+        expect(consent.map((row) => row.granted)).toEqual(promo ? [true] : []);
+      }
+    });
+
+    it("keeps the marker, and offers the new profile, when the number is only signed in again (#748)", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone, 10);
+      await signIn(phone);
+      await eraseCustomer(crm, MERCHANT, customerId, null, NOON);
+      const token = await signIn(phone);
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, token, true, NOON)).toMatchObject({ erased: true });
+    });
+
     it("refuses no session, a number typed without a code, a number with no member, and the programme off", async () => {
       expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, null, NOON))).toMatchObject({ code: "not_signed_in" });
       const typed = nextPhone();

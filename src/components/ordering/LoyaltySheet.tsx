@@ -73,7 +73,7 @@ export function LoyaltySheet() {
 }
 
 /** `phone` null: the code went to the signed-in number, to spend points (ADR-064). */
-type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string | null; masked: string } | { kind: "summary" };
+type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string | null; masked: string; rejoin?: boolean } | { kind: "summary" };
 
 function initialStep(view: LoyaltyView | null): Step {
   if (!view) return { kind: "loading" };
@@ -86,6 +86,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<Step>(() => initialStep(loyalty));
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
+  const [rejoinPromo, setRejoinPromo] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -163,7 +164,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
   }
 
   /** A guest signed in without a code asks for one to the same number, to spend points. */
-  async function requestSpendCode() {
+  async function requestSpendCode(rejoin = false) {
     if (busy) return;
     setBusy("verify");
     setError(null);
@@ -175,7 +176,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     }
     if (result.value.state === "code_sent") {
       setCode("");
-      setStep({ kind: "code", phone: null, masked: result.value.phone });
+      setStep({ kind: "code", phone: null, masked: result.value.phone, ...(rejoin ? { rejoin: true } : {}) });
     }
   }
 
@@ -184,7 +185,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     if (busy || step.kind !== "code") return;
     setBusy("code");
     setError(null);
-    const result = await verifyMember(tenant.slug, step.phone, code.trim());
+    const result = await verifyMember(tenant.slug, step.phone, code.trim(), step.rejoin ? { promo: rejoinPromo } : undefined);
     setBusy(null);
     if (!result.ok) {
       const left = result.error.details?.attemptsLeft;
@@ -306,6 +307,12 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
                   aria-describedby={error ? "loyalty-error" : undefined}
                 />
               </label>
+              {step.rejoin ? (
+                <label className="loyalty-email__consent">
+                  <input type="checkbox" checked={rejoinPromo} onChange={(event) => setRejoinPromo(event.target.checked)} />
+                  <span>{copy.loyalty.rejoinPromo}</span>
+                </label>
+              ) : null}
               <button className="primary-button" type="submit" disabled={Boolean(busy) || code.length !== 6} aria-busy={busy === "code"}>
                 {busy === "code" ? <ServingSpinner /> : null}
                 {copy.loyalty.verify}
@@ -320,7 +327,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
                   className="text-button"
                   type="button"
                   disabled={Boolean(busy)}
-                  onClick={(event) => void (step.phone === null ? requestSpendCode() : submitPhone(event))}
+                  onClick={(event) => void (step.phone === null ? requestSpendCode(step.rejoin) : submitPhone(event))}
                 >
                   {copy.loyalty.resend}
                 </button>
@@ -339,6 +346,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
               onUse={chooseVoucher}
               onRedeem={(id) => void redeem(id)}
               onVerify={() => void requestSpendCode()}
+              onRejoin={() => void requestSpendCode(true)}
               onSignOut={() => void signOut()}
               memberQr={() => fetchMemberQr(tenant.slug)}
             />
@@ -364,6 +372,7 @@ export function LoyaltySummary({
   onUse,
   onRedeem,
   onVerify,
+  onRejoin,
   onSignOut,
   memberQr,
 }: {
@@ -376,6 +385,8 @@ export function LoyaltySummary({
   onUse: (code: string) => void;
   onRedeem: (programId: string) => void;
   onVerify: () => void;
+  /** "Daftar lagi" for a number whose data was erased (#748). */
+  onRejoin: () => void;
   onSignOut: () => void;
   /** A new one-time member QR for the cashier (#403); absent where the page cannot ask for one. */
   memberQr?: () => Promise<MemberQrResult>;
@@ -415,6 +426,15 @@ export function LoyaltySummary({
             // No WhatsApp sender at this store: say why the points cannot be seen yet.
             <p className="loyalty-sheet__note">{text.spendUnavailable}</p>
           )}
+        </div>
+      ) : !member && view.erased ? (
+        <div className="loyalty-sheet__verify">
+          <p className="loyalty-sheet__note">{copy.loyalty.erasedNote}</p>
+          <p className="loyalty-sheet__note">{copy.loyalty.rejoinNote}</p>
+          <button className="primary-button" type="button" onClick={onRejoin} disabled={Boolean(busy)} aria-busy={busy === "verify"}>
+            {busy === "verify" ? <ServingSpinner /> : null}
+            {copy.loyalty.rejoin}
+          </button>
         </div>
       ) : !member ? (
         <p className="loyalty-sheet__note">{text.noMember}</p>
