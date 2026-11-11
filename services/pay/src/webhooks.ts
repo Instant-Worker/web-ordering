@@ -28,6 +28,10 @@ const ok = (outcome: string): WebhookResult => ({ status: 200, body: { status: "
 export async function handleSingapayWebhook(deps: Deps, cfg: SingapayWebhookConfig, req: { rawBody: string; headers: Record<string, string | undefined> }): Promise<WebhookResult> {
   const given = { signature: req.headers["x-signature"] ?? null, timestamp: req.headers["x-timestamp"] ?? null, authorization: req.headers.authorization ?? null };
   const present = { signature: !!given.signature, timestamp: !!given.timestamp, authorization: !!given.authorization };
+  // The dashboard's "test notification" button posts a canned body with no signature headers. Acknowledge it so
+  // the dashboard shows success and act on nothing. A real delivery always carries all three headers and an
+  // `event`, so an unsigned body that does carry an event still fails below and Singapay sends it again.
+  if (!present.signature && !present.timestamp && !present.authorization && !req.rawBody.includes('"event"')) return ok("test_ping");
   const now = deps.now();
   const bodyHash = createHash("sha256").update(req.rawBody).digest("hex");
   let json: unknown = null;
