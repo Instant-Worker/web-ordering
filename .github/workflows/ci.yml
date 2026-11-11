@@ -364,7 +364,11 @@ jobs:
           # 30-minute limit, the runner kills the shell but not the `next-build` beneath it, and a
           # 3.2 GB build kept running 25 minutes and throttled the whole box on 2026-11-06. On
           # SIGTERM the pipe closes and `timeout` escalates, so the build dies with its step.
-          timeout 1500 flock /var/lock/webord-next-build -c 'npm run build' 2>&1 | tee reports/build.log
+          # The outer `timeout` (the job's own 30 minutes) bounds the wait for the lock and the build
+          # together, so a queued run cannot start a build after its job is gone. The inner one bounds
+          # only the build: waiting in the queue must not use it up (2026-11-10: #1202 queued 19
+          # minutes, compiled fine, and was killed 25 minutes in, just before it finished).
+          timeout 1800 flock /var/lock/webord-next-build -c 'timeout 1500 npm run build' 2>&1 | tee reports/build.log
           touch reports/build.ran
 
       - name: Upload logs
