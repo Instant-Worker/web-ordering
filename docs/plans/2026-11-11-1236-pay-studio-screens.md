@@ -19,6 +19,10 @@ PAY-07: setup merchant di Pay (toko, gateway, metode) hanya bisa lewat SQL. Staf
 - Tanpa migrasi: semua tabel sudah ada (0001, 0005).
 - Izin: `integration.manage` untuk mendaftarkan toko, menyambungkan, dan menguji; `payment.config` untuk membuka halaman dan sakelar metode.
 
+## Desain (Figcraft)
+
+https://figcraft.instantserver.dev/ (halaman "Desain PR 11 Nov", frame "STUDIO SERVANA PAY (1)-(5)"; PNG di servana-design/pr-ui-11nov/). Status hanya Draft dan Uji berhasil; status gateway milik merchant di Pay, jadi semua toko terdaftar menampilkan status yang sama. Sakelar metode berlaku untuk semua toko.
+
 ## Units
 
 1. **Pay admin API** (`services/pay/src/admin.ts`, `app.ts`, `openapi.yaml`): `tests/admin.test.ts` (8 uji: toko, isolasi merchant, sambung, metode, gerbang draft, uji sandbox).
@@ -42,4 +46,4 @@ Env baru di web-ordering: `PAY_URL`, `PAY_CLIENT_ID`, `PAY_CLIENT_SECRET` (opera
 
 ## Plan review
 
-Celah yang diterima: sakelar per toko ada di API tapi belum di UI; riwayat/refund/banner kesehatan/live menyusul. Desain Figcraft belum ada (gerbang desain PRD bagian 12); owner meminta lanjut ("lanjutkan semua"), jadi layar memakai komponen Studio yang ada dan siap diganti bila desain datang.
+Celah yang diterima: sakelar per toko ada di API tapi belum di UI; riwayat/refund/banner kesehatan/live menyusul. Owner mewajibkan desain dari desainer; UI mengikuti frame Figcraft di atas.

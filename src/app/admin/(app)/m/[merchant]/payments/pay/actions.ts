@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import type { ActionState } from "@/components/admin/action-state";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
@@ -43,19 +44,20 @@ async function run(action: StudioAction, slug: string, permission: "integration.
   return { saved: Date.now() };
 }
 
-/** Registers every store this staff member can reach in Pay, under the merchant (the ids are the same as here). */
-export async function syncPayStoresAction(slug: string): Promise<ActionState> {
-  return run("pay_stores_synced", slug, "integration.manage", async (merchantId, membershipId) => {
-    const pay = getPayClient()!;
-    for (const store of await listStores(getDb(), merchantId, membershipId)) if (store.isActive) await pay.putStore(merchantId, store.id, store.name);
-  });
-}
+/** The only gateway Studio offers for now (ADR-112: nothing else is approved). */
+export const PAY_PROVIDER = "singapay";
 
-export async function connectPayGatewayAction(slug: string, provider: string): Promise<ActionState> {
-  return run("pay_gateway_connected", slug, "integration.manage", async (merchantId) => {
-    if (!PROVIDER.test(provider)) throw new PayError("provider_not_found", "Gateway tidak dikenal.", 404);
-    await getPayClient()!.connectGateway(merchantId, provider);
+/** "Sambungkan": registers the store in Pay, makes sure the gateway is connected for the merchant, and opens the store's page. */
+export async function connectPayStoreAction(slug: string, storeId: string): Promise<ActionState> {
+  const result = await run("pay_gateway_connected", slug, "integration.manage", async (merchantId, membershipId) => {
+    const store = (await listStores(getDb(), merchantId, membershipId)).find((s) => s.id === storeId && s.isActive);
+    if (!store) throw new PayError("store_not_found", "Toko tidak ditemukan.", 404);
+    const pay = getPayClient()!;
+    await pay.putStore(merchantId, store.id, store.name);
+    await pay.connectGateway(merchantId, PAY_PROVIDER);
   });
+  if (result.saved) redirect(`/admin/m/${slug}/payments/pay/${storeId}`);
+  return result;
 }
 
 /** The switch of one method for every store of the merchant. Limits are kept as they are in Pay. */

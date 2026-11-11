@@ -186,7 +186,7 @@ export const STUDIO_ACTIONS = [
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
   "merchant_payment_methods_saved", "store_payment_methods_saved", "store_payment_order_saved", "payment_gateway_saved", "payment_refund_marked",
   "store_edc_terminal_saved",
-  "pay_stores_synced", "pay_gateway_connected", "pay_method_saved", "pay_test_started",
+  "pay_gateway_connected", "pay_method_saved", "pay_test_started",
   // promotions
   "promotion_created", "promotion_updated", "promotion_active_changed",
   // brand

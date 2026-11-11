@@ -3,6 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("qrcode", () => ({ default: { toDataURL: async () => "data:image/png;base64,AAAA" } }));
 const { PayMethodSwitch } = await import("@/components/admin/PayMethodSwitch");
 const { PayGatewayTest } = await import("@/components/admin/PayGatewayTest");
@@ -51,28 +53,46 @@ describe("PayGatewayTest", () => {
 
   it("shows the QR, polls, and reports a pass", async () => {
     const check = vi.fn().mockResolvedValueOnce({ state: "pending" }).mockResolvedValue({ state: "paid" });
-    act(() => root.render(createElement(PayGatewayTest, { start: async () => started, check, disabled: false })));
+    act(() => root.render(createElement(PayGatewayTest, { start: async () => started, check, disabled: false, passedAt: null })));
     await act(async () => host.querySelector("button")!.click());
     await flush();
     expect(host.querySelector("img")?.getAttribute("alt")).toContain("Rp10.000");
-    expect(host.querySelector("button")!.disabled).toBe(true);
+    expect(host.textContent).toContain("Menunggu pembayaran");
+    expect(host.textContent).toContain("Kedaluwarsa dalam 10:00");
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
     expect(host.querySelector("img")).not.toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
-    expect(host.querySelector("[role=status]")?.textContent).toContain("Lulus");
-    expect(host.querySelector("button")!.disabled).toBe(false);
+    expect(host.querySelector("[role=status]")?.textContent).toContain("Uji berhasil: Rp10.000 diterima");
+    expect(refresh).toHaveBeenCalled();
     expect(check).toHaveBeenCalledWith("t1");
   });
 
+  it("shows the failure box with a retry when the charge ends unpaid, and lets staff cancel a running test", async () => {
+    const check = vi.fn().mockResolvedValue({ state: "expired" });
+    act(() => root.render(createElement(PayGatewayTest, { start: async () => started, check, disabled: false, passedAt: null })));
+    await act(async () => host.querySelector("button")!.click());
+    await flush();
+    expect(host.textContent).toContain("Menunggu pembayaran");
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("Uji belum berhasil");
+    expect(host.querySelector("[role=alert] button")).not.toBeNull();
+  });
+
+  it("starts as passed when Pay already says so, and offers Uji lagi", () => {
+    act(() => root.render(createElement(PayGatewayTest, { start: vi.fn(), check: vi.fn(), disabled: false, passedAt: "2026-11-11T07:02:00Z" })));
+    expect(host.querySelector("[role=status]")?.textContent).toContain("Uji berhasil");
+    expect(host.textContent).toContain("Uji lagi");
+  });
+
   it("shows the refusal when the test cannot start", async () => {
-    act(() => root.render(createElement(PayGatewayTest, { start: async () => ({ error: "Sambungkan gateway dulu." }), check: vi.fn(), disabled: false })));
+    act(() => root.render(createElement(PayGatewayTest, { start: async () => ({ error: "Sambungkan gateway dulu." }), check: vi.fn(), disabled: false, passedAt: null })));
     await act(async () => host.querySelector("button")!.click());
     await flush();
     expect(host.querySelector("[role=alert]")?.textContent).toBe("Sambungkan gateway dulu.");
   });
 
   it("is off without permission", () => {
-    act(() => root.render(createElement(PayGatewayTest, { start: vi.fn(), check: vi.fn(), disabled: true })));
+    act(() => root.render(createElement(PayGatewayTest, { start: vi.fn(), check: vi.fn(), disabled: true, passedAt: null })));
     expect(host.querySelector("button")!.disabled).toBe(true);
   });
 });
