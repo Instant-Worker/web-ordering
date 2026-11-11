@@ -8,7 +8,7 @@ import { fetchTransport } from "./adapters/singapay/transport.ts";
 import { deliverDue } from "./deliveries.ts";
 import { httpsPost } from "./outbound.ts";
 import { parseSecretsKey } from "./secrets.ts";
-import { expireDue } from "./payments.ts";
+import { expireDue, pollOpenAttempts } from "./payments.ts";
 import { retryPendingRefunds } from "./refunds.ts";
 
 const url = process.env.PAY_DATABASE_URL;
@@ -25,9 +25,10 @@ const port = Number(process.env.PORT ?? 8080);
 serve({ fetch: createApp(deps, loadKeys(process.env.PAY_JWT_PRIVATE_KEY), webhooks).fetch, port });
 console.log(`servana-pay listening on :${port}`);
 
-// The worker, in the same process for now: expire unpaid payments and retry refunds the gateway did not answer.
+// The worker, in the same process for now: expire unpaid payments, ask gateways about open attempts, and retry refunds the gateway did not answer.
 setInterval(() => {
   void expireDue(deps).catch((e: unknown) => console.error("expireDue", e instanceof Error ? e.message : "unknown"));
   void deliverDue(deps).catch((e: unknown) => console.error("deliverDue", e instanceof Error ? e.message : "unknown"));
+  void pollOpenAttempts(deps).catch((e: unknown) => console.error("pollOpenAttempts", e instanceof Error ? e.message : "unknown"));
   void retryPendingRefunds(deps).catch((e: unknown) => console.error("retryPendingRefunds", e instanceof Error ? e.message : "unknown"));
 }, 15_000);

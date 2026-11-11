@@ -9,6 +9,8 @@ import { getDb } from "@/server/db/client";
 import { loadEmailSender, loadMenuIndex, loadOwnWhatsAppNumber, loadRewardBlocks, loadStoreNames } from "@/server/crm-bridge";
 import { ORDER_SOURCES, type OrderSource } from "@/server/crm/contracts";
 import { eraseCustomer, recordConsent, updateProfile } from "@/server/crm/customers";
+import { normalizePhone } from "@/server/crm/contact";
+import { revokePhoneErased } from "@/server/crm/erased-identities";
 import { addTestCustomer } from "@/server/crm/test-customers";
 import { isOwner } from "@/server/anomaly/shifts";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
@@ -423,6 +425,19 @@ export async function eraseCustomerAction(slug: string, customerId: string, _pre
     if (text(formData, "confirm").toUpperCase() !== "HAPUS") throw new InputError('Ketik HAPUS untuk mengonfirmasi.');
     await eraseCustomer(crm, merchantId, customerId, access.membershipId);
     return `/admin/m/${slug}/crm/customers`;
+  });
+}
+
+/** Lifts the erasure marker of one number (#748): the merchant's Owner only, for all branches, with the number typed again. */
+export async function revokeErasedPhoneAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("erased_marker_revoked", slug, "crm.write", async ({ crm, merchantId, access, storeScope }) => {
+    if (!access.membershipId || !(await isOwner(getDb(), merchantId, access.membershipId))) {
+      throw new InputError("Hanya owner yang bisa mencabut penanda hapus.");
+    }
+    if (storeScope) throw new InputError("Penanda hapus berlaku untuk semua cabang, jadi hanya owner yang mengelola semua cabang yang bisa mencabutnya.");
+    const phone = normalizePhone(text(formData, "phone"));
+    if (!phone) throw new InputError("Nomor HP tidak valid.");
+    if (!(await revokePhoneErased(crm, merchantId, phone))) throw new InputError("Nomor ini tidak punya penanda hapus.");
   });
 }
 

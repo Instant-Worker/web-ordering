@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { confirmPaid, expireDue } from "../src/payments.ts";
+import { confirmPaid, expireDue, pollEveryMs, pollOpenAttempts } from "../src/payments.ts";
 import { executeRefund, retryPendingRefunds } from "../src/refunds.ts";
 import { BASE_URL, MERCHANT, makeWorld, paymentBody, type World } from "./helpers.ts";
 
@@ -249,6 +249,56 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
       const refund = (await get(p.id)).refunds[0];
       expect(await complete(refund.refund_id)).toMatchObject({ status: 200, body: { status: "succeeded" } });
       expect(await get(p.id)).toMatchObject({ status: "cancelled", cancel_reason: "late_payment" });
+    });
+  });
+
+  describe("polling", () => {
+    it("confirms a payment the gateway says is paid, and leaves an attempt alone between checks", async () => {
+      w.clock.now = at(0);
+      const p = await create();
+      const original = w.deps.adapters.fake!.getCharge;
+      let asked = 0;
+      w.deps.adapters.fake!.getCharge = async (...args) => {
+        asked += 1;
+        return original(...args);
+      };
+      try {
+        w.clock.now = at(1);
+        await pollOpenAttempts(w.deps);
+        const first = asked;
+        expect(first).toBeGreaterThan(0);
+        expect((await get(p.id)).status).toBe("pending");
+        await pollOpenAttempts(w.deps);
+        expect(asked).toBe(first); // not due again yet
+        w.fake.markPaid(p.ref);
+        w.clock.now = new Date(at(1).getTime() + 11_000);
+        await pollOpenAttempts(w.deps);
+        expect((await get(p.id)).status).toBe("paid");
+        expect((await events("payment.paid")).filter((e: { data: { payment_id: string } }) => e.data.payment_id === p.id)).toHaveLength(1);
+      } finally {
+        w.deps.adapters.fake!.getCharge = original;
+      }
+    });
+
+    it("checks rarely once a payment is old", () => {
+      expect(pollEveryMs(60_000)).toBe(10_000);
+      expect(pollEveryMs(6 * 60_000)).toBe(60_000);
+    });
+
+    it("keeps going when one gateway call fails", async () => {
+      w.clock.now = at(30);
+      const p = await create();
+      const original = w.deps.adapters.fake!.getCharge;
+      w.deps.adapters.fake!.getCharge = async () => {
+        throw new Error("gateway down");
+      };
+      try {
+        w.clock.now = at(32);
+        await expect(pollOpenAttempts(w.deps)).resolves.toBeGreaterThan(0);
+      } finally {
+        w.deps.adapters.fake!.getCharge = original;
+      }
+      expect((await get(p.id)).status).toBe("pending");
     });
   });
 
