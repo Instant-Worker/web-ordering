@@ -97,7 +97,7 @@ export function identifyMember(slug: string, phone: string | null) {
   const body = phone === null ? { verify: true } : { phone };
   return call<IdentifyAnswer>(`${base(slug)}/identify`, { method: "POST", body: JSON.stringify(body) }, (json) =>
     json.state === "code_sent"
-      ? { state: "code_sent", phone: String(json.phone), expiresAt: String(json.expiresAt), ...(json.via === "email" ? { email: String(json.email) } : {}) }
+      ? { state: "code_sent", phone: String(json.phone), expiresAt: String(json.expiresAt), ...(json.via === "email" && json.email ? { email: String(json.email) } : {}) }
       : { state: "signed_in", loyalty: json.loyalty as LoyaltyView },
   );
 }
