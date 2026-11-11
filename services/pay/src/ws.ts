@@ -33,7 +33,7 @@ const hello = z.object({
 /**
  * WebSocket on `/v1/stream` (PRD 11.2): the client sends `hello` with a one-use ticket and a filter for one merchant, the server
  * answers `ready`, replays after `resume_from` (else follows from now), then sends `event` frames. Same log and filter as SSE.
- * Not built: named consumers and server-side `ack` cursors (they need a table); `ack` frames are ignored.
+ * Not built: named consumers and server-side `ack` cursors (they need a table; `ack` frames are ignored), and `resync_required` (events are not pruned yet, so every cursor can be replayed).
  */
 export function attachWebSocket(server: Server, deps: Deps, keys: TokenKeys, guard: StreamGuard, options: Partial<WsOptions> = {}): WebSocketServer {
   const o: WsOptions = { pollMs: 1_000, heartbeatMs: 25_000, maxBuffered: 1_000_000, helloMs: 10_000, ...options };
@@ -59,7 +59,7 @@ export function attachWebSocket(server: Server, deps: Deps, keys: TokenKeys, gua
     ws.on("error", () => close(CLOSE.server, "error"));
     ws.on("pong", () => (missed = 0));
     const beat = setInterval(() => {
-      if (++missed > 2) return close(CLOSE.heartbeat, "no pong");
+      if (++missed >= 2) return close(CLOSE.heartbeat, "no pong");
       ws.ping();
     }, o.heartbeatMs);
     ws.on("close", () => clearInterval(beat));
@@ -105,11 +105,6 @@ export function attachWebSocket(server: Server, deps: Deps, keys: TokenKeys, gua
       let cursor = parsed.resume_from ?? head;
       const send = (frame: unknown) => ws.send(JSON.stringify(frame));
       send({ op: "ready", session_id: randomUUID(), heartbeat_ms: o.heartbeatMs, head_seq: head });
-      const oldest = (await deps.db.selectFrom("events").select("seq").where("merchant_id", "=", merchantId).orderBy("seq").limit(1).executeTakeFirst())?.seq;
-      if (oldest !== undefined && cursor + 1 < oldest) {
-        send({ op: "resync_required", oldest_seq: oldest });
-        cursor = head;
-      }
 
       while (alive) {
         const { rows, hits } = await fetchBatch(deps, q, cursor);

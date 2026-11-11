@@ -9,6 +9,7 @@ import { createStreamGuard } from "../src/stream-guard.ts";
 import { attachWebSocket } from "../src/ws.ts";
 import { MERCHANT, OTHER_MERCHANT, makeWorld, paymentBody, type World } from "./helpers.ts";
 import { getRequestListener } from "@hono/node-server";
+import type { WsOptions } from "../src/ws.ts";
 
 let w: World;
 let server: Server;
@@ -105,5 +106,66 @@ describe("WebSocket /v1/stream", () => {
     await new Promise((r) => setTimeout(r, 150));
     expect((await run(await helloFor())).code).toBe(4429);
     await Promise.all([a, b]);
+  });
+
+  /** A second server with its own options; `connect` opens one socket to it. */
+  async function withServer(options: Partial<WsOptions>, test: (url: string) => Promise<void>) {
+    const keys = loadKeys();
+    const app2 = createApp(w.deps, keys, {}, { pollMs: 20, keepaliveMs: 120 });
+    const srv = createServer(getRequestListener(app2.fetch));
+    attachWebSocket(srv, w.deps, keys, createStreamGuard(), { pollMs: 20, helloMs: 300, ...options });
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    const ticket = async () => {
+      const res = await app2.request("/v1/auth/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_id: "00000000-0000-7000-8000-0000000000c1", client_secret: "test-secret" }) });
+      const t = await app2.request("/v1/stream/tickets", { method: "POST", headers: { authorization: `Bearer ${((await res.json()) as { access_token: string }).access_token}` } });
+      return ((await t.json()) as { ticket: string }).ticket;
+    };
+    try {
+      await test(`ws://127.0.0.1:${(srv.address() as AddressInfo).port}/v1/stream|${await ticket()}`);
+    } finally {
+      srv.close();
+      srv.closeAllConnections();
+    }
+  }
+  const closeCode = (url: string, hello: (ticket: string) => unknown, opts: { autoPong?: boolean; holdMs?: number } = {}) =>
+    new Promise<{ code: number; frames: any[] }>((resolve) => {
+      const [u, ticket] = url.split("|") as [string, string];
+      const ws = new WebSocket(u, opts.autoPong === false ? { autoPong: false } : {});
+      if (opts.holdMs) setTimeout(() => ws.close(1000), opts.holdMs);
+      const frames: any[] = [];
+      const timer = setTimeout(() => ws.terminate(), 3_000);
+      ws.on("open", () => ws.send(JSON.stringify(hello(ticket))));
+      ws.on("message", (d) => frames.push(JSON.parse(d.toString())));
+      ws.on("close", (code) => {
+        clearTimeout(timer);
+        resolve({ code, frames });
+      });
+    });
+  const hi = (extra: Record<string, unknown> = {}) => (ticket: string) => ({ op: "hello", ticket, filter: { merchant_ids: [MERCHANT] }, ...extra });
+
+  it("closes 4408 when the client stops answering pings", async () => {
+    await withServer({ heartbeatMs: 40 }, async (url) => {
+      const started = Date.now();
+      const { code } = await closeCode(url, hi(), { autoPong: false });
+      expect(code).toBe(4408);
+      expect(Date.now() - started).toBeLessThan(1_000);
+    });
+  });
+
+  it("keeps a client that answers pings", async () => {
+    await withServer({ heartbeatMs: 40 }, async (url) => {
+      const { code } = await closeCode(url, hi(), { holdMs: 300 });
+      expect(code).toBe(1000);
+    });
+  });
+
+  it("closes 4413 when a client falls behind the send buffer", async () => {
+    await emit("payment.created", P1);
+    await withServer({ maxBuffered: -1 }, async (url) => {
+      const h = await head();
+      const { code, frames } = await closeCode(url, hi({ resume_from: h - 1 }));
+      expect(code).toBe(4413);
+      expect(frames.some((f) => f.op === "event")).toBe(true);
+    });
   });
 });
