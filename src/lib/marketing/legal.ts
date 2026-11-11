@@ -355,6 +355,7 @@ const deleteId: LegalCopy = {
       heading: "Yang tetap disimpan",
       items: [
         "Catatan transaksi (isi pesanan, jumlah, waktu), karena restoran memerlukannya untuk pembukuan dan kewajiban hukum.",
+        "Pada pesanan dan tagihan meja, nomor HP tamu yang dihapus hanya tersisa empat digit terakhir.",
         "Catatan keamanan dan jejak audit, seperti persetujuan manajer, tanpa informasi yang tidak perlu.",
       ],
     },
