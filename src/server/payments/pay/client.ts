@@ -11,7 +11,7 @@ import {
   type RefundRequest,
   type RefundResult,
 } from "@/lib/integrations/payment-provider";
-import type { PayConfig } from "./config";
+import { payConfigFromEnv, type PayConfig } from "./config";
 
 /*
  * Servana Pay behind the provider-neutral PaymentProvider (docs/prd/payment-service.md, PAY-08). The only
@@ -21,7 +21,7 @@ import type { PayConfig } from "./config";
  */
 
 export interface PayHttpRequest {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PUT";
   url: string;
   headers: Record<string, string>;
   body?: string;
@@ -76,7 +76,46 @@ const rupiah = (value: unknown): number | null => {
 function failure(response: PayHttpResponse, what: string): PaymentProviderError {
   const error = obj(obj(response.body).error);
   const code = text(error.code);
-  return new PaymentProviderError(`Servana Pay ${what} failed (${response.status}${code ? ` ${code}` : ""})`, response.status >= 500 || response.status === 429, { status: response.status, code });
+  return new PaymentProviderError(`Servana Pay ${what} failed (${response.status}${code ? ` ${code}` : ""})`, response.status >= 500 || response.status === 429, { status: response.status, code, message: text(error.message) });
+}
+
+/** What Studio's Servana Pay screens read and set (PAY-07). Shapes of services/pay/openapi.yaml, merchant setup. */
+export interface PayMethodSetting {
+  method: string;
+  store_id: string | null;
+  enabled: boolean;
+  min_amount: number | null;
+  max_amount: number | null;
+}
+export interface PayGateway {
+  provider: string;
+  environment: "sandbox";
+  /** null until the gateway is connected for this merchant. */
+  status: "draft" | "sandbox_ok" | "active" | "degraded" | "disabled" | null;
+  verified_at: string | null;
+  supported_methods: { method: string; min_amount: number | null; max_amount: number | null }[];
+  methods: PayMethodSetting[];
+}
+export interface PaySetup {
+  stores: { store_id: string; name: string }[];
+  gateways: PayGateway[];
+}
+export interface PayTest {
+  test_id: string;
+  provider: string;
+  method: string;
+  amount: number;
+  instruction: { kind: string; value?: string };
+  expires_at: string;
+}
+export type PayTestState = "pending" | "paid" | "wrong_amount" | "expired" | "failed" | "cancelled" | "not_found";
+
+const unknownShape = () => new PaymentProviderError("Servana Pay answered in a shape Studio does not know", false, { status: 502, code: "bad_response" });
+
+/** The Pay client of one merchant, for the Studio screens; null when this server is not set up to reach Pay. */
+export function payClientFor(merchantId: string): PayPaymentProvider | null {
+  const config = payConfigFromEnv();
+  return config ? new PayPaymentProvider(config, merchantId, fetchPayTransport()) : null;
 }
 
 export class PayPaymentProvider implements PaymentProvider {
@@ -90,7 +129,7 @@ export class PayPaymentProvider implements PaymentProvider {
     private readonly now: () => number = Date.now,
   ) {}
 
-  private async call(method: "GET" | "POST", path: string, body?: unknown, idempotencyKey?: string): Promise<PayHttpResponse> {
+  private async call(method: "GET" | "POST" | "PUT", path: string, body?: unknown, idempotencyKey?: string): Promise<PayHttpResponse> {
     const send = async (token: string) => {
       try {
         return await this.transport({
@@ -227,5 +266,49 @@ export class PayPaymentProvider implements PaymentProvider {
     // return it at the gateway) stay with staff until it is.
     const done = data.status === "succeeded";
     return { outcome: done ? "refunded" : "refused", providerRef: text(data.refund_id), message: done ? null : "Refund menunggu pengembalian manual di gateway", raw: { refund_id: data.refund_id ?? null, status: data.status ?? null, mode: data.mode ?? null } };
+  }
+
+  private get base() {
+    return `/merchants/${encodeURIComponent(this.merchantId)}`;
+  }
+
+  async getSetup(): Promise<PaySetup> {
+    const response = await this.call("GET", `${this.base}/setup`);
+    if (response.status !== 200) throw failure(response, "setup");
+    const data = obj(response.body);
+    if (!Array.isArray(data.stores) || !Array.isArray(data.gateways)) throw unknownShape();
+    return data as unknown as PaySetup;
+  }
+
+  async putStore(storeId: string, name: string): Promise<void> {
+    const response = await this.call("PUT", `${this.base}/stores/${encodeURIComponent(storeId)}`, { name });
+    if (response.status !== 200) throw failure(response, "store registration");
+  }
+
+  async connectGateway(provider: string): Promise<void> {
+    const response = await this.call("PUT", `${this.base}/gateways/${encodeURIComponent(provider)}`);
+    if (response.status !== 200) throw failure(response, "gateway connection");
+  }
+
+  async putMethod(provider: string, method: string, input: { enabled: boolean; minAmount: number | null; maxAmount: number | null }): Promise<void> {
+    const response = await this.call("PUT", `${this.base}/gateways/${encodeURIComponent(provider)}/methods/${encodeURIComponent(method)}`, { enabled: input.enabled, store_id: null, min_amount: input.minAmount, max_amount: input.maxAmount });
+    if (response.status !== 200) throw failure(response, "method setting");
+  }
+
+  /** A Rp 10.000 sandbox charge outside any payment, to prove the gateway works. */
+  async startTest(provider: string): Promise<PayTest> {
+    const response = await this.call("POST", `${this.base}/gateways/${encodeURIComponent(provider)}/tests`);
+    if (response.status !== 201) throw failure(response, "test");
+    const data = obj(response.body);
+    if (typeof data.test_id !== "string" || !data.instruction || typeof data.instruction !== "object") throw unknownShape();
+    return data as unknown as PayTest;
+  }
+
+  async checkTest(provider: string, testId: string): Promise<PayTestState> {
+    const response = await this.call("GET", `${this.base}/gateways/${encodeURIComponent(provider)}/tests/${encodeURIComponent(testId)}`);
+    if (response.status !== 200) throw failure(response, "test check");
+    const state = text(obj(response.body).state);
+    if (!state) throw unknownShape();
+    return state as PayTestState;
   }
 }

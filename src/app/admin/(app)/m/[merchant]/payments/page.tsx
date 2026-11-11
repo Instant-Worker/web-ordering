@@ -3,6 +3,7 @@ import type { EdcTerminal } from "@/server/payments/edc-terminals";
 import { headers } from "next/headers";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { MethodOrderEditor } from "@/components/admin/MethodOrderEditor";
+import { PayTabs } from "@/components/admin/PayTabs";
 import { PaymentFallbackBanner } from "@/components/admin/PaymentFallbackBanner";
 import { StorePaymentEditor } from "@/components/admin/StorePaymentEditor";
 import { hasPermission } from "@/server/auth/policy";
@@ -103,6 +104,8 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
         <h1>Cara tamu membayar</h1>
         <p>Pilih metode yang tampil saat checkout, biayanya, dan metode mana yang dipakai tiap toko.</p>
       </header>
+
+      <PayTabs slug={slug} current="cashier" />
 
       {fallback ? (
         <PaymentFallbackBanner slug={slug} fallback={fallback} />

@@ -7661,3 +7661,29 @@ fieldset.studio-dish-tags {
   overflow-wrap: anywhere;
   font-size: 0.78rem;
 }
+
+/* Pembayaran > Servana Pay (PAY-07, design frames STUDIO SERVANA PAY 1-5) */
+.studio-pay-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--studio-line, #e4ddd2); margin: 0 0 20px; }
+.studio-pay-tabs a { padding: 10px 16px; min-height: 44px; display: inline-flex; align-items: center; color: inherit; text-decoration: none; border-bottom: 3px solid transparent; font-weight: 600; }
+.studio-pay-tabs a[aria-current="page"] { color: var(--studio-primary); border-bottom-color: var(--studio-primary); }
+.studio-pay-tabs a:focus-visible { outline: 2px solid var(--studio-primary); outline-offset: -2px; }
+.studio-pay-stores { list-style: none; margin: 0; padding: 0; border: 1px solid var(--studio-line, #e4ddd2); border-radius: 16px; background: #fff; }
+.studio-pay-stores > li { display: grid; grid-template-columns: minmax(120px, 1fr) auto minmax(0, 1.4fr) auto; gap: 12px; align-items: center; padding: 14px 20px; }
+.studio-pay-stores > li + li { border-top: 1px solid var(--studio-line, #e4ddd2); }
+@media (max-width: 640px) { .studio-pay-stores > li { grid-template-columns: 1fr auto; } .studio-pay-stores > li > :nth-child(3) { grid-column: 1 / -1; } }
+.studio-pay-card { border: 1px solid var(--studio-line, #e4ddd2); border-radius: 16px; background: #fff; padding: 20px; display: grid; gap: 16px; }
+.studio-pay-card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.studio-pay-methods { list-style: none; margin: 0; padding: 0; }
+.studio-pay-methods > li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--studio-line, #e4ddd2); }
+.studio-pay-test { border-top: 1px solid var(--studio-line, #e4ddd2); padding-top: 16px; }
+.studio-pay-test-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.studio-pay-test h3 { margin: 0; font-size: 1rem; }
+.studio-pay-test-run { display: flex; gap: 16px; flex-wrap: wrap; }
+.studio-pay-test-run img { border: 1px solid var(--studio-line, #e4ddd2); }
+.studio-pay-amount { font-size: 1.4rem; font-weight: 700; margin: 0 0 6px; }
+.studio-pay-test-pass { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px; border-radius: 12px; background: var(--studio-success-soft); }
+.studio-pay-test-pass > div { flex: 1 1 200px; }
+.studio-pay-test-pass p { margin: 0; }
+.studio-pay-test-tick { display: inline-flex; width: 40px; height: 40px; border-radius: 50%; align-items: center; justify-content: center; background: var(--studio-success); color: #fff; }
+.studio-pay-test-fail { padding: 14px; border-radius: 12px; border: 1px solid var(--danger); background: var(--studio-danger-soft); color: var(--danger); }
+.studio-pay-test-fail p { margin: 4px 0 12px; }
