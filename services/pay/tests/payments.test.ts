@@ -202,6 +202,56 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
     });
   });
 
+  describe("manual refund completion", () => {
+    async function manualRefund() {
+      w.clock.now = at(0);
+      const p = await create({ method: "va_bca", amount: 50_000 });
+      w.clock.now = at(5);
+      await confirm(p.ref, 50_000);
+      const r = await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { reason: "guest asked" }, key: key() });
+      expect(r.body).toMatchObject({ status: "pending_manual", mode: "manual" });
+      return { p, refundId: r.body.refund_id as string };
+    }
+    const complete = (id: string, body: unknown = { note: "Transfer balik lewat dashboard, Dewi" }, as?: "other") => w.call("POST", `/v1/refunds/${id}/complete`, { body, key: key(), as });
+
+    it("settles the refund, refunds the payment, writes the ledger, audit and event once", async () => {
+      const { p, refundId } = await manualRefund();
+      const done = await complete(refundId);
+      expect(done).toMatchObject({ status: 200, body: { status: "succeeded", mode: "manual" } });
+      expect(await get(p.id)).toMatchObject({ status: "refunded" });
+      const again = await complete(refundId);
+      expect(again).toMatchObject({ status: 200, body: { status: "succeeded" } });
+      const ledger = await w.db.selectFrom("ledger_entries").select(["amount", "source"]).where("payment_id", "=", p.id).where("entry_type", "=", "refund").execute();
+      expect(ledger).toEqual([{ amount: -50_000, source: "manual" }]);
+      const audit = await w.db.selectFrom("audit_log").select("detail").where("object_id", "=", refundId).execute();
+      expect(audit).toHaveLength(1);
+      expect(audit[0]!.detail).toMatchObject({ note: "Transfer balik lewat dashboard, Dewi", amount: 50_000 });
+      expect((await events("refund.succeeded")).filter((e: { data: { payment_id: string } }) => e.data.payment_id === p.id)).toHaveLength(1);
+    });
+
+    it("refuses a refund that is not waiting for staff, another merchant's refund, and an empty note", async () => {
+      const { refundId } = await manualRefund();
+      expect((await complete(refundId, { note: "  " })).status).toBe(400);
+      expect((await complete(refundId, { note: "x" }, "other")).status).toBe(404);
+      w.clock.now = at(0);
+      const q = await create();
+      await confirm(q.ref, 54_500);
+      const r = await w.call("POST", `/v1/payments/${q.id}/refunds`, { body: { reason: "x" }, key: key() });
+      expect(r.body.status).toBe("succeeded");
+      expect(await complete(r.body.refund_id)).toMatchObject({ status: 409, body: { error: { code: "refund_not_manual" } } });
+    });
+
+    it("leaves a cancelled payment cancelled when its auto-refund is completed by hand", async () => {
+      w.clock.now = at(0);
+      const p = await create({ method: "va_bca", amount: 50_000 });
+      w.clock.now = at(19);
+      await confirm(p.ref, 50_000);
+      const refund = (await get(p.id)).refunds[0];
+      expect(await complete(refund.refund_id)).toMatchObject({ status: 200, body: { status: "succeeded" } });
+      expect(await get(p.id)).toMatchObject({ status: "cancelled", cancel_reason: "late_payment" });
+    });
+  });
+
   describe("cancel", () => {
     it("cancels an open payment, asks the gateway, and is repeatable", async () => {
       w.clock.now = at(0);

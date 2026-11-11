@@ -5,7 +5,7 @@ import { assertMerchant, signToken, verifySecret, verifyToken, type AuthClaims, 
 import type { Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
 import { cancelPayment, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
-import { createRefund, listRefunds } from "./refunds.ts";
+import { completeManualRefund, createRefund, listRefunds } from "./refunds.ts";
 import { handleSingapayWebhook, type SingapayWebhookConfig } from "./webhooks.ts";
 
 export type Env = { Variables: { requestId: string; claims: AuthClaims } };
@@ -30,6 +30,7 @@ const createPaymentBody = z.object({
   metadata: z.record(z.string(), z.string().max(200)).refine((m) => Object.keys(m).length <= 20, "At most 20 keys").default({}),
 });
 const createRefundBody = z.object({ amount: rupiah.optional(), reason: z.string().min(1).max(200) });
+const completeRefundBody = z.object({ note: z.string().trim().min(1).max(500) });
 const tokenBody = z.object({ client_id: uuid, client_secret: z.string().min(1).max(200) });
 
 /** At most `max` failed token requests per client and address in a window; then 429 until it passes. */
@@ -155,6 +156,13 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
     return c.json(answer.body, answer.status as 200 | 201);
   });
   app.get("/v1/payments/:id/refunds", async (c) => c.json(await listRefunds(deps, c.get("claims"), pathId(c))));
+
+  app.post("/v1/refunds/:id/complete", async (c) => {
+    idempotencyKey(c);
+    const id = c.req.param("id");
+    if (!uuid.safeParse(id).success) throw new ApiError(404, "refund_not_found", "No such refund");
+    return c.json(await completeManualRefund(deps, c.get("claims"), id, (await parse(c, completeRefundBody)).note));
+  });
 
   app.get("/v1/events", async (c) => {
     const q = z.object({ merchant_id: uuid, after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(500).default(100) }).safeParse(c.req.query());

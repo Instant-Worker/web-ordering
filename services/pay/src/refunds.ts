@@ -1,6 +1,6 @@
-import type { Transaction } from "kysely";
+import type { Selectable, Transaction } from "kysely";
 import { ProviderError, type ProviderCapabilities } from "./adapter.ts";
-import type { DB } from "./db-types.ts";
+import type { DB, Payments, Refunds } from "./db-types.ts";
 import { adapterFor, configOf, type Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
 import { appendEvent } from "./events.ts";
@@ -95,6 +95,28 @@ export async function listRefunds(deps: Deps, claims: AuthClaims, paymentId: str
   return { data: rows.map(refundView) };
 }
 
+type RefundRow = Selectable<Refunds>;
+type PaymentRow = Selectable<Payments>;
+
+/**
+ * Writes what a refund that has just become `succeeded` changes: the ledger entry, the payment's move to
+ * (partially) refunded, and the event. Shared by a gateway refund and a manual one, inside the caller's transaction.
+ */
+async function settleSucceeded(deps: Deps, trx: Transaction<DB>, refund: RefundRow, payment: PaymentRow, ref: string | null, source: "webhook" | "status_check" | "manual") {
+    await trx.insertInto("ledger_entries").values({ ledger_entry_id: uuidv7(deps.now()), merchant_id: refund.merchant_id, payment_id: refund.payment_id, entry_type: "refund", amount: -refund.amount, source, ref, created_at: deps.now() }).execute();
+    let current = payment;
+    // A refund of a still-paid payment moves it to (partially) refunded; an auto-refund of a cancelled payment leaves it cancelled.
+    // A refund of a second, duplicate payment (its attempt never succeeded) leaves the payment as it is.
+    const paidAttempt = await trx.selectFrom("attempts").select(["status", "paid_amount"]).where("attempt_id", "=", refund.attempt_id!).executeTakeFirstOrThrow();
+    if (paidAttempt.status === "succeeded" && (payment.status === "paid" || payment.status === "partially_refunded")) {
+      const done = await trx.selectFrom("refunds").select((eb) => eb.fn.sum<number>("amount").as("total")).where("payment_id", "=", payment.payment_id).where("status", "=", "succeeded").executeTakeFirstOrThrow();
+      const to: PaymentStatus = Number(done.total) >= (paidAttempt.paid_amount ?? payment.amount) ? "refunded" : "partially_refunded";
+      assertPaymentMove(payment.status as PaymentStatus, to);
+      current = await trx.updateTable("payments").set({ status: to, version: payment.version + 1, updated_at: deps.now() }).where("payment_id", "=", payment.payment_id).returningAll().executeTakeFirstOrThrow();
+    }
+    await appendEvent(trx, { merchantId: payment.merchant_id, paymentId: payment.payment_id, type: "refund.succeeded", paymentVersion: current.version, livemode: payment.livemode, now: deps.now(), data: eventData(current, { refund_id: refund.refund_id, refund_amount: refund.amount, reason: refund.reason }) });
+}
+
 /**
  * Asks the gateway to make a `pending` provider refund. Safe to call again: the gateway gets our
  * refund id as the idempotency key, so a repeat asks for the same refund, never a second one. A gateway
@@ -130,18 +152,7 @@ export async function executeRefund(deps: Deps, refundId: string, source: "webho
     // Another caller finished this refund first: it wrote the ledger entry and the event, so this one writes nothing.
     if (moved.numUpdatedRows === 0n) return (await trx.selectFrom("refunds").select("status").where("refund_id", "=", refundId).executeTakeFirstOrThrow()).status;
     if (outcome !== "succeeded") return status;
-    await trx.insertInto("ledger_entries").values({ ledger_entry_id: uuidv7(deps.now()), merchant_id: refund.merchant_id, payment_id: refund.payment_id, entry_type: "refund", amount: -refund.amount, source, ref: providerRef, created_at: deps.now() }).execute();
-    let current = payment;
-    // A refund of a still-paid payment moves it to (partially) refunded; an auto-refund of a cancelled payment leaves it cancelled.
-    // A refund of a second, duplicate payment (its attempt never succeeded) leaves the payment as it is.
-    const paidAttempt = await trx.selectFrom("attempts").select(["status", "paid_amount"]).where("attempt_id", "=", refund.attempt_id!).executeTakeFirstOrThrow();
-    if (paidAttempt.status === "succeeded" && (payment.status === "paid" || payment.status === "partially_refunded")) {
-      const done = await trx.selectFrom("refunds").select((eb) => eb.fn.sum<number>("amount").as("total")).where("payment_id", "=", payment.payment_id).where("status", "=", "succeeded").executeTakeFirstOrThrow();
-      const to: PaymentStatus = Number(done.total) >= (paidAttempt.paid_amount ?? payment.amount) ? "refunded" : "partially_refunded";
-      assertPaymentMove(payment.status as PaymentStatus, to);
-      current = await trx.updateTable("payments").set({ status: to, version: payment.version + 1, updated_at: deps.now() }).where("payment_id", "=", payment.payment_id).returningAll().executeTakeFirstOrThrow();
-    }
-    await appendEvent(trx, { merchantId: payment.merchant_id, paymentId: payment.payment_id, type: "refund.succeeded", paymentVersion: current.version, livemode: payment.livemode, now: deps.now(), data: eventData(current, { refund_id: refundId, refund_amount: refund.amount, reason: refund.reason }) });
+    await settleSucceeded(deps, trx, refund, payment, providerRef, source);
     return status;
   });
 }
@@ -152,4 +163,25 @@ export async function retryPendingRefunds(deps: Deps, olderThanMs = 30_000, limi
   const rows = await deps.db.selectFrom("refunds").select("refund_id").where("status", "=", "pending").where("mode", "=", "provider").where("updated_at", "<=", cutoff).orderBy("created_at").limit(limit).execute();
   for (const r of rows) await executeRefund(deps, r.refund_id);
   return rows.length;
+}
+
+/**
+ * Staff has returned the money at the gateway's dashboard and says so (section 10, rule 4). Only a
+ * `pending_manual` refund can be completed; repeating the call on a refund already completed this way
+ * answers with it unchanged. Who and when go to the audit log with the note.
+ */
+export async function completeManualRefund(deps: Deps, claims: AuthClaims, refundId: string, note: string) {
+  const row = await deps.db.selectFrom("refunds").selectAll().where("refund_id", "=", refundId).executeTakeFirst();
+  if (!row || !claims.merchants.includes(row.merchant_id)) throw new ApiError(404, "refund_not_found", "No such refund");
+  const done = await deps.db.transaction().execute(async (trx) => {
+    const payment = await trx.selectFrom("payments").selectAll().where("payment_id", "=", row.payment_id).forUpdate().executeTakeFirstOrThrow();
+    const refund = await trx.selectFrom("refunds").selectAll().where("refund_id", "=", refundId).forUpdate().executeTakeFirstOrThrow();
+    if (refund.status === "succeeded" && refund.mode === "manual") return refund;
+    if (refund.status !== "pending_manual") throw new ApiError(409, "refund_not_manual", `A ${refund.status} refund cannot be completed by hand`);
+    const updated = await trx.updateTable("refunds").set({ status: "succeeded", updated_at: deps.now() }).where("refund_id", "=", refundId).returningAll().executeTakeFirstOrThrow();
+    await settleSucceeded(deps, trx, updated, payment, `manual:${refundId}`, "manual");
+    await trx.insertInto("audit_log").values({ audit_id: uuidv7(deps.now()), merchant_id: refund.merchant_id, actor: `client:${claims.sub}`, action: "refund.manual_completed", object_type: "refund", object_id: refundId, detail: JSON.stringify({ note, amount: refund.amount }), created_at: deps.now() }).execute();
+    return updated;
+  });
+  return refundView(done);
 }
