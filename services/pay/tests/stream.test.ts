@@ -106,4 +106,58 @@ describe("GET /v1/stream", () => {
     expect((await read(`merchant_id=${MERCHANT}`, () => true, { "last-event-id": "abc" })).res.status).toBe(400);
     expect((await app.request(`/v1/stream?merchant_id=${MERCHANT}`)).status).toBe(401);
   });
+
+  it("opens with a one-use ticket instead of the bearer token, and a ticket is not a bearer token", async () => {
+    const ticketRes = await app.request("/v1/stream/tickets", { method: "POST", headers: { authorization: `Bearer ${await token()}` } });
+    expect(ticketRes.status).toBe(200);
+    const { ticket, expires_in } = (await ticketRes.json()) as { ticket: string; expires_in: number };
+    expect(expires_in).toBe(60);
+
+    const open = () => app.request(`/v1/stream?merchant_id=${MERCHANT}&ticket=${ticket}`);
+    const first = await open();
+    expect(first.status).toBe(200);
+    await first.body!.cancel();
+    expect((await open()).status).toBe(401);
+    expect((await app.request("/v1/payments", { headers: { authorization: `Bearer ${ticket}` } })).status).toBe(401);
+    expect((await app.request(`/v1/stream?merchant_id=${MERCHANT}&ticket=nope`)).status).toBe(401);
+    expect((await app.request("/v1/stream/tickets", { method: "POST" })).status).toBe(401);
+  });
+
+  it("refuses a ticket for a merchant the client has no grant for", async () => {
+    const { ticket } = (await (await app.request("/v1/stream/tickets", { method: "POST", headers: { authorization: `Bearer ${await token()}` } })).json()) as { ticket: string };
+    expect((await app.request(`/v1/stream?merchant_id=${OTHER_MERCHANT}&ticket=${ticket}`)).status).toBe(403);
+  });
+
+  it("filters by store", async () => {
+    const S1 = "00000000-0000-7000-8000-0000000000b1";
+    const S2 = "00000000-0000-7000-8000-0000000000b2";
+    const a = (await w.call("POST", "/v1/payments", { body: paymentBody({ store_id: S1 }), key: "s1" })).body.payment_id;
+    const b = (await w.call("POST", "/v1/payments", { body: paymentBody({ store_id: S2 }), key: "s2" })).body.payment_id;
+    const base = (await w.db.selectFrom("merchant_event_cursors").select("last_seq").where("merchant_id", "=", MERCHANT).executeTakeFirstOrThrow()).last_seq;
+    await emit(MERCHANT, "payment.paid", b);
+    await emit(MERCHANT, "payment.paid", null);
+    await emit(MERCHANT, "payment.paid", a);
+    const { text } = await read(`merchant_id=${MERCHANT}&after=${base}&store_ids=${S1}`, (t) => ids(t).length >= 1);
+    expect(ids(text)).toEqual([base + 3]);
+    expect((await read(`merchant_id=${MERCHANT}&store_ids=nope`, () => true)).res.status).toBe(400);
+  });
+
+  it("limits open streams per client, and frees a slot when one closes", async () => {
+    const limited = createApp(w.deps, loadKeys(), {}, { ...FAST, maxPerClient: 2 });
+    const login = await limited.request("/v1/auth/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_id: "00000000-0000-7000-8000-0000000000c1", client_secret: "test-secret" }) });
+    const headers = { authorization: `Bearer ${((await login.json()) as { access_token: string }).access_token}` };
+    const open = () => limited.request(`/v1/stream?merchant_id=${MERCHANT}`, { headers });
+    const one = await open();
+    const two = await open();
+    expect(one.status).toBe(200);
+    expect(two.status).toBe(200);
+    const third = await open();
+    expect(third.status).toBe(429);
+    expect(((await third.json()) as { error: { code: string } }).error.code).toBe("too_many_streams");
+    await one.body!.cancel();
+    const again = await open();
+    expect(again.status).toBe(200);
+    await again.body!.cancel();
+    await two.body!.cancel();
+  });
 });

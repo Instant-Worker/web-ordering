@@ -43,7 +43,7 @@ describe("openapi.yaml", () => {
   it("requires Idempotency-Key on every POST that creates something", () => {
     for (const [route, item] of Object.entries(spec.paths as Json)) {
       const post = (item as Json).post as Json | undefined;
-      if (!post || route === "/auth/token") continue;
+      if (!post || route === "/auth/token" || route === "/stream/tickets") continue;
       expect(JSON.stringify(post.parameters), route).toContain("IdempotencyKey");
     }
   });
