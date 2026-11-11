@@ -29,6 +29,14 @@ export interface MenuCategoryView {
 }
 
 /** Whether any category or dish is assigned to a station. Until then nothing is «Tanpa station» (owner, 8 Nov 2026). */
+/** The other stations that print this category, as "Kasir, Dapur 2"; empty when none does. */
+export function alsoAt(stations: readonly Pick<StationView, "id" | "name" | "categoryIds">[], stationId: string, categoryId: string): string {
+  return stations
+    .filter((s) => s.id !== stationId && s.categoryIds.includes(categoryId))
+    .map((s) => s.name)
+    .join(", ");
+}
+
 export function hasAssignments(stations: readonly Pick<StationView, "categoryIds" | "dishIds">[]): boolean {
   return stations.some((s) => s.categoryIds.length > 0 || s.dishIds.length > 0);
 }
@@ -102,6 +110,8 @@ export function StationList({
                         <label key={c.id} className="studio-check-chip">
                           <input type="checkbox" name="categoryIds" value={c.id} defaultChecked={station.categoryIds.includes(c.id)} />
                           <span>{c.name}</span>
+                          {/* Two stations may print one category on purpose; the other station is named so it is never a surprise (#1183). */}
+                          {alsoAt(stations, station.id, c.id) ? <small className="studio-muted"> · juga di {alsoAt(stations, station.id, c.id)}</small> : null}
                         </label>
                       ))}
                     </div>
