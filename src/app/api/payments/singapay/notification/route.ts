@@ -29,15 +29,30 @@ export async function POST(request: NextRequest) {
   const text = await request.text();
   if (Buffer.byteLength(text) > MAX_BYTES) return Response.json({ status: "error", message: "too large" }, { status: 413 });
   const { pathname, search } = request.nextUrl;
+  const signature = request.headers.get("x-signature");
+  const timestamp = request.headers.get("x-timestamp");
+  const authorization = request.headers.get("authorization");
+  // The dashboard's "test notification" button posts a canned body with no signature headers. Acknowledge
+  // it so the dashboard shows success and act on nothing: a real delivery always carries all three headers
+  // and an `event`, so an unsigned body that does carry an event still fails below and Singapay retries it.
+  if (!signature && !timestamp && !authorization && !text.includes('"event"')) {
+    // Only the size is logged: the caller is unauthenticated, so its body is never written to the log.
+    console.info(`singapay notification test ping (unsigned): ${Buffer.byteLength(text)} bytes`);
+    return Response.json({ status: "success", outcome: "test_ping" });
+  }
   const valid = verifyWebhook({
     rawBody: text,
     endpoint: `${pathname}${search}`,
-    signature: request.headers.get("x-signature"),
-    timestamp: request.headers.get("x-timestamp"),
-    authorization: request.headers.get("authorization"),
+    signature,
+    timestamp,
+    authorization,
     keys: [config.hmacKey, config.clientSecret].filter((key): key is string => Boolean(key)),
   });
   if (!valid) {
+    // Which headers arrived, never their values: a dashboard test and a real delivery differ here.
+    console.warn(
+      `singapay notification rejected: signature=${Boolean(signature)} timestamp=${Boolean(timestamp)} authorization=${Boolean(authorization)} event=${text.includes('"event"')}`,
+    );
     trackServer("order.payment_notification_rejected", { provider: "singapay", reason: "bad_signature" }, systemActor("payments"));
     return Response.json({ status: "error", message: "Invalid signature" }, { status: 401 });
   }
