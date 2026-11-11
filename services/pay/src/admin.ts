@@ -170,8 +170,9 @@ export async function checkGatewayTest(deps: Deps, claims: AuthClaims, merchantI
   }
   const paid = snapshot.state === "paid" && snapshot.paidAmount === detail.amount;
   if (paid && config.status === "draft") {
-    await deps.db.updateTable("provider_configs").set({ status: "sandbox_ok", verified_at: deps.now() }).where("provider_config_id", "=", config.provider_config_id).where("status", "=", "draft").execute();
-    await audit(deps, claims, merchantId, "gateway.test_passed", "gateway_test", testId, { provider });
+    const moved = await deps.db.updateTable("provider_configs").set({ status: "sandbox_ok", verified_at: deps.now() }).where("provider_config_id", "=", config.provider_config_id).where("status", "=", "draft").executeTakeFirst();
+    // Two tabs polling at once both get here; only the one that moved the status writes the audit line.
+    if (moved.numUpdatedRows > 0n) await audit(deps, claims, merchantId, "gateway.test_passed", "gateway_test", testId, { provider });
   }
   const state = paid ? "paid" : snapshot.state === "paid" ? "wrong_amount" : expired && snapshot.state === "pending" ? "expired" : snapshot.state;
   return { test_id: testId, state, paid_amount: snapshot.paidAmount };
