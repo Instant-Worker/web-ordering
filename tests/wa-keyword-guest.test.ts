@@ -481,6 +481,44 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       expect(sender.sent).toHaveLength(2);
     });
 
+    it("points a guest to the web chat of the branch where it is switched on", async () => {
+      vi.stubEnv("ORDER_BASE_URL", "https://order.example.com");
+      try {
+        await setSwitch(kopi, true);
+        const number = phone();
+        await member(kopi, number);
+        const web = (storeId: string, on: boolean) =>
+          db.insertInto("robot_store_settings").values({ merchant_id: kopi.merchantId, store_id: storeId, web_enabled: on }).onConflict((oc) => oc.columns(["merchant_id", "store_id"]).doUpdateSet({ web_enabled: on })).execute();
+        // No branch with the switch on: only the keyword list.
+        const none = new Capture();
+        await say(number, "halo, buka jam berapa?", none);
+        expect(none.bodies[0]).not.toContain("https://");
+        // One branch: its own link.
+        await web(kopi.storeIds[0], true);
+        const one = new Capture();
+        await say(number, "halo lagi", one, { at: hours(25) });
+        expect(one.bodies[0]).toContain("Ngobrol dengan Kak Servi di web, langsung ke cabangmu: https://order.example.com/order/kopi-tiga?store=TEBET&chat=1");
+        // Two branches: the merchant's link, where the guest picks.
+        await web(kopi.storeIds[1], true);
+        const two = new Capture();
+        await say(number, "halo lagi", two, { at: hours(50) });
+        expect(two.bodies[0]).toContain("Ngobrol dengan Kak Servi di web, lalu pilih cabangmu di sana: https://order.example.com/order/kopi-tiga?chat=1");
+        expect(two.bodies[0]).not.toContain("store=");
+        // A random split hides the chat from the control arm, so no link goes out while it runs.
+        await db.insertInto("robot_settings").values({ merchant_id: kopi.merchantId, offer_level: "soft", arm_control_pct: 50, arm_core_pct: 25, arm_full_pct: 25 }).onConflict((oc) => oc.column("merchant_id").doUpdateSet({ offer_level: "soft", arm_control_pct: 50, arm_core_pct: 25, arm_full_pct: 25 })).execute();
+        const split = new Capture();
+        await say(number, "halo lagi", split, { at: hours(80) });
+        expect(split.bodies[0]).not.toContain("https://");
+        await db.updateTable("robot_settings").set({ offer_level: "off" }).where("merchant_id", "=", kopi.merchantId).execute();
+        // Asking to order gets the link alone.
+        const order = new Capture();
+        await say(number, "PESAN NOSTRO-TBT", order, { at: hours(110) });
+        expect(order.bodies[0]).toBe("Mau pesan atau lihat menu? Ngobrol dengan Kak Servi di web, lalu pilih cabangmu di sana: https://order.example.com/order/kopi-tiga?chat=1");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it("gives the day's notice back when it could not be sent", async () => {
       const number = phone();
       const sender = new Capture();
