@@ -20,11 +20,13 @@
     "hono": "^4.13.0",
     "kysely": "^0.29.6",
     "pg": "^8.23.0",
+    "ws": "^8.22.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
     "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
     "kysely-codegen": "^0.20.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",

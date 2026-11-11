@@ -193,6 +193,7 @@ paths:
                   ticket: { type: string }
                   expires_in: { type: integer }
         default: { $ref: "#/components/responses/Error" }
+  # WebSocket on /stream (hello with a ticket, one merchant per connection) is described in docs/prd/payment-service.md 11.2.
   /stream:
     get:
       operationId: streamEvents

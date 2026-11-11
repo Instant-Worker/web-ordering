@@ -7,6 +7,7 @@ import { ApiError } from "./errors.ts";
 import { EVENT_TYPES } from "./events.ts";
 import { cancelPayment, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
 import { eventStream } from "./stream.ts";
+import { createStreamGuard, type StreamGuard } from "./stream-guard.ts";
 import { completeManualRefund, createRefund, listRefunds } from "./refunds.ts";
 import { createSubscription, disableSubscription, listDeliveries, listSubscriptions, replayDelivery } from "./subscriptions.ts";
 import { handleSingapayWebhook, type SingapayWebhookConfig } from "./webhooks.ts";
@@ -60,7 +61,7 @@ function createFailureLimiter(max: number, windowMs: number, maxKeys = 10_000) {
   };
 }
 
-export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: SingapayWebhookConfig } = {}, stream: { pollMs: number; keepaliveMs: number; maxPerClient?: number } = { pollMs: 1_000, keepaliveMs: 25_000 }): Hono<Env> {
+export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: SingapayWebhookConfig } = {}, stream: { pollMs: number; keepaliveMs: number; maxPerClient?: number; guard?: StreamGuard } = { pollMs: 1_000, keepaliveMs: 25_000 }): Hono<Env> {
   const app = new Hono<Env>();
 
   app.use(async (c, next) => {
@@ -114,9 +115,7 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
   });
 
   // Single-use is per instance; a ticket lives 60 seconds, so this stays small.
-  const usedTickets = new Map<string, number>();
-  const openStreams = new Map<string, number>();
-  const maxPerClient = stream.maxPerClient ?? 20;
+  const guard = stream.guard ?? createStreamGuard(stream.maxPerClient);
 
   app.use("/v1/*", async (c, next) => {
     // Gateways call the webhook routes with their own signature, not a client token.
@@ -125,10 +124,7 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
     const ticket = c.req.path === "/v1/stream" ? c.req.query("ticket") : undefined;
     if (ticket) {
       const claims = verifyTicket(keys, ticket, deps.now());
-      const now = deps.now().getTime();
-      for (const [id, exp] of usedTickets) if (exp <= now) usedTickets.delete(id);
-      if (usedTickets.has(claims.jti)) throw new ApiError(401, "unauthorized", "Missing or invalid token");
-      usedTickets.set(claims.jti, claims.exp * 1000);
+      guard.redeem(claims, deps.now());
       c.set("claims", claims);
       return next();
     }
@@ -230,14 +226,7 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
     const resume = lastEventId !== undefined ? Number(lastEventId) : q.data.after;
     const after = resume ?? (await deps.db.selectFrom("merchant_event_cursors").select("last_seq").where("merchant_id", "=", q.data.merchant_id).executeTakeFirst())?.last_seq ?? 0;
     const client = c.get("claims").sub;
-    const open = openStreams.get(client) ?? 0;
-    if (open >= maxPerClient) throw new ApiError(429, "too_many_streams", "This client has too many open streams");
-    openStreams.set(client, open + 1);
-    const onClose = () => {
-      const n = (openStreams.get(client) ?? 1) - 1;
-      if (n > 0) openStreams.set(client, n);
-      else openStreams.delete(client);
-    };
+    const onClose = guard.acquire(client);
     return new Response(eventStream(deps, { merchantId: q.data.merchant_id, after, types: q.data.types, paymentIds: q.data.payment_ids, storeIds: q.data.store_ids }, { pollMs: stream.pollMs, keepaliveMs: stream.keepaliveMs, signal: c.req.raw.signal, onClose }), {
       headers: { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" },
     });
