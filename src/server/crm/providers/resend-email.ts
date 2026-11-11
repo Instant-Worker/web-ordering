@@ -1,3 +1,4 @@
+import { OTP_TTL_SECONDS } from "../guest";
 import { fromHeader, headerSafe, parseMailbox } from "../email-envelope";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
 import { fetchTransport, parseJson, providerLog, retryableStatus, scrubSecrets, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
@@ -38,6 +39,13 @@ export function resendConfig(env: Record<string, string | undefined>): ResendCon
   };
 }
 
+/** The verification code by email: the same code, lifetime and warning as the WhatsApp message (`otpText`). */
+export function emailOtpText(code: string, senderName?: string | null): string {
+  const name = (senderName ?? "").replace(/\s+/g, " ").trim();
+  const minutes = Math.round(OTP_TTL_SECONDS / 60);
+  return `${code} adalah kode verifikasi ${name || "Anda"}. Berlaku ${minutes} menit. Jangan berikan kode ini ke siapa pun, termasuk staf kami.`;
+}
+
 /**
  * The JSON body for one email. Exported for tests. From is always CRM_EMAIL_FROM's address, so mail
  * leaves only from the domain verified with Resend; the merchant's name only replaces the display
@@ -55,7 +63,7 @@ export function resendPayload(message: OutgoingMessage, config: Pick<ResendConfi
     from,
     to: [message.to],
     subject: headerSafe(message.subject ?? ""),
-    text: message.body,
+    text: message.otp ? emailOtpText(message.otp.code, message.otp.senderName) : message.body,
     ...(message.email?.html ? { html: message.email.html } : {}),
     ...(config.replyTo ? { reply_to: config.replyTo } : {}),
     headers,
@@ -72,7 +80,7 @@ export class ResendEmailSender implements MessageSender {
 
   async send(message: OutgoingMessage): Promise<SendResult> {
     if (message.channel !== "email") throw new ProviderError("The email sender only sends email.", false);
-    if (message.otp) throw new ProviderError("Verification codes are sent by WhatsApp only.", false);
+    if (message.otp?.counter) throw new ProviderError("The till's code is sent by WhatsApp only.", false);
     if (!message.subject) throw new ProviderError("An email needs a subject.", false);
     // A promo without its one-click unsubscribe waits in the queue until the links can be made (#535).
     if (message.purpose === "marketing" && !message.email?.headers["List-Unsubscribe"]) {
@@ -85,7 +93,7 @@ export class ResendEmailSender implements MessageSender {
       // A line break in the subject or a header, or a From off the verified domain: sending again cannot help.
       throw new ProviderError(error instanceof Error ? error.message : "Email could not be built.", false);
     }
-    const secrets = [this.config.apiKey];
+    const secrets = [this.config.apiKey, message.otp?.code ?? ""];
     const request: HttpRequest = {
       method: "POST",
       url: `${this.config.baseUrl}/emails`,

@@ -4211,6 +4211,18 @@ html[data-route-transition="entering"] .app-shell { animation: route-in var(--mo
   line-height: 1.5;
 }
 
+/* The code went to email because WhatsApp could not take it: a calm notice, not an alert (designer, #1247). */
+.loyalty-sheet__fallback {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid #b9cdea;
+  border-radius: 12px;
+  background: #edf2fb;
+  color: #1f3a66;
+  font-size: 0.94rem;
+  line-height: 1.5;
+}
+
 .loyalty-sheet__verify {
   display: grid;
   gap: 10px;

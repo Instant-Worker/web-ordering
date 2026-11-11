@@ -1333,3 +1333,15 @@ Extends ADR-033 and ADR-113. Plan: `docs/prd/servana-admin.md`.
 - **Tax and invoices deferred.** Until an accountant decides: the document is a "Tagihan layanan", amounts are stored ex-tax with empty tax fields, numbering is sequential and immutable, corrections are adjustment invoices, and no tax claim is printed.
 - **Data.** Order and merchant data from the existing database; payment figures from Servana Pay's admin API once it exists.
 
+
+### ADR-115: The guest's verification code falls back to a confirmed email when WhatsApp cannot take it (owner request 11 Nov 2026)
+
+**Status:** accepted. No migration. Amends ADR-073 (WhatsApp only through OpenWA, which is unofficial and can be banned) and ADR-084's "Receipts are unchanged".
+
+- **Today.** The code of "Poin saya" went by WhatsApp only. A refused or failed send, or no sender, meant no code at all.
+- **The rule.** `identifyGuest` tries WhatsApp first. If WhatsApp is unavailable, refuses, or fails, and the member has an email they **confirmed** (double opt-in, ADR-080), a **new** code goes to that address as a transactional email. An address only typed on an order, or one that hard-bounced, is never used. The WhatsApp code that failed is closed, so only the emailed one works.
+- **Same strength.** The same six digits, the same 5-minute life, the same 5 attempts, the same `otp_send_ip` and `otp_send_phone` limits (the fallback runs inside the one limited request, so it adds no codes), and the same message words. The code is kept out of the provider audit log. Counter's code, which the guest reads out to the cashier, stays WhatsApp only.
+- **What the guest is told** (designer's text, Figcraft "Desain PR 11 Nov"): a soft blue `role="status"` notice, "Kami belum bisa mengirim kode ke WhatsApp. Kode 6 angka dikirim ke email ra***@contoh.id. Berlaku 5 menit." The code field points to it with `aria-describedby`. The masked address is shown only on this fallback. When WhatsApp fails and there is no confirmed email, the error is "Kode belum bisa dikirim. Coba lagi sebentar lagi atau tanyakan poin ke kasir." and never says whether an email exists.
+- **Receipts.** No change. The email struk already goes 2 minutes behind the WhatsApp one to a confirmed address when `EMAIL_RECEIPTS=on` and the merchant's switch is on, so a failed WhatsApp struk is covered by it; the order's status page shows the struk as well. Not covered: an order with no WhatsApp struk due (WhatsApp off, or no number on the order) still gets no struk email, because the email is built from the WhatsApp struk's due record.
+- **Not covered.** Sending a code to an email when WhatsApp is switched off for the whole platform: the Poin saya form is hidden then (`otpSendingAvailable`).
+- **Tests.** `tests/guest-loyalty.test.ts` ("a code by email when WhatsApp cannot take it"), `tests/crm-providers.test.ts`.
