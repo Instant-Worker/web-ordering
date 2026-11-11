@@ -36,7 +36,8 @@ export async function POST(request: NextRequest) {
   // it so the dashboard shows success and act on nothing: a real delivery always carries all three headers
   // and an `event`, so an unsigned body that does carry an event still fails below and Singapay retries it.
   if (!signature && !timestamp && !authorization && !text.includes('"event"')) {
-    console.info(`singapay notification test ping (unsigned): ${text.slice(0, 200)}`);
+    // Only the size is logged: the caller is unauthenticated, so its body is never written to the log.
+    console.info(`singapay notification test ping (unsigned): ${Buffer.byteLength(text)} bytes`);
     return Response.json({ status: "success", outcome: "test_ping" });
   }
   const valid = verifyWebhook({
