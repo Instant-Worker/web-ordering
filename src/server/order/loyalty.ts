@@ -339,7 +339,7 @@ export async function identifyGuest(
         await recordOtpSend(crm, merchantId, otp.id, { ok: false, error: reason, log: error instanceof ProviderError ? error.log : undefined }, now);
         if (chosen.guard) await recordWhatsAppOutcome(crm, chosen.guard, "failed", now);
         console.error(`verification code for merchant ${merchantId} was not sent`, reason);
-        failure = new GuestLoyaltyError("send_failed", "Kode belum terkirim ke WhatsApp. Coba lagi sebentar lagi.");
+        failure = new GuestLoyaltyError("send_failed", "Kode belum bisa dikirim. Coba lagi sebentar lagi atau tanyakan poin ke kasir.");
       }
     } else {
       // A code nobody can receive is closed, so it can never be entered.
@@ -366,7 +366,7 @@ export async function identifyGuest(
     const reason = error instanceof Error ? error.message : "send failed";
     await recordOtpSend(crm, merchantId, otp.id, { ok: false, error: reason, log: error instanceof ProviderError ? error.log : undefined }, emailNow);
     console.error(`verification code by email for merchant ${merchantId} was not sent`, reason);
-    throw new GuestLoyaltyError("send_failed", "Kode belum terkirim. Coba lagi sebentar lagi.");
+    throw new GuestLoyaltyError("send_failed", "Kode belum bisa dikirim. Coba lagi sebentar lagi atau tanyakan poin ke kasir.");
   }
   return { state: "code_sent", phone: maskPhone(phone), expiresAt: otp.expiresAt, via: "email", email: maskEmail(emailTo) };
 }

@@ -288,7 +288,15 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
 
           {step.kind === "code" ? (
             <form className="loyalty-form" onSubmit={(event) => void submitCode(event)} noValidate>
-              <p className="loyalty-sheet__note">{step.email ? copy.loyalty.codeSentEmail(step.email) : copy.loyalty.codeSent(step.masked)}</p>
+              {step.email ? (
+                <p id="loyalty-code-note" className="loyalty-sheet__fallback" role="status">
+                  <strong>{copy.loyalty.codeFallbackLead}</strong>
+                  <br />
+                  {copy.loyalty.codeSentEmail(step.email)}
+                </p>
+              ) : (
+                <p className="loyalty-sheet__note">{copy.loyalty.codeSent(step.masked)}</p>
+              )}
               <label className="text-field">
                 <span>{copy.loyalty.codeLabel}</span>
                 <input
@@ -303,7 +311,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
                     setError(null);
                   }}
                   aria-invalid={error ? true : undefined}
-                  aria-describedby={error ? "loyalty-error" : undefined}
+                  aria-describedby={[error ? "loyalty-error" : null, step.email ? "loyalty-code-note" : null].filter(Boolean).join(" ") || undefined}
                 />
               </label>
               <button className="primary-button" type="submit" disabled={Boolean(busy) || code.length !== 6} aria-busy={busy === "code"}>
