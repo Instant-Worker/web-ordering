@@ -57,7 +57,9 @@ export async function handleMidtransNotification(
         // The integration is the merchant's own; a guest's payment belongs to an order and a counter QRIS
         // (device_id set, #154) to an order or a table's bill, so the merchant comes from the integration.
         .innerJoin("integrations as i", "i.id", "p.integration_id")
-        .select(["p.id", "p.amount", "p.integration_id", "p.device_id", "i.merchant_id"])
+        // The store comes from the order when there is one (a counter QRIS may belong to a table's bill).
+        .leftJoin("orders as o", "o.id", "p.order_id")
+        .select(["p.id", "p.amount", "p.integration_id", "p.device_id", "i.merchant_id", "o.store_id"])
         .where("p.provider_ref", "=", notification.orderId.toLowerCase())
         .where("i.provider_code", "=", "midtrans")
         .executeTakeFirst()
@@ -118,7 +120,7 @@ export async function handleMidtransNotification(
   const event = inserted ? { id: inserted.id, processed_at: null, error: null } : (earlier ?? (await stored()));
   if (!event) throw new Error(`midtrans notification ${externalId} was neither stored nor found`);
   if (inserted) {
-    trackServer("order.payment_notification_received", { payment_id: payment.id, provider: "midtrans", status: notification.transactionStatus.slice(0, 40) }, paymentActor(payment.id, payment.merchant_id));
+    trackServer("order.payment_notification_received", { payment_id: payment.id, provider: "midtrans", status: notification.transactionStatus.slice(0, 40) }, paymentActor(payment.id, payment.merchant_id, payment.store_id ?? undefined));
   }
   if (!inserted && event.processed_at) return { status: 200, outcome: "duplicate" };
   // A resend of a notification already found not to match is not reported again.
