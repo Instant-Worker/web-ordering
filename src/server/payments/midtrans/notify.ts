@@ -69,7 +69,7 @@ export async function handleMidtransNotification(
 
   const credentials = await loadCredentials(db, payment.merchant_id, integrationId);
   // Without the key the notification cannot be checked; Midtrans retries, and the status page and the sweep still check.
-  if (!credentials) return { status: 503, outcome: "no_credentials" };
+  if (credentials?.provider !== "midtrans") return { status: 503, outcome: "no_credentials" };
   // Only a signed notification is kept. An unsigned one is refused before anything is written, so
   // whoever can reach this address cannot fill webhook_events; a redacted line in the log is enough.
   if (!verifyMidtransSignature(notification, credentials.serverKey)) {

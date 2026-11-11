@@ -12,7 +12,7 @@ export default async function StoresPage({
   searchParams,
 }: {
   params: Promise<{ tenantSlug: string }>;
-  searchParams: Promise<{ brand?: string | string[] }>;
+  searchParams: Promise<{ brand?: string | string[]; chat?: string | string[] }>;
 }) {
   const { tenantSlug } = await params;
   const page = await getOrderPage(tenantSlug);
@@ -27,9 +27,11 @@ export default async function StoresPage({
   const currentCode = page.needsStoreChoice || page.staleChoice ? null : page.entry.storeCode;
   const choice = guestBrandChoice(brands, stores, baseTheme);
   // One brand taking orders, as every merchant before ADR-049: the store picker as it always was.
-  if (!choice.length) return <StorePicker stores={stores} currentCode={currentCode} />;
+  const query = await searchParams;
+  const chat = query.chat === "1";
+  if (!choice.length) return <StorePicker stores={stores} currentCode={currentCode} chat={chat} />;
 
-  const requested = (await searchParams).brand;
+  const requested = query.brand;
   const picked = typeof requested === "string" ? choice.find((option) => option.key === requested) : undefined;
   if (!picked) {
     const main = brands[0];
@@ -51,6 +53,7 @@ export default async function StoresPage({
       <StorePicker
         stores={stores.filter((store) => store.brandId === picked.brandId)}
         currentCode={currentCode}
+        chat={chat}
         look={{ name: picked.name, markUrl: picked.markUrl }}
       />
     </BrandScope>

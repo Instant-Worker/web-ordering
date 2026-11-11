@@ -6,7 +6,7 @@ import { maskEmail, maskPhone, normalizeEmail } from "@/server/crm/contact";
 import { dispatchEmailOptIns, emailOptInStatus, requestEmailOptIn, stopEmailPromo } from "@/server/crm/email-optin";
 import { emailPublicBaseUrl } from "@/server/crm/email-envelope";
 import { unsubscribeSecret } from "@/server/crm/unsubscribe-token";
-import { crmDb } from "@/server/crm/db";
+import { crmDb, inTransaction } from "@/server/crm/db";
 import { recordWhatsAppOutcome, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { CrmError } from "@/server/crm/errors";
 import {
@@ -17,6 +17,7 @@ import {
   readGuestSession,
   recordOtpSend,
   startGuestSession,
+  verifiedEmailForPhone,
   verifyOtp,
   type GuestLoyalty,
   type GuestSession,
@@ -276,13 +277,16 @@ export async function stopGuestEmailPromo(db: Kysely<DB>, merchantSlug: string, 
   await stopEmailPromo(crm, merchantId, customerId, now);
 }
 
-export type IdentifyResult = { state: "code_sent"; phone: string; expiresAt: Date } | { state: "signed_in"; token: string; expiresAt: Date };
+/** `via` says where the code went; `email` is the masked address when it went there because WhatsApp could not take it. */
+export type IdentifyResult = { state: "code_sent"; phone: string; expiresAt: Date; via: "whatsapp" | "email"; email?: string } | { state: "signed_in"; token: string; expiresAt: Date };
 
 /**
  * A guest types their number. When the programme asks for verification a code goes out by WhatsApp;
  * otherwise the guest is signed in with the number as typed, to collect points only (#365). With
  * `verify`, a guest signed in that way asks for a code to see and spend points: it goes to the
- * session's own number, never to one typed with it.
+ * session's own number, never to one typed with it. When WhatsApp cannot take the code (no sender, a
+ * refusal, a failed send) and the member confirmed an email, the same kind of code (six digits, same
+ * lifetime, same attempts, same limits) goes there instead. Only a confirmed address counts.
  */
 export async function identifyGuest(
   db: Kysely<DB>,
@@ -306,37 +310,70 @@ export async function identifyGuest(
     const session = await startGuestSession(crm, { merchantId, phone, verified: false, now, rewardOnSale: null });
     return { state: "signed_in", ...session };
   }
-  if (!sender?.channels.includes("whatsapp")) {
+  const whatsAppReady = Boolean(sender?.channels.includes("whatsapp"));
+  const emailTo = sender?.channels.includes("email") ? await verifiedEmailForPhone(crm, merchantId, phone) : null;
+  if (!whatsAppReady && !emailTo) {
     throw new GuestLoyaltyError("verification_unavailable", "Verifikasi nomor belum tersedia. Tanyakan poin ke kasir.");
   }
   await limit(db, "otp_send_ip", input.ip, now, "Terlalu banyak permintaan kode dari jaringan ini. Coba lagi sebentar lagi.");
   await limit(db, "otp_send_phone", `${merchantId}:${phone}`, now, "Kode sudah dikirim beberapa kali. Tunggu 15 menit lalu minta lagi.");
-  const otp = await createOtp(crm, { merchantId, phone, now });
-  // The merchant's own number when it is connected, else Servana's (ADR-091).
-  const chosen = await chooseSender(db, { merchantId, purpose: "transactional", kind: "otp", now }, { shared: { sender, guard: shared }, env });
-  if (!chosen.ok) throw new GuestLoyaltyError("verification_unavailable", "Verifikasi nomor belum tersedia. Tanyakan poin ke kasir.");
+  const senderName = senderNameFor(await loadSenderNames(db, merchantId), storeId);
+  let failure = new GuestLoyaltyError("verification_unavailable", "Verifikasi nomor belum tersedia. Tanyakan poin ke kasir.");
+  if (sender && whatsAppReady) {
+    const otp = await createOtp(crm, { merchantId, phone, now });
+    // The merchant's own number when it is connected, else Servana's (ADR-091).
+    const chosen = await chooseSender(db, { merchantId, purpose: "transactional", kind: "otp", now }, { shared: { sender, guard: shared }, env });
+    if (chosen.ok) {
+      try {
+        const result = await chosen.sender.send({
+          id: otp.id,
+          channel: "whatsapp",
+          to: phone,
+          subject: null,
+          body: "Kode verifikasi nomor HP",
+          providerTemplateName: null,
+          // The message names who sends it, as {{cabang}} does in CRM messages (teks-pesan §5).
+          otp: { code: otp.code, senderName },
+        });
+        await recordOtpSend(crm, merchantId, otp.id, { ok: true, providerMessageId: result.providerMessageId, log: result.log }, now);
+        // Counted in the number's hour, so a number failing its codes pauses promos (ADR-071).
+        if (chosen.guard) await recordWhatsAppOutcome(crm, chosen.guard, "sent", now);
+        return { state: "code_sent", phone: maskPhone(phone), expiresAt: otp.expiresAt, via: "whatsapp" };
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "send failed";
+        await recordOtpSend(crm, merchantId, otp.id, { ok: false, error: reason, log: error instanceof ProviderError ? error.log : undefined }, now);
+        if (chosen.guard) await recordWhatsAppOutcome(crm, chosen.guard, "failed", now);
+        console.error(`verification code for merchant ${merchantId} was not sent`, reason);
+        failure = new GuestLoyaltyError("send_failed", "Kode belum bisa dikirim. Coba lagi sebentar lagi atau tanyakan poin ke kasir.");
+      }
+    } else {
+      // A code nobody can receive is closed, so it can never be entered.
+      await recordOtpSend(crm, merchantId, otp.id, { ok: false, error: `no sender: ${chosen.reason}` }, now);
+    }
+  }
+  if (!sender || !emailTo) throw failure;
+  // WhatsApp could not take it: a fresh code goes to the confirmed email. It closes the failed one, so only this one works.
+  // One millisecond later, so the emailed code is the newest row (verifyOtp reads the latest by creation time).
+  const emailNow = new Date(now.getTime() + 1);
+  const otp = await createOtp(crm, { merchantId, phone, now: emailNow });
   try {
-    const result = await chosen.sender.send({
+    const result = await sender.send({
       id: otp.id,
-      channel: "whatsapp",
-      to: phone,
-      subject: null,
+      channel: "email",
+      to: emailTo,
+      subject: `Kode verifikasi ${senderName || "nomor HP"}`,
       body: "Kode verifikasi nomor HP",
-      providerTemplateName: null,
-      // The message names who sends it, as {{cabang}} does in CRM messages (teks-pesan §5).
-      otp: { code: otp.code, senderName: senderNameFor(await loadSenderNames(db, merchantId), storeId) },
+      purpose: "transactional",
+      otp: { code: otp.code, senderName },
     });
-    await recordOtpSend(crm, merchantId, otp.id, { ok: true, providerMessageId: result.providerMessageId, log: result.log }, now);
-    // Counted in the number's hour, so a number failing its codes pauses promos (ADR-071).
-    if (chosen.guard) await recordWhatsAppOutcome(crm, chosen.guard, "sent", now);
+    await recordOtpSend(crm, merchantId, otp.id, { ok: true, providerMessageId: result.providerMessageId, log: result.log }, emailNow);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "send failed";
-    await recordOtpSend(crm, merchantId, otp.id, { ok: false, error: reason, log: error instanceof ProviderError ? error.log : undefined }, now);
-    if (chosen.guard) await recordWhatsAppOutcome(crm, chosen.guard, "failed", now);
-    console.error(`verification code for merchant ${merchantId} was not sent`, reason);
-    throw new GuestLoyaltyError("send_failed", "Kode belum terkirim ke WhatsApp. Coba lagi sebentar lagi.");
+    await recordOtpSend(crm, merchantId, otp.id, { ok: false, error: reason, log: error instanceof ProviderError ? error.log : undefined }, emailNow);
+    console.error(`verification code by email for merchant ${merchantId} was not sent`, reason);
+    throw new GuestLoyaltyError("send_failed", "Kode belum bisa dikirim. Coba lagi sebentar lagi atau tanyakan poin ke kasir.");
   }
-  return { state: "code_sent", phone: maskPhone(phone), expiresAt: otp.expiresAt };
+  return { state: "code_sent", phone: maskPhone(phone), expiresAt: otp.expiresAt, via: "email", email: maskEmail(emailTo) };
 }
 
 /** Checks the code and signs the guest in with a verified number. */
@@ -366,9 +403,13 @@ export async function verifyGuest(
   // That lifts the marker for this number only; points and vouchers of the old profile do not come back. WhatsApp
   // promos stay off unless the guest ticked the box.
   if (input.rejoin === true && (await isPhoneErased(crm, merchantId, phone))) {
-    await revokePhoneErased(crm, merchantId, phone);
-    const made = await identifyCustomer(crm, merchantId, { phone }, now);
-    if (made && input.promo === true) await recordConsent(crm, merchantId, made.customerId, "whatsapp", true, "poin_saya", null, now);
+    // One transaction: the marker is never lifted without the profile being made.
+    await inTransaction(crm, async (trx) => {
+      await revokePhoneErased(trx, merchantId, phone);
+      const made = await identifyCustomer(trx, merchantId, { phone }, now);
+      if (!made) throw new GuestLoyaltyError("not_found", ERASED_NUMBER_MESSAGE);
+      if (input.promo === true) await recordConsent(trx, merchantId, made.customerId, "whatsapp", true, "poin_saya", null, now);
+    });
   }
   return startGuestSession(crm, { merchantId, phone, verified: true, now, rewardOnSale: stampRewardOnSale(db, merchantId, storeId) });
 }

@@ -73,7 +73,7 @@ export function LoyaltySheet() {
 }
 
 /** `phone` null: the code went to the signed-in number, to spend points (ADR-064). */
-type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string | null; masked: string; rejoin?: boolean } | { kind: "summary" } | { kind: "rejoined" };
+type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string | null; masked: string; email?: string; rejoin?: boolean } | { kind: "summary" } | { kind: "rejoined" };
 
 function initialStep(view: LoyaltyView | null): Step {
   if (!view) return { kind: "loading" };
@@ -155,7 +155,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     }
     if (result.value.state === "code_sent") {
       setCode("");
-      setStep({ kind: "code", phone, masked: result.value.phone });
+      setStep({ kind: "code", phone, masked: result.value.phone, email: result.value.email });
       return;
     }
     track("order.loyalty_signed_in", { verified: false });
@@ -176,7 +176,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     }
     if (result.value.state === "code_sent") {
       setCode("");
-      setStep({ kind: "code", phone: null, masked: result.value.phone, ...(rejoin ? { rejoin: true } : {}) });
+      setStep({ kind: "code", phone: null, masked: result.value.phone, email: result.value.email, ...(rejoin ? { rejoin: true } : {}) });
     }
   }
 
@@ -289,7 +289,15 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
 
           {step.kind === "code" ? (
             <form className="loyalty-form" onSubmit={(event) => void submitCode(event)} noValidate>
-              <p className="loyalty-sheet__note">{step.rejoin ? copy.loyalty.rejoinCodeSent(step.masked) : copy.loyalty.codeSent(step.masked)}</p>
+              {step.email ? (
+                <p id="loyalty-code-note" className="loyalty-sheet__fallback" role="status">
+                  <strong>{copy.loyalty.codeFallbackLead}</strong>
+                  <br />
+                  {copy.loyalty.codeSentEmail(step.email)}
+                </p>
+              ) : (
+                <p className="loyalty-sheet__note">{step.rejoin ? copy.loyalty.rejoinCodeSent(step.masked) : copy.loyalty.codeSent(step.masked)}</p>
+              )}
               <label className="text-field">
                 <span>{copy.loyalty.codeLabel}</span>
                 <input
@@ -304,7 +312,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
                     setError(null);
                   }}
                   aria-invalid={error ? true : undefined}
-                  aria-describedby={error ? "loyalty-error" : undefined}
+                  aria-describedby={[error ? "loyalty-error" : null, step.email ? "loyalty-code-note" : null].filter(Boolean).join(" ") || undefined}
                 />
               </label>
               {step.rejoin ? (

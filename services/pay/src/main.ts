@@ -1,5 +1,8 @@
+import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
+import { createStreamGuard } from "./stream-guard.ts";
+import { attachWebSocket } from "./ws.ts";
 import { loadKeys } from "./auth.ts";
 import { createDb } from "./db.ts";
 import { createFakeAdapter } from "./adapters/fake.ts";
@@ -22,7 +25,10 @@ const adapters = { fake: createFakeAdapter().adapter, ...(singapayCredentials ? 
 const deps = { db: createDb(url), adapters, now: () => new Date(), deliver: httpsPost, secretsKey: parseSecretsKey(process.env.PAY_SECRETS_KEY) };
 const webhooks = singapayCredentials ? { singapay: { keys: [singapayCredentials.clientSecret, ...(singapayCredentials.hmacKey ? [singapayCredentials.hmacKey] : [])], endpoint: "/v1/webhooks/singapay" } } : {};
 const port = Number(process.env.PORT ?? 8080);
-serve({ fetch: createApp(deps, loadKeys(process.env.PAY_JWT_PRIVATE_KEY), webhooks).fetch, port });
+const keys = loadKeys(process.env.PAY_JWT_PRIVATE_KEY);
+const guard = createStreamGuard();
+const server = serve({ fetch: createApp(deps, keys, webhooks, { pollMs: 1_000, keepaliveMs: 25_000, guard }).fetch, port });
+attachWebSocket(server as Server, deps, keys, guard);
 console.log(`servana-pay listening on :${port}`);
 
 // The worker, in the same process for now: expire unpaid payments, ask gateways about open attempts, and retry refunds the gateway did not answer.

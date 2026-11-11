@@ -14,7 +14,8 @@ import { dispatchDueMessages, saveTemplate } from "@/server/crm/messaging";
 import { ERASED_NUMBER_MESSAGE } from "@/server/crm/erased-identities";
 import { adjustPoints } from "@/server/crm/points";
 import { ensureProgram, saveProgram, PROGRAM_DEFAULTS } from "@/server/crm/program";
-import { FakeMessageSender, ProviderError, type MessageSender } from "@/server/crm/sender";
+import { ChannelSender, FakeMessageSender, ProviderError, type MessageSender } from "@/server/crm/sender";
+import { suppressAddress } from "@/server/crm/email-suppression";
 import { issueVoucher, redeemReward, saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
 
 /** The stamp reward is on sale everywhere: these tests are not about T-31. */
@@ -445,6 +446,67 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const row = await db.selectFrom("crm_phone_otps").select(["consumed_at", "error"]).where("phone", "=", phone).executeTakeFirstOrThrow();
       expect(row).toMatchObject({ consumed_at: NOON, error: "Template paused" });
       expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone: nextPhone(), ip: nextIp() }, null, NOON))).toMatchObject({ code: "verification_unavailable" });
+    });
+
+    describe("a code by email when WhatsApp cannot take it", () => {
+      const refusing: MessageSender = { channels: ["whatsapp"], send: async () => Promise.reject(new ProviderError("Session down", false)) };
+      const addEmail = async (customerId: string, value: string, verified: boolean) =>
+        db.insertInto("crm_identities").values({ merchant_id: MERCHANT, customer_id: customerId, kind: "email", value, verified_at: verified ? NOON : null }).execute();
+
+      it("sends the same kind of code to a confirmed email, which then signs the guest in", async () => {
+        const phone = nextPhone();
+        await addEmail(await member(phone), "rani.fallback@contoh.id", true);
+        const mailbox = new FakeMessageSender({ channels: ["email"] });
+        const sender = new ChannelSender({ whatsapp: refusing, email: mailbox });
+        const ip = nextIp();
+        const sent = await identifyGuest(db, SLUG, TAKEAWAY, { phone, ip }, sender, NOON);
+        expect(sent).toMatchObject({ state: "code_sent", via: "email", email: "ra***@contoh.id" });
+        expect(mailbox.sent).toHaveLength(1);
+        const mail = mailbox.sent[0];
+        expect(mail).toMatchObject({ channel: "email", to: "rani.fallback@contoh.id", purpose: "transactional" });
+        expect(mail.otp!.code).toMatch(/^\d{6}$/);
+        // The failed WhatsApp code is closed, so only the emailed one works; same lifetime as a WhatsApp code.
+        const rows = await db.selectFrom("crm_phone_otps").select(["consumed_at", "error", "sent_at", "expires_at"]).where("phone", "=", phone).orderBy("created_at").execute();
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toMatchObject({ error: "Session down" });
+        expect(rows[1].sent_at).toEqual(new Date(NOON.getTime() + 1));
+        expect(rows[1].expires_at).toEqual(new Date(NOON.getTime() + 1 + 300_000));
+        const wrong = mail.otp!.code === "000000" ? "111111" : "000000";
+        expect(await loyaltyError(verifyGuest(db, SLUG, TAKEAWAY, { phone, code: wrong, ip }, NOON))).toMatchObject({ code: "code_wrong", details: { attemptsLeft: 4 } });
+        await expect(verifyGuest(db, SLUG, TAKEAWAY, { phone, code: mail.otp!.code, ip }, NOON)).resolves.toHaveProperty("token");
+      });
+
+      it("keeps WhatsApp first: no email when WhatsApp took the code", async () => {
+        const phone = nextPhone();
+        await addEmail(await member(phone), "rani.first@contoh.id", true);
+        const mailbox = new FakeMessageSender({ channels: ["email"] });
+        const sent = await identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, new ChannelSender({ whatsapp, email: mailbox }), NOON);
+        expect(sent).toMatchObject({ via: "whatsapp" });
+        expect(sent).not.toHaveProperty("email");
+        expect(mailbox.sent).toHaveLength(0);
+      });
+
+      it("never uses an address the guest only typed, or one that bounced", async () => {
+        const typed = nextPhone();
+        await addEmail(await member(typed), "typed@contoh.id", false);
+        const bounced = nextPhone();
+        await addEmail(await member(bounced), "bounced@contoh.id", true);
+        await suppressAddress(crm, MERCHANT, "bounced@contoh.id", "hard_bounce", null, NOON);
+        const mailbox = new FakeMessageSender({ channels: ["email"] });
+        const sender = new ChannelSender({ whatsapp: refusing, email: mailbox });
+        for (const phone of [typed, bounced]) {
+          expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, sender, NOON))).toMatchObject({ code: "send_failed" });
+        }
+        expect(mailbox.sent).toHaveLength(0);
+      });
+
+      it("counts toward the same limit per number, so the fallback adds no extra codes", async () => {
+        const phone = nextPhone();
+        await addEmail(await member(phone), "limit@contoh.id", true);
+        const sender = new ChannelSender({ whatsapp: refusing, email: new FakeMessageSender({ channels: ["email"] }) });
+        for (let i = 0; i < 3; i++) await identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, sender, minutes(10));
+        expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, sender, minutes(10)))).toMatchObject({ code: "rate_limited" });
+      });
     });
 
     it("signs in without a code when the programme does not ask for one, to collect points only (#365)", async () => {
