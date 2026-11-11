@@ -23,6 +23,7 @@ export function createSlowQueryTelemetryPlugin(thresholdMs = 500, now: () => num
     },
     async transformResult({ queryId, result }: PluginTransformResultArgs): Promise<QueryResult<UnknownRow>> {
       const started = starts.get(queryId);
+      starts.delete(queryId);
       if (started) {
         const duration = Math.round(now() - started.at);
         if (duration >= thresholdMs) {
