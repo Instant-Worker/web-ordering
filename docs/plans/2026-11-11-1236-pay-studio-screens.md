@@ -27,7 +27,7 @@ https://figcraft.instantserver.dev/ (halaman "Desain PR 11 Nov", frame "STUDIO S
 
 1. **Pay admin API** (`services/pay/src/admin.ts`, `app.ts`, `openapi.yaml`): `tests/admin.test.ts` (8 uji: toko, isolasi merchant, sambung, metode, gerbang draft, uji sandbox).
 2. **Klien Pay** (`src/server/payments/pay-client.ts`): `tests/pay-client.test.ts`.
-3. **Layar Studio** (`payments/pay`, `PayMethodSwitch`, `PayGatewayTest`): `tests/pay-setup-dom.test.ts`.
+3. **Layar Studio** (`payments/pay` daftar toko, `payments/pay/[store]` detail, `PayTabs`, `PayMethodSwitch`, `PayGatewayTest`): `tests/pay-setup-dom.test.ts`.
 
 ## Definition of Done
 
