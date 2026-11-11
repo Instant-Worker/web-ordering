@@ -194,13 +194,17 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
       // Dispatch still re-checks consent as the second line of defence.
       // Likewise a number that never wrote to us takes no turn (ADR-071): it is never sent a promo.
       .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom("crm_whatsapp_contacts as w")
-            .select("w.phone")
-            .whereRef("w.phone", "=", "m.to_address")
-            .where("w.last_inbound_at", ">", new Date(now.getTime() - PROMO_REPLY_WINDOW_DAYS * 86_400_000)),
-        ),
+        eb.or([
+          eb.exists(
+            eb
+              .selectFrom("crm_whatsapp_contacts as w")
+              .select("w.phone")
+              .whereRef("w.phone", "=", "m.to_address")
+              .where("w.last_inbound_at", ">", new Date(now.getTime() - PROMO_REPLY_WINDOW_DAYS * 86_400_000)),
+          ),
+          // The owner's test copies (ADR-079) need no message first.
+          eb.exists(eb.selectFrom("crm_customers as tc").select("tc.id").whereRef("tc.merchant_id", "=", "m.merchant_id").whereRef("tc.id", "=", "m.customer_id").where("tc.is_test", "=", true)),
+        ]),
       )
       .where((eb) =>
         eb.exists(

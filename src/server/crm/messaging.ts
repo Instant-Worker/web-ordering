@@ -2001,7 +2001,8 @@ async function sendBlockedReason(
       .executeTakeFirst();
     if (!consent?.granted) return "no_consent";
   }
-  if (requireInbound && message.channel === "whatsapp" && message.purpose === "marketing" && !(await wroteFirst(db, message.to_address, now))) return "not_messaged_first";
+  // A test copy goes to the owner's own listed number, which may not have written yet (ADR-079).
+  if (requireInbound && !message.customer_is_test && message.channel === "whatsapp" && message.purpose === "marketing" && !(await wroteFirst(db, message.to_address, now))) return "not_messaged_first";
   // Still an address the guest confirmed: an erasure or a merge can take it away while it waits (ADR-082).
   if (message.channel === "email" && optIn && message.to_address && !message.customer_is_test) {
     const confirmed = await db
@@ -2204,6 +2205,8 @@ async function closeUnsolicitedWhatsAppPromos(db: CrmConn, now: Date, limit = 50
       .where("m.purpose", "=", "marketing")
       .where("m.send_after", "<=", now)
       .where("m.claimed_at", "is", null)
+      // The owner's test copies are not held by this rule (ADR-079).
+      .where((eb) => eb.not(eb.exists(eb.selectFrom("crm_customers as c").select("c.id").whereRef("c.merchant_id", "=", "m.merchant_id").whereRef("c.id", "=", "m.customer_id").where("c.is_test", "=", true))))
       .where((eb) => eb.not(eb.exists(eb.selectFrom("crm_whatsapp_contacts as w").select("w.phone").whereRef("w.phone", "=", "m.to_address").where("w.last_inbound_at", ">", since))))
       .limit(limit)
       .forUpdate("m")
