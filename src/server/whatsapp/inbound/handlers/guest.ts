@@ -345,14 +345,21 @@ export async function answerOther(ctx: Ctx): Promise<Answer> {
 }
 
 /** The one sentence that moves a guest's conversation from WhatsApp to the web chat. */
-export const webChatReply = (url: string) => `Untuk bertanya atau memesan, chat dengan Kak Servi di sini: ${url}`;
+export const webChatReply = (link: WebChatLink) =>
+  `Mau pesan atau lihat menu? Ngobrol dengan Kak Servi di web, ${link.branch ? "langsung ke cabangmu" : "lalu pilih cabangmu di sana"}: ${link.url}`;
+
+/** A web chat link, and whether it is already one branch's (else the guest picks the branch on the page). */
+export interface WebChatLink {
+  url: string;
+  branch: boolean;
+}
 
 /**
  * The page of Kak Servi's web chat for a guest known at these merchants, or null when it cannot be told
  * where to go: no branch has the web switch on, or ORDER_BASE_URL is not set. One branch in all gets its
  * own link; one merchant with several branches gets the merchant's link, where the guest picks a branch.
  */
-export async function webChatLink(trx: Transaction<DB>, merchantIds: readonly string[], env: Record<string, string | undefined> = process.env): Promise<string | null> {
+export async function webChatLink(trx: Transaction<DB>, merchantIds: readonly string[], env: Record<string, string | undefined> = process.env): Promise<WebChatLink | null> {
   if (merchantIds.length === 0) return null;
   const rows = await trx
     .selectFrom("robot_store_settings as r")
@@ -370,5 +377,5 @@ export async function webChatLink(trx: Transaction<DB>, merchantIds: readonly st
   if (slugs.size !== 1) return null;
   const base = emailOrderUrl(rows[0].slug, env);
   if (!base) return null;
-  return rows.length === 1 ? `${base}?store=${encodeURIComponent(rows[0].code)}&chat=1` : `${base}?chat=1`;
+  return rows.length === 1 ? { url: `${base}?store=${encodeURIComponent(rows[0].code)}&chat=1`, branch: true } : { url: `${base}?chat=1`, branch: false };
 }
