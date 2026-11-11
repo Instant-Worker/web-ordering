@@ -1,6 +1,6 @@
 # PRD WhatsApp Business API resmi (WABA-00)
 
-Status: rencana, 11 Nov 2026 (issue #1240). Hanya dokumen: tidak ada kode, tidak ada migrasi. Adapter ditulis setelah owner menjawab bagian 9 dan nomor serta template disetujui Meta. Keputusan arsitektur butuh ADR sebelum kode (nomor dicek ulang saat itu).
+Status: rencana untuk nanti, ditunda (owner, 11 Nov 2026: OpenWA tetap dipakai sementara karena belum ada anggaran untuk biaya per pesan WhatsApp resmi). Issue #1240. Hanya dokumen: tidak ada kode, tidak ada migrasi. Adapter ditulis setelah owner menjawab bagian 9 dan nomor serta template disetujui Meta. Keputusan arsitektur butuh ADR sebelum kode (nomor dicek ulang saat itu).
 
 Sumber: `evaluasi-chatwoot-live-chat.md` bagian 8 dan 9, dan kode di `main`. Hal yang tidak saya verifikasi ke halaman resmi Meta atau penyedia ditandai **(verifikasi)**. Angka biaya berasal dari sumber kedua dan wajib dicek ke tarif Meta sebelum dipakai untuk anggaran. Desain: tidak ada layar baru di irisan ini, jadi tidak ada tautan Figcraft.
 
@@ -238,3 +238,4 @@ Perbarui kartu WABA bersama `docs/ROADMAP.md` setiap PR dibuka, digabung, atau k
 | Tanggal | Perubahan |
 | --- | --- |
 | 11 Nov 2026 | Dokumen pertama (issue #1240). Tanpa kode. |
+| 11 Nov 2026 | Owner: tetap OpenWA sementara karena belum ada anggaran biaya per pesan. Rencana disimpan; tidak ada adapter, registri template, atau pemilihan BSP sekarang. Dibuka lagi bila anggaran ada atau OpenWA terkena pembatasan (urgensi bagian 4 langkah 3 dan pertanyaan 5 di bagian 9). |
