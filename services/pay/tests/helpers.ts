@@ -10,6 +10,8 @@ import { migrate } from "../src/migrate.ts";
 export const BASE_URL = process.env.TEST_DATABASE_URL;
 export const MERCHANT = "00000000-0000-7000-8000-0000000000a1";
 export const OTHER_MERCHANT = "00000000-0000-7000-8000-0000000000a2";
+export const STORE = "00000000-0000-7000-8000-0000000000b1";
+export const OTHER_STORE = "00000000-0000-7000-8000-0000000000b2";
 export const CLIENT = "00000000-0000-7000-8000-0000000000c1";
 export const OTHER_CLIENT = "00000000-0000-7000-8000-0000000000c2";
 export const SECRET = "test-secret";
@@ -44,6 +46,7 @@ export async function makeWorld(name: string): Promise<World> {
   const deps: Deps = { db, adapters: { fake: fake.adapter }, now: () => clock.now };
   const secretHash = await hashSecret(SECRET);
   await db.insertInto("merchants").values([{ merchant_id: MERCHANT, slug: "m1", name: "M1" }, { merchant_id: OTHER_MERCHANT, slug: "m2", name: "M2" }]).execute();
+  await db.insertInto("stores").values([{ store_id: STORE, merchant_id: MERCHANT, name: "S1" }, { store_id: OTHER_STORE, merchant_id: OTHER_MERCHANT, name: "S2" }]).execute();
   await db.insertInto("clients").values([{ client_id: CLIENT, name: "order", secret_hash: secretHash }, { client_id: OTHER_CLIENT, name: "counter", secret_hash: secretHash }]).execute();
   await db.insertInto("client_grants").values([{ client_id: CLIENT, merchant_id: MERCHANT }, { client_id: OTHER_CLIENT, merchant_id: OTHER_MERCHANT }]).execute();
   await db.insertInto("provider_configs").values({ provider_config_id: CONFIG, merchant_id: MERCHANT, provider: "fake", environment: "sandbox", status: "active" }).execute();
