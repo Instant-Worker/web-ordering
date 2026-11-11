@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { checkGatewayTest, connectGateway, getSetup, putMethod, putStore, startGatewayTest } from "./admin.ts";
 import { assertMerchant, signTicket, signToken, verifySecret, verifyTicket, verifyToken, type AuthClaims, type TokenKeys } from "./auth.ts";
 import type { Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
@@ -35,6 +36,10 @@ const createPaymentBody = z.object({
 const createRefundBody = z.object({ amount: rupiah.optional(), reason: z.string().min(1).max(200) });
 const completeRefundBody = z.object({ note: z.string().trim().min(1).max(500) });
 const createSubscriptionBody = z.object({ url: z.string().max(2000), event_types: z.array(z.enum(EVENT_TYPES)).max(EVENT_TYPES.length).default([]) });
+const storeBody = z.object({ name: z.string().trim().min(1).max(200) });
+const methodBody = z
+  .object({ enabled: z.boolean(), store_id: uuid.nullish(), min_amount: z.number().int().safe().min(0).nullish(), max_amount: rupiah.nullish() })
+  .refine((b) => b.min_amount == null || b.max_amount == null || b.min_amount <= b.max_amount, { message: "min_amount must not be above max_amount", path: ["min_amount"] });
 const tokenBody = z.object({ client_id: uuid, client_secret: z.string().min(1).max(200) });
 
 /** At most `max` failed token requests per client and address in a window; then 429 until it passes. */
@@ -241,6 +246,35 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
     return new Response(eventStream(deps, { merchantId: q.data.merchant_id, after, types: q.data.types, paymentIds: q.data.payment_ids, storeIds: q.data.store_ids }, { pollMs: stream.pollMs, keepaliveMs: stream.keepaliveMs, signal: c.req.raw.signal, onClose }), {
       headers: { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" },
     });
+  });
+
+  // Setup of a merchant (PRD section 12): stores, gateways, methods, and the sandbox test.
+  const merchantParam = (c: Context<Env>) => {
+    const id = c.req.param("merchant_id");
+    if (!id || !uuid.safeParse(id).success) throw new ApiError(404, "merchant_not_found", "No such merchant");
+    return id;
+  };
+  const uuidParam = (c: Context<Env>, name: string, code: string) => {
+    const id = c.req.param(name);
+    if (!id || !uuid.safeParse(id).success) throw new ApiError(404, code, "Not found");
+    return id;
+  };
+  app.get("/v1/merchants/:merchant_id/setup", async (c) => c.json(await getSetup(deps, c.get("claims"), merchantParam(c))));
+  app.put("/v1/merchants/:merchant_id/stores/:store_id", async (c) => {
+    const merchantId = merchantParam(c);
+    const storeId = uuidParam(c, "store_id", "store_not_found");
+    return c.json(await putStore(deps, c.get("claims"), merchantId, storeId, (await parse(c, storeBody)).name));
+  });
+  app.put("/v1/merchants/:merchant_id/gateways/:provider", async (c) => c.json(await connectGateway(deps, c.get("claims"), merchantParam(c), c.req.param("provider"))));
+  app.put("/v1/merchants/:merchant_id/gateways/:provider/methods/:method", async (c) => {
+    const merchantId = merchantParam(c);
+    const b = await parse(c, methodBody);
+    return c.json(await putMethod(deps, c.get("claims"), merchantId, c.req.param("provider"), c.req.param("method"), { enabled: b.enabled, storeId: b.store_id ?? null, minAmount: b.min_amount ?? null, maxAmount: b.max_amount ?? null }));
+  });
+  app.post("/v1/merchants/:merchant_id/gateways/:provider/tests", async (c) => c.json(await startGatewayTest(deps, c.get("claims"), merchantParam(c), c.req.param("provider")), 201));
+  app.get("/v1/merchants/:merchant_id/gateways/:provider/tests/:test_id", async (c) => {
+    const merchantId = merchantParam(c);
+    return c.json(await checkGatewayTest(deps, c.get("claims"), merchantId, c.req.param("provider"), uuidParam(c, "test_id", "test_not_found")));
   });
 
   app.notFound((c) => c.json(errorBody("not_found", "No such route", c.get("requestId")), 404));

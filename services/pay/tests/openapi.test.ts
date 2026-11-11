@@ -44,8 +44,8 @@ describe("openapi.yaml", () => {
     for (const [route, item] of Object.entries(spec.paths as Json)) {
       const post = (item as Json).post as Json | undefined;
       // Not keyed: the token call; a stream ticket (one use, 60 seconds); a subscription (its secret must not be kept in a stored answer, and a duplicate is
-      // harmless and can be disabled); and replay, which only moves a dead delivery to pending and so repeats safely.
-      if (!post || ["/auth/token", "/stream/tickets", "/subscriptions", "/deliveries/{id}/replay"].includes(route)) continue;
+      // harmless and can be disabled); a sandbox test (each call is a new, harmless charge outside any payment); and replay, which only moves a dead delivery to pending and so repeats safely.
+      if (!post || ["/auth/token", "/stream/tickets", "/subscriptions", "/deliveries/{id}/replay", "/merchants/{merchant_id}/gateways/{provider}/tests"].includes(route)) continue;
       expect(JSON.stringify(post.parameters), route).toContain("IdempotencyKey");
     }
   });

@@ -210,6 +210,73 @@ paths:
       responses:
         "200": { description: The event stream, content: { text/event-stream: { schema: { type: string } } } }
         default: { $ref: "#/components/responses/Error" }
+  /merchants/{merchant_id}/setup:
+    get:
+      operationId: getMerchantSetup
+      summary: Stores, gateways and methods of one merchant, for the Studio setup screens.
+      parameters:
+        - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: The setup, content: { application/json: { schema: { type: object, properties: { stores: { type: array, items: { type: object, properties: { store_id: { type: string, format: uuid }, name: { type: string } } } }, gateways: { type: array, items: { $ref: "#/components/schemas/GatewaySetup" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /merchants/{merchant_id}/stores/{store_id}:
+    put:
+      operationId: putStore
+      summary: Register a store under its merchant, or rename it. A store id registered under another merchant answers 409 store_id_in_use.
+      parameters:
+        - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: store_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 200 } } } } }
+      responses:
+        "200": { description: The store, content: { application/json: { schema: { type: object, properties: { store_id: { type: string, format: uuid }, name: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /merchants/{merchant_id}/gateways/{provider}:
+    put:
+      operationId: connectGateway
+      summary: Set a gateway up for the merchant in sandbox (status draft until the sandbox test passes). Keys are Pay's own environment, not part of this call; calling it again changes nothing.
+      parameters:
+        - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: provider, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The gateway as the merchant has it, content: { application/json: { schema: { $ref: "#/components/schemas/GatewaySetup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /merchants/{merchant_id}/gateways/{provider}/methods/{method}:
+    put:
+      operationId: putMethod
+      summary: Turn a method on or off for the merchant (store_id null) or for one store, with optional amount limits. Only methods the gateway supports.
+      parameters:
+        - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: provider, in: path, required: true, schema: { type: string } }
+        - { name: method, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean }, store_id: { type: [string, "null"], format: uuid }, min_amount: { type: [integer, "null"], minimum: 0 }, max_amount: { type: [integer, "null"], minimum: 1 } } } } }
+      responses:
+        "200": { description: The method as set, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /merchants/{merchant_id}/gateways/{provider}/tests:
+    post:
+      operationId: startGatewayTest
+      summary: Make a Rp 10.000 sandbox charge outside any payment, to show the QR. No Idempotency-Key, since each call is a new test.
+      parameters:
+        - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: provider, in: path, required: true, schema: { type: string } }
+      responses:
+        "201": { description: The test with the gateway's instruction, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /merchants/{merchant_id}/gateways/{provider}/tests/{test_id}:
+    get:
+      operationId: getGatewayTest
+      summary: Ask the gateway about a test charge. The first time it is paid in full, a draft gateway becomes sandbox_ok and can take payments.
+      parameters:
+        - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: provider, in: path, required: true, schema: { type: string } }
+        - { name: test_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: "state: pending, paid, wrong_amount, expired, failed, cancelled or not_found", content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -225,6 +292,15 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    GatewaySetup:
+      type: object
+      properties:
+        provider: { type: string }
+        environment: { type: string, enum: [sandbox] }
+        status: { type: [string, "null"], enum: [draft, sandbox_ok, active, degraded, disabled, null], description: null until the gateway is connected. }
+        verified_at: { type: [string, "null"], format: date-time }
+        supported_methods: { type: array, items: { type: object, properties: { method: { type: string }, min_amount: { type: [integer, "null"] }, max_amount: { type: [integer, "null"] } } } }
+        methods: { type: array, items: { type: object, properties: { method: { type: string }, store_id: { type: [string, "null"], format: uuid }, enabled: { type: boolean }, min_amount: { type: [integer, "null"] }, max_amount: { type: [integer, "null"] } } } }
     Error:
       type: object
       required: [error]

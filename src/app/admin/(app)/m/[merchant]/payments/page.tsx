@@ -1,5 +1,6 @@
 import { Banknote, Building2, CreditCard, KeyRound, QrCode, RotateCcw, Store, Wallet } from "lucide-react";
 import type { EdcTerminal } from "@/server/payments/edc-terminals";
+import Link from "next/link";
 import { headers } from "next/headers";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { MethodOrderEditor } from "@/components/admin/MethodOrderEditor";
@@ -103,6 +104,10 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
         <h1>Cara tamu membayar</h1>
         <p>Pilih metode yang tampil saat checkout, biayanya, dan metode mana yang dipakai tiap toko.</p>
       </header>
+
+      <p>
+        <Link href={`/admin/m/${slug}/payments/pay`}>Servana Pay: toko, gateway, metode, dan uji sandbox</Link>
+      </p>
 
       {fallback ? (
         <PaymentFallbackBanner slug={slug} fallback={fallback} />
