@@ -1,0 +1,112 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import type { ActionState } from "@/components/admin/action-state";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import { PaymentProviderError } from "@/lib/integrations/payment-provider";
+import { payClientFor, type PayPaymentProvider, type PayTest, type PayTestState } from "@/server/payments/pay/client";
+import { listStores } from "@/server/stores/config";
+import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import type { StudioAction } from "@/lib/telemetry/events";
+
+const PROVIDER = /^[a-z][a-z0-9_]{1,31}$/;
+const METHOD = /^[a-z][a-z0-9_]{1,31}$/;
+
+const detailOf = (error: PaymentProviderError) => (error.detail ?? {}) as { status?: number; code?: string | null; message?: string | null };
+
+/** What staff read when Pay refuses or cannot be reached. Pay's own words are only used for rules, never for faults. */
+function explain(error: PaymentProviderError): string {
+  const { status, code, message } = detailOf(error);
+  if (code === "merchant_not_granted" || code === "merchant_not_found") return "Merchant ini belum didaftarkan di Servana Pay. Hubungi tim Servana.";
+  if (code === "gateway_not_connected") return "Sambungkan gateway dulu.";
+  if (code === "store_id_in_use") return "Toko ini sudah terdaftar di merchant lain di Servana Pay. Hubungi tim Servana.";
+  if (code === "method_not_supported") return "Metode ini tidak didukung gateway.";
+  if (code === "store_not_found") return "Toko tidak ditemukan.";
+  if (status === undefined || status >= 500 || code === "provider_unavailable") return "Gateway atau Servana Pay sedang tidak bisa dihubungi. Coba lagi sebentar lagi.";
+  return message ?? "Servana Pay menolak permintaan.";
+}
+
+async function run(action: StudioAction, slug: string, permission: "integration.manage" | "payment.config", change: (pay: PayPaymentProvider, merchantId: string, membershipId: string | null) => Promise<void>): Promise<ActionState> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  if (!hasPermission(access, permission)) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin untuk ini." };
+  }
+  const pay = payClientFor(access.merchantId);
+  if (!pay) return { error: "Servana Pay belum disambungkan di server ini." };
+  try {
+    await change(pay, access.merchantId, access.membershipId);
+  } catch (error) {
+    if (error instanceof PaymentProviderError) {
+      trackStaffActionRejected(action, context, error.retryable ? "storage" : "rule");
+      return { error: explain(error) };
+    }
+    throw error;
+  }
+  trackStaffAction("studio", action, context);
+  revalidatePath(`/admin/m/${slug}/payments/pay`);
+  return { saved: Date.now() };
+}
+
+/** The only gateway Studio offers for now (ADR-112: nothing else is approved). */
+export const PAY_PROVIDER = "singapay";
+
+/** "Sambungkan": registers the store in Pay, makes sure the gateway is connected for the merchant, and opens the store's page. */
+export async function connectPayStoreAction(slug: string, storeId: string): Promise<ActionState> {
+  const result = await run("pay_gateway_connected", slug, "integration.manage", async (pay, merchantId, membershipId) => {
+    const store = (await listStores(getDb(), merchantId, membershipId)).find((s) => s.id === storeId && s.isActive);
+    if (!store) throw new PaymentProviderError("Toko tidak ditemukan.", false, { status: 404, code: "store_not_found", message: "Toko tidak ditemukan." });
+    await pay.putStore(store.id, store.name);
+    await pay.connectGateway(PAY_PROVIDER);
+  });
+  if (result.saved) redirect(`/admin/m/${slug}/payments/pay/${storeId}`);
+  return result;
+}
+
+/** The switch of one method for every store of the merchant. Limits are kept as they are in Pay. */
+export async function setPayMethodAction(slug: string, provider: string, method: string, limits: { min: number | null; max: number | null }, enabled: boolean): Promise<ActionState> {
+  return run("pay_method_saved", slug, "payment.config", async (pay) => {
+    if (!PROVIDER.test(provider) || !METHOD.test(method)) throw new PaymentProviderError("Metode tidak dikenal.", false, { status: 422, code: "method_not_supported", message: "Metode tidak dikenal." });
+    await pay.putMethod(provider, method, { enabled, minAmount: limits.min, maxAmount: limits.max });
+  });
+}
+
+export type PayTestStart = { test: PayTest } | { error: string };
+
+export async function startPayTestAction(slug: string, provider: string): Promise<PayTestStart> {
+  const context = await requireMerchant(slug);
+  if (!hasPermission(context.access, "integration.manage")) {
+    trackStaffActionDenied("pay_test_started", context);
+    return { error: "Akun Anda tidak punya izin untuk ini." };
+  }
+  const pay = payClientFor(context.access.merchantId);
+  if (!pay || !PROVIDER.test(provider)) return { error: "Servana Pay belum disambungkan di server ini." };
+  try {
+    const test = await pay.startTest(provider);
+    trackStaffAction("studio", "pay_test_started", context);
+    return { test };
+  } catch (error) {
+    if (error instanceof PaymentProviderError) return { error: explain(error) };
+    throw error;
+  }
+}
+
+export type PayTestCheck = { state: PayTestState } | { error: string };
+
+export async function checkPayTestAction(slug: string, provider: string, testId: string): Promise<PayTestCheck> {
+  const context = await requireMerchant(slug);
+  const pay = payClientFor(context.access.merchantId);
+  if (!hasPermission(context.access, "integration.manage") || !pay || !PROVIDER.test(provider)) return { error: "Tidak bisa memeriksa uji." };
+  try {
+    const state = await pay.checkTest(provider, testId);
+    if (state === "paid") revalidatePath(`/admin/m/${slug}/payments/pay`);
+    return { state };
+  } catch (error) {
+    if (error instanceof PaymentProviderError) return { error: explain(error) };
+    throw error;
+  }
+}

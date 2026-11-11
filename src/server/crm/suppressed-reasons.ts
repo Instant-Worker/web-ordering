@@ -21,6 +21,8 @@ export const SUPPRESSED_REASON_CODES = [
   "test_customer",
   // An email promo to an address the guest never confirmed (ADR-080, ADR-082).
   "email_unconfirmed",
+  // A WhatsApp promo to a number that did not write to us in the last 90 days: the ban guard (ADR-071).
+  "not_messaged_first",
 ] as const;
 
 export type SuppressedReason = (typeof SUPPRESSED_REASON_CODES)[number];

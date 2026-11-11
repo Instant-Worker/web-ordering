@@ -1,0 +1,99 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { CopyText } from "@/components/admin/CopyText";
+import { PayGatewayTest } from "@/components/admin/PayGatewayTest";
+import { PayMethodSwitch } from "@/components/admin/PayMethodSwitch";
+import { PayTabs } from "@/components/admin/PayTabs";
+import { hasPermission } from "@/server/auth/policy";
+import { requireMerchant } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import { isUuid } from "@/server/menu/validation";
+import { listStores } from "@/server/stores/config";
+import { checkPayTestAction, PAY_PROVIDER, setPayMethodAction, startPayTestAction } from "../actions";
+import { loadPaySetup, NOT_READY_TEXT, NOT_READY_TITLE } from "../setup";
+
+export const metadata = { title: "Servana Pay · Servana Studio" };
+
+const METHODS: Record<string, { name: string; hint: string }> = {
+  qris: { name: "QRIS", hint: "Tamu pindai dengan aplikasi bank atau e-wallet" },
+  va_bca: { name: "Virtual account BCA", hint: "Transfer ke nomor virtual" },
+};
+
+export default async function PayStorePage({ params }: { params: Promise<{ merchant: string; store: string }> }) {
+  const { merchant: slug, store: storeId } = await params;
+  const { access } = await requireMerchant(slug);
+  if (!hasPermission(access, "payment.config")) {
+    return <p className="admin-error">Akun Anda tidak punya izin mengatur pembayaran {access.merchantName}.</p>;
+  }
+  if (!isUuid(storeId)) notFound();
+  const store = (await listStores(getDb(), access.merchantId, access.membershipId)).find((s) => s.id === storeId && s.isActive);
+  if (!store) notFound();
+  const canManage = hasPermission(access, "integration.manage");
+  const data = await loadPaySetup(access.merchantId);
+  const gateway = data.ok ? data.setup.gateways.find((g) => g.provider === PAY_PROVIDER) : undefined;
+  const connected = data.ok && gateway?.status != null && data.setup.stores.some((s) => s.store_id === storeId);
+  const passed = gateway?.status === "sandbox_ok" || gateway?.status === "active";
+
+  return (
+    <>
+      <header className="studio-page-head">
+        <h1>Pembayaran</h1>
+        <p>Terima pembayaran online lewat Servana Pay.</p>
+      </header>
+      <PayTabs slug={slug} current="pay" />
+      <p>
+        <Link href={`/admin/m/${slug}/payments/pay`}>← Semua toko</Link>
+      </p>
+      <h2>{store.name}</h2>
+
+      {!data.ok || !gateway || !connected ? (
+        <section className="studio-pay-card">
+          <h3>{data.ok ? "Toko ini belum disambungkan" : NOT_READY_TITLE[data.kind]}</h3>
+          <p className="admin-muted">{data.ok ? "Sambungkan toko dari daftar toko dulu." : NOT_READY_TEXT[data.kind]}</p>
+        </section>
+      ) : (
+        <section className="studio-pay-card" aria-label="Singapay">
+          <div className="studio-pay-card-head">
+            <h3>
+              Singapay <span className="admin-muted">mode sandbox</span>
+            </h3>
+            <span className="studio-chip" data-tone={passed ? "success" : undefined}>{passed ? "Uji berhasil" : "Draft"}</span>
+          </div>
+
+          <div>
+            <h4>URL webhook</h4>
+            <CopyText value={`${data.config.baseUrl}/webhooks/${gateway.provider}`} label="URL webhook Singapay" />
+            <p className="admin-muted">Tempel URL ini di dasbor Singapay. Kunci gateway diisi operator Servana, tidak lewat Studio.</p>
+          </div>
+
+          <div>
+            <h4>Metode pembayaran tamu</h4>
+            <ul className="studio-pay-methods">
+              {gateway.supported_methods.map((m) => {
+                const current = gateway.methods.find((x) => x.method === m.method && x.store_id === null);
+                const text = METHODS[m.method] ?? { name: m.method, hint: "" };
+                return (
+                  <li key={m.method}>
+                    <span>
+                      <strong>{text.name}</strong>
+                      {text.hint ? <small className="admin-muted"><br />{text.hint}</small> : null}
+                    </span>
+                    <PayMethodSwitch
+                      label={`Aktifkan ${text.name} lewat Singapay`}
+                      initial={current?.enabled ?? false}
+                      disabled={!canManage}
+                      save={setPayMethodAction.bind(null, slug, PAY_PROVIDER, m.method, { min: current?.min_amount ?? null, max: current?.max_amount ?? null })}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="admin-muted">Daftar metode mengikuti yang tersedia di Singapay. Pengaturan ini berlaku untuk semua toko.</p>
+          </div>
+
+          <PayGatewayTest passedAt={passed ? gateway.verified_at : null} disabled={!canManage} start={startPayTestAction.bind(null, slug, PAY_PROVIDER)} check={checkPayTestAction.bind(null, slug, PAY_PROVIDER)} />
+        </section>
+      )}
+    </>
+  );
+}

@@ -12,7 +12,7 @@ import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
 import { waGuardConfig } from "@/server/crm/wa-guard";
 import type { WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { campaignStatus, SHARED_NUMBER_NOTE } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
-import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu, allWroteFirst } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 const { chooseSender, numberView } = await import("@/server/whatsapp/choose-sender");
@@ -63,6 +63,7 @@ describe.skipIf(!testDatabaseUrl)("sender picker and per-number queue", () => {
     const phone = `+62812770${String(++seq).padStart(5, "0")}`;
     const customerId = (await identifyCustomer(crm, m.merchantId, { phone }, T0))!.customerId;
     await recordConsent(crm, m.merchantId, customerId, "whatsapp", true, "checkout", null, T0);
+    await allWroteFirst(crm, T0);
     const t = templates[m.merchantId];
     return (
       await db

@@ -16,6 +16,9 @@ import { adjustPoints, holdPointsForOrder } from "@/server/crm/points";
 import { ensureProgram, PROGRAM_DEFAULTS, saveProgram } from "@/server/crm/program";
 import { issueVoucher, releaseExpiredVoucherHolds, saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
 
+import type { GatewayCredentials } from "@/server/payments/gateway";
+type MidtransCreds = { environment: "sandbox" | "production"; serverKey: string };
+
 /** The stamp reward is on sale everywhere: these tests are not about T-31. */
 const ALWAYS_ON_SALE = async () => true;
 
@@ -101,7 +104,7 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
   let midtrans: FakeMidtrans;
   let kopi = "";
   let phoneSeq = 500;
-  const providerFactory = (credentials: { environment: "sandbox" | "production"; serverKey: string }) => new MidtransPaymentProvider(credentials, midtrans.transport);
+  const providerFactory = (credentials: GatewayCredentials) => new MidtransPaymentProvider(credentials as MidtransCreds, midtrans.transport);
   const deps = () => ({ providerFactory });
 
   const voucherProgram: VoucherProgramInput = {

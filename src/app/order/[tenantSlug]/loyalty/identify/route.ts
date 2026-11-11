@@ -25,7 +25,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       new Date(),
       available ? liveWhatsAppGuard(process.env) : null,
     );
-    if (result.state === "code_sent") return NextResponse.json({ state: result.state, phone: result.phone, expiresAt: result.expiresAt });
+    if (result.state === "code_sent") return NextResponse.json({ state: result.state, phone: result.phone, expiresAt: result.expiresAt, via: result.via, ...(result.email ? { email: result.email } : {}) });
     const response = NextResponse.json({ state: result.state, loyalty: await loyaltyView(req.db, req.slug, req.entry, result.token, available, new Date(), emailOptInAvailable(configuredSender())) });
     setMemberCookie(request, response, req.slug, result.token, result.expiresAt);
     return response;

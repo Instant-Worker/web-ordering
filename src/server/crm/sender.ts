@@ -24,7 +24,7 @@ export interface OutgoingMessage {
   /** The variables, in order, that fill a numbered provider template's body parameters. */
   providerVariables?: readonly string[] | null;
   /**
-   * A phone verification code. Only a WhatsApp sender takes it; it never reaches a log. `counter` is a
+   * A phone verification code. Only a WhatsApp sender takes the till's (`counter`) code; a guest code may also go by email. It never reaches a log. `counter` is a
    * code the guest reads out to the cashier (#403), which needs its own words: the guest page's code
    * says never to give it to staff (QA B2 on #607).
    */

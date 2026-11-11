@@ -381,6 +381,7 @@ export interface InviteView {
 const SKIP_NOTES: Record<string, string> = {
   audience: "tidak ada ajakan untuk nilai 1-3",
   link_missing: "link ulasan cabang belum diisi",
+  not_messaged_first: "tamu belum pernah menulis ke WhatsApp kami",
   switched_off: "ajakan dimatikan sebelum waktunya",
   no_customer: "tamu tidak dikenali dari pesanan ini",
   test_customer: "pelanggan uji tidak diajak",

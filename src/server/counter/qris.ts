@@ -299,11 +299,11 @@ async function charge(db: Kysely<DB>, device: CounterDevice, paymentId: string, 
       // Unknown whether the gateway made it: the same id asks again (the gateway refuses a second
       // charge for one order id, and then it ends as failed and expires unpaid at the gateway).
       await db.updateTable("payments").set({ provider_status: null }).where("id", "=", paymentId).execute();
-      throw new CounterError("unavailable", "Midtrans belum menjawab. Coba lagi; kode yang sama dipakai, tidak ditagih dua kali.", { reason: "qris_retry" });
+      throw new CounterError("unavailable", "Gateway pembayaran belum menjawab. Coba lagi; kode yang sama dipakai, tidak ditagih dua kali.", { reason: "qris_retry" });
     }
     await fail("charge_refused");
     captureServerError(error, { service: "counter", tags: { area: "payments", payment_id: paymentId } });
-    throw new CounterError("unprocessable", "Midtrans menolak membuat kode QRIS. Pakai cara bayar lain.", { reason: "qris_charge_failed" });
+    throw new CounterError("unprocessable", "Gateway pembayaran menolak membuat kode QRIS. Pakai cara bayar lain.", { reason: "qris_charge_failed" });
   }
 }
 
@@ -349,7 +349,7 @@ export async function cancelCounterQris(db: Kysely<DB>, device: CounterDevice, a
         status = gateway.provider.cancel ? await gateway.provider.cancel(row.id) : await gateway.provider.getStatus(row.id);
       } catch (error) {
         if (error instanceof PaymentProviderError && error.retryable) {
-          throw new CounterError("unavailable", "Midtrans belum menjawab, jadi QRIS belum dibatalkan. Coba lagi.", { reason: "qris_retry" });
+          throw new CounterError("unavailable", "Gateway pembayaran belum menjawab, jadi QRIS belum dibatalkan. Coba lagi.", { reason: "qris_retry" });
         }
         throw error;
       }

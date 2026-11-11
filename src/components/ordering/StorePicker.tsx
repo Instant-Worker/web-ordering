@@ -20,10 +20,13 @@ type Status = "idle" | "locating" | "sorted" | "denied";
 export function StorePicker({
   stores,
   currentCode,
+  chat = false,
   look,
 }: {
   stores: GuestStore[];
   currentCode: string | null;
+  /** The guest came from a WhatsApp link to Kak Servi: the chat opens on the store they pick. */
+  chat?: boolean;
   /** One brand's stores, under that brand's name and mark rather than the page's (ADR-049). */
   look?: { name: string; markUrl: string | null };
 }) {
@@ -76,7 +79,7 @@ export function StorePicker({
         {list.map((store, index) => (
           <li key={store.code} style={{ "--i": index } as CSSProperties}>
             <a
-              href={`/order/${encodeURIComponent(tenant.slug)}?store=${encodeURIComponent(store.code)}&via=picker`}
+              href={`/order/${encodeURIComponent(tenant.slug)}?store=${encodeURIComponent(store.code)}&via=picker${chat ? "&chat=1" : ""}`}
               aria-label={text.choose(store.name)}
               aria-current={store.code === currentCode ? "true" : undefined}
               className="store-card"

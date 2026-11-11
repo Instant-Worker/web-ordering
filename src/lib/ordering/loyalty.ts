@@ -54,6 +54,8 @@ export interface LoyaltyView {
   /** Points and personal vouchers can be spent: only from a number verified by WhatsApp code (ADR-064). */
   canSpend: boolean;
   member: LoyaltyMember | null;
+  /** A verified number whose data was erased: the sheet offers "Daftar lagi" (#748). */
+  erased?: boolean;
   /** How the programme rewards visits; points when absent (#405). */
   mode?: "points" | "stamps";
   stampsPerCard?: number;
@@ -69,7 +71,7 @@ export interface LoyaltyEmail {
   wantsPromo?: boolean;
 }
 
-export type IdentifyAnswer = { state: "code_sent"; phone: string; expiresAt: string } | { state: "signed_in"; loyalty: LoyaltyView };
+export type IdentifyAnswer = { state: "code_sent"; phone: string; expiresAt: string; email?: string } | { state: "signed_in"; loyalty: LoyaltyView };
 
 const base = (slug: string) => `/order/${encodeURIComponent(slug)}/loyalty`;
 
@@ -97,14 +99,15 @@ export function identifyMember(slug: string, phone: string | null) {
   const body = phone === null ? { verify: true } : { phone };
   return call<IdentifyAnswer>(`${base(slug)}/identify`, { method: "POST", body: JSON.stringify(body) }, (json) =>
     json.state === "code_sent"
-      ? { state: "code_sent", phone: String(json.phone), expiresAt: String(json.expiresAt) }
+      ? { state: "code_sent", phone: String(json.phone), expiresAt: String(json.expiresAt), ...(json.via === "email" && json.email ? { email: String(json.email) } : {}) }
       : { state: "signed_in", loyalty: json.loyalty as LoyaltyView },
   );
 }
 
-/** Checks the code; `phone` null means the signed-in number. */
-export function verifyMember(slug: string, phone: string | null, code: string) {
-  return call<LoyaltyView>(`${base(slug)}/verify`, { method: "POST", body: JSON.stringify(phone === null ? { code } : { phone, code }) }, (json) => json.loyalty as LoyaltyView);
+/** Checks the code; `phone` null means the signed-in number. `rejoin` is "Daftar lagi" after erasure (#748), with `promo` for the WhatsApp promo box. */
+export function verifyMember(slug: string, phone: string | null, code: string, rejoin?: { promo: boolean }) {
+  const body = { ...(phone === null ? { code } : { phone, code }), ...(rejoin ? { rejoin: true, promo: rejoin.promo } : {}) };
+  return call<LoyaltyView>(`${base(slug)}/verify`, { method: "POST", body: JSON.stringify(body) }, (json) => json.loyalty as LoyaltyView);
 }
 
 export function redeemMemberReward(slug: string, programId: string, idempotencyKey: string) {

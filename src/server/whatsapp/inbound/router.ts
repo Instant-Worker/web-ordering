@@ -20,6 +20,7 @@ import { crmDb, type CrmTx } from "@/server/crm/db";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
 import { queueEmailAfterWhatsApp } from "@/server/crm/messaging";
 import { stopReply } from "@/server/crm/wa-guard";
+import { touchWhatsAppContact } from "@/server/crm/wa-sender-state";
 import { merchantsToStop, stoppedSenderNames, withdrawAllWhatsAppByReply, withdrawWhatsAppPromosByReply, type CancelledPromo, type StopScope } from "@/server/crm/wa-stop";
 import type { DB } from "@/server/db/types";
 import { consumeRate, consumeRateOnce, type RateKind } from "@/server/limits";
@@ -206,6 +207,8 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
   const recorded = await db.transaction().execute(async (trx) => {
     const id = await insertEvent(trx, row, "unrecognised");
     if (!id) return { result: { status: 200, outcome: "duplicate" } as InboundResult, reply: null, cancelled: [] as CancelledPromo[] };
+    // A real guest wrote to our number: from now on it may be sent a promo (ADR-071).
+    if (message.fromCustomer) await touchWhatsAppContact(trx as unknown as CrmTx, message.fromPhone, now);
     const decided = await decide(trx, channel, message, { cls, stopFamily, activation, now, replying, names: options.replyDeps?.senderNames });
     await trx
       .updateTable("whatsapp_inbound_events")

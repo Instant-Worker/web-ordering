@@ -82,6 +82,7 @@ export const MESSAGE_STATUS: Record<string, { label: string; tone: string }> = {
 /** One label for every reason a writer can produce: the type makes a missing one a compile error. */
 export const SUPPRESSED_REASONS: Record<SuppressedReason, string> = {
   no_consent: "tidak setuju terima promo",
+  not_messaged_first: "tamu belum pernah menulis ke WhatsApp kami",
   account_stopped: "tamu membalas STOP SEMUA, pesan akun ditahan",
   no_address: "tanpa nomor atau email",
   customer_inactive: "profil tidak aktif",

@@ -21,11 +21,19 @@ export interface StreamOptions {
   onClose?: () => void;
 }
 
-const BATCH = 100;
+export const BATCH = 100;
 
-const matches = (q: StreamQuery, e: { type: string; payment_id: string | null }) =>
+export const matches = (q: StreamQuery, e: { type: string; payment_id: string | null }) =>
   (q.types.length === 0 || q.types.some((t) => (t.endsWith(".*") ? e.type.startsWith(t.slice(0, -1)) : e.type === t))) &&
   (q.paymentIds.length === 0 || (e.payment_id !== null && q.paymentIds.includes(e.payment_id)));
+
+/** The next page of the merchant's log after `cursor`: `rows` is every event (to move the cursor), `hits` the ones the filter keeps. */
+export async function fetchBatch(deps: Deps, q: StreamQuery, cursor: number) {
+  let query = deps.db.selectFrom("events").selectAll("events").where("events.merchant_id", "=", q.merchantId).where("events.seq", ">", cursor);
+  if (q.storeIds.length > 0) query = query.innerJoin("payments", "payments.payment_id", "events.payment_id").where("payments.store_id", "in", q.storeIds);
+  const rows = await query.orderBy("events.seq").limit(BATCH).execute();
+  return { rows, hits: rows.filter((e) => matches(q, e)) };
+}
 
 /**
  * Server-sent events over the merchant's event log (PRD 11.3): replay from the cursor, then follow it.
@@ -62,12 +70,10 @@ export function eventStream(deps: Deps, q: StreamQuery, o: StreamOptions): Reada
           finish();
           return ctrl.close();
         }
-        let query = deps.db.selectFrom("events").selectAll("events").where("events.merchant_id", "=", q.merchantId).where("events.seq", ">", cursor);
-        if (q.storeIds.length > 0) query = query.innerJoin("payments", "payments.payment_id", "events.payment_id").where("payments.store_id", "in", q.storeIds);
-        const rows = await query.orderBy("events.seq").limit(BATCH).execute();
+        const { rows, hits } = await fetchBatch(deps, q, cursor);
         if (rows.length > 0) {
           cursor = rows[rows.length - 1]!.seq;
-          const out = rows.filter((e) => matches(q, e)).map((e) => `id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(eventView(e))}\n\n`).join("");
+          const out = hits.map((e) => `id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(eventView(e))}\n\n`).join("");
           if (out) {
             ctrl.enqueue(enc.encode(out));
             lastSent = Date.now();
