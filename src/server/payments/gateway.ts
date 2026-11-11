@@ -9,7 +9,9 @@ import { MidtransPaymentProvider } from "./midtrans/adapter";
 import { isMidtransEnvironment, midtransKeyProblem, snapScriptUrl, type MidtransEnvironment } from "./midtrans/config";
 import { fetchTransport } from "./midtrans/transport";
 import { PaymentConfigError, checkMerchantCoverage } from "./methods";
-import { gatewayCanTake, isGatewayOn } from "./providers";
+import { PayPaymentProvider, fetchPayTransport } from "./pay/client";
+import { payConfigFromEnv } from "./pay/config";
+import { SERVANA_PAY, gatewayCanTake, isGatewayOn } from "./providers";
 import { decryptSecret, encryptSecret, secretsConfigured } from "./secrets";
 
 /*
@@ -95,16 +97,21 @@ export async function getPublicGateway(db: Db, merchantId: string): Promise<Publ
   return (await publicGatewayState(db, merchantId)).gateway;
 }
 
-export interface GatewayCredentials {
-  provider: "midtrans";
-  environment: MidtransEnvironment;
-  serverKey: string;
-}
+export type GatewayCredentials =
+  | { provider: "midtrans"; environment: MidtransEnvironment; serverKey: string }
+  // Servana Pay: the platform's own client (env), so nothing per merchant is stored.
+  | { provider: "servana_pay"; merchantId: string };
 
 export type ProviderFactory = (credentials: GatewayCredentials) => PaymentProvider;
 
-export const defaultProviderFactory: ProviderFactory = (credentials) =>
-  new MidtransPaymentProvider({ environment: credentials.environment, serverKey: credentials.serverKey }, fetchTransport());
+export const defaultProviderFactory: ProviderFactory = (credentials) => {
+  if (credentials.provider === SERVANA_PAY) {
+    const config = payConfigFromEnv();
+    if (!config) throw new PaymentConfigError("Servana Pay belum diatur di server ini.");
+    return new PayPaymentProvider(config, credentials.merchantId, fetchPayTransport());
+  }
+  return new MidtransPaymentProvider({ environment: credentials.environment, serverKey: credentials.serverKey }, fetchTransport());
+};
 
 /** A merchant's gateway, ready to call. */
 export interface PaymentGateway {
@@ -117,14 +124,16 @@ export interface PaymentGateway {
 export async function loadCredentials(db: Db, merchantId: string, integrationId: string): Promise<GatewayCredentials | null> {
   const row = await db
     .selectFrom("integrations as i")
-    .innerJoin("integration_secrets as s", (join) => join.onRef("s.integration_id", "=", "i.id").onRef("s.merchant_id", "=", "i.merchant_id"))
-    .select(["i.id", "i.config", "s.ciphertext"])
+    .leftJoin("integration_secrets as s", (join) => join.onRef("s.integration_id", "=", "i.id").onRef("s.merchant_id", "=", "i.merchant_id"))
+    .select(["i.id", "i.provider_code", "i.config", "s.ciphertext"])
     .where("i.id", "=", integrationId)
     .where("i.merchant_id", "=", merchantId)
-    .where("i.provider_code", "=", PROVIDER)
+    .where("i.provider_code", "in", [PROVIDER, SERVANA_PAY])
     .executeTakeFirst();
-  const config = row ? readConfig(row.config) : null;
-  if (!row || !config) return null;
+  if (!row) return null;
+  if (row.provider_code === SERVANA_PAY) return payConfigFromEnv() ? { provider: SERVANA_PAY, merchantId } : null;
+  const config = readConfig(row.config);
+  if (!config || !row.ciphertext) return null;
   return { provider: PROVIDER, environment: config.environment, serverKey: decryptSecret(row.ciphertext, row.id) };
 }
 
@@ -138,13 +147,13 @@ export async function loadGatewayById(db: Db, merchantId: string, integrationId:
 }
 
 export function gatewayFrom(integrationId: string, credentials: GatewayCredentials, factory: ProviderFactory = defaultProviderFactory): PaymentGateway {
-  return { integrationId, provider: factory(credentials), canTake: (code) => gatewayCanTake(PROVIDER, code) };
+  return { integrationId, provider: factory(credentials), canTake: (code) => gatewayCanTake(credentials.provider, code) };
 }
 
 /** The gateway that takes new payments for the merchant, or null when none is switched on. */
 export async function loadActiveGateway(db: Db, merchantId: string, factory: ProviderFactory = defaultProviderFactory): Promise<PaymentGateway | null> {
   const on = await isGatewayOn(db, merchantId);
-  if (on?.providerCode !== PROVIDER) return null;
+  if (!on) return null;
   return loadGatewayById(db, merchantId, on.integrationId, factory);
 }
 

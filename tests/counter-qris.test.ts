@@ -19,6 +19,9 @@ import { midtransSignature } from "@/server/payments/midtrans/signature";
 import type { MidtransHttpRequest, MidtransHttpResponse } from "@/server/payments/midtrans/transport";
 import { checkOrderPayment, EXPIRY_GRACE_MS } from "@/server/payments/online";
 
+import type { GatewayCredentials } from "@/server/payments/gateway";
+type MidtransCreds = { environment: "sandbox" | "production"; serverKey: string };
+
 /*
  * QRIS shown on the counter (#154), against PostgreSQL and a fake Midtrans Core API: the QR is made
  * once per payment id, paid only from a status check or a signed notification with the right amount
@@ -91,7 +94,7 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
   let tableId = "";
   let shiftId = "";
   let secondStore = "";
-  const deps = () => ({ providerFactory: (credentials: { environment: "sandbox" | "production"; serverKey: string }) => new MidtransPaymentProvider(credentials, midtrans.transport) });
+  const deps = () => ({ providerFactory: (credentials: GatewayCredentials) => new MidtransPaymentProvider(credentials as MidtransCreds, midtrans.transport) });
 
   const call = async (method: string, route: string, opts: { body?: unknown; key?: string; now?: Date; other?: boolean } = {}) => {
     const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": opts.other ? otherDeviceToken : deviceToken };
