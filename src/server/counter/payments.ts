@@ -51,7 +51,7 @@ async function loadMethod(ctx: CounterContext, code: string) {
     throw new CounterError("unprocessable", "Metode bayar ini belum aktif untuk merchant.", { method: code });
   }
   if (method.integration_id || !["cash", "card_present"].includes(method.type)) {
-    throw new CounterError("unprocessable", "Metode ini lewat Midtrans dan belum bisa diterima di kasir.", { method: code });
+    throw new CounterError("unprocessable", "Metode ini lewat gateway pembayaran dan belum bisa diterima di kasir.", { method: code });
   }
   // A store with its own list only takes what is on it, and a row limited to sources must include Counter.
   const storeRows = await ctx.db
