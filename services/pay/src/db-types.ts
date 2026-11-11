@@ -217,6 +217,13 @@ export interface Refunds {
   updated_at: Generated<Timestamp>;
 }
 
+export interface Stores {
+  created_at: Generated<Timestamp>;
+  merchant_id: string;
+  name: string;
+  store_id: string;
+}
+
 export interface SubscriptionsOut {
   client_id: string;
   created_at: Generated<Timestamp>;
@@ -257,6 +264,7 @@ export interface DB {
   provider_secrets: ProviderSecrets;
   reconciliation_runs: ReconciliationRuns;
   refunds: Refunds;
+  stores: Stores;
   subscriptions_out: SubscriptionsOut;
   webhook_events_in: WebhookEventsIn;
 }

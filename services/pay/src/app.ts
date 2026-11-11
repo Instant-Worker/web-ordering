@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { assertMerchant, signToken, verifySecret, verifyToken, type AuthClaims, type TokenKeys } from "./auth.ts";
+import { assertMerchant, signTicket, signToken, verifySecret, verifyTicket, verifyToken, type AuthClaims, type TokenKeys } from "./auth.ts";
 import type { Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
 import { EVENT_TYPES } from "./events.ts";
@@ -60,7 +60,7 @@ function createFailureLimiter(max: number, windowMs: number, maxKeys = 10_000) {
   };
 }
 
-export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: SingapayWebhookConfig } = {}, stream = { pollMs: 1_000, keepaliveMs: 25_000 }): Hono<Env> {
+export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: SingapayWebhookConfig } = {}, stream: { pollMs: number; keepaliveMs: number; maxPerClient?: number } = { pollMs: 1_000, keepaliveMs: 25_000 }): Hono<Env> {
   const app = new Hono<Env>();
 
   app.use(async (c, next) => {
@@ -113,9 +113,25 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
     return c.json({ access_token: token, expires_in: expiresIn });
   });
 
+  // Single-use is per instance; a ticket lives 60 seconds, so this stays small.
+  const usedTickets = new Map<string, number>();
+  const openStreams = new Map<string, number>();
+  const maxPerClient = stream.maxPerClient ?? 20;
+
   app.use("/v1/*", async (c, next) => {
     // Gateways call the webhook routes with their own signature, not a client token.
     if (c.req.path === "/v1/auth/token" || c.req.path.startsWith("/v1/webhooks/")) return next();
+    // A stream may open with a one-use ticket instead of the bearer token (PRD 11.2).
+    const ticket = c.req.path === "/v1/stream" ? c.req.query("ticket") : undefined;
+    if (ticket) {
+      const claims = verifyTicket(keys, ticket, deps.now());
+      const now = deps.now().getTime();
+      for (const [id, exp] of usedTickets) if (exp <= now) usedTickets.delete(id);
+      if (usedTickets.has(claims.jti)) throw new ApiError(401, "unauthorized", "Missing or invalid token");
+      usedTickets.set(claims.jti, claims.exp * 1000);
+      c.set("claims", claims);
+      return next();
+    }
     const header = c.req.header("authorization") ?? "";
     if (!header.startsWith("Bearer ")) throw new ApiError(401, "unauthorized", "Missing or invalid token");
     c.set("claims", verifyToken(keys, header.slice(7), deps.now()));
@@ -197,18 +213,32 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
     return c.json(await replayDelivery(deps, c.get("claims"), id));
   });
 
+  app.post("/v1/stream/tickets", (c) => {
+    const { ticket, expiresIn } = signTicket(keys, c.get("claims"), deps.now());
+    return c.json({ ticket, expires_in: expiresIn });
+  });
+
   const csv = (max: number, item: z.ZodString) => z.string().transform((s) => s.split(",").filter(Boolean)).pipe(z.array(item).max(max)).default([]);
   const eventType = z.string().regex(/^[a-z_]+(\.([a-z_]+|\*))?$/, "Not an event type");
   app.get("/v1/stream", async (c) => {
     const lastEventId = c.req.header("last-event-id");
-    const q = z.object({ merchant_id: uuid, types: csv(20, eventType), payment_ids: csv(50, uuid), after: z.coerce.number().int().min(0).optional() }).safeParse(c.req.query());
+    const q = z.object({ merchant_id: uuid, types: csv(20, eventType), payment_ids: csv(50, uuid), store_ids: csv(50, uuid), ticket: z.string().optional(), after: z.coerce.number().int().min(0).optional() }).safeParse(c.req.query());
     if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
     if (lastEventId !== undefined && !/^\d{1,15}$/.test(lastEventId)) throw new ApiError(400, "invalid_request", "Last-Event-ID must be a seq", "Last-Event-ID");
     assertMerchant(c.get("claims"), q.data.merchant_id);
     // Resume from Last-Event-ID, else ?after=, else follow from now.
     const resume = lastEventId !== undefined ? Number(lastEventId) : q.data.after;
     const after = resume ?? (await deps.db.selectFrom("merchant_event_cursors").select("last_seq").where("merchant_id", "=", q.data.merchant_id).executeTakeFirst())?.last_seq ?? 0;
-    return new Response(eventStream(deps, { merchantId: q.data.merchant_id, after, types: q.data.types, paymentIds: q.data.payment_ids }, { ...stream, signal: c.req.raw.signal }), {
+    const client = c.get("claims").sub;
+    const open = openStreams.get(client) ?? 0;
+    if (open >= maxPerClient) throw new ApiError(429, "too_many_streams", "This client has too many open streams");
+    openStreams.set(client, open + 1);
+    const onClose = () => {
+      const n = (openStreams.get(client) ?? 1) - 1;
+      if (n > 0) openStreams.set(client, n);
+      else openStreams.delete(client);
+    };
+    return new Response(eventStream(deps, { merchantId: q.data.merchant_id, after, types: q.data.types, paymentIds: q.data.payment_ids, storeIds: q.data.store_ids }, { pollMs: stream.pollMs, keepaliveMs: stream.keepaliveMs, signal: c.req.raw.signal, onClose }), {
       headers: { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" },
     });
   });

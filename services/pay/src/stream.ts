@@ -9,12 +9,16 @@ export interface StreamQuery {
   types: string[];
   /** Only events of these payments; empty means all. */
   paymentIds: string[];
+  /** Only events of payments in these stores (events without a payment are dropped); empty means all. */
+  storeIds: string[];
 }
 
 export interface StreamOptions {
   pollMs: number;
   keepaliveMs: number;
   signal?: AbortSignal;
+  /** Called once when the stream ends, however it ends. */
+  onClose?: () => void;
 }
 
 const BATCH = 100;
@@ -32,6 +36,11 @@ export function eventStream(deps: Deps, q: StreamQuery, o: StreamOptions): Reada
   let cursor = q.after;
   let lastSent = Date.now();
   let closed = false;
+  const finish = () => {
+    if (closed) return;
+    closed = true;
+    o.onClose?.();
+  };
   const wait = (ms: number) =>
     new Promise<void>((resolve) => {
       const done = () => {
@@ -49,8 +58,13 @@ export function eventStream(deps: Deps, q: StreamQuery, o: StreamOptions): Reada
     },
     async pull(ctrl) {
       for (;;) {
-        if (closed || o.signal?.aborted) return ctrl.close();
-        const rows = await deps.db.selectFrom("events").selectAll().where("merchant_id", "=", q.merchantId).where("seq", ">", cursor).orderBy("seq").limit(BATCH).execute();
+        if (closed || o.signal?.aborted) {
+          finish();
+          return ctrl.close();
+        }
+        let query = deps.db.selectFrom("events").selectAll("events").where("events.merchant_id", "=", q.merchantId).where("events.seq", ">", cursor);
+        if (q.storeIds.length > 0) query = query.innerJoin("payments", "payments.payment_id", "events.payment_id").where("payments.store_id", "in", q.storeIds);
+        const rows = await query.orderBy("events.seq").limit(BATCH).execute();
         if (rows.length > 0) {
           cursor = rows[rows.length - 1]!.seq;
           const out = rows.filter((e) => matches(q, e)).map((e) => `id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(eventView(e))}\n\n`).join("");
@@ -71,7 +85,7 @@ export function eventStream(deps: Deps, q: StreamQuery, o: StreamOptions): Reada
       }
     },
     cancel() {
-      closed = true;
+      finish();
     },
   });
 }
