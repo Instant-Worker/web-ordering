@@ -17,7 +17,7 @@ import { type MessageSender, type OutgoingMessage } from "@/server/crm/sender";
 import { waGuardConfig } from "@/server/crm/wa-guard";
 import type { CrmTx } from "@/server/crm/db";
 import { liveWhatsAppGuard, recordWhatsAppOutcome, takePromoTurn, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
-import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu, allWroteFirst } from "./crm-fixtures";
 
 const T0 = new Date("2026-10-21T03:00:00Z");
 const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
@@ -41,9 +41,10 @@ describe.skipIf(!testDatabaseUrl)("the guards stay honest under a long queue", (
   const guard = (): WhatsAppGuard => ({ config: waGuardConfig({}), senderKey: key, random: () => 0.5 });
 
   const guest = async () => {
-    const phone = `+628****3990${String(++seq).padStart(5, "0")}`;
+    const phone = `+62812993${String(++seq).padStart(5, "0")}`;
     const customerId = (await identifyCustomer(crm, menu.merchantId, { phone }, T0))!.customerId;
     await recordConsent(crm, menu.merchantId, customerId, "whatsapp", true, "checkout", null, T0);
+    await allWroteFirst(crm, T0);
     return { customerId, phone };
   };
 

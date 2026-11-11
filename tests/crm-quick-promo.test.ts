@@ -41,7 +41,7 @@ import { promoAudienceNote, promoChipLabel, promoSendBlock } from "@/app/admin/(
 import { HOLDOUT_MIN_GROUP, drawHoldout, holdoutSize } from "@/server/crm/holdout";
 import { promoAudience, sendAgainOptions } from "@/server/crm/audience";
 import { PROMO_EXPIRED, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
-import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, allWroteFirst } from "./crm-fixtures";
 import { scheduleCampaign } from "@/server/crm/send-reach";
 
 vi.mock("server-only", () => ({}));
@@ -155,6 +155,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       const phone = `${prefix}${String(i).padStart(4, "0")}`;
       const r = await applyOrderSnapshot(c, orderSnapshot(menu, { phone, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
       await recordConsent(c, menu.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
+      await allWroteFirst(c as never, at(0));
       customers.push(r.customerId!);
       phones.push(phone);
     }

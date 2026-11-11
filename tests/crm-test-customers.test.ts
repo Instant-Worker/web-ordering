@@ -27,7 +27,7 @@ import { promoRecipientsText, promoSendNowLabel, promoTestNote } from "@/app/adm
 import { issueVoucher, listVoucherPrograms, saveVoucherProgram } from "@/server/crm/vouchers";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { loadTestList } from "@/server/crm-bridge";
-import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu, allWroteFirst } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -147,6 +147,7 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       { rewardOnSale: ALWAYS_ON_SALE },
     );
     await recordConsent(crm, menu.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(minutes));
+    await allWroteFirst(crm, at(minutes));
     await recordConsent(crm, menu.merchantId, r.customerId!, "email", true, "checkout", null, at(minutes));
     // Confirmed, as through Poin saya: a guest's email promo needs it (ADR-082).
     await crm.updateTable("crm_identities").set({ verified_at: at(minutes) }).where("customer_id", "=", r.customerId!).where("kind", "=", "email").execute();
