@@ -424,7 +424,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Sebagian | Keputusan owner 7 Nov 2026 (ADR-109, #748). Dikerjakan dalam PR kecil: (1) hapus sesi tamu dan kode OTP saat hapus pelanggan, (2) cabut penanda di Studio + audit (migrasi 0152), (3) tamu setuju lagi lewat OTP dan persetujuan baru. |
-| Progres kode | Sebagian | Bagian 1 (sesi tamu dan OTP dikosongkan saat hapus pelanggan) merged di #1059. Bagian 2 (Owner mencabut penanda dengan mengetik ulang nomor, di Daftar pelanggan, tercatat sebagai `crm.erased_marker_revoked`, tanpa migrasi) dalam PR untuk #748; sisanya: nomor di pesanan disamarkan, tamu setuju lagi lewat OTP. PR #767 (hash bergaram nomor yang dihapus) ditutup tanpa merge. Issue #748 dan #754 berlabel `needs-decision`. |
+| Progres kode | Sebagian | Bagian 1 (sesi tamu dan OTP dikosongkan) merged di #1059. Bagian 2 (Owner mencabut penanda dengan mengetik ulang nomor, `crm.erased_marker_revoked`) merged di #1221. Bagian 3 (nomor di `orders` dan `table_sessions` disamarkan jadi `****` + 4 digit terakhir saat hapus pelanggan, teks halaman hapus diperbarui; backfill data lama butuh kartu owner) dalam PR untuk #748; sisanya: tamu setuju lagi lewat OTP. PR #767 (hash bergaram nomor yang dihapus) ditutup tanpa merge. Issue #748 dan #754 berlabel `needs-decision`. |
 | Unit test | Belum | Ada `crm-erase-panel-dom`, `crm-erased-guest-624` untuk perilaku sekarang. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |

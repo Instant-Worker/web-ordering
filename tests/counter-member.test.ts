@@ -687,7 +687,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         await proveByCode(id, phone);
         await eraseCustomer(crm, MERCHANT, customerId, null, clock);
         expect(await refusal("POST", `orders/${id}/member-voucher`, { code: voucher.code })).toBe("404:not_found:member_gone");
-        expect(await call("GET", `orders/${id}/member`)).toEqual({ verified: false, phone: maskPhone(phone), applied: null });
+        expect(await call("GET", `orders/${id}/member`)).toEqual({ verified: false, phone: `****${phone.slice(-4)}`, applied: null });
         expect(await redemptions(id)).toEqual([]);
       },
     },
