@@ -109,7 +109,7 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | `order.payment_notification_rejected` | `provider`, `reason` | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
 | `order.payment_needs_refund` | `order_id`, `payment_id`, `reason` (`duplicate_payment`, `needs_refund`, `overpaid`), `refund_rupiah` | A gateway payment settled for more than its order could take. `duplicate_payment` / `needs_refund`: the order was already paid, cancelled by the shop, owes more than the payment, or expired and could not be revived (store closed, item unavailable or price changed, #366), so it is left as it is and the whole payment is to be refunded. `overpaid`: the order was partly paid at the counter (or its total went down), so the payment paid what was outstanding and the rest is to be refunded. Either way a pending `refunds` row waits in Studio > Pembayaran > Refund menunggu. Sent as `system:payments`, with a Sentry error. |
 | `order.payment_tick_skipped` | `reason` (`flag_off`) | The `payments-background-jobs` flag paused the payment expiry sweep. Sent as `system:payments`. |
-| `order.payment_tick_completed` | payment sweep counts, counter QRIS counts, `test_orders_deleted`, `duration_ms` | Each authorized expiry tick finished, including guest payments, Counter QRIS and expired test orders. A failed payment check is also reported to Sentry. Sent as `system:payments`. |
+| `order.payment_tick_completed` | `checked`, `expired`, `paid`, `failed`, `counter_qris_checked`, `counter_qris_ended`, `counter_qris_paid`, `counter_qris_failed`, `test_orders_deleted`, `duration_ms` | Each authorized expiry tick finished, including guest payments, Counter QRIS and expired test orders. A failed payment check is also reported to Sentry. Sent as `system:payments`. |
 | `order.feedback_submitted` | `order_id`, `merchant_slug`, `rating` | A guest rated a completed order from its status page (ADR-041). The comment and contact details are never sent. |
 
 ## Public site (browser)
@@ -207,7 +207,7 @@ Background work:
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `crm.tick_completed` | job counts and `duration_ms` | Each minute's CRM tick finished, including queued order conversations and menu-book refresh when the main CRM job is paused. `owner_summaries_built` and `owner_summaries_sent` count daily summaries and their WhatsApp sends (ADR-054). |
+| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `nightly_merchants`, `owner_summaries_built`, `owner_summaries_sent`, `failed_steps`, `duration_ms` | Each minute's tick finished. `owner_summaries_built` and `owner_summaries_sent` count the owner's daily summaries made and WhatsApp messages of the summary sent (ADR-054). `waiting` counts messages kept queued until the set-up is finished (an email promo without its unsubscribe link). `sent` and `failed` include the confirmation emails from Poin saya (#630, ADR-080). `status_checked` and `status_updated` were dropped on 2026-10-21 (#585): no provider is polled for delivery status (ADR-035 as amended), so both were always 0. |
 | `crm.tick_skipped` | `reason` (`flag_off`) | The `crm-background-jobs` flag paused the tick. |
 | `crm.whatsapp_inbound` | `outcome`, `status`, `reply` | OpenWA's inbound webhook answered a call (ADR-065, ADR-073). `outcome` is what it decided: `activated`, `promo_stopped` (a BERHENTI, STOP or STOP PROMO reply, ADR-071; `reply` then says whether its answer was `sent`, `failed` or had `no_sender`), `not_keyword`, `not_locked`, `ambiguous`, `unknown_merchant`, `other_channel`, `not_customer`, `unrecognised`, `duplicate`, `unauthorized`, `not_configured`, or `ignored` (an OpenWA delivery ack or session event). The message, the number and the merchant are not sent. Counting by `outcome` shows whether the first real OpenWA message was read. |
 
@@ -279,7 +279,7 @@ Native crashes in the Android shell (outside the WebView) need the Sentry Androi
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `pos.tick_completed` | `kitchen_released`, `errors`, `duration_ms` | Each minute's tick finished: how many scheduled orders had their kitchen tickets released (ADR-043). A tick with errors also sends a Sentry warning. |
+| `pos.tick_completed` | `kitchen_released`, `errors`, `duration_ms` | Each minute's tick finished: how many scheduled orders had their kitchen tickets released (ADR-043). A tick with errors also sends a Sentry warning. The ESB push counts it carried were removed with the ESB code (ADR-102). |
 
 ## Other errors sent to Sentry
 

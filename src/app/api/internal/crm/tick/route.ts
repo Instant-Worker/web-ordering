@@ -11,6 +11,9 @@ import { captureServerError, isFlagEnabled, systemActor, trackServer, withServer
 
 const CRM_JOB = systemActor("crm");
 
+// Runs CRM background work (ADR-019): the order relay, point holds and expiry, campaigns,
+// automations, message delivery and the nightly scores. A scheduler calls it every minute with
+// `Authorization: Bearer $CRM_CRON_SECRET`; overlapping calls are safe.
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
@@ -18,6 +21,8 @@ export async function POST(request: NextRequest) {
   const db = getDb();
   const startedAt = Date.now();
   const errors: string[] = [];
+  // PostHog's `crm-background-jobs` flag pauses the CRM work without a redeploy (docs/TELEMETRY.md). It does not pause the
+  // order conversation: that has its own switch per merchant (`wa_order_settings.enabled`), and a guest's answer must not wait on CRM's flag.
   const crmOn = await isFlagEnabled("crm-background-jobs", CRM_JOB);
   let report: Awaited<ReturnType<typeof runCrmTick>> | null = null;
   if (crmOn) {
@@ -29,15 +34,18 @@ export async function POST(request: NextRequest) {
     }
   } else trackServer("crm.tick_skipped", { reason: "flag_off" }, CRM_JOB);
 
+  // The order conversation (ADR-090): what the webhook left unread or unsent, and the 90-day clean-up of its text.
   try {
     const queue = await withServerSpan("crm.wa_order_queue", () => runWaOrderQueue(db, { env: process.env, interpreter: getOrderInterpreter(process.env), sender: configuredSender() }));
     await pruneWaOrderMessages(db, new Date());
+    // Every failed conversation counts, so the scheduler's alerting sees the damage and not only that the step failed.
     for (const message of queue.errors.slice(0, 20)) errors.push(`wa_order: ${message}`);
   } catch (error) {
     captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "wa_order" } });
     errors.push(`wa_order: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
   }
 
+  // The daily menu book of each WhatsApp store (ROB-14): from 06:00 local time, drawn only when the menu changed.
   try {
     await withServerSpan("crm.menu_book_refresh", () => refreshDueMenuBooks(db, getObjectStorage(), new Date()));
   } catch (error) {
@@ -66,5 +74,6 @@ export async function POST(request: NextRequest) {
     failed_steps: report.errors.length,
     duration_ms: Date.now() - startedAt,
   }, CRM_JOB);
+  // A failed step answers 500 so the scheduler's alerting sees it; the other steps still ran.
   return Response.json(report, { status: report.errors.length ? 500 : 200 });
 }
