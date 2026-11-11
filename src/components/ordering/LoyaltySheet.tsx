@@ -1,6 +1,6 @@
 "use client";
 
-import { Gift, LogOut, Mail, QrCode, Sparkles, Ticket, X } from "lucide-react";
+import { Check, Gift, LogOut, Mail, QrCode, Sparkles, Ticket, X } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
@@ -73,7 +73,7 @@ export function LoyaltySheet() {
 }
 
 /** `phone` null: the code went to the signed-in number, to spend points (ADR-064). */
-type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string | null; masked: string; rejoin?: boolean } | { kind: "summary" };
+type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string | null; masked: string; rejoin?: boolean } | { kind: "summary" } | { kind: "rejoined" };
 
 function initialStep(view: LoyaltyView | null): Step {
   if (!view) return { kind: "loading" };
@@ -194,7 +194,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     }
     track("order.loyalty_signed_in", { verified: true });
     setLoyalty(result.value);
-    setStep({ kind: "summary" });
+    setStep(step.rejoin ? { kind: "rejoined" } : { kind: "summary" });
   }
 
   async function signOut() {
@@ -247,7 +247,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
         aria-labelledby="loyalty-sheet-title"
       >
         <header className="loyalty-sheet__header">
-          <h2 id="loyalty-sheet-title">{text.title}</h2>
+          <h2 id="loyalty-sheet-title">{step.kind === "code" && step.rejoin ? copy.loyalty.rejoin : text.title}</h2>
           <button ref={closeButtonRef} className="icon-button" type="button" onClick={close} aria-label={text.close}>
             <X size={21} aria-hidden="true" />
           </button>
@@ -289,7 +289,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
 
           {step.kind === "code" ? (
             <form className="loyalty-form" onSubmit={(event) => void submitCode(event)} noValidate>
-              <p className="loyalty-sheet__note">{copy.loyalty.codeSent(step.masked)}</p>
+              <p className="loyalty-sheet__note">{step.rejoin ? copy.loyalty.rejoinCodeSent(step.masked) : copy.loyalty.codeSent(step.masked)}</p>
               <label className="text-field">
                 <span>{copy.loyalty.codeLabel}</span>
                 <input
@@ -310,12 +310,15 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
               {step.rejoin ? (
                 <label className="loyalty-email__consent">
                   <input type="checkbox" checked={rejoinPromo} onChange={(event) => setRejoinPromo(event.target.checked)} />
-                  <span>{copy.loyalty.rejoinPromo}</span>
+                  <span>
+                    {copy.loyalty.rejoinPromo}
+                    <small className="loyalty-email__consent-note">{copy.loyalty.rejoinPromoNote}</small>
+                  </span>
                 </label>
               ) : null}
               <button className="primary-button" type="submit" disabled={Boolean(busy) || code.length !== 6} aria-busy={busy === "code"}>
                 {busy === "code" ? <ServingSpinner /> : null}
-                {copy.loyalty.verify}
+                {step.rejoin ? copy.loyalty.rejoin : copy.loyalty.verify}
               </button>
               <div className="loyalty-form__links">
                 {step.phone === null ? (
@@ -333,6 +336,19 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
                 </button>
               </div>
             </form>
+          ) : null}
+
+          {step.kind === "rejoined" ? (
+            <div className="loyalty-rejoin-done">
+              <span className="loyalty-rejoin-done__mark" aria-hidden="true">
+                <Check size={26} />
+              </span>
+              <h3>{copy.loyalty.rejoinDoneTitle}</h3>
+              <p>{copy.loyalty.rejoinDoneNote}</p>
+              <button className="primary-button" type="button" onClick={close}>
+                {copy.loyalty.rejoinDone}
+              </button>
+            </div>
           ) : null}
 
           {step.kind === "summary" && loyalty ? (
@@ -429,8 +445,10 @@ export function LoyaltySummary({
         </div>
       ) : !member && view.erased ? (
         <div className="loyalty-sheet__verify">
-          <p className="loyalty-sheet__note">{copy.loyalty.erasedNote}</p>
-          <p className="loyalty-sheet__note">{copy.loyalty.rejoinNote}</p>
+          <div className="loyalty-erased">
+            <h3>{copy.loyalty.erasedTitle}</h3>
+            <p>{copy.loyalty.erasedNote}</p>
+          </div>
           <button className="primary-button" type="button" onClick={onRejoin} disabled={Boolean(busy)} aria-busy={busy === "verify"}>
             {busy === "verify" ? <ServingSpinner /> : null}
             {copy.loyalty.rejoin}

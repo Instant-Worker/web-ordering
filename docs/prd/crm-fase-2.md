@@ -428,7 +428,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Unit test | Belum | Ada `crm-erase-panel-dom`, `crm-erased-guest-624` untuk perilaku sekarang. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | N/A | - |
+| Desain (Figcraft) | Ada | Figcraft, halaman "Desain PR 11 Nov", frame "DAFTAR LAGI (1)-(3)" (penjelasan dan tombol, kode baru dengan kotak promo tidak tercentang, berhasil). PNG: `servana-design/pr-ui-11nov/daftar-lagi-*.png`. |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Sebagian | Issue #748, #754 |
 

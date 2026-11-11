@@ -146,6 +146,7 @@ describe("the loyalty sheet's signed-in view (ADR-064)", () => {
 describe("a verified number whose data was erased (#748)", () => {
   it("says so and offers Daftar lagi instead of the plain 'no points' line", () => {
     const html = render({ verified: true, verificationAvailable: true, withMember: false, erased: true });
+    expect(html).toContain(copy.loyalty.erasedTitle);
     expect(html).toContain(copy.loyalty.erasedNote);
     expect(buttons(html)).toContain(copy.loyalty.rejoin);
     expect(html).not.toContain(copy.loyalty.noMember);
