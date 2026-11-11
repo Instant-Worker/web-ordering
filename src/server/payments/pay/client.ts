@@ -87,7 +87,6 @@ export class PayPaymentProvider implements PaymentProvider {
     private readonly config: Pick<PayConfig, "baseUrl" | "clientId" | "clientSecret">,
     private readonly merchantId: string,
     private readonly transport: PayTransport,
-    private readonly storeId: string | null = null,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -143,11 +142,10 @@ export class PayPaymentProvider implements PaymentProvider {
       "/payments",
       {
         merchant_id: this.merchantId,
-        ...(this.storeId ? { store_id: this.storeId } : {}),
         reference: input.providerPaymentId,
         amount: input.amountRupiah,
         method: input.method,
-        expires_in: Math.max(60, Math.round(input.expiryMinutes * 60)),
+        expires_in: Math.min(86_400, Math.max(60, Math.round(input.expiryMinutes * 60))),
         ...(input.description ? { description: input.description } : {}),
       },
       // One Pay payment per our payment id: a retry returns the first answer.
@@ -225,8 +223,9 @@ export class PayPaymentProvider implements PaymentProvider {
     if (response.status !== 200 && response.status !== 201) {
       return { outcome: "refused", providerRef: null, message: text(obj(data.error).message), raw: { status: response.status, error: data.error ?? null } };
     }
-    // A manual refund is not money back yet: staff return it at the gateway, so it stays with staff.
-    const done = data.status === "succeeded" || data.status === "pending";
+    // Only `succeeded` is money back. `pending` (the gateway still working) and `pending_manual` (staff
+    // return it at the gateway) stay with staff until it is.
+    const done = data.status === "succeeded";
     return { outcome: done ? "refunded" : "refused", providerRef: text(data.refund_id), message: done ? null : "Refund menunggu pengembalian manual di gateway", raw: { refund_id: data.refund_id ?? null, status: data.status ?? null, mode: data.mode ?? null } };
   }
 }

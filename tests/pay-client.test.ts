@@ -66,6 +66,16 @@ describe("Servana Pay provider", () => {
     expect((await manual.provider.refund({ providerPaymentId: PAYMENT, amountRupiah: 1000, reason: "x", idempotencyKey: "k" })).outcome).toBe("refused");
   });
 
+  it("counts a refund as returned only when Pay says succeeded, and caps the payment window at Pay's 24 hours", async () => {
+    const refund = (status: string) => fake((req) => (req.url.includes("/refunds") ? { status: 201, body: { refund_id: "r1", status } } : { status: 200, body: { data: [{ payment_id: "p1", reference: PAYMENT, amount: 1, status: "paid" }] } }));
+    const ask = { providerPaymentId: PAYMENT, amountRupiah: 1000, reason: "x", idempotencyKey: "k" };
+    expect((await refund("succeeded").provider.refund(ask)).outcome).toBe("refunded");
+    expect((await refund("pending").provider.refund(ask)).outcome).toBe("refused");
+    const { calls, provider } = fake(() => ({ status: 201, body: { payment_id: "p1", instruction: { kind: "qr_string", value: "QR" } } }));
+    await provider.createQrisCharge({ providerPaymentId: PAYMENT, amountRupiah: 1000, currency: "IDR", expiryMinutes: 5000 });
+    expect(JSON.parse(calls.find((c) => c.url.endsWith("/payments"))!.body!).expires_in).toBe(86_400);
+  });
+
   it("rejects a non-integer amount before calling Pay", async () => {
     const { calls, provider } = fake(() => ({ status: 201, body: {} }));
     await expect(provider.createQrisCharge({ providerPaymentId: PAYMENT, amountRupiah: 10.5, currency: "IDR", expiryMinutes: 5 })).rejects.toBeInstanceOf(PaymentProviderError);
