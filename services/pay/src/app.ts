@@ -143,7 +143,7 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
   });
 
   app.get("/v1/payments", async (c) => {
-    const q = z.object({ merchant_id: uuid, reference: z.string().optional(), status: z.string().optional(), updated_since: z.string().datetime().optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
+    const q = z.object({ merchant_id: uuid, reference: z.string().optional(), status: z.string().optional(), updated_since: z.string().datetime({ offset: true }).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
     if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
     return c.json(await listPayments(deps, c.get("claims"), { merchantId: q.data.merchant_id, reference: q.data.reference, status: q.data.status, updatedSince: q.data.updated_since ? new Date(q.data.updated_since) : undefined, cursor: q.data.cursor, limit: q.data.limit }));
   });

@@ -201,7 +201,7 @@ Aturan:
   - `expired_unpaid`: tidak dibayar dalam batas waktu (menjadi status `expired`, bukan `cancelled`; alasannya tetap dicatat dan dikirim di event `payment.expired`);
   - `late_payment`: konfirmasi datang setelah `accept_until` (tanpa jam bayar tepercaya sebelum `expires_at`) atau setelah batal;
   - `duplicate_payment`: dibayar dua kali (lewat dua attempt/instrumen); yang kedua di-refund otomatis;
-  - `underpaid`: nominal yang diterima **kurang** dari nominal payment (pembayaran sebagian); payment tidak menjadi `paid`, uang yang masuk di-refund otomatis dan ditandai agar staf memeriksa. **Kelebihan bayar** (VA dan gerai ritel bisa membayar lebih) bukan alasan batal: payment menjadi `paid` sebesar nominalnya dan kelebihan dicatat di `ledger_entries` sebagai `overpaid` untuk di-refund atau ditinjau (aturan ini diambil dari `isUnderpaid` di repo UMKMall, bagian 19.7);
+  - `underpaid`: nominal yang diterima **kurang** dari nominal payment (pembayaran sebagian); payment tidak menjadi `paid`, uang yang masuk di-refund otomatis dan ditandai agar staf memeriksa. **Kelebihan bayar** (VA dan gerai ritel bisa membayar lebih) bukan alasan batal: payment menjadi `paid` sebesar nominalnya dan kelebihan dicatat di `ledger_entries` sebagai `overpaid` untuk di-refund atau ditinjau (penanda, bukan tambahan uang: entri `charge` sudah memuat semua yang masuk, jadi laporan tidak boleh menjumlahkan `overpaid` ke uang masuk) (aturan ini diambil dari `isUnderpaid` di repo UMKMall, bagian 19.7);
   - `client_cancelled`: klien memanggil batal (mis. order dibatalkan kasir);
   - `staff_cancelled`: staf di Studio;
   - `provider_cancelled`: gateway membatalkan sendiri (mis. ditolak, kartu `deny`/`fraud`);

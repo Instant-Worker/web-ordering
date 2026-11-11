@@ -16,6 +16,7 @@ describe("state machine", () => {
     expect(canMoveAttempt("succeeded", "pending")).toBe(false);
     // Every move confirmPaid can ask for is in the table.
     expect(canMovePayment("failed", "paid")).toBe(true);
+    expect(canMoveAttempt("failed", "succeeded")).toBe(true);
     expect(canMoveAttempt("created", "succeeded")).toBe(true);
     expect(() => assertPaymentMove("paid", "pending")).toThrow(/Illegal/);
   });
