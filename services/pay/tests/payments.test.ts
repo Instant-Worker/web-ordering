@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { confirmPaid, expireDue, pollEveryMs, pollOpenAttempts } from "../src/payments.ts";
 import { executeRefund, retryPendingRefunds } from "../src/refunds.ts";
-import { BASE_URL, MERCHANT, OTHER_MERCHANT, makeWorld, paymentBody, type World } from "./helpers.ts";
+import { BASE_URL, MERCHANT, OTHER_MERCHANT, OTHER_STORE, STORE, makeWorld, paymentBody, type World } from "./helpers.ts";
 
 let w: World;
 beforeAll(async () => {
@@ -304,7 +304,7 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
 
   describe("gateway setup of another merchant", () => {
     it("never uses a gateway config that belongs to another merchant, even when a method row points at it", async () => {
-      const storeId = "00000000-0000-7000-8000-0000000000b1";
+      const storeId = STORE;
       const foreign = "00000000-0000-7000-8000-0000000000f9";
       await w.db.insertInto("provider_configs").values({ provider_config_id: foreign, merchant_id: OTHER_MERCHANT, provider: "fake", environment: "sandbox", status: "active" }).execute();
       // A store-level row would win over the merchant-wide one, but its config is another merchant's.
@@ -313,6 +313,21 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
       const p = await create({ store_id: storeId });
       const attempt = await w.db.selectFrom("attempts").select("provider_config_id").where("payment_id", "=", p.id).executeTakeFirstOrThrow();
       expect(attempt.provider_config_id).toBe("00000000-0000-7000-8000-0000000000f1");
+    });
+  });
+
+  describe("store", () => {
+    it("rejects a store the merchant does not have, including another merchant's store", async () => {
+      for (const store_id of ["00000000-0000-7000-8000-0000000000bf", OTHER_STORE]) {
+        const res = await w.call("POST", "/v1/payments", { key: `k-${store_id}`, body: { merchant_id: MERCHANT, store_id, reference: `r-${store_id}`, amount: 10_000, method: "qris" } });
+        expect(res.status).toBe(422);
+        expect(res.body.error).toMatchObject({ code: "store_not_found", param: "store_id" });
+      }
+      expect(await w.db.selectFrom("payments").select("payment_id").where("reference", "like", "r-0000%").execute()).toHaveLength(0);
+    });
+    it("accepts the merchant's own store and no store", async () => {
+      expect((await create({ store_id: STORE })).body.store_id).toBe(STORE);
+      expect((await create({ reference: "no-store" })).body.store_id).toBeNull();
     });
   });
 

@@ -182,7 +182,7 @@ components:
           properties:
             code:
               type: string
-              description: Stable code such as method_not_enabled, amount_out_of_range, provider_unavailable, refund_not_supported, refund_exceeds_paid, payment_not_cancellable, idempotency_key_reused.
+              description: Stable code such as method_not_enabled, store_not_found, amount_out_of_range, provider_unavailable, refund_not_supported, refund_exceeds_paid, payment_not_cancellable, idempotency_key_reused.
             message: { type: string }
             param: { type: string }
             request_id: { type: string }
@@ -214,7 +214,7 @@ components:
       required: [merchant_id, reference, amount, method]
       properties:
         merchant_id: { type: string, format: uuid }
-        store_id: { type: string, format: uuid }
+        store_id: { type: string, format: uuid, description: Must be a store registered for the merchant (table stores); otherwise 422 store_not_found. }
         reference: { type: string, minLength: 1, maxLength: 128, description: The client's id for what is paid, such as an order id. }
         purpose: { type: string, default: order }
         amount: { $ref: "#/components/schemas/Rupiah" }

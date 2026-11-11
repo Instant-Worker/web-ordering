@@ -52,6 +52,9 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
     const merchant = await trx.selectFrom("merchants").selectAll().where("merchant_id", "=", input.merchantId).executeTakeFirst();
     if (!merchant) throw new ApiError(404, "merchant_not_found", "No such merchant");
 
+    // The store must be one of this merchant's (a store of another merchant looks the same as no store).
+    if (input.storeId && !(await trx.selectFrom("stores").select("store_id").where("store_id", "=", input.storeId).where("merchant_id", "=", input.merchantId).executeTakeFirst())) throw new ApiError(422, "store_not_found", "No such store for this merchant", "store_id");
+
     // The method must be on for this store (a store row beats the merchant-wide row), at a gateway that is set up.
     const candidates = await trx
       .selectFrom("enabled_methods as em")
