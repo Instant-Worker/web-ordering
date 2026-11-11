@@ -73,7 +73,7 @@ export function LoyaltySheet() {
 }
 
 /** `phone` null: the code went to the signed-in number, to spend points (ADR-064). */
-type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string | null; masked: string } | { kind: "summary" };
+type Step = { kind: "loading" } | { kind: "failed" } | { kind: "phone" } | { kind: "code"; phone: string | null; masked: string; email?: string } | { kind: "summary" };
 
 function initialStep(view: LoyaltyView | null): Step {
   if (!view) return { kind: "loading" };
@@ -154,7 +154,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     }
     if (result.value.state === "code_sent") {
       setCode("");
-      setStep({ kind: "code", phone, masked: result.value.phone });
+      setStep({ kind: "code", phone, masked: result.value.phone, email: result.value.email });
       return;
     }
     track("order.loyalty_signed_in", { verified: false });
@@ -175,7 +175,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     }
     if (result.value.state === "code_sent") {
       setCode("");
-      setStep({ kind: "code", phone: null, masked: result.value.phone });
+      setStep({ kind: "code", phone: null, masked: result.value.phone, email: result.value.email });
     }
   }
 
@@ -288,7 +288,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
 
           {step.kind === "code" ? (
             <form className="loyalty-form" onSubmit={(event) => void submitCode(event)} noValidate>
-              <p className="loyalty-sheet__note">{copy.loyalty.codeSent(step.masked)}</p>
+              <p className="loyalty-sheet__note">{step.email ? copy.loyalty.codeSentEmail(step.email) : copy.loyalty.codeSent(step.masked)}</p>
               <label className="text-field">
                 <span>{copy.loyalty.codeLabel}</span>
                 <input
