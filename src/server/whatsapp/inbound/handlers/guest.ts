@@ -5,7 +5,7 @@ import { resolveCustomerId } from "@/server/crm/customers";
 import { guestLoyalty } from "@/server/crm/guest";
 import { senderNameFor, senderNameForCustomer } from "@/server/crm/sender-names";
 import type { InboundWhatsAppMessage } from "@/server/crm/providers/whatsapp-inbound";
-import { stampRewardOnSale } from "@/server/crm-bridge";
+import { emailOrderUrl, stampRewardOnSale } from "@/server/crm-bridge";
 import type { DB } from "@/server/db/types";
 import type { ChannelContext } from "../../channels";
 import type { KeywordId } from "../keywords";
@@ -337,5 +337,36 @@ export async function answerOther(ctx: Ctx): Promise<Answer> {
   if (members.length > 0 && members.every((m) => !m.on)) return silent("switch_off");
   const enabled = members.filter((m) => m.on);
   const mode: ReplyMode = enabled.length > 0 && enabled.every((m) => m.mode === "stamps") ? "stamps" : "points";
-  return { outcome: "not_keyword", merchantId: null, reply: { key: "unknown_word", text: unknownWordReply(mode, REPLY_OPTIONS), once: "wa_unknown_word" } };
+  const link = await webChatLink(ctx.trx, enabled.map((m) => m.merchantId));
+  const text = unknownWordReply(mode, REPLY_OPTIONS);
+  return { outcome: "not_keyword", merchantId: null, reply: { key: "unknown_word", text: link ? `${text}\n\n${webChatReply(link)}` : text, once: "wa_unknown_word" } };
+}
+
+/** The one sentence that moves a guest's conversation from WhatsApp to the web chat. */
+export const webChatReply = (url: string) => `Untuk bertanya atau memesan, chat dengan Kak Servi di sini: ${url}`;
+
+/**
+ * The page of Kak Servi's web chat for a guest known at these merchants, or null when it cannot be told
+ * where to go: no branch has the web switch on, or ORDER_BASE_URL is not set. One branch in all gets its
+ * own link; one merchant with several branches gets the merchant's link, where the guest picks a branch.
+ */
+export async function webChatLink(trx: Transaction<DB>, merchantIds: readonly string[], env: Record<string, string | undefined> = process.env): Promise<string | null> {
+  if (merchantIds.length === 0) return null;
+  const rows = await trx
+    .selectFrom("robot_store_settings as r")
+    .innerJoin("stores as s", (join) => join.onRef("s.id", "=", "r.store_id").onRef("s.merchant_id", "=", "r.merchant_id"))
+    .innerJoin("merchants as m", "m.id", "r.merchant_id")
+    .select(["m.slug", "s.code"])
+    .where("r.merchant_id", "in", [...merchantIds])
+    .where("r.web_enabled", "=", true)
+    .where("s.is_active", "=", true)
+    .where("s.deleted_at", "is", null)
+    .where("m.deleted_at", "is", null)
+    .orderBy("s.code")
+    .execute();
+  const slugs = new Set(rows.map((r) => r.slug));
+  if (slugs.size !== 1) return null;
+  const base = emailOrderUrl(rows[0].slug, env);
+  if (!base) return null;
+  return rows.length === 1 ? `${base}?store=${encodeURIComponent(rows[0].code)}&chat=1` : `${base}?chat=1`;
 }

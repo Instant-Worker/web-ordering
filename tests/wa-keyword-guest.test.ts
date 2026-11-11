@@ -481,6 +481,34 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       expect(sender.sent).toHaveLength(2);
     });
 
+    it("points a guest to the web chat of the branch where it is switched on", async () => {
+      vi.stubEnv("ORDER_BASE_URL", "https://order.example.com");
+      try {
+        await setSwitch(kopi, true);
+        const number = phone();
+        await member(kopi, number);
+        const web = (storeId: string, on: boolean) =>
+          db.insertInto("robot_store_settings").values({ merchant_id: kopi.merchantId, store_id: storeId, web_enabled: on }).onConflict((oc) => oc.columns(["merchant_id", "store_id"]).doUpdateSet({ web_enabled: on })).execute();
+        // No branch with the switch on: only the keyword list.
+        const none = new Capture();
+        await say(number, "halo, buka jam berapa?", none);
+        expect(none.bodies[0]).not.toContain("https://");
+        // One branch: its own link.
+        await web(kopi.storeIds[0], true);
+        const one = new Capture();
+        await say(number, "halo lagi", one, { at: hours(25) });
+        expect(one.bodies[0]).toContain("chat dengan Kak Servi di sini: https://order.example.com/order/kopi-tiga?store=TEBET&chat=1");
+        // Two branches: the merchant's link, where the guest picks.
+        await web(kopi.storeIds[1], true);
+        const two = new Capture();
+        await say(number, "halo lagi", two, { at: hours(50) });
+        expect(two.bodies[0]).toContain("https://order.example.com/order/kopi-tiga?chat=1");
+        expect(two.bodies[0]).not.toContain("store=");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it("gives the day's notice back when it could not be sent", async () => {
       const number = phone();
       const sender = new Capture();
