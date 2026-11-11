@@ -9,8 +9,8 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { listStores } from "@/server/stores/config";
-import { checkPayTestAction, PAY_PROVIDER, setPayMethodAction, startPayTestAction } from "../actions";
-import { loadPaySetup, NOT_READY_TEXT, NOT_READY_TITLE } from "../setup";
+import { checkPayTestAction, setPayMethodAction, startPayTestAction } from "../actions";
+import { loadPaySetup, NOT_READY_TEXT, NOT_READY_TITLE, PAY_PROVIDER } from "../setup";
 
 export const metadata = { title: "Servana Pay · Servana Studio" };
 

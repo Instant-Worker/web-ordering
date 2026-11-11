@@ -8,6 +8,7 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { PaymentProviderError } from "@/lib/integrations/payment-provider";
 import { payClientFor, type PayPaymentProvider, type PayTest, type PayTestState } from "@/server/payments/pay/client";
+import { PAY_PROVIDER } from "./setup";
 import { listStores } from "@/server/stores/config";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { StudioAction } from "@/lib/telemetry/events";
@@ -51,9 +52,6 @@ async function run(action: StudioAction, slug: string, permission: "integration.
   revalidatePath(`/admin/m/${slug}/payments/pay`);
   return { saved: Date.now() };
 }
-
-/** The only gateway Studio offers for now (ADR-112: nothing else is approved). */
-export const PAY_PROVIDER = "singapay";
 
 /** "Sambungkan": registers the store in Pay, makes sure the gateway is connected for the merchant, and opens the store's page. */
 export async function connectPayStoreAction(slug: string, storeId: string): Promise<ActionState> {

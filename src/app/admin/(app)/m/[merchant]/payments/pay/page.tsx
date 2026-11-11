@@ -5,8 +5,8 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { listStores } from "@/server/stores/config";
 import Link from "next/link";
-import { connectPayStoreAction, PAY_PROVIDER } from "./actions";
-import { loadPaySetup, NOT_READY_TEXT, NOT_READY_TITLE } from "./setup";
+import { connectPayStoreAction } from "./actions";
+import { loadPaySetup, PAY_PROVIDER, NOT_READY_TEXT, NOT_READY_TITLE } from "./setup";
 
 export const metadata = { title: "Servana Pay · Servana Studio" };
 
