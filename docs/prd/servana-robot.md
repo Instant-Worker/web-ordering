@@ -416,6 +416,7 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | PRD dibuat (ROB-00 sampai ROB-07), issue #972, ADR-107. |
 | 7 Nov 2026 | ROB-02b: maksud «hapus item» di pembaca bersama, chat web, dan WhatsApp; issue #1068. |
 | 7 Nov 2026 | ROB-02b: route web Kak Servi memakai model sungguhan, kolam kuota web (migrasi 0149), batas sesi dan alamat; issue #1013. |
+| 11 Nov 2026 | ROB-02b: teks bebas ke nomor WhatsApp Servana dibalas sekali sehari dengan tautan chat web cabang (`?chat=1` membuka chat), untuk mengurangi risiko blokir nomor; tanpa migrasi, tanpa kotak masuk staf; issue #1245. |
 | 8 Nov 2026 | ROB-13: Mode mudah di chat web (pilih dari daftar, tanpa tawaran, «Panggil staf» besar), tanpa migrasi; issue #1110. |
 | 8 Nov 2026 | ROB-03c: jumlah dan pilihan dari kalimat tamu terbawa ke lembar opsi di chat web; issue #1106. |
 | 8 Nov 2026 | ROB-11a: sinonim menu per merchant di server (migrasi 0159) dipakai sebelum pembaca; Studio, chip cepat dan desain menunggu; issue #1108. |

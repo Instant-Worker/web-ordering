@@ -12,7 +12,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   const body = await jsonBody(request);
   if (!body) return problem(400, "invalid_input", "Isi permintaan tidak valid.");
   try {
-    const session = await verifyGuest(req.db, req.slug, req.entry, { phone: body.phone, code: body.code, token: req.token, ip: req.ip });
+    const session = await verifyGuest(req.db, req.slug, req.entry, { phone: body.phone, code: body.code, token: req.token, ip: req.ip, rejoin: body.rejoin, promo: body.promo });
     const response = NextResponse.json({ loyalty: await loyaltyView(req.db, req.slug, req.entry, session.token, otpSendingAvailable(), new Date(), emailOptInAvailable(configuredSender())) });
     setMemberCookie(request, response, req.slug, session.token, session.expiresAt);
     return response;

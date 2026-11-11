@@ -102,6 +102,22 @@ describe("Kak Servi chat", () => {
     expect(fab()).toBeNull();
   });
 
+  it("opens at once from a WhatsApp link (?chat=1), and stays shut without it", async () => {
+    window.history.replaceState(null, "", "/order/nostro-cafe/menu?chat=1");
+    try {
+      await render(true);
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+      expect(host.querySelector("[role=dialog].kak-servi")).not.toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render(true);
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+    expect(host.querySelector("[role=dialog].kak-servi")).toBeNull();
+  });
+
   it("opens from the button, names its controls, and gives focus back when it closes", async () => {
     await render(true);
     fab()!.focus();

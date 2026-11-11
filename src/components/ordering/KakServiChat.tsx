@@ -52,6 +52,12 @@ export function KakServiButton({ persona, onOpenInMenu, split = false }: { perso
       live = false;
     };
   }, [split, tenant.slug]);
+  // A link from WhatsApp (?chat=1) opens the chat at once.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("chat") !== "1") return;
+    const frame = requestAnimationFrame(() => setOpen(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   if (!armed) return null;
   return (
     <>

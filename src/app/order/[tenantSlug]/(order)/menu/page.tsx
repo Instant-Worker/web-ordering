@@ -14,8 +14,10 @@ async function kakServiMode(merchantId: string, storeId: string): Promise<boolea
   return splitActive(settings.offerLevel, settings.arms) ? "split" : true;
 }
 
-export default async function MenuPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
+export default async function MenuPage({ params, searchParams }: { params: Promise<{ tenantSlug: string }>; searchParams?: Promise<{ chat?: string | string[] }> }) {
   const { tenantSlug } = await params;
+  // A link from WhatsApp (?chat=1) keeps its ask through the store picker.
+  const chat = (await searchParams)?.chat === "1";
   const page = await getOrderPage(tenantSlug);
   const base = `/order/${encodeURIComponent(tenantSlug)}`;
   // A table QR that no longer works says so; the plain link would let the guest order without a table (#647).
@@ -23,7 +25,7 @@ export default async function MenuPage({ params }: { params: Promise<{ tenantSlu
   // The store the guest picked has closed: the plain link clears the pick and lets them choose again.
   if (page?.staleChoice) redirect(base);
   // The merchant's own link at a merchant with several stores: the guest picks a store first.
-  if (page?.needsStoreChoice) redirect(`${base}/stores`);
+  if (page?.needsStoreChoice) redirect(`${base}/stores${chat ? "?chat=1" : ""}`);
   const reservable = page && process.env.DATABASE_URL ? await storeTakesReservations(getDb(), page.tenant.id, page.entry.storeId) : false;
   const reservationHref = reservable && page ? `${base}/reservation?store=${encodeURIComponent(page.entry.storeCode)}` : null;
   // Only banners running at this store now reach the browser; the layout 404s when there is no page.

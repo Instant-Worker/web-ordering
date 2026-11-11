@@ -27,7 +27,7 @@ const member: LoyaltyMember = {
   rewards: [{ programId: "p1", name: "Hadiah 60 poin", pointsCost: 60, discountType: "amount", value: 5_000, maxDiscount: null, minSpend: 0, affordable: true }],
 };
 
-function render(input: { verified: boolean; verificationAvailable: boolean; requiresVerification?: boolean; withMember?: boolean; member?: LoyaltyMember }): string {
+function render(input: { verified: boolean; verificationAvailable: boolean; requiresVerification?: boolean; withMember?: boolean; member?: LoyaltyMember; erased?: boolean }): string {
   const view: LoyaltyView = {
     active: true,
     requiresVerification: input.requiresVerification ?? false,
@@ -36,10 +36,11 @@ function render(input: { verified: boolean; verificationAvailable: boolean; requ
     session: { phone: "+62 812-xxxx-7890", verified: input.verified },
     canSpend: input.verified,
     member: input.withMember === false ? null : (input.member ?? member),
+    erased: input.erased,
   };
   const noop = () => {};
   return renderToStaticMarkup(
-    createElement(LoyaltySummary, { copy, view, member: view.member, voucherCode: null, busy: null, date: (iso: string) => iso.slice(0, 10), onUse: noop, onRedeem: noop, onVerify: noop, onSignOut: noop }),
+    createElement(LoyaltySummary, { copy, view, member: view.member, voucherCode: null, busy: null, date: (iso: string) => iso.slice(0, 10), onUse: noop, onRedeem: noop, onVerify: noop, onRejoin: noop, onSignOut: noop }),
   );
 }
 
@@ -139,5 +140,21 @@ describe("the loyalty sheet's signed-in view (ADR-064)", () => {
     expect(plain).toContain(copy.loyalty.noMember);
     expect(plain).not.toContain(copy.loyalty.earnOnly);
     expect(buttons(plain)).not.toContain(copy.loyalty.sendCode);
+  });
+});
+
+describe("a verified number whose data was erased (#748)", () => {
+  it("says so and offers Daftar lagi instead of the plain 'no points' line", () => {
+    const html = render({ verified: true, verificationAvailable: true, withMember: false, erased: true });
+    expect(html).toContain(copy.loyalty.erasedTitle);
+    expect(html).toContain(copy.loyalty.erasedNote);
+    expect(buttons(html)).toContain(copy.loyalty.rejoin);
+    expect(html).not.toContain(copy.loyalty.noMember);
+  });
+
+  it("shows the plain line for a number that was never erased", () => {
+    const html = render({ verified: true, verificationAvailable: true, withMember: false });
+    expect(html).toContain(copy.loyalty.noMember);
+    expect(buttons(html)).not.toContain(copy.loyalty.rejoin);
   });
 });

@@ -82,10 +82,18 @@ describe("Resend email adapter", () => {
     expect(JSON.stringify(result.log)).not.toContain(API_KEY);
   });
 
-  it("refuses codes, WhatsApp and a missing subject before calling out, and classes provider refusals", async () => {
+  it("sends a verification code as the guest page's text, and keeps the code out of the audit log", async () => {
+    const { transport, calls } = recorder({ status: 200, body: JSON.stringify({ id: "em_otp" }) });
+    const result = await new ResendEmailSender(config, transport).send(email({ otp: { code: "482913", senderName: "Kedai Uji" }, purpose: "transactional" }));
+    const sent = JSON.parse(calls[0].body!) as { text: string };
+    expect(sent.text).toBe("482913 adalah kode verifikasi Kedai Uji. Berlaku 5 menit. Jangan berikan kode ini ke siapa pun, termasuk staf kami.");
+    expect(JSON.stringify(result.log)).not.toContain("482913");
+  });
+
+  it("refuses the till's code, WhatsApp and a missing subject before calling out, and classes provider refusals", async () => {
     const { transport, calls } = recorder({ status: 200, body: "{}" });
     const sender = new ResendEmailSender(config, transport);
-    expect(await refusal(sender.send(email({ otp: { code: "111111" } })))).toMatchObject({ retryable: false });
+    expect(await refusal(sender.send(email({ otp: { code: "111111", counter: { brand: "Kedai", store: "Pusat", unit: "poin", minutes: 5 } } })))).toMatchObject({ retryable: false });
     expect(await refusal(sender.send(email({ channel: "whatsapp" })))).toMatchObject({ retryable: false });
     expect(await refusal(sender.send(email({ subject: null })))).toMatchObject({ retryable: false });
     expect(calls).toHaveLength(0);

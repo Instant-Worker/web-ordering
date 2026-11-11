@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { sql } from "kysely";
 import { resolveCustomerId, getCustomer, isVerified } from "./customers";
 import { inTransaction, toInt, type CrmConn } from "./db";
+import { emailSuppressions } from "./email-suppression";
 import { DEFAULT_PROGRAM, readProgram, type LoyaltyMode } from "./program";
 import type { ProviderLog } from "./sender";
 import { fillStampCardsAfterVerification, nextStampExpiry, openStamps, stampRewardIsOnSale, type RewardOnSale } from "./stamps";
@@ -217,6 +218,29 @@ export async function memberIdForPhone(db: CrmConn, merchantId: string, phone: s
     .where("value", "=", phone)
     .executeTakeFirst();
   return identity ? resolveCustomerId(db, merchantId, identity.customer_id) : null;
+}
+
+/**
+ * The newest email the guest confirmed (double opt-in), for sending a code when WhatsApp cannot. An address
+ * only typed on an order never counts, and one that hard-bounced is skipped.
+ */
+export async function verifiedEmailForPhone(db: CrmConn, merchantId: string, phone: string): Promise<string | null> {
+  const customerId = await memberIdForPhone(db, merchantId, phone);
+  if (!customerId) return null;
+  const customer = await db.selectFrom("crm_customers").select("status").where("merchant_id", "=", merchantId).where("id", "=", customerId).executeTakeFirst();
+  if (customer?.status !== "active") return null;
+  const address = await db
+    .selectFrom("crm_identities")
+    .select("value")
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("kind", "=", "email")
+    .where("verified_at", "is not", null)
+    .orderBy("verified_at", "desc")
+    .orderBy("created_at", "desc")
+    .executeTakeFirst();
+  if (!address || (await emailSuppressions(db, merchantId, address.value)).hardBounce) return null;
+  return address.value;
 }
 
 // ---------------------------------------------------------------- Summary
