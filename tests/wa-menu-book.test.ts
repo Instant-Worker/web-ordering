@@ -194,3 +194,14 @@ describe("menu book (ROB-14)", () => {
     });
   });
 });
+
+describe("the book is checked against the menu when a guest asks for it (#1185)", () => {
+  it("calls refreshMenuBook before reading the stored pages, and only with storage", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync("src/server/order/wa/conversation.ts", "utf8");
+    const refresh = source.indexOf("await refreshMenuBook(");
+    expect(refresh).toBeGreaterThan(-1);
+    expect(refresh).toBeLessThan(source.indexOf("await getMenuBookPages("));
+    expect(source).toMatch(/!recent && conv\.merchantId && conv\.storeId && storage\) await refreshMenuBook/);
+  });
+});

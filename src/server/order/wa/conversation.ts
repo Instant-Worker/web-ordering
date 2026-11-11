@@ -5,7 +5,8 @@ import { senderNameFor } from "@/server/crm/sender-names";
 import type { HttpTransport } from "@/server/crm/providers/http";
 import type { MessageSender } from "@/server/crm/sender";
 import { loadCatalog, type Catalog } from "@/server/counter/catalog";
-import { getMenuBookPages } from "./menu-book-store";
+import { getObjectStorage } from "@/server/storage/object-storage";
+import { getMenuBookPages, refreshMenuBook } from "./menu-book-store";
 import type { DB } from "@/server/db/types";
 import { receiptBaseUrl } from "@/server/receipts/links";
 import { chooseSender } from "@/server/whatsapp/choose-sender";
@@ -267,6 +268,10 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   const sayMenuBook = async (reason: "greeting" | "asked"): Promise<string> => {
     const since = new Date(now.getTime() - (reason === "greeting" ? MENU_BOOK_ONCE_MS : MENU_BOOK_AGAIN_MS));
     const recent = await db.selectFrom("wa_order_messages").select("id").where("conversation_id", "=", conv.id).where("direction", "=", "out").where("template_key", "=", "menu_book").where("created_at", ">", since).limit(1).executeTakeFirst();
+    // The book is checked against the menu now, so a price changed an hour ago is not sent as the old picture (owner, 11 Nov 2026).
+    // A check that fails or finds nothing new leaves the book that is there; checkout always uses the live price anyway.
+    const storage = getObjectStorage();
+    if (!recent && conv.merchantId && conv.storeId && storage) await refreshMenuBook(db, storage, { merchantId: conv.merchantId, storeId: conv.storeId, now }).catch(() => undefined);
     const all = recent || !conv.merchantId || !conv.storeId ? [] : await getMenuBookPages(db, conv.merchantId, conv.storeId);
     if (all.length === 0) {
       // No book, or it went out a moment ago: only the link, never a word that something failed.
