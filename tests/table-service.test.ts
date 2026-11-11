@@ -291,13 +291,16 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
       ["2", "call_waiter", 3],
     ]);
 
+    await db.updateTable("table_service_requests").set({ guest_note: "Minta sendok" }).where("id", "=", first.id).execute();
     const done = await counter("budi", "POST", `service-requests/${first.id}/done`, {});
     expect(done.status).toBe(200);
-    expect(done.body.data).toMatchObject({ id: first.id, status: "done" });
+    expect(done.body.data).toMatchObject({ id: first.id, status: "done", guestNote: null });
     const stored = await db.selectFrom("table_service_requests").selectAll().where("id", "=", first.id).executeTakeFirstOrThrow();
     expect(stored.resolved_at).not.toBeNull();
     expect(stored.resolved_by).not.toBeNull();
     expect(stored.resolved_device_id).not.toBeNull();
+    // The guest's own words go when the call is closed (#1178).
+    expect(stored.guest_note).toBeNull();
     // Marked done again from another till: no error, nothing changes.
     expect((await counter("budi", "POST", `service-requests/${first.id}/done`, {})).body.data).toMatchObject({ status: "done" });
     expect((await getTableService(db, SLUG, TABLE_1)).pending.map((p) => p.type)).toEqual(["request_bill"]);
