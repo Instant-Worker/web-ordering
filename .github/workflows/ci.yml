@@ -459,17 +459,19 @@ jobs:
   # documentation-only push builds no image. It never runs for a pull request: the app moves on the
   # merge commit, not on the branch.
   deploy:
-    name: Deploy production
+    name: Deploy
     needs: [report]
     # `always()` is required, not decoration: a job whose `if:` does not contain it is skipped when any
     # job it `needs` was skipped, and the check runs before the expression is even evaluated. `build`
     # is legitimately `skipped` on a push to main, so without `always()` the deploy job was silently
     # skipped on every merge (runs 39098014263 through 39103139699, 2026-10-18) while `report` itself
     # was green. The deploy is still gated on a green report — explicitly, below.
+    # Two targets, one job: `main` deploys production and development (the dev app is the canary the
+    # next step sees first); a `workflow_dispatch` on any branch deploys development ONLY, which is
+    # how a branch gets tried in dev without merging it (every PR still targets `main`, git.md P4).
     if: |
       always()
       && github.event_name != 'pull_request'
-      && github.ref == 'refs/heads/main'
       && needs.report.result == 'success'
     runs-on: [self-hosted, heavy]
     timeout-minutes: 40
@@ -488,6 +490,11 @@ jobs:
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
       APP_UUID: ke4wbvhinavug5x1j9nrfzlr
       IMAGE: 127.0.0.1:5000/web-ordering:latest
+      # Coolify project Web Ordering, environment `development`. Same script, same lock, its own app,
+      # its own database (servana-postgres-dev) and its own bucket (servana-media-dev).
+      DEV_APP_UUID: vdeuuj4vivl13tillnxhaejy
+      DEV_IMAGE: 127.0.0.1:5000/web-ordering:dev
+      DEV_DOMAIN: dev.servana.id
       # The host the post-deploy probe resolves to 127.0.0.1. `servana.jamalullail.id` was retired on
       # 2026-11-09 (DNS deleted at the owner's request); probing it would now fail every deploy.
       DOMAIN: servana.id
@@ -545,8 +552,9 @@ jobs:
       # merge commits, so the tree about to be deployed also carries the pull requests merged before
       # this one, and a block on any of them has to stop the deploy (issue #70). A read that fails
       # refuses the deploy — an unreadable answer must never look like "nothing to check".
+      # Production only: a review hold stops what customers see, never the development deploy.
       - name: Refuse a deploy the reviewer blocked
-        if: env.PRODUCT_AREA == 'true'
+        if: env.PRODUCT_AREA == 'true' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -712,8 +720,8 @@ jobs:
           fi
           echo "No blocked review among the ${checked} pull request(s) in this push and the ${WINDOW}-commit window: deploy may continue."
 
-      - name: Build, deploy and verify
-        if: env.PRODUCT_AREA == 'true'
+      - name: Build, deploy and verify production
+        if: env.PRODUCT_AREA == 'true' && github.ref == 'refs/heads/main'
         shell: bash
         # The same lock the `Build` job takes. Measured 2026-11-06: a deploy's `docker build` and a
         # pull request's `next build` ran at once, 3.6 GB and 3.4 GB, and the box ran out of swap —
@@ -722,3 +730,11 @@ jobs:
         # Same reason as the Build job: a deploy that outlives its step must not keep a
         # `next-build` alive behind it. 30 minutes is the deploy job's own timeout minus margin.
         run: timeout 1800 flock /var/lock/webord-next-build -c 'bash scripts/deploy-coolify.sh'
+
+      - name: Build, deploy and verify development
+        if: env.PRODUCT_AREA == 'true'
+        shell: bash
+        # Same lock as production, so the two builds never overlap. Its build arguments are read from
+        # the DEVELOPMENT container (APP_UUID selects it), which is why SITE_URL and the storage
+        # bucket differ from production without a second script.
+        run: timeout 1800 flock /var/lock/webord-next-build -c "APP_UUID=${DEV_APP_UUID} IMAGE=${DEV_IMAGE} DOMAIN=${DEV_DOMAIN} bash scripts/deploy-coolify.sh"
