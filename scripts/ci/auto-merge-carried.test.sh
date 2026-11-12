@@ -51,4 +51,14 @@ fixture 401 b
 expect 400 ""
 expect 999 "(not read yet)"
 
+# A release PR (`development` -> `main`) carries every development commit. Ranking is per base: it
+# must not wait on open PRs into `development`, and those must not wait on it. Same-base ranking stays.
+rm -f "${dir}"/*
+fixture 600 d1 d2 d3; printf 'main\n' > "${dir}/600.base"
+fixture 601 d1 d2; printf 'development\n' > "${dir}/601.base"
+fixture 602 d1; printf 'main\n' > "${dir}/602.base"
+expect 600 "#602"   # waits on the smaller SAME-base PR, never on #601 from development
+expect 601 ""
+expect 602 ""
+
 exit "${fail}"
