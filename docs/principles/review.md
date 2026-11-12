@@ -18,14 +18,34 @@ What the reviewer (Hermes, a person, or `/team-ship`'s own pass) checks on every
 
 Only blocking findings stop a merge. The review verdict is APPROVED only when no blocking finding is open.
 
+## Findings carry an action
+
+Severity says how bad a finding is. The action says what happens next. Every finding has both (adapted from UMKMall's `team-review`, `actions.md`).
+
+| Action      | Goes with            | What happens                                                                                                                                                 |
+| ----------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fix-now`   | blocking, should-fix | The author fixes it in this PR and replies with the commit.                                                                                                  |
+| `follow-up` | should-fix, note     | Out of this PR's scope. The finding drafts the issue title in one line; the author files it or drops it with a reason.                                       |
+| `decide`    | any                  | A product or ownership question. The finding states a default that applies if nobody answers, and the verdict does not wait: a `decide` never holds a merge. |
+| `fyi`       | note                 | Nothing to do. At most 3 per review; drop the weakest.                                                                                                       |
+
+- Blocking is always `fix-now`. A should-fix is `fix-now`, or `follow-up` when it is outside this PR's scope; never widen the PR to absorb it.
+- Lead each finding with the request ("add a test for the cancel path"), then the evidence with `file:line`.
+- Do not repeat a finding the author already answered (fixed, declined with a reason, or filed) on an earlier head or a sibling PR. Mention it once as "carried: <PR>" only if it is still true and was never answered.
+- Untrusted input that newly reaches a money, auth or account-creating path is blocking, never `decide`.
+
+## Verify before posting
+
+Before posting, the reviewer reopens the cited `file:line` of every blocking and should-fix finding and marks it confirmed, refuted or unverifiable. A refuted finding is dropped. Quote the line that refutes it. An unverifiable finding is a note, not a block. This keeps a wrong finding from costing a push and a re-review.
+
 ## Escalation
 
-The reviewer hands the PR to the code owner in `.github/CODEOWNERS` when:
+There is no person who approves a PR (ADR-060, owner 2026-10-07 and 2026-11-12). On a risky path in `process.md` (money and payments, auth, migrations, the AI seam, delivery) the reviewer holds the bar higher instead:
 
-- the diff touches a risky path in `process.md` (money and payments, auth, migrations, the ESB push, the AI seam, delivery), or
-- the reviewer is unsure whether a finding is blocking.
-
-That owner approves the PR itself, not only the release. Nothing enforces it mechanically: branch protection is not available on this repository's plan, so the reviewer and the owner check it by hand.
+- A behaviour change needs a test that fails without it. Missing, it is blocking.
+- The reviewer reads the whole changed file, not only the diff, and checks the `CLAUDE.md` rules for the area.
+- When the reviewer is unsure whether a finding is blocking, it says so and treats it as blocking.
+- `CODEOWNERS` still requests the owner's review so the owner can see risky changes. It is not a merge condition.
 
 ## Answering review
 

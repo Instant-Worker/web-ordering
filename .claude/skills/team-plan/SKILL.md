@@ -25,7 +25,7 @@ First step of the team routine: plan, work, ship, babysit. The standard is `docs
    - Coherence: do the units add up to the Definition of Done?
    - Feasibility: does each unit fit the real code found in step 3?
    - Rules: which `CLAUDE.md` ordering, payment and data rules does it touch, and does each unit meet them?
-   - Risk: does it touch a risky path? Then it needs failure-path tests (T3) and owner sign-off.
+   - Risk: does it touch a risky path? Then it needs failure-path tests (T3) and the higher bar in `review.md` Escalation (no person signs off, ADR-060).
 7. **Commit the plan** on the branch before any code: `Plan #<issue>: <title>`.
 
 ## Output

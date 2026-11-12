@@ -1,6 +1,6 @@
-# Only the risky paths from docs/principles/process.md are listed. Everything else is reviewed by
-# Hermes alone. A PR touching these needs the owner's approval, checked by hand: branch protection is
-# not available on this plan (docs/principles/review.md, Escalation).
+# Risky paths only. They name where Hermes holds the higher bar in docs/principles/review.md
+# (Escalation) and who is asked to look. The owner's approval is not a merge condition (ADR-060);
+# branch protection is not available on this plan, so nothing here blocks a merge.
 
 # Money and payments
 /src/server/payments/  @jamalbaharun-umk

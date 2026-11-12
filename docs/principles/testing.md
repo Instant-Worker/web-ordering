@@ -9,7 +9,7 @@ Enforced by: review only.
 Enforced by: review only; the PR's Verification section names the test.
 
 **T3. Risky paths need the failure paths tested.** Money, payments, auth, migrations and the ESB push need tests for rejection, retries, duplicates and bad input, not only the happy path. `CLAUDE.md` names the minimum: currency conversion, customization rules, idempotency, payment verification, ESB adapter mapping.
-Enforced by: review; `CODEOWNERS` sign-off.
+Enforced by: review (`review.md` escalation).
 
 **T4. A guard test counts only once it has failed.** When a test guards a rule (an import boundary, a doc link, a schema constraint), break the rule on purpose once and see the test fail before relying on it. Say so in the PR.
 Why: a guard that cannot fail protects nothing.

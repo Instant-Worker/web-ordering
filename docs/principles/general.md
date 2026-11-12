@@ -22,9 +22,9 @@ Enforced by: the `PR hygiene` CI job warns on large diffs; the PR template's Rol
 Why: an unwritten rule is applied unevenly and cannot be changed in a PR.
 Enforced by: `review.md`; review.
 
-**G6. Risk decides how much process.** Money and payments, auth, migrations, the ESB push and the AI seam get more: a plan, a second review pass, the owner's sign-off. A copy change gets less.
+**G6. Risk decides how much process.** Money and payments, auth, migrations, the ESB push and the AI seam get more: a plan, a second review pass, a higher bar in review (no person signs off, ADR-060). A copy change gets less.
 Why: those paths fail in ways a guest or merchant pays for.
-Enforced by: `.github/CODEOWNERS`; `review.md` escalation.
+Enforced by: `review.md` escalation; `.github/CODEOWNERS` lists the paths.
 
 **G7. Done includes production.** Merged is not done. Manual steps, env vars, production migrations and Coolify changes are part of the change, with an owner and a checkbox.
 Why: a merge to `main` deploys itself (ADR-032), but nothing fails while a manual step is missing.
