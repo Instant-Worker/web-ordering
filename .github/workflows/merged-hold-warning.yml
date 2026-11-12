@@ -8,7 +8,9 @@ name: Merged while held
 
 on:
   pull_request:
-    branches: [main]
+    # Both bases: a hold merged into `development` freezes the production deploy later, when the release
+    # PR carries it into `main`, so the warning has to appear at the merge that sets the hold.
+    branches: [main, development]
     types: [closed]
 
 permissions:

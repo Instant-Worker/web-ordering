@@ -21,13 +21,13 @@ Some stages ask for more when a change touches a risky path (G6). The list lives
 | **Build** | Work unit by unit. Find the existing tests first. Every unit leaves evidence. Code meets `code.md` and `testing.md`. | The plan's verification passes locally (`npm run check` at minimum for product code). |
 | **Review** | Hermes applies `review.md`: correctness, the plan's Definition of Done, the `CLAUDE.md` rules the diff touches. Findings are blocking, should-fix or note. The author answers every Hermes and Codex finding. | The latest Hermes review is APPROVED (`review:approved`, `servana-reviewer` green on the head), with no open blocking finding (ADR-060). |
 | **Merge** | Automatic (git.md P6, ADR-060): `CI Report`, `PR hygiene` and `servana-reviewer` green on the head, no merge conflict. PR template complete, manual steps included. | The `Auto merge` workflow (branch protection is not enforced on this plan). |
-| **Release** | A merge to `main` builds, deploys and verifies the app (ADR-032); the deploy refuses a PR labelled `review:re-requested` or `review:changes-requested`. Manual steps are checked off by their owner. Production migrations run on start (ADR-031), so their order is the file order. | Merging is the release approval: the owner, or a thread under the merge rule in `git.md`. |
+| **Release** | A merge to `development` builds and deploys `dev.servana.id`; the release PR (`development` → `main`) builds, deploys and verifies production (ADR-032, `docs/ops/environments.md`); the deploy refuses a PR labelled `review:re-requested` or `review:changes-requested`. Manual steps are checked off by their owner. Production migrations run on start (ADR-031), so their order is the file order. | Merging is the release approval: the owner, or a thread under the merge rule in `git.md`. |
 | **Operate** | Check the change on https://servana.id and in Sentry after the deploy. Roll back by reverting the PR through a new PR, which redeploys. A migration is never reverted by editing it; write a new forward migration. | No regression after release. |
 | **Learn** | Anything a green suite missed becomes a guard test where possible, otherwise a lesson in `docs/solutions/` or a rule in `CLAUDE.md`. | Recorded in the PR template's Lesson section, or in the fix PR for an incident. |
 
 ## Size
 
-Keep a PR under about 1,000 changed lines, not counting `package-lock.json`, `docs/plans/`, `src/server/db/types.ts` and screenshots. Split larger work into PRs that each target `main`, one unit of the plan each, opened one after another; stacked PRs are not allowed (`git.md` P4). CI warns above the limit and does not fail. A PR gabungan has its own limit, below.
+Keep a PR under about 1,000 changed lines, not counting `package-lock.json`, `docs/plans/`, `src/server/db/types.ts` and screenshots. Split larger work into PRs that each target `development`, one unit of the plan each, opened one after another; stacked PRs are not allowed (`git.md` P4). CI warns above the limit and does not fail. A PR gabungan has its own limit, below.
 
 ## PR gabungan (bundled PR)
 

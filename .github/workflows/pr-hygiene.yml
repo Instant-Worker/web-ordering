@@ -1,8 +1,8 @@
 name: PR hygiene
 
 # Checks that follow the written standard in docs/principles/ and need nothing but the PR itself:
-# the PR targets `main` (git.md P4, no stacked PRs), the PR names an existing issue (G1, git.md P1),
-# and a soft warning when the diff is large (G4).
+# the PR targets `development` or `main` (git.md P4, no stacked PRs), the PR names an existing issue
+# (G1, git.md P1), and a soft warning when the diff is large (G4).
 #
 # A separate workflow from CI on purpose: it re-runs when the PR body or labels change, and that
 # must not re-run the full suite on the self-hosted runner.
@@ -26,19 +26,27 @@ jobs:
       issues: read
       pull-requests: read
     steps:
-      # Owner rule 2026-10-18: every PR goes straight to `main`. A PR based on another feature branch
-      # was merged into that branch and never reached production (#182), or was closed when that
-      # branch was deleted (#192).
-      - name: Require base main
+      # Owner rule 2026-10-18 (still true): a PR based on another feature branch was merged into that
+      # branch and never reached production (#182), or was closed when its base branch was deleted
+      # (#192). Since 2026-11-12 there are two allowed bases, never a third: `development` for product
+      # work (it deploys dev.servana.id) and `main` for the release PR (development -> main, production).
+      - name: Require base development or main
         shell: bash
         env:
           BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.ref }}
         run: |
-          if [ "${BASE}" != "main" ]; then
-            echo "::error::This PR targets '${BASE}'. Every PR targets main; stacked PRs are not allowed (docs/principles/git.md P4). Retarget it to main, then close and reopen the PR: a retarget alone does not start CI, and Auto merge needs a CI Report on the head. Or wait and open it once the PR it depends on has merged."
-            exit 1
-          fi
-          echo "Base OK: main"
+          case "${BASE}" in
+            development) echo "Base OK: development (deploys dev.servana.id)" ;;
+            main)
+              if [ "${HEAD}" != "development" ]; then
+                echo "::notice::This PR targets main from '${HEAD}'. Product PRs target development; main takes the release PR (development -> main) and hotfixes the owner asks for."
+              fi
+              echo "Base OK: main (production)" ;;
+            *)
+              echo "::error::This PR targets '${BASE}'. PRs target development (product work) or main (the release PR development -> main); stacked PRs are not allowed (docs/principles/git.md P4). Retarget it, then close and reopen the PR: a retarget alone does not start CI, and Auto merge needs a CI Report on the head."
+              exit 1 ;;
+          esac
 
       # The body and labels come from the event through env, never interpolated into the script,
       # so a PR body cannot inject shell.

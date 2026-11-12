@@ -26,12 +26,14 @@ name: CI
 
 on:
   push:
-    branches: [main]
-  # Every PR targets `main` (git.md P4, no stacked PRs); PR hygiene fails any other base. A stacked
-  # PR therefore gets no `CI Report` until it targets `main`, and a retarget alone starts no run:
-  # the author closes and reopens the PR after retargeting it.
+    # `main` is production, `development` is the integration branch every PR targets (git.md P4).
+    # A push to either one deploys: main -> production, development -> dev.servana.id.
+    branches: [main, development]
+  # Every PR targets `development` (or `main` for the release PR); PR hygiene fails any other base. A
+  # stacked PR therefore gets no `CI Report` until it targets one of them, and a retarget alone starts
+  # no run: the author closes and reopens the PR after retargeting it.
   pull_request:
-    branches: [main]
+    branches: [main, development]
   # `Auto merge` merges with the workflow token, and a push made with that token starts no workflow,
   # so it dispatches this one on `main` instead; a dispatch on `main` behaves exactly like a push.
   workflow_dispatch:
