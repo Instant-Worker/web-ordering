@@ -145,6 +145,13 @@ export function OrderProvider({
     setToastMessage(message);
     toastTimeoutRef.current = window.setTimeout(() => setToastMessage(null), 3200);
   }, []);
+  // A toast still showing when the provider goes away must not fire its timer afterwards (#1260).
+  useEffect(
+    () => () => {
+      if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
+    },
+    [],
+  );
 
   // The cart survives a reload in this browser (#164). It is read after the first render, so the server
   // page and the first client render agree, and saved only once it was read.
