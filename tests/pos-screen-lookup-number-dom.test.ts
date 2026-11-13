@@ -11,6 +11,11 @@ import { indexMenu } from "@/lib/counter/cart";
  * cart its own number again.
  */
 
+// Radix Select (the table list) calls these; happy-dom has none.
+Element.prototype.scrollIntoView ||= () => {};
+Element.prototype.hasPointerCapture ||= () => false;
+Element.prototype.releasePointerCapture ||= () => {};
+
 const LOOKED_UP = "+6281234567890";
 const OWN = "+6281300001111";
 const posted: Record<string, unknown>[] = [];
@@ -108,6 +113,17 @@ const setValue = (input: HTMLInputElement | HTMLSelectElement, value: string) =>
     Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
   });
+/** The table list is the shared Radix Select: open it from the keyboard, then pick the first real table. */
+async function pickTable() {
+  await act(async () => {
+    const trigger = document.querySelector<HTMLElement>('.c-cart [role="combobox"]')!;
+    trigger.focus();
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await act(async () => {
+    document.querySelectorAll<HTMLElement>('[role="option"]')[1].click();
+  });
+}
 const panelField = () => document.querySelector<HTMLInputElement>(".c-member input[type=tel]")!;
 const cartField = () => [...document.querySelectorAll<HTMLInputElement>(".c-cart input[type=tel]")][0];
 const addKopi = () =>
@@ -149,7 +165,7 @@ describe("the looked-up number on every way a cart becomes an order (Hermes 5606
       row: "P3 Cari, close the sheet, dine in at a table, Kirim ke meja",
       finish: async () => {
         await tap("Makan di sini");
-        setValue(document.querySelector<HTMLSelectElement>(".c-cart select")!, "t1");
+        await pickTable();
         await tap(/^Kirim ke meja/);
       },
     },

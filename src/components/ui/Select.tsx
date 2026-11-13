@@ -8,7 +8,7 @@ import { useState } from "react";
 export type SelectOption = { value: string; label: string; disabled?: boolean };
 
 // Radix refuses an empty item value, so "no choice" travels as this and is mapped back for the caller.
-const NONE = "\u0000none";
+const NONE = "\u0000none"; // A form post with a `name` would submit this for the empty choice: map it before the first caller does.
 
 /*
  * The shared select (ADR-118): Radix gives the behaviour (keyboard, typeahead, names, focus), our own CSS
