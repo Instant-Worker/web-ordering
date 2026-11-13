@@ -64,13 +64,14 @@ export async function monthlyStatements(db: Kysely<DB>, month: string): Promise<
       .selectFrom("refunds as r")
       .innerJoin("payments as p", "p.id", "r.payment_id")
       .innerJoin("orders as o", "o.id", "p.order_id")
-      .select(["o.merchant_id", dayOf("r.completed_at").as("day"), sql<string>`SUM(r.amount)`.as("total")])
+      .innerJoin("merchants as m", "m.id", "o.merchant_id")
+      .select(["o.merchant_id", "m.name", dayOf("r.completed_at").as("day"), sql<string>`SUM(r.amount)`.as("total")])
       .where("r.status", "=", "succeeded")
       .where("p.integration_id", "is not", null)
       .where("r.completed_at", ">=", start)
       .where("r.completed_at", "<", end)
       .where(realOrder("o"))
-      .groupBy(["o.merchant_id", dayOf("r.completed_at")])
+      .groupBy(["o.merchant_id", "m.name", dayOf("r.completed_at")])
       .execute(),
     approvedAgreements(db, null),
     getSetting(db, "commission_default_bps"),
@@ -84,8 +85,7 @@ export async function monthlyStatements(db: Kysely<DB>, month: string): Promise<
     return day;
   };
   for (const row of paid) slot(row.merchant_id, row.name, row.day).gross += Number(row.total);
-  const names = new Map(paid.map((row) => [row.merchant_id, row.name]));
-  for (const row of refunded) slot(row.merchant_id, names.get(row.merchant_id) ?? "", row.day).refunds += Number(row.total);
+  for (const row of refunded) slot(row.merchant_id, row.name, row.day).refunds += Number(row.total);
   return [...byMerchant.entries()]
     .map(([merchantId, { name, days }]) => {
       const mine = agreements.filter((agreement) => agreement.merchantId === merchantId);
@@ -100,12 +100,13 @@ export async function monthlyStatements(db: Kysely<DB>, month: string): Promise<
 /** Makes (or remakes) the draft invoice of a merchant's month from the statement. An issued invoice is not touched. */
 export async function draftInvoice(db: Kysely<DB>, adminId: string, merchantId: string, month: string, now = new Date()): Promise<void> {
   const statement = (await monthlyStatements(db, month)).find((row) => row.merchantId === merchantId);
-  if (!statement) throw new PlatformError("Merchant ini tidak punya pembayaran online di bulan itu.");
+  // A month with only refunds of earlier sales has nothing to bill; the refund waits in the statement.
+  if (!statement || statement.gross === 0) throw new PlatformError("Merchant ini tidak punya pembayaran online di bulan itu.");
   await db.transaction().execute(async (trx) => {
     const live = await trx.selectFrom("platform_invoices").select(["id", "status"]).where("merchant_id", "=", merchantId).where("period", "=", sql<Date>`${`${month}-01`}::date`).where("status", "<>", "void").forUpdate().executeTakeFirst();
     if (live && live.status !== "draft") throw new PlatformError("Tagihan bulan ini sudah terbit. Batalkan dulu bila perlu membuat ulang.");
     const figures = { gross: statement.gross, refunds: statement.refunds, base: statement.base, commission: statement.commission };
-    if (live) await trx.updateTable("platform_invoices").set({ ...figures, created_by: adminId, created_at: now }).where("id", "=", live.id).execute();
+    if (live) await trx.updateTable("platform_invoices").set({ ...figures, created_by: adminId }).where("id", "=", live.id).execute();
     else await trx.insertInto("platform_invoices").values({ merchant_id: merchantId, period: sql<Date>`${`${month}-01`}::date`, ...figures, created_by: adminId, created_at: now }).execute();
     await platformAudit(trx, adminId, { action: "invoice_drafted", merchantId, detail: { month, ...figures } }, now);
   });

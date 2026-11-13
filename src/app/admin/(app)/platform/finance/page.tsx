@@ -60,12 +60,12 @@ export default async function PlatformFinancePage({ searchParams }: { searchPara
                   <span>
                     <strong>{row.merchantName}</strong>
                     <span className="admin-muted">
-                      Bruto {rupiah(row.gross)} · refund {rupiah(row.refunds)} · dasar {rupiah(row.base)}
+                      Bruto {rupiah(row.gross)} · refund {rupiah(row.refunds)} · dasar {rupiah(row.base)}{invoice ? " (angka tagihan terkunci di kanan)" : ""}
                     </span>
                   </span>
-                  <strong>{rupiah(row.commission)}</strong>
+                  <strong>{rupiah(invoice ? Number(invoice.commission) : row.commission)}</strong>
                   {invoice && <span className="studio-chip">{STATUS[invoice.status as keyof typeof STATUS]}</span>}
-                  {canManage && (!invoice || invoice.status === "draft") && (
+                  {canManage && row.gross > 0 && (!invoice || invoice.status === "draft") && (
                     <ActionForm action={draftInvoiceAction.bind(null, row.merchantId, month)} className="platform-inline-form">
                       <SubmitButton variant="quiet">{invoice ? "Buat ulang draf" : "Buat draf tagihan"}</SubmitButton>
                     </ActionForm>

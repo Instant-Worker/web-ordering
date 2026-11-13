@@ -7,7 +7,7 @@ CREATE TABLE platform_invoices (
   period        date        NOT NULL CHECK (period = date_trunc('month', period)::date),
   gross         bigint      NOT NULL CHECK (gross >= 0),
   refunds       bigint      NOT NULL CHECK (refunds >= 0),
-  base          bigint      NOT NULL,
+  base          bigint      NOT NULL, -- gross minus refunds; no CHECK on purpose, a draft needs gross > 0 (the code) but a day can net below zero
   commission    bigint      NOT NULL CHECK (commission >= 0),
   status        text        NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'issued', 'paid', 'void')),
   created_by    uuid        NOT NULL REFERENCES users(id),

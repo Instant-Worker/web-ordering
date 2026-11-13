@@ -89,6 +89,20 @@ describe.skipIf(!testDatabaseUrl)("statements and invoices against PostgreSQL", 
     expect(await monthlyStatements(db, "2026-10")).toEqual([]);
   });
 
+  it("names a merchant whose month holds only refunds of an earlier sale, and does not bill it", async () => {
+    const made = await createMerchantAccount(db, { businessName: "Kopi Susulan", fullName: "C", email: "c@susulan.test", password: "pemilik-rahasia-1" });
+    if (!made.ok) throw new Error("sign-up failed");
+    const store = await db.selectFrom("stores").select("id").where("merchant_id", "=", made.merchantId).executeTakeFirstOrThrow();
+    const integration = await db.insertInto("integrations").values({ merchant_id: made.merchantId, provider_code: "midtrans" }).returning("id").executeTakeFirstOrThrow();
+    const method = await db.updateTable("merchant_payment_methods").set({ integration_id: integration.id }).where("merchant_id", "=", made.merchantId).where("payment_method_code", "=", "qris").returning("id").executeTakeFirstOrThrow();
+    const order = await db.insertInto("orders").values({ merchant_id: made.merchantId, store_id: store.id, source: "qr_table", channel: "dine_in", rounding_mode: "none", business_date: "2026-10-10", order_no: "OCT-1", subtotal: 50_000, grand_total: 50_000, status: "completed", payment_status: "paid", placed_at: "2026-10-10T05:00:00Z" }).returning("id").executeTakeFirstOrThrow();
+    const payment = await db.insertInto("payments").values({ order_id: order.id, amount: 50_000, status: "paid", paid_at: "2026-10-10T05:00:00Z", idempotency_key: "k-oct", merchant_payment_method_id: method.id, integration_id: integration.id }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("refunds").values({ payment_id: payment.id, amount: 50_000, reason: "uji", status: "succeeded", completed_at: "2026-11-05T05:00:00Z" }).execute();
+    const row = (await monthlyStatements(db, "2026-11")).find((r) => r.merchantId === made.merchantId);
+    expect(row).toMatchObject({ merchantName: "Kopi Susulan", gross: 0, refunds: 50_000, commission: 0 });
+    await expect(draftInvoice(db, adminId, made.merchantId, "2026-11")).rejects.toThrow("tidak punya pembayaran");
+  });
+
   it("makes a draft again until issued, then fixes it, and moves along to paid", async () => {
     await draftInvoice(db, adminId, merchantId, "2026-11");
     await draftInvoice(db, adminId, merchantId, "2026-11");
