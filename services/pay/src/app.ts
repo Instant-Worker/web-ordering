@@ -9,7 +9,7 @@ import { EVENT_TYPES } from "./events.ts";
 import { cancelPayment, confirmCashier, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
 import { eventStream } from "./stream.ts";
 import { createStreamGuard, type StreamGuard } from "./stream-guard.ts";
-import { completeManualRefund, createRefund, listRefunds } from "./refunds.ts";
+import { completeManualRefund, createRefund, listMerchantRefunds, listRefunds } from "./refunds.ts";
 import { createSubscription, disableSubscription, listDeliveries, listSubscriptions, replayDelivery } from "./subscriptions.ts";
 import { handleSingapayWebhook, type SingapayWebhookConfig } from "./webhooks.ts";
 
@@ -166,9 +166,11 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
   });
 
   app.get("/v1/payments", async (c) => {
-    const q = z.object({ merchant_id: uuid, reference: z.string().optional(), status: z.string().optional(), updated_since: z.string().datetime({ offset: true }).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
+    const when = z.string().datetime({ offset: true }).optional();
+    const q = z.object({ merchant_id: uuid, reference: z.string().optional(), status: z.string().optional(), store_id: uuid.optional(), method: z.string().max(40).optional(), created_from: when, created_to: when, updated_since: when, order: z.enum(["asc", "desc"]).default("asc"), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
     if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
-    return c.json(await listPayments(deps, c.get("claims"), { merchantId: q.data.merchant_id, reference: q.data.reference, status: q.data.status, updatedSince: q.data.updated_since ? new Date(q.data.updated_since) : undefined, cursor: q.data.cursor, limit: q.data.limit }));
+    const date = (v?: string) => (v ? new Date(v) : undefined);
+    return c.json(await listPayments(deps, c.get("claims"), { merchantId: q.data.merchant_id, reference: q.data.reference, status: q.data.status, storeId: q.data.store_id, method: q.data.method, createdFrom: date(q.data.created_from), createdTo: date(q.data.created_to), updatedSince: date(q.data.updated_since), order: q.data.order, cursor: q.data.cursor, limit: q.data.limit }));
   });
 
   app.get("/v1/payments/:id", async (c) => c.json(await getPayment(deps, c.get("claims"), pathId(c), c.req.query("refresh") === "true")));
@@ -185,6 +187,11 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
   });
   app.get("/v1/payments/:id/refunds", async (c) => c.json(await listRefunds(deps, c.get("claims"), pathId(c))));
 
+  app.get("/v1/refunds", async (c) => {
+    const q = z.object({ merchant_id: uuid, status: z.enum(["pending", "succeeded", "failed", "pending_manual"]).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
+    if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
+    return c.json(await listMerchantRefunds(deps, c.get("claims"), { merchantId: q.data.merchant_id, status: q.data.status, cursor: q.data.cursor, limit: q.data.limit }));
+  });
   app.post("/v1/refunds/:id/complete", async (c) => {
     idempotencyKey(c);
     const id = c.req.param("id");
