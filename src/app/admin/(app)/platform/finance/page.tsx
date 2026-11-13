@@ -19,7 +19,7 @@ export default async function PlatformFinancePage({ searchParams }: { searchPara
   const db = getDb();
   const [statements, invoices] = await Promise.all([monthlyStatements(db, month), listInvoices(db, month)]);
   const invoiceOf = new Map(invoices.map((invoice) => [invoice.merchant_id, invoice]));
-  const total = statements.reduce((sum, row) => sum + row.commission, 0);
+  const total = statements.reduce((sum, row) => sum + (invoiceOf.get(row.merchantId) ? Number(invoiceOf.get(row.merchantId)?.commission) : row.commission), 0);
 
   return (
     <>

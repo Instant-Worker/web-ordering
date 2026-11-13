@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { ACTIVITY_PAGE_SIZE, listPlatformActivity } from "@/server/platform/audit";
+import { ACTIVITY_PAGE_SIZE, FINANCE_ACTIONS, listPlatformActivity } from "@/server/platform/audit";
 import { formatDateTime } from "../format";
 
 export const metadata = { title: "Aktivitas · Konsol platform" };
@@ -16,20 +16,26 @@ function describe(detail: Record<string, unknown> | null): string | null {
   if (typeof detail.owner_email === "string") parts.push(`pemilik ${detail.owner_email}`);
   if (typeof detail.name === "string" && typeof detail.code === "string") parts.push(`${detail.name} (${detail.code})`);
   if (typeof detail.active === "boolean") parts.push(detail.active ? "diaktifkan" : "dinonaktifkan");
+  if (typeof detail.rateBps === "number") parts.push(`tarif ${detail.rateBps / 100}%`);
+  if (typeof detail.effectiveFrom === "string") parts.push(`mulai ${detail.effectiveFrom}`);
+  if (typeof detail.month === "string" && typeof detail.commission === "number") parts.push(`${detail.month}: komisi Rp${detail.commission.toLocaleString("id-ID")}`);
+  if (typeof detail.key === "string") parts.push(`${detail.key}: ${String(detail.from ?? "bawaan")} → ${String(detail.to ?? "bawaan")}`);
   if (typeof detail.sessions === "number") parts.push(`${detail.sessions} sesi ditutup`);
   return parts.length ? parts.join(" · ") : null;
 }
 
-export default async function PlatformActivityPage({ searchParams }: { searchParams: Promise<{ merchant?: string; before?: string }> }) {
+export default async function PlatformActivityPage({ searchParams }: { searchParams: Promise<{ merchant?: string; before?: string; kind?: string }> }) {
   await requirePlatformPermission("platform.activity.read");
   const params = await searchParams;
   const db = getDb();
   const merchant = params.merchant
     ? await db.selectFrom("merchants").select(["id", "name", "slug"]).where("slug", "=", params.merchant.slice(0, 60)).executeTakeFirst()
     : undefined;
-  const items = await listPlatformActivity(db, { merchantId: merchant?.id, before: params.before });
+  const financeOnly = params.kind === "finance";
+  const items = await listPlatformActivity(db, { merchantId: merchant?.id, before: params.before, actions: financeOnly ? FINANCE_ACTIONS : undefined });
   const nextBefore = items.length === ACTIVITY_PAGE_SIZE ? items[items.length - 1].id : null;
-  const base = merchant ? `/admin/platform/activity?merchant=${encodeURIComponent(merchant.slug)}` : "/admin/platform/activity";
+  const query = [merchant ? `merchant=${encodeURIComponent(merchant.slug)}` : "", financeOnly ? "kind=finance" : ""].filter(Boolean).join("&");
+  const base = query ? `/admin/platform/activity?${query}` : "/admin/platform/activity";
 
   return (
     <>
@@ -37,6 +43,9 @@ export default async function PlatformActivityPage({ searchParams }: { searchPar
         <p className="studio-eyebrow">Konsol platform</p>
         <h1>{merchant ? `Aktivitas di ${merchant.name}` : "Aktivitas admin platform"}</h1>
         <p>Setiap perubahan dari konsol ini tercatat: siapa, kapan, dan di merchant mana.</p>
+        <Link href={financeOnly ? (merchant ? `/admin/platform/activity?merchant=${encodeURIComponent(merchant.slug)}` : "/admin/platform/activity") : `${base}${query ? "&" : "?"}kind=finance`} className="platform-link">
+          {financeOnly ? "Semua aktivitas" : "Hanya keuangan"}
+        </Link>
         {merchant && (
           <Link href="/admin/platform/activity" className="platform-link">
             Semua merchant
@@ -84,7 +93,7 @@ export default async function PlatformActivityPage({ searchParams }: { searchPar
           </Link>
         )}
         {nextBefore && (
-          <Link href={`${base}${merchant ? "&" : "?"}before=${nextBefore}`} className="admin-button admin-button-quiet">
+          <Link href={`${base}${query ? "&" : "?"}before=${nextBefore}`} className="admin-button admin-button-quiet">
             Lebih lama
           </Link>
         )}
