@@ -1334,6 +1334,7 @@ Extends ADR-033 and ADR-113. Plan: `docs/prd/servana-admin.md`.
 - **Support.** Sees order counts only, never commission values.
 - **Tax and invoices deferred.** Until an accountant decides: the document is a "Tagihan layanan", amounts are stored ex-tax with empty tax fields, numbering is sequential and immutable, corrections are adjustment invoices, and no tax claim is printed.
 - **Data.** Order and merchant data from the existing database; payment figures from Servana Pay's admin API once it exists.
+- **Commission is the merchant's cost only (owner, 13 Nov 2026).** The 2% commission (default, per merchant after approval) is billed monthly to the merchant on the gross of successful online payments (no refunds, no cash, gateway fee not deducted). It never appears at guest checkout, on the guest receipt, or as any added line. Reason: Bank Indonesia's PBI 23/6/PBI/2021 art. 52 bars merchants from passing payment-provider fees to buyers as a surcharge, and gateways must enforce it; a platform line shown only because the guest paid by QRIS could be read as one (press and legal summaries, not the official text; confirm with counsel). A merchant who wants guests to bear a cost sets their own prices or their own service charge; Servana does not price that. Roles `owner` and `finance` see the rate; `admin` and `support` do not.
 
 
 ### ADR-115: The guest's verification code falls back to a confirmed email when WhatsApp cannot take it (owner request 11 Nov 2026)
