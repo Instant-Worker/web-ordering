@@ -19,7 +19,7 @@ type PaymentRow = Selectable<Payments>;
 const DEFAULT_EXPIRES_IN = 900;
 /** The cashier needs no gateway setup: every store can take it. It is live exactly when the deployment is live. */
 function cashierTarget(deps: Deps) {
-  return { store_id: null, priority: 0, min_amount: null, max_amount: null, provider_config_id: null, provider: CASHIER_PROVIDER, environment: deps.mode ?? "sandbox", config: {} };
+  return { store_id: null, enabled: true, priority: 0, min_amount: null, max_amount: null, provider_config_id: null, provider: CASHIER_PROVIDER, environment: deps.mode ?? "sandbox", config: {} };
 }
 
 const OPEN: PaymentStatus[] = ["created", "pending", "failed"];
@@ -81,15 +81,16 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
     const candidates = input.method === CASHIER_PROVIDER ? [cashierTarget(deps)] : await trx
       .selectFrom("enabled_methods as em")
       .innerJoin("provider_configs as pc", (join) => join.onRef("pc.provider_config_id", "=", "em.provider_config_id").onRef("pc.merchant_id", "=", "em.merchant_id"))
-      .select(["em.store_id", "em.priority", "em.min_amount", "em.max_amount", "pc.provider_config_id", "pc.provider", "pc.environment", "pc.config"])
+      .select(["em.store_id", "em.enabled", "em.priority", "em.min_amount", "em.max_amount", "pc.provider_config_id", "pc.provider", "pc.environment", "pc.config"])
       .where("em.merchant_id", "=", input.merchantId)
       .where("em.method", "=", input.method)
-      .where("em.enabled", "=", true)
       .where("pc.environment", "=", deps.mode ?? "sandbox")
       .where("pc.status", "in", ["sandbox_ok", "active"])
       .where((eb) => (input.storeId ? eb.or([eb("em.store_id", "is", null), eb("em.store_id", "=", input.storeId)]) : eb("em.store_id", "is", null)))
       .execute();
-    const chosen = candidates.sort((a, b) => Number(b.store_id !== null) - Number(a.store_id !== null) || a.priority - b.priority)[0];
+    // A row of the store itself decides for that store, on or off; the merchant-wide rows only speak when the store has none.
+    const own = candidates.filter((c) => c.store_id !== null);
+    const chosen = (own.length ? own : candidates).filter((c) => c.enabled).sort((a, b) => a.priority - b.priority)[0];
     if (!chosen) throw new ApiError(422, "method_not_enabled", `${input.method} is not enabled for this merchant`, "method");
     const cfg = configOf(chosen);
     const adapter = adapterFor(deps, chosen.provider);
@@ -170,18 +171,38 @@ export async function getPayment(deps: Deps, claims: AuthClaims, paymentId: stri
   return paymentView(payment, attempts, refunds, deps.now());
 }
 
-export async function listPayments(deps: Deps, claims: AuthClaims, q: { merchantId: string; reference?: string; status?: string; updatedSince?: Date; cursor?: string; limit: number }) {
+export interface ListPaymentsQuery {
+  merchantId: string;
+  reference?: string;
+  status?: string;
+  storeId?: string;
+  method?: string;
+  createdFrom?: Date;
+  createdTo?: Date;
+  updatedSince?: Date;
+  /** `asc` (oldest update first) is for clients that sync; `desc` is for a history screen. */
+  order?: "asc" | "desc";
+  cursor?: string;
+  limit: number;
+}
+
+export async function listPayments(deps: Deps, claims: AuthClaims, q: ListPaymentsQuery) {
   assertMerchant(claims, q.merchantId);
+  const desc = q.order === "desc";
   let query = deps.db.selectFrom("payments").selectAll().where("merchant_id", "=", q.merchantId);
   if (q.reference) query = query.where("reference", "=", q.reference);
   if (q.status) query = query.where("status", "=", q.status);
+  if (q.storeId) query = query.where("store_id", "=", q.storeId);
+  if (q.method) query = query.where("method", "=", q.method);
+  if (q.createdFrom) query = query.where("created_at", ">=", q.createdFrom);
+  if (q.createdTo) query = query.where("created_at", "<", q.createdTo);
   if (q.updatedSince) query = query.where("updated_at", ">=", q.updatedSince);
   if (q.cursor) {
     const [at, id] = Buffer.from(q.cursor, "base64url").toString().split("|");
     if (!at || !id || Number.isNaN(Date.parse(at))) throw new ApiError(400, "invalid_cursor", "Bad cursor", "cursor");
-    query = query.where(sql<boolean>`(updated_at, payment_id) > (${new Date(at)}, ${id})`);
+    query = query.where(desc ? sql<boolean>`(updated_at, payment_id) < (${new Date(at)}, ${id})` : sql<boolean>`(updated_at, payment_id) > (${new Date(at)}, ${id})`);
   }
-  const rows = await query.orderBy("updated_at").orderBy("payment_id").limit(q.limit + 1).execute();
+  const rows = await query.orderBy("updated_at", desc ? "desc" : "asc").orderBy("payment_id", desc ? "desc" : "asc").limit(q.limit + 1).execute();
   const page = rows.slice(0, q.limit);
   const ids = page.map((p) => p.payment_id);
   const attempts = ids.length ? await deps.db.selectFrom("attempts").selectAll().where("payment_id", "in", ids).orderBy("attempt_id").execute() : [];

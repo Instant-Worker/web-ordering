@@ -17,7 +17,9 @@ import {
   type PrintKind,
 } from "@/lib/printing/local-setup";
 import { testPrint } from "@/lib/printing/test-print";
+import { Select } from "@/components/ui/Select";
 import { useCounter } from "./CounterProvider";
+import { SELECT_CLASSES } from "./select-classes";
 import { timeOf } from "./format";
 
 /*
@@ -317,24 +319,36 @@ export function PrinterSetup({ onDone }: { onDone?: () => void }) {
           </label>
           <label className="c-field">
             <span>Sambungan</span>
-            <select className="c-input" value={draft.kind} onChange={(e) => { set("kind", e.target.value as Kind); setFound(null); }}>
-              {hasShell ? <option value="builtin">Printer bawaan (Sunmi atau iMin)</option> : null}
-              <option value="lan">LAN/Wi-Fi</option>
-              <option value="bluetooth">Bluetooth</option>
-              <option value="usb">USB</option>
-            </select>
+            <Select
+              {...SELECT_CLASSES}
+              aria-label="Sambungan"
+              value={draft.kind}
+              onValueChange={(v) => {
+                set("kind", v as Kind);
+                setFound(null);
+              }}
+              options={[
+                ...(hasShell ? [{ value: "builtin", label: "Printer bawaan (Sunmi atau iMin)" }] : []),
+                { value: "lan", label: "LAN/Wi-Fi" },
+                { value: "bluetooth", label: "Bluetooth" },
+                { value: "usb", label: "USB" },
+              ]}
+            />
           </label>
           {draft.kind !== "builtin" ? (
             <>
               <label className="c-field">
                 <span>Jenis printer</span>
-                <select className="c-input" value={draft.maker} onChange={(e) => { set("maker", e.target.value as Maker); setFound(null); }}>
-                  {(Object.keys(MAKER_NAME) as Maker[]).map((m) => (
-                    <option key={m} value={m}>
-                      {MAKER_NAME[m]}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  {...SELECT_CLASSES}
+                  aria-label="Jenis printer"
+                  value={draft.maker}
+                  onValueChange={(v) => {
+                    set("maker", v as Maker);
+                    setFound(null);
+                  }}
+                  options={(Object.keys(MAKER_NAME) as Maker[]).map((m) => ({ value: m, label: MAKER_NAME[m] }))}
+                />
               </label>
               <label className="c-field">
                 <span>{draft.kind === "lan" ? "Alamat printer (IP atau nama, port boleh dikosongkan)" : "Alamat printer"}</span>
@@ -388,13 +402,13 @@ export function PrinterSetup({ onDone }: { onDone?: () => void }) {
           </fieldset>
           <label className="c-field">
             <span>Jumlah salinan</span>
-            <select className="c-input" value={draft.copies} onChange={(e) => set("copies", Number(e.target.value))}>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+            <Select
+              {...SELECT_CLASSES}
+              aria-label="Jumlah salinan"
+              value={String(draft.copies)}
+              onValueChange={(v) => set("copies", Number(v))}
+              options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))}
+            />
           </label>
           <fieldset className="c-stack">
             <legend>Yang dicetak printer ini</legend>

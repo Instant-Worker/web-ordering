@@ -316,6 +316,40 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
     });
   });
 
+  describe("per-store method setting", () => {
+    const path = "/v1/merchants/" + MERCHANT + "/gateways/fake/methods/qris";
+    const tryCreate = (store_id: string | null) => w.call("POST", "/v1/payments", { body: paymentBody({ store_id }), key: key() });
+
+    it("a store setting decides for that store, on or off, and clearing it returns to the merchant-wide setting", async () => {
+      w.clock.now = at(0);
+      expect((await tryCreate(STORE)).status).toBe(201);
+      // Off for the store: that store is refused, a payment with no store still follows the merchant-wide row.
+      expect((await w.call("PUT", path, { body: { enabled: false, store_id: STORE } })).status).toBe(200);
+      expect((await tryCreate(STORE)).body.error.code).toBe("method_not_enabled");
+      expect((await tryCreate(null)).status).toBe(201);
+      // Clearing brings the store back to the merchant-wide setting; clearing twice is harmless.
+      expect((await w.call("DELETE", `${path}?store_id=${STORE}`)).body).toMatchObject({ cleared: true });
+      expect((await w.call("DELETE", `${path}?store_id=${STORE}`)).status).toBe(200);
+      expect((await tryCreate(STORE)).status).toBe(201);
+      expect(await w.db.selectFrom("audit_log").select("action").where("merchant_id", "=", MERCHANT).where("action", "=", "method.cleared").execute()).toHaveLength(1);
+    });
+
+    it("a store can turn a method on that the merchant-wide setting has off", async () => {
+      expect((await w.call("PUT", path, { body: { enabled: false } })).status).toBe(200);
+      expect((await tryCreate(STORE)).body.error.code).toBe("method_not_enabled");
+      expect((await w.call("PUT", path, { body: { enabled: true, store_id: STORE } })).status).toBe(200);
+      expect((await tryCreate(STORE)).status).toBe(201);
+      expect((await w.call("DELETE", `${path}?store_id=${STORE}`)).status).toBe(200);
+      expect((await w.call("PUT", path, { body: { enabled: true } })).status).toBe(200);
+    });
+
+    it("needs a store of the merchant to clear, and refuses another merchant", async () => {
+      expect((await w.call("DELETE", path)).status).toBe(422);
+      expect((await w.call("DELETE", `${path}?store_id=not-a-uuid`)).status).toBe(422);
+      expect((await w.call("DELETE", `/v1/merchants/${OTHER_MERCHANT}/gateways/fake/methods/qris?store_id=${OTHER_STORE}`)).status).toBe(403);
+    });
+  });
+
   describe("store", () => {
     it("rejects a store the merchant does not have, including another merchant's store", async () => {
       for (const store_id of ["00000000-0000-7000-8000-0000000000bf", OTHER_STORE]) {
@@ -328,6 +362,50 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
     it("accepts the merchant's own store and no store", async () => {
       expect((await create({ store_id: STORE })).body.store_id).toBe(STORE);
       expect((await create({ reference: "no-store" })).body.store_id).toBeNull();
+    });
+  });
+
+  describe("history and refund queue", () => {
+    const list = (query: string, as?: "other") => w.call("GET", `/v1/payments?merchant_id=${as ? OTHER_MERCHANT : MERCHANT}&${query}`, { as });
+
+    it("lists newest first for a history screen, by store, method and creation time, and pages with a cursor of its own order", async () => {
+      w.clock.now = at(200);
+      const a = await create({ method: "qris", store_id: STORE });
+      w.clock.now = at(201);
+      const b = await create({ method: "va_bca", store_id: null });
+      w.clock.now = at(202);
+      const c = await create({ method: "qris", store_id: null });
+      const ids = (res: { body: { data: { payment_id: string }[] } }) => res.body.data.map((x) => x.payment_id);
+
+      expect(ids(await list("order=desc&limit=3"))).toEqual([c.id, b.id, a.id]);
+      expect(ids(await list("limit=100")).slice(-3)).toEqual([a.id, b.id, c.id]); // default stays oldest first for sync clients
+      expect(ids(await list(`order=desc&store_id=${STORE}&created_from=${at(200).toISOString()}`))).toEqual([a.id]);
+      expect(ids(await list(`order=desc&method=va_bca&created_from=${at(200).toISOString()}`))).toEqual([b.id]);
+      expect(ids(await list(`order=desc&created_from=${at(201).toISOString()}&created_to=${at(202).toISOString()}`))).toEqual([b.id]);
+
+      const first = await list("order=desc&limit=2");
+      expect(ids(first)).toEqual([c.id, b.id]);
+      const second = await list(`order=desc&limit=2&cursor=${first.body.next_cursor}`);
+      expect(ids(second)[0]).toBe(a.id);
+      expect((await list("order=sideways")).status).toBe(400);
+      expect((await list(`store_id=${STORE}`, "other")).body.data).toEqual([]);
+    });
+
+    it("lists the manual refund queue with the payment of each, scoped to the merchant", async () => {
+      w.clock.now = at(300);
+      const p = await create({ method: "va_bca", amount: 50_000, reference: "queue-1" });
+      w.clock.now = at(305);
+      await confirm(p.ref, 50_000);
+      const r = await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { reason: "guest asked" }, key: key() });
+      const queue = await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&status=pending_manual`);
+      expect(queue.status).toBe(200);
+      const row = queue.body.data.find((x: { refund_id: string }) => x.refund_id === r.body.refund_id);
+      expect(row).toMatchObject({ amount: 50_000, status: "pending_manual", mode: "manual", reason: "guest asked", payment: { reference: "queue-1", method: "va_bca", store_id: null, amount: 50_000 } });
+      expect(queue.body.next_cursor).toBeNull();
+      expect((await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&status=pending_manual&limit=1`)).body.data).toHaveLength(1);
+      expect((await w.call("GET", `/v1/refunds?merchant_id=${OTHER_MERCHANT}`)).status).toBe(403);
+      expect((await w.call("GET", `/v1/refunds?merchant_id=${OTHER_MERCHANT}`, { as: "other" })).body.data).toEqual([]);
+      expect((await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&status=nope`)).status).toBe(400);
     });
   });
 

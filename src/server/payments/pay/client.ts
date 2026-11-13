@@ -21,7 +21,7 @@ import { payConfigFromEnv, type PayConfig } from "./config";
  */
 
 export interface PayHttpRequest {
-  method: "GET" | "POST" | "PUT";
+  method: "GET" | "POST" | "PUT" | "DELETE";
   url: string;
   headers: Record<string, string>;
   body?: string;
@@ -176,7 +176,7 @@ export class PayPaymentProvider implements PaymentProvider {
   ) {}
 
   private async call(
-    method: "GET" | "POST" | "PUT",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     path: string,
     body?: unknown,
     idempotencyKey?: string,
@@ -532,6 +532,8 @@ export class PayPaymentProvider implements PaymentProvider {
       enabled: boolean;
       minAmount: number | null;
       maxAmount: number | null;
+      /** One store; omitted = every store of the merchant. */
+      storeId?: string;
     },
   ): Promise<void> {
     const response = await this.call(
@@ -539,10 +541,23 @@ export class PayPaymentProvider implements PaymentProvider {
       `${this.base}/gateways/${encodeURIComponent(provider)}/methods/${encodeURIComponent(method)}`,
       {
         enabled: input.enabled,
-        store_id: null,
+        store_id: input.storeId ?? null,
         min_amount: input.minAmount,
         max_amount: input.maxAmount,
       },
+    );
+    if (response.status !== 200) throw failure(response, "method setting");
+  }
+
+  /** Removes one store's setting of a method, so the store follows the merchant-wide setting again. */
+  async clearMethod(
+    provider: string,
+    method: string,
+    storeId: string,
+  ): Promise<void> {
+    const response = await this.call(
+      "DELETE",
+      `${this.base}/gateways/${encodeURIComponent(provider)}/methods/${encodeURIComponent(method)}?store_id=${encodeURIComponent(storeId)}`,
     );
     if (response.status !== 200) throw failure(response, "method setting");
   }

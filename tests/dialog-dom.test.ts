@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, useState } from "react";
+import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
@@ -28,9 +28,13 @@ function Demo() {
       ? createElement(
           Dialog,
           { onClose: () => setOpen(false), className: "sheet" },
-          createElement(DialogTitle, null, "Judul"),
-          createElement("button", { id: "close" }, "Tutup"),
-          createElement("input", { id: "name", "data-autofocus": true }),
+          createElement(
+            Fragment,
+            null,
+            createElement(DialogTitle, null, "Judul"),
+            createElement("button", { id: "close" }, "Tutup"),
+            createElement("input", { id: "name", "data-autofocus": true }),
+          ),
         )
       : null,
   );
