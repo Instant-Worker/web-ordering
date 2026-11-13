@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LAST_CHANNEL_MESSAGE, PAY_CHANNELS, guestPayChannels, mergePayChannels, payChannelProblem, type PayChannel, type PayChannelSetting } from "@/lib/payments/pay-channels";
+import { LAST_CHANNEL_MESSAGE, applyPayChannelSettings, PAY_CHANNELS, guestPayChannels, mergePayChannels, payChannelProblem, type PayChannel, type PayChannelSetting } from "@/lib/payments/pay-channels";
 
 const BOTH = new Set<PayChannel>(["qris", "pay_at_counter"]);
 const list = (on: PayChannel[], order: PayChannel[] = [...PAY_CHANNELS]): PayChannelSetting[] => order.map((channel) => ({ channel, enabled: on.includes(channel) }));
@@ -39,5 +39,19 @@ describe("pay channel rules (PAY-10a)", () => {
   it("leaves a channel off for guests once it stops being available", () => {
     const saved = list(["qris", "pay_at_counter"]).map((c, i) => ({ ...c, sortOrder: i }));
     expect(guestPayChannels(mergePayChannels(saved, new Set<PayChannel>(["pay_at_counter"])), new Set<PayChannel>(["pay_at_counter"]))).toEqual(["pay_at_counter"]);
+  });
+
+  describe("what guests are offered (PAY-10c)", () => {
+    const offers = ["gopay", "qris", "va_bca", "va_bni"].map((code) => ({ code }));
+    const settings = (on: PayChannel[], order: PayChannel[]): PayChannelSetting[] => order.map((channel) => ({ channel, enabled: on.includes(channel) }));
+
+    it("changes nothing for a store that never saved a list", () => {
+      expect(applyPayChannelSettings(offers, null).map((o) => o.code)).toEqual(["gopay", "qris", "va_bca", "va_bni"]);
+    });
+
+    it("drops a channel that is off and follows the store's order", () => {
+      const list = settings(["qris", "virtual_account"], ["virtual_account", "qris", "ewallet", "pay_at_counter", "card"]);
+      expect(applyPayChannelSettings(offers, list).map((o) => o.code)).toEqual(["va_bca", "va_bni", "qris"]);
+    });
   });
 });

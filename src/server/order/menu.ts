@@ -1,5 +1,6 @@
 import { stockSoldOut } from "@/server/counter/catalog";
 import "server-only";
+import { applyPayChannelSettings, isPayChannel, type PayChannel } from "@/lib/payments/pay-channels";
 import { topSellerDishIds } from "@/server/robot/top-sellers";
 import { webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
@@ -411,8 +412,19 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
     .where("c.channel", "=", channel)
     .executeTakeFirst();
 
+  // The store's own list of pay channels (Studio, PAY-10): off channels are left out, the rest follow its order.
+  const channelSettings = await db
+    .selectFrom("store_pay_channels as c")
+    .innerJoin("stores as s", "s.id", "c.store_id")
+    .select(["c.channel", "c.is_enabled", "c.sort_order"])
+    .where("c.store_id", "=", storeId)
+    .where("s.merchant_id", "=", merchantId)
+    .orderBy("c.sort_order")
+    .execute();
+  const saved = channelSettings.filter((row): row is typeof row & { channel: PayChannel } => isPayChannel(row.channel)).map((row) => ({ channel: row.channel, enabled: row.is_enabled }));
+
   // A store with no rows of its own takes every method the merchant turned on.
-  return offeredMethodCodes({
+  const offers = offeredMethodCodes({
     storeRows: storeRows.map((row) => ({ code: row.code, isEnabled: row.is_enabled, channels: row.channels })),
     merchantCodes,
     channel,
@@ -422,6 +434,7 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
       const row = storeRows.find((r) => r.code === code);
       return { code, range: { min: row?.min_amount == null ? null : Number(row.min_amount), max: row?.max_amount == null ? null : Number(row.max_amount) } };
     });
+  return applyPayChannelSettings(offers, saved.length ? saved : null);
 }
 
 /**

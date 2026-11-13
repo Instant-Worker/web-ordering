@@ -58,3 +58,34 @@ export function mergePayChannels(
 export function guestPayChannels(list: readonly PayChannelSetting[], available: ReadonlySet<PayChannel>): PayChannel[] {
   return list.filter((item) => item.enabled && available.has(item.channel)).map((item) => item.channel);
 }
+
+/** The guest-facing channel a payment method belongs to, or null for methods not offered as a pay channel (cash, EDC cards). */
+export function payChannelOfMethod(code: string): PayChannel | null {
+  if (code === "qris") return "qris";
+  if (code.startsWith("va_")) return "virtual_account";
+  if (["gopay", "shopeepay", "dana", "ovo"].includes(code)) return "ewallet";
+  return null;
+}
+
+/**
+ * Applies a store's saved channel list to the methods it offers guests: a method whose channel is off
+ * is dropped, and the rest follow the store's channel order (methods of one channel keep their order).
+ * `settings` null means the store never saved a list, so nothing changes. Methods with no pay channel stay last.
+ */
+export function applyPayChannelSettings<T extends { code: string }>(offers: readonly T[], settings: readonly PayChannelSetting[] | null): T[] {
+  if (!settings?.length) return [...offers];
+  const rank = new Map(settings.map((item, index) => [item.channel, index]));
+  const on = new Set(settings.filter((item) => item.enabled).map((item) => item.channel));
+  const rankOf = (code: string) => {
+    const channel = payChannelOfMethod(code);
+    return channel === null ? settings.length : (rank.get(channel) ?? settings.length);
+  };
+  return offers
+    .filter((offer) => {
+      const channel = payChannelOfMethod(offer.code);
+      return channel === null || on.has(channel);
+    })
+    .map((offer, index) => ({ offer, index }))
+    .sort((a, b) => rankOf(a.offer.code) - rankOf(b.offer.code) || a.index - b.index)
+    .map(({ offer }) => offer);
+}

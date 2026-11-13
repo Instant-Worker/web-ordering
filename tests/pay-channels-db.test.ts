@@ -11,6 +11,7 @@ vi.mock("server-only", () => ({}));
 // No gateway is wired in this test: QRIS is not available, so only Bayar di kasir can be switched on.
 vi.mock("@/server/payments/providers", () => ({ isGatewayOn: async () => null, gatewayCanTake: () => false }));
 
+const { loadMethodOffers } = await import("@/server/order/menu");
 const { copyStorePayChannels, listGuestPayChannels, listStorePayChannels, saveStorePayChannels } = await import("@/server/payments/pay-channels");
 
 /** PAY-10a (#1274). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
@@ -53,6 +54,19 @@ describe.skipIf(!testDatabaseUrl)("store pay channels (PAY-10a)", () => {
     expect(rows.map((r) => r.channel)).toEqual(["ewallet", "card", "pay_at_counter", "qris", "virtual_account"]);
     expect((await listStorePayChannels(db, MERCHANT, STORE)).map((c) => c.channel)).toEqual(["ewallet", "card", "pay_at_counter", "qris", "virtual_account"]);
     expect(await listGuestPayChannels(db, MERCHANT, STORE)).toEqual(["pay_at_counter"]);
+  });
+
+  it("hides a channel that is off from guests and orders the rest as Studio saved (R-PCG-05)", async () => {
+    const codes = async () => (await loadMethodOffers(db, MERCHANT, STORE, "takeaway")).map((o) => o.code);
+    await db.deleteFrom("store_pay_channels").where("store_id", "=", STORE).execute();
+    const before = await codes();
+    expect(before).toContain("qris");
+    const rows = [["pay_at_counter", false], ["qris", false], ["virtual_account", true], ["ewallet", true], ["card", false]] as const;
+    await db.insertInto("store_pay_channels").values(rows.map(([channel, is_enabled], sort_order) => ({ store_id: STORE, channel, is_enabled, sort_order }))).execute();
+    const after = await codes();
+    expect(after).not.toContain("qris");
+    expect(after.length).toBeLessThan(before.length);
+    await db.deleteFrom("store_pay_channels").where("store_id", "=", STORE).execute();
   });
 
   it("refuses no active channel and a channel that is not available, and keeps the old list", async () => {
