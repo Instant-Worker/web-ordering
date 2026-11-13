@@ -3,6 +3,7 @@ import { agentEnabled } from "@/server/agent/access";
 import { AgentUnavailable } from "@/server/agent/model";
 import { personas, type PersonaId } from "@/server/agent/personas";
 import { runAgent } from "@/server/agent/run";
+import { chargeAgentQuestion, refundAgentQuestion } from "@/server/agent/quota";
 import { consumeRate } from "@/server/limits";
 import { requireReportAccess } from "../../_reports/access";
 
@@ -25,10 +26,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const question = typeof body?.question === "string" ? body.question.trim() : "";
   if (!question) return Response.json({ error: "Pertanyaan kosong." }, { status: 400 });
   if (!(await consumeRate(db, "agent_merchant", access.merchantId))) return Response.json({ error: "Batas pertanyaan hari ini sudah habis." }, { status: 429 });
+  const period = await chargeAgentQuestion(db, access.merchantId, persona);
+  if (!period) return Response.json({ error: "Kuota pertanyaan bulan ini sudah habis." }, { status: 429 });
   try {
     const answer = await runAgent({ persona, question, context: { merchantId: access.merchantId, merchantSlug: slug, storeIds: scope.storeIds ? [...scope.storeIds] : null, membershipId: access.membershipId } });
     return Response.json(answer, { headers: { "cache-control": "no-store" } });
   } catch (error) {
+    // The model never answered: the question is not counted.
+    await refundAgentQuestion(db, access.merchantId, persona, period).catch(() => undefined);
     if (error instanceof AgentUnavailable) return Response.json({ error: "Asisten belum dinyalakan." }, { status: 503 });
     throw error;
   }

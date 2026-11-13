@@ -3,6 +3,7 @@ import { agentEnabled } from "@/server/agent/access";
 import { tableCsvLines } from "@/server/agent/csv";
 import { buildDailyTable } from "@/server/agent/tools/daily";
 import { buildSalesTable } from "@/server/agent/tools/sales";
+import { consumeRate } from "@/server/limits";
 import { csvResponse } from "@/server/reports/csv";
 import { isDate, parseReportFilter } from "@/server/reports/filters";
 import { todayFor } from "@/server/reports/scope";
@@ -20,6 +21,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   // The switch first: a merchant without the agent costs no query.
   if (!agentEnabled(slug)) return new Response(null, { status: 404 });
   const { db, scope, stores, access } = await requireReportAccess(slug);
+  if (!(await consumeRate(db, "agent_export", access.merchantId))) return new Response("Terlalu banyak unduhan. Coba lagi nanti.", { status: 429 });
   const query = request.nextUrl.searchParams;
   const table = query.get("table");
   if (table === "sales") {

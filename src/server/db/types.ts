@@ -27,6 +27,15 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AgentQuota {
+  merchant_id: string;
+  period_start: Timestamp;
+  persona: string;
+  quota: Generated<number>;
+  updated_at: Generated<Timestamp>;
+  used: Generated<number>;
+}
+
 export interface Brands {
   accent_color: Generated<string>;
   brand_name: string;
@@ -2908,6 +2917,7 @@ export interface WhatsappInboundEvents {
 }
 
 export interface DB {
+  agent_quota: AgentQuota;
   brands: Brands;
   cash_movements: CashMovements;
   cashier_shifts: CashierShifts;
