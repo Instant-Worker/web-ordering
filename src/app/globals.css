@@ -283,6 +283,11 @@ p {
   background: var(--brand-secondary, var(--tenant-primary-strong));
 }
 
+/* The default cover is shorter than a photo, so an older layout without a cover keeps its first screen. */
+.menu-header__cover--default {
+  height: var(--theme-cover-h, clamp(96px, 28vw, 132px));
+}
+
 .menu-header__cover img {
   width: 100%;
   height: 100%;
@@ -3575,12 +3580,6 @@ html[data-route-transition="entering"] .app-shell { animation: route-in var(--mo
   gap: 6px;
   text-align: center;
   animation: rise-in var(--motion-slow) var(--ease-enter) both;
-}
-
-/* Without a photo the brand sits in the middle of the first screen rather than under an empty top. */
-.welcome:not(.welcome--cover) .welcome__body {
-  margin-block: auto;
-  padding-top: 24px;
 }
 
 .welcome--cover .welcome__body {
