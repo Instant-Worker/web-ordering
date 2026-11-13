@@ -70,6 +70,10 @@ describe("pay channel rules (PAY-10a)", () => {
       expect(orderGuestChannels(["QRIS"], null, false)).toEqual(["QRIS"]);
     });
 
+    it("puts a channel missing from a partial list last, never first", () => {
+      expect(orderGuestChannels(["QRIS", "VIRTUAL_ACCOUNT"], settings(["virtual_account", "pay_at_counter"]), true)).toEqual(["VIRTUAL_ACCOUNT", "CASHAC", "QRIS"]);
+    });
+
     it("adds it last for a store that never saved a list, so the first card stays the default", () => {
       expect(orderGuestChannels(["VIRTUAL_ACCOUNT", "QRIS"], null, true)).toEqual(["VIRTUAL_ACCOUNT", "QRIS", "CASHAC"]);
       expect(orderGuestChannels([], null, true)).toEqual(["CASHAC"]);

@@ -113,7 +113,10 @@ export function orderGuestChannels(online: readonly PaymentChannel[], settings: 
   if (!counterOn) return [...online];
   if (!settings?.length) return [...online, "CASHAC"];
   const all: PaymentChannel[] = [...online, "CASHAC"];
-  const rank = (channel: PaymentChannel) => settings.findIndex((item) => item.channel === OF_GUEST[channel]);
+  const rank = (channel: PaymentChannel) => {
+    const at = settings.findIndex((item) => item.channel === OF_GUEST[channel]);
+    return at < 0 ? settings.length : at;
+  };
   return all
     .map((channel, index) => ({ channel, index }))
     .sort((a, b) => rank(a.channel) - rank(b.channel) || a.index - b.index)

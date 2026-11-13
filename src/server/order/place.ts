@@ -857,7 +857,8 @@ async function prepareGuestOrder(
   // The guest chose "Bayar di kasir" (CASHAC) on a channel paid online first: always on as the fallback (owner, 13 Nov 2026),
   // allowed while the till can take the money, checked again here whatever the page showed (R-PCG-05, R-PCH-09).
   if (chosenChannel === "CASHAC" && timing === "pay_per_order") {
-    if (!tillOn) {
+    // `tillOn` is always true here (the gateway is on), so the till is read again.
+    if (!(await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId)) {
       throw new GuestOrderError("payment_method_unavailable", "Cara bayar ini baru saja tidak tersedia. Pilih yang lain.", { paymentChannel: chosenChannel });
     }
     timing = "pay_at_counter";

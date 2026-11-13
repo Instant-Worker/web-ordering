@@ -427,6 +427,18 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     }
   });
 
+  it("refuses Bayar di kasir at checkout, and hides it, when the till cannot take money any more (review of #1294)", async () => {
+    await db.updateTable("merchant_payment_methods").set({ is_enabled: false }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "in", ["cash_at_counter", "edc_debit"]).execute();
+    try {
+      expect((await loadOrderPage(db, "nostro-cafe", TAKEAWAY))?.tenant.paymentChannels).not.toContain("CASHAC");
+      const key = randomUUID();
+      expect(await place({ key, paymentChannel: "CASHAC" }).catch((e) => e)).toMatchObject({ code: "payment_method_unavailable" });
+      expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", key).execute()).toEqual([]);
+    } finally {
+      await db.updateTable("merchant_payment_methods").set({ is_enabled: true }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "in", ["cash_at_counter", "edc_debit"]).execute();
+    }
+  });
+
   it("hides a channel Studio switched off and refuses it at checkout (R-PCG-05)", async () => {
     await db.insertInto("store_pay_channels").values([["pay_at_counter", true], ["qris", false], ["virtual_account", false], ["ewallet", false], ["card", false]].map(([channel, is_enabled], sort_order) => ({ store_id: STORE, channel: channel as string, is_enabled: is_enabled as boolean, sort_order }))).execute();
     try {
