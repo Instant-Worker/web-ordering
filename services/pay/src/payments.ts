@@ -180,7 +180,7 @@ export interface ListPaymentsQuery {
   createdFrom?: Date;
   createdTo?: Date;
   updatedSince?: Date;
-  /** `asc` (oldest update first) is for clients that sync; `desc` is for a history screen. */
+  /** `asc` (oldest update first) is for clients that sync; `desc` (newest created first) is for a history screen. */
   order?: "asc" | "desc";
   cursor?: string;
   limit: number;
@@ -191,18 +191,23 @@ export async function listPayments(deps: Deps, claims: AuthClaims, q: ListPaymen
   const desc = q.order === "desc";
   let query = deps.db.selectFrom("payments").selectAll().where("merchant_id", "=", q.merchantId);
   if (q.reference) query = query.where("reference", "=", q.reference);
-  if (q.status) query = query.where("status", "=", q.status);
+  // One status, or several separated by commas (a screen groups statuses into one chip).
+  if (q.status) query = query.where("status", "in", q.status.split(",").map((v) => v.trim()).filter(Boolean));
   if (q.storeId) query = query.where("store_id", "=", q.storeId);
   if (q.method) query = query.where("method", "=", q.method);
   if (q.createdFrom) query = query.where("created_at", ">=", q.createdFrom);
   if (q.createdTo) query = query.where("created_at", "<", q.createdTo);
   if (q.updatedSince) query = query.where("updated_at", ">=", q.updatedSince);
+  // A history screen pages by creation time, which never changes, so a row does not jump between pages; a syncing client pages by update time.
+  const key = desc ? "created_at" : "updated_at";
   if (q.cursor) {
-    const [at, id] = Buffer.from(q.cursor, "base64url").toString().split("|");
+    const parts = Buffer.from(q.cursor, "base64url").toString().split("|");
+    // `c|time|id` belongs to a newest-first listing, `time|id` to a syncing one: a cursor of the other kind is refused, not misread.
+    const [at, id] = desc ? (parts[0] === "c" && parts.length === 3 ? parts.slice(1) : []) : parts.length === 2 ? parts : [];
     if (!at || !id || Number.isNaN(Date.parse(at))) throw new ApiError(400, "invalid_cursor", "Bad cursor", "cursor");
-    query = query.where(desc ? sql<boolean>`(updated_at, payment_id) < (${new Date(at)}, ${id})` : sql<boolean>`(updated_at, payment_id) > (${new Date(at)}, ${id})`);
+    query = query.where(desc ? sql<boolean>`(created_at, payment_id) < (${new Date(at)}, ${id})` : sql<boolean>`(updated_at, payment_id) > (${new Date(at)}, ${id})`);
   }
-  const rows = await query.orderBy("updated_at", desc ? "desc" : "asc").orderBy("payment_id", desc ? "desc" : "asc").limit(q.limit + 1).execute();
+  const rows = await query.orderBy(key, desc ? "desc" : "asc").orderBy("payment_id", desc ? "desc" : "asc").limit(q.limit + 1).execute();
   const page = rows.slice(0, q.limit);
   const ids = page.map((p) => p.payment_id);
   const attempts = ids.length ? await deps.db.selectFrom("attempts").selectAll().where("payment_id", "in", ids).orderBy("attempt_id").execute() : [];
@@ -210,7 +215,7 @@ export async function listPayments(deps: Deps, claims: AuthClaims, q: ListPaymen
   const last = page.at(-1);
   return {
     data: page.map((p) => paymentView(p, attempts.filter((a) => a.payment_id === p.payment_id), refunds.filter((r) => r.payment_id === p.payment_id), deps.now())),
-    next_cursor: rows.length > q.limit && last ? Buffer.from(`${last.updated_at.toISOString()}|${last.payment_id}`).toString("base64url") : null,
+    next_cursor: rows.length > q.limit && last ? Buffer.from(`${desc ? `c|${last.created_at.toISOString()}` : last.updated_at.toISOString()}|${last.payment_id}`).toString("base64url") : null,
   };
 }
 

@@ -61,7 +61,7 @@ export default async function PayStorePage({ params }: { params: Promise<{ merch
             <span className="studio-chip" data-tone={passed ? "success" : undefined}>{passed ? "Uji berhasil" : "Draft"}</span>
           </div>
 
-          {!passed ? <p className="admin-muted">Uji bayar belum lulus (atau ID akun baru diubah), jadi pembayaran online belum jalan di toko mana pun sampai uji berhasil.</p> : null}
+          {!passed ? <p className="admin-muted">Uji bayar belum lulus, jadi tamu belum bisa membayar online di toko mana pun. Mengubah ID akun Singapay juga mengulang uji.</p> : null}
 
           <div>
             <h4>URL webhook</h4>

@@ -231,7 +231,7 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
 
     it("refuses a refund that is not waiting for staff, another merchant's refund, and an empty note", async () => {
       const { refundId } = await manualRefund();
-      expect((await complete(refundId, { note: "  " })).status).toBe(400);
+      expect((await complete(refundId, { note: "x".repeat(501) })).status).toBe(400);
       expect((await complete(refundId, { note: "x" }, "other")).status).toBe(404);
       w.clock.now = at(0);
       const q = await create();
@@ -388,6 +388,8 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
       const second = await list(`order=desc&limit=2&cursor=${first.body.next_cursor}`);
       expect(ids(second)[0]).toBe(a.id);
       expect((await list("order=sideways")).status).toBe(400);
+      expect(ids(await list(`order=desc&status=created,pending&created_from=${at(200).toISOString()}`))).toEqual([c.id, b.id, a.id]); // several statuses, one list
+      expect(ids(await list(`order=desc&status=expired,failed&created_from=${at(200).toISOString()}`))).toEqual([]);
       expect((await list(`store_id=${STORE}`, "other")).body.data).toEqual([]);
     });
 
@@ -406,6 +408,51 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
       expect((await w.call("GET", `/v1/refunds?merchant_id=${OTHER_MERCHANT}`)).status).toBe(403);
       expect((await w.call("GET", `/v1/refunds?merchant_id=${OTHER_MERCHANT}`, { as: "other" })).body.data).toEqual([]);
       expect((await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&status=nope`)).status).toBe(400);
+      const newest = await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&order=desc&limit=1`);
+      expect(newest.body.data).toHaveLength(1);
+      expect(newest.body.data[0].created_at >= row.created_at).toBe(true);
+      if (newest.body.next_cursor) {
+        expect((await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&order=desc&cursor=${newest.body.next_cursor}`)).status).toBe(200);
+        expect((await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&cursor=${newest.body.next_cursor}`)).status).toBe(400); // the other kind of cursor
+      }
+    });
+  });
+
+  describe("history paging and the queue's amounts", () => {
+    it("pages a newest-first listing by creation time, so a later update does not move a row, and refuses the other kind of cursor", async () => {
+      w.clock.now = at(500);
+      const a = await create({ reference: "pg-a" });
+      w.clock.now = at(501);
+      const b = await create({ reference: "pg-b" });
+      w.clock.now = at(502);
+      const c = await create({ reference: "pg-c" });
+      w.clock.now = at(600);
+      await w.db.updateTable("payments").set({ updated_at: at(600) }).where("payment_id", "=", a.id).execute(); // a is the oldest, and the last updated
+      const list = (q: string) => w.call("GET", `/v1/payments?merchant_id=${MERCHANT}&created_from=${at(500).toISOString()}&${q}`);
+      const ids = (res: { body: { data: { payment_id: string }[] } }) => res.body.data.map((x) => x.payment_id);
+      const first = await list("order=desc&limit=2");
+      expect(ids(first)).toEqual([c.id, b.id]);
+      expect(ids(await list(`order=desc&limit=2&cursor=${first.body.next_cursor}`))).toEqual([a.id]);
+      const sync = await list("limit=1");
+      expect((await list(`order=desc&cursor=${sync.body.next_cursor}`)).status).toBe(400);
+      expect((await list(`limit=1&cursor=${first.body.next_cursor}`)).status).toBe(400);
+    });
+
+    it("shows what the gateway took and, once completed, when, by whom and the note", async () => {
+      w.clock.now = at(700);
+      const p = await create({ method: "va_bca", amount: 50_000 });
+      w.clock.now = at(705);
+      await confirm(p.ref, 52_000); // an overpayment: the cap of a refund is what was taken
+      const r = await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { reason: "guest asked", amount: 52_000 }, key: key() });
+      const queue = () => w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}`);
+      const row = async () => (await queue()).body.data.find((x: { refund_id: string }) => x.refund_id === r.body.refund_id);
+      expect((await row()).payment).toMatchObject({ amount: 50_000, paid_amount: 52_000 });
+      expect((await row()).completed).toBeNull();
+      w.clock.now = at(710);
+      await w.call("POST", `/v1/refunds/${r.body.refund_id}/complete`, { body: { note: "ref 8812", actor_name: "Rina" }, key: key() });
+      expect((await row()).completed).toEqual({ at: at(710).toISOString(), by: "Rina", note: "ref 8812" });
+      await w.call("POST", `/v1/refunds/${r.body.refund_id}/complete`, { body: {}, key: key() }); // repeating is harmless
+      expect((await row()).completed.by).toBe("Rina");
     });
   });
 

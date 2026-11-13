@@ -24,7 +24,9 @@ export function payOnlineMethods(setup: PaySetup, storeId: string): Set<string> 
 }
 
 type Loader = (merchantId: string) => Promise<PaySetup | null>;
-const defaultLoader: Loader = async (merchantId) => (await payClientFor(merchantId)?.getSetup()) ?? null;
+/** A guest menu waits at most this long for Pay: a stalled Pay must not hold the page (the read is cached after). */
+const SETUP_TIMEOUT_MS = 3_000;
+const defaultLoader: Loader = async (merchantId) => (await payClientFor(merchantId, SETUP_TIMEOUT_MS)?.getSetup()) ?? null;
 
 const OK_MS = 30_000;
 const FAIL_MS = 5_000;

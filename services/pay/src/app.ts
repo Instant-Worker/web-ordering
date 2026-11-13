@@ -36,7 +36,7 @@ const createPaymentBody = z.object({
 });
 const confirmCashierBody = z.object({ amount: rupiah, confirmed_by: z.string().trim().min(1).max(120).nullish() });
 const createRefundBody = z.object({ amount: rupiah.optional(), reason: z.string().min(1).max(200) });
-const completeRefundBody = z.object({ note: z.string().trim().min(1).max(500) });
+const completeRefundBody = z.object({ note: z.string().trim().max(500).default(""), actor_name: z.string().trim().min(1).max(120).optional() });
 const createSubscriptionBody = z.object({ url: z.string().max(2000), event_types: z.array(z.enum(EVENT_TYPES)).max(EVENT_TYPES.length).default([]) });
 const storeBody = z.object({ name: z.string().trim().min(1).max(200) });
 const accountBody = z.object({ account_id: z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/, "account_id may hold letters, digits, _ and -").nullable() });
@@ -188,15 +188,16 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
   app.get("/v1/payments/:id/refunds", async (c) => c.json(await listRefunds(deps, c.get("claims"), pathId(c))));
 
   app.get("/v1/refunds", async (c) => {
-    const q = z.object({ merchant_id: uuid, status: z.enum(["pending", "succeeded", "failed", "pending_manual"]).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
+    const q = z.object({ merchant_id: uuid, status: z.enum(["pending", "succeeded", "failed", "pending_manual"]).optional(), order: z.enum(["asc", "desc"]).default("asc"), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
     if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
-    return c.json(await listMerchantRefunds(deps, c.get("claims"), { merchantId: q.data.merchant_id, status: q.data.status, cursor: q.data.cursor, limit: q.data.limit }));
+    return c.json(await listMerchantRefunds(deps, c.get("claims"), { merchantId: q.data.merchant_id, status: q.data.status, order: q.data.order, cursor: q.data.cursor, limit: q.data.limit }));
   });
   app.post("/v1/refunds/:id/complete", async (c) => {
     idempotencyKey(c);
     const id = c.req.param("id");
     if (!uuid.safeParse(id).success) throw new ApiError(404, "refund_not_found", "No such refund");
-    return c.json(await completeManualRefund(deps, c.get("claims"), id, (await parse(c, completeRefundBody)).note));
+    const body = await parse(c, completeRefundBody);
+    return c.json(await completeManualRefund(deps, c.get("claims"), id, body.note, body.actor_name ?? null));
   });
 
   app.get("/v1/events", async (c) => {

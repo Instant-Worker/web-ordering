@@ -39,6 +39,7 @@ export function paymentView(p: PaymentRow, attempts: AttemptRow[], refunds: Refu
     substatus: inGrace ? "grace" : p.substatus,
     version: p.version,
     livemode: p.livemode,
+    created_at: p.created_at.toISOString(),
     expires_at: p.expires_at.toISOString(),
     accept_until: p.accept_until.toISOString(),
     paid_at: iso(p.paid_at),
