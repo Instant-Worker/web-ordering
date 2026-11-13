@@ -122,7 +122,7 @@ Dibuat dari sistem desain Studio, brand merchant berlaku (keputusan 8 November).
 
 | ID | Fitur | Status | Progres kode | Unit test | E2E | QA | Desain | Deploy |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| AGT-00 | Fondasi: Mastra di Next 16, `requestContext`, dua tool (`facts.daily`, `reports.sales`) menjadi `ReportTable`, unduh CSV, kuota, jejak metadata, uji dua merchant | Sebagian (dimulai 13 Nov 2026) | Isu #1380; PR #1381 (dokumen, terbuka); ADR-116 ada di PR #1381 (belum merge); bukti Mastra di Next 16.3.5 lolos secara lokal, belum didorong | Belum | Belum | Belum | Papan AGT belum ada | Belum |
+| AGT-00 | Fondasi: Mastra di Next 16, `requestContext`, dua tool (`facts.daily`, `reports.sales`) menjadi `ReportTable`, unduh CSV, kuota, jejak metadata, uji dua merchant | Sebagian (dimulai 13 Nov 2026) | Isu #1380; PR #1381 (dokumen, terbuka); ADR-116 ada di PR #1381 (belum merge); PR #1384 (kode unit 1 sampai 4: modul agent, `reports_sales`, `facts_daily`, slot angka, unduh CSV; terbuka); Mastra di Next 16.3.5 terbukti (build dan jalan) | Belum | Belum | Belum | Papan AGT belum ada | Belum |
 | AGT-01 | Katalog A2UI v1 dan panel agent di Studio | Menunggu desain | Belum | Belum | Belum | Belum | Belum | Belum |
 | AGT-02 | Persona Keuangan: laba rugi, food cost, margin, biaya, diagram | Direncanakan | Belum | Belum | Belum | Belum | Belum | Belum |
 | AGT-03 | Persona Pajak: rekap PB1, laporan, proyeksi | Direncanakan | Belum | Belum | Belum | Belum | Belum | Belum |
