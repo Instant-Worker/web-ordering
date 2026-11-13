@@ -12,6 +12,8 @@ export interface Deps {
   deliver: (req: DeliveryRequest) => Promise<{ status: number }>;
   /** Encrypts signing secrets at rest; without it subscriptions cannot be created. */
   secretsKey?: Buffer;
+  /** The environment this deployment's gateway credentials belong to; a connected gateway is recorded with it. */
+  gatewayEnvironment?: "sandbox" | "live";
 }
 
 export function adapterFor(deps: Deps, provider: string): ProviderAdapter {
