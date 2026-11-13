@@ -92,7 +92,18 @@ describe.skipIf(!BASE_URL)("Servana Pay merchant setup", () => {
     expect((await w.call("POST", "/v1/payments", { as: "other", body, key: "k-ok" })).status).toBe(201);
   });
 
+  it("starting a test is limited to one every 30 seconds per merchant, and another merchant is not held back", async () => {
+    w.clock.now = new Date(w.clock.now.getTime() + 60_000);
+    expect((await other("POST", `${gw}/tests`)).status).toBe(201);
+    const again = await other("POST", `${gw}/tests`);
+    expect(again.status).toBe(429);
+    expect(again.body.error.code).toBe("test_too_soon");
+    w.clock.now = new Date(w.clock.now.getTime() + 31_000);
+    expect((await other("POST", `${gw}/tests`)).status).toBe(201);
+  });
+
   it("a test belongs to its merchant and its gateway", async () => {
+    w.clock.now = new Date(w.clock.now.getTime() + 60_000);
     const started = await other("POST", `${gw}/tests`);
     const id = started.body.test_id as string;
     expect((await w.call("GET", `/v1/merchants/${MERCHANT}/gateways/fake/tests/${id}`)).body.error.code).toBe("test_not_found");

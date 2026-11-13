@@ -15,6 +15,8 @@ import { uuidv7 } from "./ids.ts";
 
 const TEST_AMOUNT = 10_000;
 const TEST_EXPIRES_SECONDS = 600;
+/** Each test is a real charge at the gateway (real money when live), so a merchant can start one only this often. */
+const TEST_COOLDOWN_SECONDS = 30;
 
 async function audit(deps: Deps, claims: AuthClaims, merchantId: string, action: string, objectType: string, objectId: string, detail: Record<string, unknown>, id = uuidv7(deps.now())) {
   await deps.db.insertInto("audit_log").values({ audit_id: id, merchant_id: merchantId, actor: `client:${claims.sub}`, action, object_type: objectType, object_id: objectId, detail: JSON.stringify(detail), created_at: deps.now() }).execute();
@@ -137,6 +139,8 @@ export async function startGatewayTest(deps: Deps, claims: AuthClaims, merchantI
   const method = gatewayMethods(deps, adapter)[0]?.method;
   if (!method) throw new ApiError(422, "method_not_supported", `${provider} has no method to test`);
   const now = deps.now();
+  const recent = await deps.db.selectFrom("audit_log").select("audit_id").where("merchant_id", "=", merchantId).where("action", "=", "gateway.test_started").where("created_at", ">", new Date(now.getTime() - TEST_COOLDOWN_SECONDS * 1000)).executeTakeFirst();
+  if (recent) throw new ApiError(429, "test_too_soon", `Wait ${TEST_COOLDOWN_SECONDS} seconds between tests`);
   const testId = uuidv7(now);
   const providerRef = `pay_test_${testId.replaceAll("-", "")}`;
   const expireAt = new Date(now.getTime() + TEST_EXPIRES_SECONDS * 1000);
