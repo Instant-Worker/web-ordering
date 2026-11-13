@@ -1,4 +1,4 @@
--- A store can wear its own colours over its brand's (ADR-118). NULL means "the brand's colour", so every
+-- A store can wear its own colours over its brand's (ADR-119). NULL means "the brand's colour", so every
 -- existing store looks exactly as before. Each of the three can be set on its own.
 ALTER TABLE stores
   ADD COLUMN brand_primary_color   text CHECK (brand_primary_color   IS NULL OR brand_primary_color   ~ '^#[0-9a-f]{6}$'),

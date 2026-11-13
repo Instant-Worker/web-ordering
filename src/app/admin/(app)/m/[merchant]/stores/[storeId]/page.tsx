@@ -208,7 +208,7 @@ export default async function StorePage({
     : openState(hours, new Set(closures.map((c) => c.date)), store.timezone, now, Number(settings.effective.last_order_before_close_min ?? 0));
   const base = `/admin/m/${slug}/stores`;
   // The phone preview of Servana Order beside the forms; it follows the forms as staff edit them.
-  const look = await getGuestLook(db, access.merchantId);
+  const look = await getGuestLook(db, access.merchantId, storeId);
   const brandOfStore = (await getBrand(db, access.merchantId, store.brand_id))?.colors ?? null;
   const preview = look && {
     merchantId: access.merchantId,

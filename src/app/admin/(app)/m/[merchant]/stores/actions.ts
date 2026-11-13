@@ -134,7 +134,7 @@ export async function createBranchAction(slug: string, _prev: ActionState, formD
   });
 }
 
-/** The store's own colours over its brand's (ADR-118); an empty field follows the brand. */
+/** The store's own colours over its brand's (ADR-119); an empty field follows the brand. */
 export async function saveStoreColorsAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("store_colors_saved", slug, "store.write", async (actor) => {
     try {
