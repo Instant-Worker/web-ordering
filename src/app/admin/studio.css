@@ -3090,7 +3090,7 @@ details[open] > :not(summary) {
 }
 
 .studio-theme-sample__head[data-tone="terang"] {
-  background: #fffdf8;
+  background: #ffffff;
   color: #1f1d1a;
   border-bottom: 3px solid var(--sample-primary);
 }
@@ -3105,7 +3105,7 @@ details[open] > :not(summary) {
   gap: 4px;
   padding: 6px;
   border-radius: var(--sample-radius);
-  background: #fffdf8;
+  background: #ffffff;
   font-size: 12px;
 }
 
@@ -3300,7 +3300,7 @@ details[open] > :not(summary) {
   padding: 16px;
   border: 8px solid #1d1c1a;
   border-radius: 28px;
-  background: #fffdf8;
+  background: #ffffff;
   box-shadow: var(--studio-shadow-lg);
 }
 
