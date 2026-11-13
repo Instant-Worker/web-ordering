@@ -15,7 +15,7 @@ const key = () => `cashier-${++k}`;
 const create = async (over: Record<string, unknown> = {}) => {
   const res = await w.call("POST", "/v1/payments", { body: paymentBody({ method: "cashier", amount: 87_000, expires_in: 3600, ...over }), key: key() });
   expect(res.status).toBe(201);
-  return res.body as { payment_id: string; status: string; instruction: { kind: string } };
+  return res.body as { payment_id: string; status: string; livemode: boolean; instruction: { kind: string } };
 };
 const confirm = (id: string, body: Record<string, unknown>, k2 = key()) => w.call("POST", `/v1/payments/${id}/confirm-cashier`, { body, key: k2 });
 const events = async () => (await w.call("GET", `/v1/events?merchant_id=${MERCHANT}&limit=500`)).body.data as { type: string; data: { payment_id: string } }[];
@@ -24,6 +24,16 @@ describe.skipIf(!BASE_URL)("cashier payments (PAY-09)", () => {
   it("creates a cashier payment without any gateway setup", async () => {
     const p = await create();
     expect(p).toMatchObject({ status: "pending", instruction: { kind: "cashier" } });
+  });
+
+  it("is live exactly when the deployment is live, with or without a live gateway config", async () => {
+    expect((await create()).livemode).toBe(false);
+    w.deps.mode = "live";
+    try {
+      expect((await create()).livemode).toBe(true);
+    } finally {
+      w.deps.mode = undefined;
+    }
   });
 
   it("is paid only by confirm-cashier, with the exact amount, and logs who confirmed", async () => {
