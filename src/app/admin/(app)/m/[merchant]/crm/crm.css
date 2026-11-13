@@ -9,8 +9,8 @@
   --crm-soft: var(--studio-sunken, #efece6);
   --crm-accent: var(--studio-primary, #0b6477);
   --crm-accent-soft: var(--studio-primary-soft, #e3efe9);
-  --crm-warm: var(--studio-accent, #c9771f);
-  --crm-warm-soft: var(--studio-accent-soft, #fbeedc);
+  --crm-warm: var(--studio-accent, #0a7a64);
+  --crm-warm-soft: var(--studio-accent-soft, #dff5ee);
   --crm-good: var(--studio-success, #1f7a4d);
   --crm-good-soft: var(--studio-success-soft, #e1f3e8);
   --crm-warn: var(--studio-warning, #8a5a00);

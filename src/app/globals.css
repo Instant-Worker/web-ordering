@@ -1006,7 +1006,7 @@ button.service-chip:active .service-chip__swap {
   width: fit-content;
   padding: 3px 8px;
   border-radius: 999px;
-  color: var(--brand-primary-strong, #7c4410);
+  color: var(--brand-primary-strong, #084856);
   background: var(--brand-primary-soft, #e0f0f2);
   font-size: 0.68rem;
   font-weight: 800;
@@ -1029,7 +1029,7 @@ button.service-chip:active .service-chip__swap {
 .dish-tag--promo {
   max-width: 100%;
   overflow: hidden;
-  color: var(--brand-primary-strong, #7c4410);
+  color: var(--brand-primary-strong, #084856);
   font-size: 0.68rem;
   font-weight: 800;
   text-overflow: ellipsis;
