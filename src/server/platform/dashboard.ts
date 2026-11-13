@@ -1,6 +1,7 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { realOrder } from "@/server/order/test-orders";
+import { SALE_STATUSES } from "@/server/platform/merchants";
 
 /*
  * The numbers on the Servana Admin dashboard (ADM-01, ADR-114): merchants, stores, orders and sales from
@@ -9,10 +10,9 @@ import { realOrder } from "@/server/order/test-orders";
  *
  * Sales are every real order that counts as a sale. Online sales are the payments a gateway settled
  * (`payments.integration_id` set, status `paid`), the base of the 2% commission (owner, 13 Nov 2026). Refunds
- * are not subtracted yet.
+ * are not subtracted yet, and a paid order that was later cancelled still counts (ADM-03 must settle both).
  */
 
-const SALE_STATUSES = ["placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed"] as const;
 const IN_PROGRESS = ["placed", "preparing", "ready"] as const;
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -96,7 +96,6 @@ export async function servanaDashboard(db: Kysely<DB>, now = new Date()): Promis
       .selectFrom("orders as o")
       .select((eb) => eb.fn.countAll<string>().as("n"))
       .where("o.status", "in", IN_PROGRESS)
-      .where("o.placed_at", ">=", new Date(now.getTime() - DAY_MS))
       .where(realOrder("o"))
       .executeTakeFirstOrThrow(),
     salesWindow(db, startOfJakartaDay(now)),
