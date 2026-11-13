@@ -603,7 +603,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | 13a merged lewat #889 (`1f224a24`). 13b merged (issue #907, #919). 13c (token layar antrean, migrasi 0144, ADR-104) di PR; sisanya (saklar bunyi) belum. |
+| Status keseluruhan | Berjalan | 13a merged lewat #889 (`1f224a24`). 13b merged (issue #907, #919). 13c (token layar antrean, migrasi 0144, ADR-104) merged; saklar bunyi di PR (13 Nov 2026). |
 | Progres kode | Ada di PR | Migrasi `0139`, ADR-098, `src/server/order/buzzer.ts`, `src/lib/ordering/buzzer.ts`, `place.ts`, checkout classic, status tamu, Studio, API Counter (kolom baca), struk dapur. 13b (ADR-099, tanpa migrasi): `src/lib/ordering/queue.ts`, `src/server/order/queue.ts`, rute `/order/<slug>/antrean/<kode toko>`, `QueueDisplay`, batas `guest_buzzer_order`, penanda Studio `buzzerStale`. 13c (ADR-104, migrasi `0144`): `queue_display_screens`, `src/server/order/queue-screens.ts`, `QueueScreenForm`, bagian "Layar antrean" di Studio Perangkat, batas `queue_display_bad_token`. |
 | Unit test | Ada di PR | `tests/buzzer.test.ts` (PostgreSQL), `tests/buzzer-status-dom.test.ts`, `tests/queue.test.ts`, `tests/queue-display-dom.test.ts`, `tests/buzzer-route.test.ts`, `tests/rate-limits.test.ts`, `tests/queue-screens.test.ts` (PostgreSQL), `tests/queue-route.test.ts`. |
 | Automation / E2E | Belum | - |
@@ -632,7 +632,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Saklar bunyi layar antrean (bagian F), irisan berikutnya.
+- Saklar bunyi layar antrean (R-BZ-12): selesai di PR (13 Nov 2026), tombol "Nyalakan bunyi" di kaki layar, bawaan mati, satu ketukan staf menyalakan dan memutar contoh bunyi, dua nada pendek tiap nomor baru masuk "Siap diambil". Tidak disimpan; layar yang dimuat ulang kembali senyap.
 - 13c selesai di PR: alamat layar tanpa token dimatikan dan menampilkan "Pasang layar ini dengan kode dari Studio"; layar dipasang di Studio (buat, putar, cabut; maksimal 5 per toko; tautan penuh tampil sekali).
 - UI v2 (12e) memakai `checkBuzzer` dan `BuzzerLine` yang sama.
 - Counter Android: tampilkan dan ubah nomor.
