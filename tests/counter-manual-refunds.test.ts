@@ -75,6 +75,7 @@ describe.skipIf(!testDatabaseUrl)(
           order_no: `Z${randomUUID().slice(0, 3).toUpperCase()}`,
           channel: "takeaway",
           business_date: "2026-11-13",
+          rounding_mode: "none",
           status: "cancelled",
           payment_status: "paid",
           subtotal: amount,
