@@ -51,7 +51,7 @@ Tamu bisa mengecek poin dan menukar hadiah lewat WhatsApp, merchant mendapat ula
 | 5 Nov | Ajakan ulasan: bawaan "Ajak siapa" nilai 4 sampai 5 saja; "Semua yang menilai" tetap ada dengan satu kalimat larangan Google (ADR-094, menggantikan keputusan 3 Nov). | Owner |
 | 3 Nov | Merchant memindai QR sendiri di Studio untuk menyambungkan nomor; kuota AI 5.000 per bulan. | Owner |
 | 3 Nov | Rekonsiliasi hanya QRIS lewat Midtrans; payment gateway belum disetujui sehingga bagian PG diparkir. | Owner |
-| 21 Okt, ditegaskan 13 Nov | WhatsApp hanya lewat OpenWA; kode Qontak dan Meta dihapus. Tidak ada WhatsApp Business API, BSP, atau verifikasi Meta; rencana itu dibatalkan (ADR-116). Risiko blokir dikurangi di atas OpenWA, bukan dengan ganti penyedia. | Owner |
+| 21 Okt, ditegaskan 13 Nov | WhatsApp hanya lewat OpenWA; kode Qontak dan Meta dihapus. Tidak ada WhatsApp Business API, BSP, atau verifikasi Meta; rencana itu dibatalkan (ADR-117). Risiko blokir dikurangi di atas OpenWA, bukan dengan ganti penyedia. | Owner |
 | 3 Nov | Uji email boleh jalan sejak 21:28 UTC (menggantikan 5 Nov 09:00 WIB); penerima uji jamalbhr@gmail.com, WhatsApp 087832132821. | Owner |
 
 ## 6. Matriks progres per fitur
@@ -484,7 +484,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Risiko | Mitigasi |
 | --- | --- |
-| Nomor WhatsApp diblokir (OpenWA tidak resmi) | OpenWA saja (ADR-116). ADR-071, `chooseSender`, batas promo 200 per hari, pemanasan dan jeda otomatis saat gagal, hanya promo ke nomor yang pernah menulis, email cadangan untuk kode Poin saya (#1247, ADR-115), balasan masuk berisi tautan chat web (#1246), nomor sendiri per merchant (ORD2-08) |
+| Nomor WhatsApp diblokir (OpenWA tidak resmi) | OpenWA saja (ADR-117). ADR-071, `chooseSender`, batas promo 200 per hari, pemanasan dan jeda otomatis saat gagal, hanya promo ke nomor yang pernah menulis, email cadangan untuk kode Poin saya (#1247, ADR-115), balasan masuk berisi tautan chat web (#1246), nomor sendiri per merchant (ORD2-08) |
 | Bentuk pesan masuk OpenWA asli berbeda dari asumsi (grup, LID, `session.status`) | Minta fixture asli dari Hermes sebelum klaim kriteria 10 |
 | BERHENTI di nomor bersama mencabut izin terlalu luas | Himpunan sempit dibangun di bagian c; sementara perilaku lama berlaku |
 | Kebijakan Google soal ajakan ulasan selektif | Bawaan nilai 4 sampai 5 (keputusan owner 5 Nov, risiko diterima); pilihan "Semua yang menilai" tetap ada dan kartu Studio menyebut larangan Google |
@@ -518,6 +518,6 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
-| 13 Nov 2026 | Penyegaran dari audit PM: CRM2-04 Selesai (#813, #815, #831); ulasan Google bawaan nilai 4 sampai 5 (5 Nov); CRM2-11 tanpa ESB (ADR-102); pertanyaan terbuka dibersihkan; keputusan OpenWA saja (ADR-116) dan mitigasi blokir di atas OpenWA. Dicatat juga: struk email sungguhan (#838) dengan anggaran bersama `EMAIL_DAILY_LIMIT` 100 dan cadangan struk `EMAIL_RECEIPT_RESERVE` 30 (#856 menghitung ulang dari DB), saklar struk email per merchant (#925), Penilaian tamu mengikuti desain (#879), halaman berhenti email promo (#936). |
+| 13 Nov 2026 | Penyegaran dari audit PM: CRM2-04 Selesai (#813, #815, #831); ulasan Google bawaan nilai 4 sampai 5 (5 Nov); CRM2-11 tanpa ESB (ADR-102); pertanyaan terbuka dibersihkan; keputusan OpenWA saja (ADR-117) dan mitigasi blokir di atas OpenWA. Dicatat juga: struk email sungguhan (#838) dengan anggaran bersama `EMAIL_DAILY_LIMIT` 100 dan cadangan struk `EMAIL_RECEIPT_RESERVE` 30 (#856 menghitung ulang dari DB), saklar struk email per merchant (#925), Penilaian tamu mengikuti desain (#879), halaman berhenti email promo (#936). |
 | 3 Nov 2026 (revisi) | Menanggapi review Hermes: status ditulis sebagai fakta dengan head SHA, #761 diperbarui menjadi merge (`d84210bc`), ADR yang masih di PR terbuka ditandai, jalur berkas diberi awalan `/mnt/project-files/`, penanda Figcraft dijelaskan, ADR index ROADMAP diperbarui, CLAUDE.md dan AGENTS.md menunjuk ke `docs/prd/`. |
 | 3 Nov 2026 | PRD dirombak menjadi komprehensif: tujuan, persona, ruang lingkup, keputusan, dan kartu per fitur dengan progres kode, unit test, E2E, QA, desain, dan uji prod. Status diambil dari main `4bfa76a`, PR terbuka #758 #761 #765 #768 #769 #778 #779, dan laporan QA. |

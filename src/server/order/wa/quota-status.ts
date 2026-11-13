@@ -1,7 +1,7 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { platformAudit } from "@/server/platform/audit";
-import { DEFAULT_WA_AI_QUOTA } from "./quota";
+import { getSetting } from "@/server/platform/settings";
 
 /**
  * What Studio shows of the quota and what a Servana admin may do to it (ADR-090, part d2). Reading never writes:
@@ -40,7 +40,7 @@ export async function getQuotaStatus(db: Kysely<DB>, merchantId: string, now = n
     FROM (SELECT date_trunc('month', ${now}::timestamptz AT TIME ZONE 'Asia/Jakarta')::date AS month) m
     LEFT JOIN wa_ai_quota q ON q.merchant_id = ${merchantId}`.execute(db);
   const row = rows[0];
-  const quota = row.quota ?? DEFAULT_WA_AI_QUOTA;
+  const quota = row.quota ?? (await getSetting(db, "wa_ai_quota_default"));
   const used = row.stale ? 0 : (row.used ?? 0);
   return {
     quota,

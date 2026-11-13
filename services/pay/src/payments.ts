@@ -8,6 +8,7 @@ import type { DB, Payments } from "./db-types.ts";
 import { adapterFor, configOf, type Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
 import { appendEvent, type EventType } from "./events.ts";
+import { recordGatewayError } from "./health.ts";
 import { uuidv7 } from "./ids.ts";
 import { idempotent } from "./idempotency.ts";
 import { executeRefund, insertRefund } from "./refunds.ts";
@@ -53,6 +54,17 @@ export interface CreatePaymentInput {
 
 export async function createPayment(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput) {
   assertMerchant(claims, input.merchantId);
+  const refused: { configId?: string; provider?: string } = {};
+  try {
+    return await createPaymentOnce(deps, claims, key, input, (configId, provider) => Object.assign(refused, { configId, provider }));
+  } catch (error) {
+    // The charge was rolled back with everything else; the gateway's refusal is kept for its health.
+    if (refused.configId && refused.provider) await recordGatewayError(deps, input.merchantId, refused.configId, refused.provider).catch((e: unknown) => console.error("health", e instanceof Error ? e.message : "unknown"));
+    throw error;
+  }
+}
+
+async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput, onRefused: (configId: string, provider: string) => void) {
   return idempotent(deps, claims.sub, key, { route: "createPayment", body: input }, async (trx) => {
     const now = deps.now();
     const merchant = await trx.selectFrom("merchants").selectAll().where("merchant_id", "=", input.merchantId).executeTakeFirst();
@@ -110,7 +122,10 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
     try {
       charge = await adapter.createCharge(cfg, { providerRef, method: input.method, amount: input.amount, expireAt: acceptUntil, description: input.description, idempotencyKey: attemptId });
     } catch (error) {
-      if (error instanceof ProviderError) throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
+      if (error instanceof ProviderError) {
+        if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
+        throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
+      }
       throw error;
     }
     const attempt = await trx.updateTable("attempts").set({ status: "pending", instruction: JSON.stringify(charge.instruction), provider_fee: charge.providerFee, provider_txn_id: charge.providerTxnId ?? null, updated_at: now }).where("attempt_id", "=", attemptId).returningAll().executeTakeFirstOrThrow();

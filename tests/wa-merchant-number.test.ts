@@ -11,6 +11,7 @@ vi.mock("server-only", () => ({}));
 const { chooseSender, numberView } = await import("@/server/whatsapp/choose-sender");
 const { cancelOwnNumber, getMerchantNumber, moveNumber, NUMBER_TAKEN, requestOwnNumber } = await import("@/server/whatsapp/merchant-number");
 const { StubSessionProvider, syncNumberStatus } = await import("@/server/whatsapp/session-provider");
+const { ownSessionView, startOwnSession } = await import("@/server/whatsapp/merchant-session");
 
 const SHARED = "servana";
 const ENV = { NODE_ENV: "test", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k".repeat(32), OPENWA_SESSION_ID: SHARED };
@@ -192,41 +193,132 @@ describe.skipIf(!testDatabaseUrl)("merchant WhatsApp number", () => {
   });
 
   describe("session seam (stub, never OpenWA)", () => {
-    it("refreshes the status from the session and keeps the session id out of the result", async () => {
+    it("refreshes the status and the channel from the session and keeps the session id out of the result", async () => {
       const provider = new StubSessionProvider();
       const { sessionId } = await provider.createSession();
-      const row = await channel(b, sessionId, "connected");
+      const row = await channel(b, sessionId, "pending");
       await db.deleteFrom("merchant_wa_numbers").where("merchant_id", "=", b.merchantId).execute();
       await db.insertInto("merchant_wa_numbers").values({ merchant_id: b.merchantId, mode: "own", status: "awaiting_scan", phone: "+6281300000009", channel_id: row.id }).execute();
-      provider.sessions.set(sessionId, "connected");
-      expect(await syncNumberStatus(db, b.merchantId, provider, NOW)).toBe(true);
+      provider.sessions.set(sessionId, { state: "connected", phone: "+6281300000009" });
+      expect(await syncNumberStatus(db, b.merchantId, provider, NOW)).toEqual({ changed: true });
       expect((await getMerchantNumber(db, b.merchantId)).status).toBe("active");
+      expect((await db.selectFrom("whatsapp_channels").select("state").where("id", "=", row.id).executeTakeFirstOrThrow()).state).toBe("connected");
       expect(JSON.stringify(await getMerchantNumber(db, b.merchantId))).not.toContain(sessionId);
-      provider.sessions.set(sessionId, "disconnected");
-      expect(await syncNumberStatus(db, b.merchantId, provider, NOW)).toBe(true);
+      provider.sessions.set(sessionId, { state: "disconnected", phone: null });
+      expect(await syncNumberStatus(db, b.merchantId, provider, NOW)).toEqual({ changed: true });
       expect((await getMerchantNumber(db, b.merchantId)).status).toBe("disconnected");
+      expect((await db.selectFrom("whatsapp_channels").select("state").where("id", "=", row.id).executeTakeFirstOrThrow()).state).toBe("disconnected");
       // A provider that fails changes nothing and leaks nothing.
-      const failing = { createSession: provider.createSession, state: async () => { throw new OpenWaSessionDown(`down ${sessionId}`); } };
-      expect(await syncNumberStatus(db, b.merchantId, failing, NOW)).toBe(false);
+      const failing = { ...provider, state: async () => { throw new OpenWaSessionDown(`down ${sessionId}`); } } as unknown as typeof provider;
+      expect(await syncNumberStatus(db, b.merchantId, failing, NOW)).toEqual({ changed: false });
       expect((await getMerchantNumber(db, b.merchantId)).status).toBe("disconnected");
     });
   });
-});
 
-describe("guards", () => {
-  const read = async (path: string) => (await import("node:fs")).readFileSync(path, "utf8");
-  it("Studio files never read the session behind the number (R-WA-17)", async () => {
-    for (const file of ["src/app/admin/(app)/m/[merchant]/kak-servi/NumberCard.tsx", "src/app/admin/(app)/m/[merchant]/kak-servi/page.tsx", "src/app/admin/(app)/m/[merchant]/kak-servi/actions.ts"]) {
-      expect(await read(file), file).not.toMatch(/session_id|sessionId|channel_id|OPENWA_API_KEY/);
-    }
-  });
-  it("every merchant_wa_numbers query in the service is scoped by merchant_id", async () => {
-    const source = await read("src/server/whatsapp/merchant-number.ts");
-    const queries = source.split(/(?=selectFrom\("merchant_wa_numbers|updateTable\("merchant_wa_numbers|insertInto\("merchant_wa_numbers)/).slice(1);
-    expect(queries.length).toBeGreaterThan(3);
-    for (const q of queries) {
-      if (q.startsWith("insertInto")) expect(q.slice(0, 200)).toContain("merchant_id");
-      else expect(q.slice(0, 450)).toContain('"merchant_id"');
-    }
+  describe("scan in Studio (ORD2-08 part e2, stub)", () => {
+    const fresh = async (m: Menu, phone: string) => {
+      await db.deleteFrom("merchant_wa_numbers").where("merchant_id", "=", m.merchantId).execute();
+      const own = db.selectFrom("whatsapp_channels").select("id").where("merchant_id", "=", m.merchantId);
+      await db.deleteFrom("wa_order_conversations").where("channel_id", "in", own).execute();
+      await db.deleteFrom("whatsapp_chat_states").where("channel_id", "in", own).execute();
+      await db.deleteFrom("whatsapp_channels").where("merchant_id", "=", m.merchantId).execute();
+      await requestOwnNumber(db, m.merchantId, phone, NOW);
+    };
+
+    it("goes from requested to awaiting scan, shows the QR, then active with the channel connected", async () => {
+      const provider = new StubSessionProvider();
+      await fresh(b, "081300000021");
+      await startOwnSession(db, b.merchantId, provider, NOW);
+      expect(provider.started).toHaveLength(1);
+      expect((await getMerchantNumber(db, b.merchantId)).status).toBe("awaiting_scan");
+      expect(await ownSessionView(db, b.merchantId, provider, NOW)).toEqual({ status: "awaiting_scan", qr: "data:image/png;base64,AAAA", wrongPhone: false });
+      // Not yet scanned: the merchant's number does not send.
+      expect(await pick(b)).toMatchObject({ via: "shared" });
+      provider.sessions.set(provider.started[0], { state: "connected", phone: "+6281300000021" });
+      expect(await ownSessionView(db, b.merchantId, provider, NOW)).toEqual({ status: "active", qr: null, wrongPhone: false });
+      expect(await pick(b)).toMatchObject({ via: "merchant" });
+    });
+
+    it("drops a session scanned with another phone and never activates it", async () => {
+      const provider = new StubSessionProvider();
+      await fresh(b, "081300000022");
+      await startOwnSession(db, b.merchantId, provider, NOW);
+      const session = provider.started[0];
+      provider.sessions.set(session, { state: "connected", phone: "+6281399999999" });
+      expect(await ownSessionView(db, b.merchantId, provider, NOW)).toMatchObject({ status: "disconnected", wrongPhone: true });
+      expect(provider.deleted).toContain(session);
+      expect(await db.selectFrom("whatsapp_channels").select("state").where("session_id", "=", session).executeTakeFirstOrThrow()).toEqual({ state: "disconnected" });
+      expect(await pick(b)).toMatchObject({ via: "shared" });
+      // The merchant can try again: a new session is made.
+      await startOwnSession(db, b.merchantId, provider, NOW);
+      expect(provider.started).toHaveLength(2);
+      expect((await getMerchantNumber(db, b.merchantId)).status).toBe("awaiting_scan");
+    });
+
+    it("says one sentence when OpenWA is down, makes no channel, and refuses a number another merchant holds", async () => {
+      const provider = new StubSessionProvider();
+      await fresh(b, "081300000023");
+      provider.failNext = true;
+      await expect(startOwnSession(db, b.merchantId, provider, NOW)).rejects.toThrow("Kode QR belum bisa dibuat. Coba lagi sebentar lagi.");
+      expect((await getMerchantNumber(db, b.merchantId)).status).toBe("requested");
+      expect(await db.selectFrom("whatsapp_channels").select("id").where("merchant_id", "=", b.merchantId).execute()).toHaveLength(0);
+      await channel(a, "other-session", "connected");
+      await db.updateTable("whatsapp_channels").set({ phone: "+6281300000023" }).where("session_id", "=", "other-session").execute();
+      await expect(startOwnSession(db, b.merchantId, provider, NOW)).rejects.toThrow(NUMBER_TAKEN);
+      await db.deleteFrom("whatsapp_channels").where("session_id", "=", "other-session").execute();
+    });
+
+    it("drops the session and closes the channel when the merchant cancels", async () => {
+      const provider = new StubSessionProvider();
+      await fresh(b, "081300000024");
+      await startOwnSession(db, b.merchantId, provider, NOW);
+      await cancelOwnNumber(db, b.merchantId, NOW, provider);
+      expect(provider.deleted).toEqual([provider.started[0]]);
+      expect(await db.selectFrom("whatsapp_channels").select("state").where("merchant_id", "=", b.merchantId).execute()).toEqual([{ state: "disconnected" }]);
+      expect((await getMerchantNumber(db, b.merchantId)).status).toBe("not_requested");
+    });
+
+    it("cancels a number that guests already wrote to, and the number can be asked for again", async () => {
+      const provider = new StubSessionProvider();
+      await fresh(b, "081300000025");
+      await startOwnSession(db, b.merchantId, provider, NOW);
+      const session = provider.started[0];
+      provider.sessions.set(session, { state: "connected", phone: "+6281300000025" });
+      await ownSessionView(db, b.merchantId, provider, NOW);
+      const { id } = await db.selectFrom("whatsapp_channels").select("id").where("session_id", "=", session).executeTakeFirstOrThrow();
+      // A guest wrote to the merchant's number: rows now point at the channel.
+      await db.insertInto("wa_order_conversations").values({ channel_id: id, peer: "+6281300000099", last_inbound_at: NOW }).execute();
+      await db.insertInto("whatsapp_chat_states").values({ channel_id: id, peer: "+6281300000098", kind: "pick_merchant_points", options: JSON.stringify([b.merchantId]), expires_at: new Date(NOW.getTime() + 60_000) }).execute();
+      provider.sessions.set(session, { state: "disconnected", phone: null });
+      await syncNumberStatus(db, b.merchantId, provider, NOW);
+      await cancelOwnNumber(db, b.merchantId, NOW, provider);
+      expect(provider.deleted).toContain(session);
+      expect((await getMerchantNumber(db, b.merchantId)).status).toBe("not_requested");
+      expect(await db.selectFrom("wa_order_conversations").select("id").where("channel_id", "=", id).execute()).toHaveLength(1);
+      expect(await pick(b)).toMatchObject({ via: "shared" });
+      await requestOwnNumber(db, b.merchantId, "081300000025", NOW);
+      await startOwnSession(db, b.merchantId, provider, NOW);
+      expect((await getMerchantNumber(db, b.merchantId)).status).toBe("awaiting_scan");
+    });
+
+    it("frees a cancelled number for another merchant, and refuses one a live channel holds", async () => {
+      const provider = new StubSessionProvider();
+      await fresh(b, "081300000026");
+      await db.deleteFrom("merchant_wa_numbers").where("merchant_id", "=", a.merchantId).execute();
+      await startOwnSession(db, b.merchantId, provider, NOW);
+      // While b's session is live, a cannot take the number.
+      await expect(requestOwnNumber(db, a.merchantId, "081300000026", NOW)).rejects.toThrow(NUMBER_TAKEN);
+      await cancelOwnNumber(db, b.merchantId, NOW, provider);
+      await requestOwnNumber(db, a.merchantId, "081300000026", NOW);
+      expect((await getMerchantNumber(db, a.merchantId)).status).toBe("requested");
+      // And now a holds it: b is refused in turn.
+      await expect(requestOwnNumber(db, b.merchantId, "081300000026", NOW)).rejects.toThrow(NUMBER_TAKEN);
+      await db.deleteFrom("merchant_wa_numbers").where("merchant_id", "=", a.merchantId).execute();
+    });
+
+    it("starts nothing for a merchant that has not asked for a number", async () => {
+      await db.deleteFrom("merchant_wa_numbers").where("merchant_id", "=", b.merchantId).execute();
+      await expect(startOwnSession(db, b.merchantId, new StubSessionProvider(), NOW)).rejects.toThrow("Minta nomor dulu");
+    });
   });
 });

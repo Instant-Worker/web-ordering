@@ -1957,6 +1957,22 @@ export interface PlatformAuditLog {
   target_user_id: string | null;
 }
 
+export interface PlatformSettings {
+  key: string;
+  updated_at: Generated<Timestamp>;
+  updated_by: string | null;
+  value: number;
+}
+
+export interface PlatformSettingsHistory {
+  changed_at: Generated<Timestamp>;
+  changed_by: string | null;
+  id: Generated<Int8>;
+  key: string;
+  new_value: number | null;
+  old_value: number | null;
+}
+
 export interface PosFollowups {
   created_at: Generated<Timestamp>;
   created_by: string | null;
@@ -2993,6 +3009,8 @@ export interface DB {
   permissions: Permissions;
   platform_admin_invites: PlatformAdminInvites;
   platform_audit_log: PlatformAuditLog;
+  platform_settings: PlatformSettings;
+  platform_settings_history: PlatformSettingsHistory;
   pos_followups: PosFollowups;
   print_jobs: PrintJobs;
   print_station_routes: PrintStationRoutes;

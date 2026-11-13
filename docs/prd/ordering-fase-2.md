@@ -363,9 +363,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Kode merged lewat #860 (5 Nov 2026, `77b0290f`), tindak lanjut #855 (`e30c7093`). |
-| Progres kode | Ada di PR | `src/server/ai/order-agent.ts` dan `order-prompt.ts` (satu alat `read_order` terpaksa, tanpa putaran dan tanpa percobaan ulang, batas 20 detik; potret menu berisi nama, id, aturan pilihan, tanpa harga dan deskripsi); `src/server/order/wa/quota.ts`; migrasi 0133: `wa_ai_quota`, `wa_ai_quota_events`, `wa_order_settings.ai_enabled`, `wa_order_messages.ai_charged_at`. |
-| Unit test | Ada di PR | `tests/wa-order-agent.test.ts` (permintaan, validasi id terhadap menu, manipulasi tidak membawa harga, alat tidak dijawab; enam temuan eval produksi dengan jawaban buruk model: 100 porsi, "satu espresso", item hilang, ukuran tak disebut, jumlah 0, "cancel aja") dan bagian "model reader and its quota" di `tests/wa-order-conversation.test.ts` (PostgreSQL nyata): pakai sekali per pesan, kembali sekali, 20 serentak pada sisa 1 menghasilkan satu sukses, batas bulan WIB 30 Nov 16:59:59 dan 17:00:00 UTC, peringatan 80 persen satu pemenang dan terbuka lagi setelah reset, kuota habis, saklar AI mati, kegagalan model sesaat. |
+| Status keseluruhan | Selesai (kode) | Kode merged lewat #860 (5 Nov 2026, `77b0290f`), tindak lanjut #855 (`e30c7093`). |
+| Progres kode | Ada | `src/server/ai/order-agent.ts` dan `order-prompt.ts` (satu alat `read_order` terpaksa, tanpa putaran dan tanpa percobaan ulang, batas 20 detik; potret menu berisi nama, id, aturan pilihan, tanpa harga dan deskripsi); `src/server/order/wa/quota.ts`; migrasi 0133: `wa_ai_quota`, `wa_ai_quota_events`, `wa_order_settings.ai_enabled`, `wa_order_messages.ai_charged_at`. |
+| Unit test | Ada | `tests/wa-order-agent.test.ts` (permintaan, validasi id terhadap menu, manipulasi tidak membawa harga, alat tidak dijawab; enam temuan eval produksi dengan jawaban buruk model: 100 porsi, "satu espresso", item hilang, ukuran tak disebut, jumlah 0, "cancel aja") dan bagian "model reader and its quota" di `tests/wa-order-conversation.test.ts` (PostgreSQL nyata): pakai sekali per pesan, kembali sekali, 20 serentak pada sisa 1 menghasilkan satu sukses, batas bulan WIB 30 Nov 16:59:59 dan 17:00:00 UTC, peringatan 80 persen satu pemenang dan terbuka lagi setelah reset, kuota habis, saklar AI mati, kegagalan model sesaat. |
 | Automation / E2E | Belum | Set evaluasi 40 kalimat (`npm run test:wa-order-eval`, rencana butir 16) belum ada: perlu kunci asli dan nama model Kenari. |
 | QA manual | Belum | ORD-12, menunggu bagian d dan model sungguhan. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order lewat WhatsApp: alergi, staf, penolakan, kuota habis; «Fase 2» / Servana Admin: reset kuota AI merchant |
@@ -447,7 +447,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Sebagian | e1 (nomor per merchant) merged lewat #875; daftar siap-pakai (R-WA-18) merged lewat #876 (`a2f51824`); e2 (sesi OpenWA nyata dan QR) belum |
+| Status keseluruhan | Sebagian | e1 (nomor per merchant) merged lewat #875; daftar siap-pakai (R-WA-18) merged lewat #876 (`a2f51824`); e2 (sesi OpenWA nyata dan QR di Studio, #1327) ada di PR |
 | Progres kode | Sebagian | e1 (#875, `ee8ccab2`): migrasi 0136 `merchant_wa_numbers` (mode `shared`/`own`, tujuh status, nomor unik lintas merchant), `src/server/whatsapp/number-status.ts` (mesin status dan kalimat Studio), `merchant-number.ts` (minta, batalkan, pindah status bersyarat), `session-provider.ts` (antarmuka sesi OpenWA dan stub, tidak memanggil OpenWA), `chooseSender` dan `ownNumberUp` membaca status (nomor merchant hanya bila `active`), kartu Nomor pengirim di `/admin/m/<slug>/order-wa` dengan label "Sementara dikirim lewat nomor Servana". Daftar siap-pakai (PR #876): `src/server/order/wa/readiness.ts` menghitung empat butir dari data merchant (nomor WA: saklar order menyala dan nomor merchant `active` dengan kanal hidup, cadangannya awalan kode terisi dengan nomor Servana tersambung; metode pembayaran menyala; cabang aktif dengan kode dan cara pesan yang bisa dipakai tamu lewat `guestLinkChannels`; menu aktif di kategori), kartu "Siap menerima pesanan" di `/admin/m/<slug>/order-wa`. e2 (membuat sesi OpenWA dari server dengan kunci OPERATOR milik Servana, QR, penyegaran status, pemberitahuan owner saat terputus) belum dibangun. |
 | Unit test | Sebagian | `tests/wa-merchant-number.test.ts` (mesin status, satu nomor satu merchant, `chooseSender` per status, isolasi merchant, guard rahasia sesi) |
 | Automation / E2E | Belum | - |
@@ -461,13 +461,14 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - Mulai dengan satu nomor Servana bersama; model data dan konfigurasi per merchant sudah sekarang (owner 3 Nov).
 - Pesan keluar merchant memakai nomor merchant bila aktif, kalau tidak nomor Servana. Saat nomor merchant terputus, semua pesan termasuk promo jatuh ke nomor Servana, tidak ditahan.
 - OTP dan struk selalu lewat nomor Servana. Batas anti-blokir berlaku per nomor pengirim.
-- Hanya OpenWA (owner, 13 Nov 2026, ADR-116): tidak ada WhatsApp Business API, BSP, atau verifikasi Meta. Risiko blokir dikurangi di atas OpenWA: batas promo 200 per hari, pemanasan dan jeda otomatis saat gagal, promo hanya ke nomor yang pernah menulis, email cadangan untuk kode Poin saya (#1247), balasan masuk berisi tautan chat web (#1246), dan nomor sendiri per merchant (kartu ini).
+- Hanya OpenWA (owner, 13 Nov 2026, ADR-117): tidak ada WhatsApp Business API, BSP, atau verifikasi Meta. Risiko blokir dikurangi di atas OpenWA: batas promo 200 per hari, pemanasan dan jeda otomatis saat gagal, promo hanya ke nomor yang pernah menulis, email cadangan untuk kode Poin saya (#1247), balasan masuk berisi tautan chat web (#1246), dan nomor sendiri per merchant (kartu ini).
 - Merchant memindai QR sendiri di Studio; software OpenWA https://github.com/rmyndharis/OpenWA, RAM server cukup dan bisa ditambah (owner).
 
 **Risiko**
 
 - Beberapa sesi OpenWA menambah beban RAM server.
-- Status nomor harus disegarkan dari OpenWA (belum ada).
+- Status nomor disegarkan dari OpenWA setiap kali panel QR bertanya (tiap 3 detik) dan saat halaman dibuka; tidak ada pekerjaan latar.
+- Rute API sesi OpenWA (0.30.0) belum dijalankan di instans owner: ASUMSI sampai uji pertama.
 
 **Pertanyaan terbuka**
 
@@ -475,7 +476,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- e1 dengan tiruan sesi; e2 (OpenWA nyata) menunggu hasil tes API sesi dari Hermes (#168). Status "diblokir" jatuh ke nomor Servana seperti "terputus" (keputusan PM ordering, 5 Nov 2026).
+- e2 selesai di kode (#1327): tombol Buat kode QR, panel QR, sesi dan webhook masuk dibuat lewat API sesi OpenWA; uji pertama di instans owner oleh Hermes (#168). Teks status "Diminta" berubah dari menunggu tim Servana menjadi tombol Buat kode QR: perlu dicek desainer di Figcraft. Status "diblokir" jatuh ke nomor Servana seperti "terputus" (keputusan PM ordering, 5 Nov 2026).
 
 **Pemilik.** Engineering; INTEGRASI/Hermes untuk OpenWA.
 
@@ -524,8 +525,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Selesai (kode) | Unit 1 sampai 6 dan 8 di `development` (#1123, #1164); Unit 7 (warna per cabang) ditunda atas keputusan PM. Issue #1099 ditutup 13 Nov 2026. Tinggal E2E, QA manual dan prod |
-| Progres kode | Selesai | Issue #1099. Unit 2 merged lewat #1123 (registri template, `validateTheme`, penyelesai tiga lapis di `src/lib/brand/themes.ts`, belum dipakai halaman mana pun). Unit 3 di PR terbuka: migrasi 0164 `brand_theme` (kolom `theme_*` pada `merchant_brand` dan `brands`, aditif, menunggu persetujuan owner), `src/server/brand/theme.ts` (draf, terapkan, terbit, kembalikan 30 hari), `previewApply` sebelum/sesudah; tampilan tamu tidak berubah. `displayFont` template disalin ke merek saat diterapkan, penyelesai membaca font merek; `suggestPassingColor` dipakai sebagai saran pada isu yang tak bisa disesuaikan. Unit 1, 4, 5 dan seterusnya belum. Angka tiap template sudah dari desain (ROB U14, 8 Nov 2026) dan ada di kode dan tes. |
-| Unit test | Ada | `tests/theme-contrast.test.ts`: kontras AA tiap template dan warna ekstrem, jalan jatuh, saran, urutan lapisan | Ditambah `tests/theme-vars.test.ts` (variabel tema, kustom tanpa variabel, kontras warna ekstrem).
+| Progres kode | Selesai | Issue #1099. Unit 2 merged lewat #1123 (registri template, `validateTheme`, penyelesai tiga lapis di `src/lib/brand/themes.ts`, belum dipakai halaman mana pun). Unit 3 merged: migrasi 0164 `brand_theme` (kolom `theme_*` pada `merchant_brand` dan `brands`, aditif), `src/server/brand/theme.ts` (draf, terapkan, terbit, kembalikan 30 hari), `previewApply` sebelum/sesudah. Unit 1, 4, 5, 6 dan 8 merged lewat #1164 (penyelesai tunggal, variabel `--theme-*` sampai ke tamu, `ThemePanel` di halaman Brand, Studio mengikuti brand). `displayFont` template disalin ke merek saat diterapkan, penyelesai membaca font merek; `suggestPassingColor` dipakai sebagai saran pada isu yang tak bisa disesuaikan. Angka tiap template sudah dari desain (ROB U14, 8 Nov 2026) dan ada di kode dan tes. |
+| Unit test | Ada | `tests/theme-contrast.test.ts`: kontras AA tiap template dan warna ekstrem, jalan jatuh, saran, urutan lapisan. Ditambah `tests/theme-vars.test.ts` (variabel tema, kustom tanpa variabel, kontras warna ekstrem).
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Selesai (8 Nov 2026) | File «Refactor UI Order», 7 frame «ROB U14 tema»; jenis usaha di frame: Kafe, Warung, Restoran (tahap 1), usulan berikutnya Roti dan kue, Kedai minuman, Jajanan, Bar. Tautan lihat: `servana-design/fase-berikutnya/README.md` |
@@ -604,9 +605,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | 13a merged lewat #889 (`1f224a24`). 13b merged (issue #907, #919). 13c (token layar antrean, migrasi 0144, ADR-104) merged; saklar bunyi di PR (13 Nov 2026). |
-| Progres kode | Ada di PR | Migrasi `0139`, ADR-098, `src/server/order/buzzer.ts`, `src/lib/ordering/buzzer.ts`, `place.ts`, checkout classic, status tamu, Studio, API Counter (kolom baca), struk dapur. 13b (ADR-099, tanpa migrasi): `src/lib/ordering/queue.ts`, `src/server/order/queue.ts`, rute `/order/<slug>/antrean/<kode toko>`, `QueueDisplay`, batas `guest_buzzer_order`, penanda Studio `buzzerStale`. 13c (ADR-104, migrasi `0144`): `queue_display_screens`, `src/server/order/queue-screens.ts`, `QueueScreenForm`, bagian "Layar antrean" di Studio Perangkat, batas `queue_display_bad_token`. |
-| Unit test | Ada di PR | `tests/buzzer.test.ts` (PostgreSQL), `tests/buzzer-status-dom.test.ts`, `tests/queue.test.ts`, `tests/queue-display-dom.test.ts`, `tests/buzzer-route.test.ts`, `tests/rate-limits.test.ts`, `tests/queue-screens.test.ts` (PostgreSQL), `tests/queue-route.test.ts`. |
+| Status keseluruhan | Selesai | 13a merged lewat #889 (`1f224a24`). 13b merged (issue #907, #919). 13c (token layar antrean, migrasi 0144, ADR-104) merged; saklar bunyi merged lewat #1297 dan #1309 (13 Nov 2026). |
+| Progres kode | Ada | Migrasi `0139`, ADR-098, `src/server/order/buzzer.ts`, `src/lib/ordering/buzzer.ts`, `place.ts`, checkout classic, status tamu, Studio, API Counter (kolom baca), struk dapur. 13b (ADR-099, tanpa migrasi): `src/lib/ordering/queue.ts`, `src/server/order/queue.ts`, rute `/order/<slug>/antrean/<kode toko>`, `QueueDisplay`, batas `guest_buzzer_order`, penanda Studio `buzzerStale`. 13c (ADR-104, migrasi `0144`): `queue_display_screens`, `src/server/order/queue-screens.ts`, `QueueScreenForm`, bagian "Layar antrean" di Studio Perangkat, batas `queue_display_bad_token`. |
+| Unit test | Ada | `tests/buzzer.test.ts` (PostgreSQL), `tests/buzzer-status-dom.test.ts`, `tests/queue.test.ts`, `tests/queue-display-dom.test.ts`, `tests/buzzer-route.test.ts`, `tests/rate-limits.test.ts`, `tests/queue-screens.test.ts` (PostgreSQL), `tests/queue-route.test.ts`. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Sebagian | UI classic memakai pola kolom yang ada; selisih dengan papan buzzer dicatat ke sesi Desain. UI v2 (12e) oleh worker lain. Layar antrean: papan 12h/13b (dua kolom 1280x720, "Menyambung ulang", prototipe gerak v3), tautan `{{FIG:Fase 2}}` (ASUMSI: halaman «Fase 2»; pencocokan visual belum dilakukan karena papan belum bisa dibuka dari sesi engineering). |
@@ -633,7 +634,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Saklar bunyi layar antrean (R-BZ-12): selesai di PR (13 Nov 2026), tombol "Nyalakan bunyi" di kaki layar, bawaan mati, satu ketukan staf menyalakan dan memutar contoh bunyi, dua nada pendek tiap nomor baru masuk "Siap diambil". Tidak disimpan; layar yang dimuat ulang kembali senyap.
+- Saklar bunyi layar antrean (R-BZ-12): merged (13 Nov 2026), tombol "Nyalakan bunyi" di kaki layar, bawaan mati, satu ketukan staf menyalakan dan memutar contoh bunyi, dua nada pendek tiap nomor baru masuk "Siap diambil". Tidak disimpan; layar yang dimuat ulang kembali senyap.
 - 13c selesai di PR: alamat layar tanpa token dimatikan dan menampilkan "Pasang layar ini dengan kode dari Studio"; layar dipasang di Studio (buat, putar, cabut; maksimal 5 per toko; tautan penuh tampil sekali).
 - UI v2 (12e) memakai `checkBuzzer` dan `BuzzerLine` yang sama.
 - Counter Android: tampilkan dan ubah nomor.
