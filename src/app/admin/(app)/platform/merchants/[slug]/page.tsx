@@ -52,7 +52,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
 
   return (
     <>
-      <Link href="/admin/platform" className="platform-back">
+      <Link href="/admin/platform/merchants" className="platform-back">
         <ArrowLeft size={16} aria-hidden="true" /> Semua merchant
       </Link>
       <header className="studio-page-head platform-merchant-title">

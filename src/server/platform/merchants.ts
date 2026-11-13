@@ -30,7 +30,7 @@ const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 const RESERVED_SLUGS = new Set(["admin", "api", "counter", "media", "order", "platform", "servana", "www", "static", "_next"]);
 
 /** Orders that count as sales in the console: placed and not expired, cancelled or refunded. */
-const SALE_STATUSES = ["placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed"] as const;
+export const SALE_STATUSES = ["placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed"] as const;
 
 export interface PlatformMerchantRow {
   id: string;
