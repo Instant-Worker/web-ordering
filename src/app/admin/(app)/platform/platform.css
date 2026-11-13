@@ -410,3 +410,28 @@
   padding-left: 20px;
   color: var(--studio-muted);
 }
+
+/* Gateway health (ADM-04): red while Servana Pay says a gateway refuses charges or cannot be reached. */
+.platform-alert {
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  border-radius: var(--studio-radius);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--studio-border));
+  background: var(--studio-danger-soft);
+  color: var(--danger);
+}
+
+.platform-alert p,
+.platform-alert ul {
+  margin: 6px 0 0;
+}
+
+.platform-alert ul {
+  padding-left: 18px;
+}
+
+.platform-alert a {
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+}

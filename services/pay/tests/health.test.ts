@@ -16,6 +16,8 @@ const health = async () => {
   const gateways = (await w.call("GET", `/v1/merchants/${MERCHANT}/setup`)).body.gateways as { provider: string; health: string; degraded_since: string | null }[];
   return gateways.find((g) => g.provider === "fake")!;
 };
+const eventsOf = async (type: string) => ((await w.call("GET", `/v1/events?merchant_id=${MERCHANT}&limit=500`)).body.data as { type: string }[]).filter((e) => e.type === type);
+const recoveredEvents = () => eventsOf("provider.recovered");
 const degradedEvents = async () => ((await w.call("GET", `/v1/events?merchant_id=${MERCHANT}&limit=500`)).body.data as { type: string }[]).filter((e) => e.type === "provider.degraded");
 
 describe.skipIf(!BASE_URL)("gateway health", () => {
@@ -34,8 +36,13 @@ describe.skipIf(!BASE_URL)("gateway health", () => {
     expect(await degradedEvents()).toHaveLength(1);
 
     w.fake.state.failCreate = false;
+    expect(await recoveredEvents()).toHaveLength(0);
     expect((await attempt()).status).toBe(201);
     expect((await health()).health).toBe("ok");
+    expect(await recoveredEvents()).toHaveLength(1);
+    // Healthy payments after that say nothing more.
+    expect((await attempt()).status).toBe(201);
+    expect(await recoveredEvents()).toHaveLength(1);
   });
 
   it("announces once when the refusals arrive together", async () => {

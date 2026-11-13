@@ -113,6 +113,9 @@ export interface PayGateway {
   /** null until the gateway is connected for this merchant. */
   status: "draft" | "sandbox_ok" | "active" | "degraded" | "disabled" | null;
   verified_at: string | null;
+  /** Pay's reading of the gateway: degraded after repeated refused charges, and clears by itself. */
+  health?: "ok" | "degraded";
+  degraded_since?: string | null;
   supported_methods: {
     method: string;
     min_amount: number | null;

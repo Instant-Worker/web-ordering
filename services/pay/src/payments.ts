@@ -8,7 +8,7 @@ import type { DB, Payments } from "./db-types.ts";
 import { adapterFor, configOf, type Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
 import { appendEvent, type EventType } from "./events.ts";
-import { recordGatewayError } from "./health.ts";
+import { noteGatewayRecovered, recordGatewayError } from "./health.ts";
 import { uuidv7 } from "./ids.ts";
 import { idempotent } from "./idempotency.ts";
 import { executeRefund, insertRefund } from "./refunds.ts";
@@ -55,8 +55,12 @@ export interface CreatePaymentInput {
 export async function createPayment(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput) {
   assertMerchant(claims, input.merchantId);
   const refused: { configId?: string; provider?: string } = {};
+  const accepted: { configId?: string; provider?: string } = {};
   try {
-    return await createPaymentOnce(deps, claims, key, input, (configId, provider) => Object.assign(refused, { configId, provider }));
+    const result = await createPaymentOnce(deps, claims, key, input, (configId, provider) => Object.assign(refused, { configId, provider }), (configId, provider) => Object.assign(accepted, { configId, provider }));
+    // A charge the gateway took ends a degraded episode; the health event is written once the payment is committed.
+    if (accepted.configId && accepted.provider) await noteGatewayRecovered(deps, input.merchantId, accepted.configId, accepted.provider).catch((e: unknown) => console.error("health", e instanceof Error ? e.message : "unknown"));
+    return result;
   } catch (error) {
     // The charge was rolled back with everything else; the gateway's refusal is kept for its health.
     if (refused.configId && refused.provider) await recordGatewayError(deps, input.merchantId, refused.configId, refused.provider).catch((e: unknown) => console.error("health", e instanceof Error ? e.message : "unknown"));
@@ -64,7 +68,7 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
   }
 }
 
-async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput, onRefused: (configId: string, provider: string) => void) {
+async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput, onRefused: (configId: string, provider: string) => void, onAccepted: (configId: string, provider: string) => void) {
   return idempotent(deps, claims.sub, key, { route: "createPayment", body: input }, async (trx) => {
     const now = deps.now();
     const merchant = await trx.selectFrom("merchants").selectAll().where("merchant_id", "=", input.merchantId).executeTakeFirst();
@@ -128,6 +132,7 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
       }
       throw error;
     }
+    if (chosen.provider_config_id) onAccepted(chosen.provider_config_id, chosen.provider);
     const attempt = await trx.updateTable("attempts").set({ status: "pending", instruction: JSON.stringify(charge.instruction), provider_fee: charge.providerFee, provider_txn_id: charge.providerTxnId ?? null, updated_at: now }).where("attempt_id", "=", attemptId).returningAll().executeTakeFirstOrThrow();
     payment = await movePayment(deps, trx, payment, "pending");
     await emit(deps, trx, payment, "payment.pending");
