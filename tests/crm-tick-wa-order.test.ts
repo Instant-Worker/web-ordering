@@ -64,9 +64,16 @@ describe("POST /api/internal/crm/tick when a step hangs", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  // The route keeps a module-level "menu book running" flag; a fresh copy per test keeps a hung book from leaking into the next test.
+  const freshCall = async () => {
+    vi.resetModules();
+    const route = await import("@/app/api/internal/crm/tick/route");
+    return route.POST(new Request("https://servana.test/api/internal/crm/tick", { method: "POST" }) as unknown as NextRequest);
+  };
+
   it("gives up on a CRM tick that never ends, still works the queue, and answers 500", async () => {
     m.runCrmTick.mockReturnValue(new Promise(() => undefined));
-    const pending = call();
+    const pending = freshCall();
     await vi.advanceTimersByTimeAsync(26_000);
     const response = await pending;
     expect(response.status).toBe(500);
@@ -77,7 +84,7 @@ describe("POST /api/internal/crm/tick when a step hangs", () => {
   it("answers without waiting for the menu book", async () => {
     m.runCrmTick.mockResolvedValue({ errors: [], relay: { applied: 0, failed: 0 }, ownerSummary: { built: 0, sent: 0, failed: 0, waiting: 0 } });
     menuBooks.mockReturnValue(new Promise(() => undefined));
-    const response = await call();
+    const response = await freshCall();
     expect(response.status).toBe(200);
     expect(menuBooks).toHaveBeenCalledTimes(1);
   });

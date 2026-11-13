@@ -59,6 +59,7 @@ export async function POST(request: NextRequest) {
 
   // The daily menu book of each WhatsApp store (ROB-14): from 06:00 local time, drawn only when the menu changed.
   // It runs after the answer, so slow storage or drawing cannot hold the tick; the next tick starts another pass once this one ends.
+  // Its failures go to Sentry and to the menu_books row (Studio shows it), not to this tick's `errors`.
   if (!menuBooksRunning) {
     menuBooksRunning = true;
     void withServerSpan("crm.menu_book_refresh", () => refreshDueMenuBooks(db, getObjectStorage(), new Date()))
