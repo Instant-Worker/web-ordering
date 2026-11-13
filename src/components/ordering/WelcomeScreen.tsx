@@ -6,6 +6,7 @@ import { BackLink, BrandFooter } from "./BrandHeader";
 import { LanguageToggle, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
+import { DefaultCover } from "./DefaultCover";
 import { TenantMark } from "./TenantMark";
 
 /**
@@ -31,13 +32,15 @@ export function WelcomeScreen({ chooseStore }: { chooseStore: boolean }) {
   };
 
   return (
-    <section className={coverUrl ? "welcome welcome--cover" : "welcome"} aria-labelledby="welcome-title">
-      {coverUrl ? (
-        <div className="welcome__cover" aria-hidden="true">
-          {/* eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image. */}
+    <section className="welcome welcome--cover" aria-labelledby="welcome-title">
+      <div className="welcome__cover" aria-hidden="true">
+        {coverUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image.
           <img src={coverUrl} alt="" fetchPriority="high" decoding="async" />
-        </div>
-      ) : null}
+        ) : (
+          <DefaultCover kind="cover" />
+        )}
+      </div>
       <div className="welcome__top">
         <BackLink />
         <LanguageToggle />
