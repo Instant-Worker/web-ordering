@@ -59,8 +59,13 @@ describe.skipIf(!BASE_URL)("gateway health", () => {
     w.fake.state.failCreate = true;
     for (let i = 0; i < 3; i++) await attempt();
     expect((await health()).health).toBe("degraded");
+    expect(await recoveredEvents()).toHaveLength(1);
     w.clock.now = new Date(w.clock.now.getTime() + 6 * 60_000);
+    // The episode ended by time alone, with no charge accepted: reading the setup says it recovered, once.
     expect((await health()).health).toBe("ok");
+    expect(await recoveredEvents()).toHaveLength(2);
+    expect((await health()).health).toBe("ok");
+    expect(await recoveredEvents()).toHaveLength(2);
     for (let i = 0; i < 3; i++) await attempt();
     expect(await degradedEvents()).toHaveLength(3);
     w.fake.state.failCreate = false;

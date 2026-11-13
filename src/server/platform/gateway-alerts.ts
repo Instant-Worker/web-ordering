@@ -64,9 +64,11 @@ export async function gatewayProblems(
                 since: g.degraded_since ?? null,
               }));
           } catch (error) {
-            if (!(error instanceof PaymentProviderError)) throw error;
-            const code = (error.detail as { code?: string | null } | undefined)
-              ?.code;
+            // Whatever went wrong, the banner must not take the dashboard down: an unknown error counts as unreachable.
+            const code =
+              error instanceof PaymentProviderError
+                ? (error.detail as { code?: string | null } | undefined)?.code
+                : undefined;
             // A merchant Pay does not know yet is not a gateway problem.
             return code === "merchant_not_granted" ||
               code === "merchant_not_found"
@@ -84,6 +86,20 @@ export async function gatewayProblems(
     );
     problems.push(...batch.flat());
   }
+  return problems;
+}
+
+const CACHE_MS = 60_000;
+let cached: { at: number; problems: GatewayProblem[] } | null = null;
+
+/** The same read for the dashboard, at most once a minute: every page load would otherwise ask Pay about every merchant. */
+export async function gatewayProblemsCached(
+  db: Kysely<DB>,
+  now: () => number = Date.now,
+): Promise<GatewayProblem[]> {
+  if (cached && now() - cached.at < CACHE_MS) return cached.problems;
+  const problems = await gatewayProblems(db);
+  cached = { at: now(), problems };
   return problems;
 }
 

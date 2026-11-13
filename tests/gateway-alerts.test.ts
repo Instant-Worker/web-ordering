@@ -16,6 +16,7 @@ const {
   gatewayAlertRecipients,
   gatewayEmailId,
   gatewayProblems,
+  gatewayProblemsCached,
   sendGatewayAlert,
 } = await import("@/server/platform/gateway-alerts");
 const { handlePayEvent } = await import("@/server/payments/pay/webhook");
@@ -192,6 +193,23 @@ describe.skipIf(!testDatabaseUrl)("gateway alerts against PostgreSQL", () => {
         since: null,
       },
     ]);
+  });
+
+  it("counts an unexpected error as Pay unreachable instead of failing the dashboard", async () => {
+    const problems = await gatewayProblems(db, async () => {
+      throw new TypeError("loader bug");
+    });
+    expect(problems.map((p) => p.kind)).toEqual(["unreachable", "unreachable"]);
+  });
+
+  it("asks Pay at most once a minute for the dashboard", async () => {
+    let clock = 1_000_000;
+    // No Pay client is configured here, so each read gives a fresh empty list; the same array means the cache answered.
+    const first = await gatewayProblemsCached(db, () => clock);
+    const again = await gatewayProblemsCached(db, () => clock + 59_000);
+    expect(again).toBe(first);
+    clock += 61_000;
+    expect(await gatewayProblemsCached(db, () => clock)).not.toBe(first);
   });
 
   it("is empty while every gateway is healthy, and ignores a merchant Pay does not know", async () => {
