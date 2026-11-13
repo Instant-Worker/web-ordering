@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DISPLAY_PATH, readDisplayEnabled, writeDisplayEnabled } from "@/lib/counter/customer-display";
 import { PRINTER_STATE_LABEL } from "@/lib/counter/late";
 import { nativeBridge } from "@/lib/printing/bridge";
 import { ORDER_SOUNDS, playSound, type OrderSound } from "@/lib/counter/sounds";
@@ -20,6 +21,25 @@ export function SettingsScreen() {
   const now = useNow(10_000);
   const [shellVersion, setShellVersion] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [guestScreen, setGuestScreen] = useState(readDisplayEnabled);
+  const [guestScreenNote, setGuestScreenNote] = useState<string | null>(null);
+
+  // The guest-facing second screen (KSR-08). On or off for this device only, like the printers.
+  const toggleGuestScreen = async (on: boolean) => {
+    setGuestScreen(on);
+    writeDisplayEnabled(on);
+    setGuestScreenNote(null);
+    const bridge = nativeBridge();
+    try {
+      if (on && bridge?.showCustomerDisplay) {
+        if (!(await bridge.showCustomerDisplay())) setGuestScreenNote("Perangkat ini tidak punya layar kedua.");
+      } else if (!on) {
+        await bridge?.hideCustomerDisplay?.();
+      }
+    } catch {
+      setGuestScreenNote("Layar kedua tidak bisa dibuka. Coba lagi, atau matikan lalu nyalakan.");
+    }
+  };
 
   useEffect(() => {
     const bridge = nativeBridge();
@@ -62,6 +82,23 @@ export function SettingsScreen() {
                 <small className="c-muted">Di browser, Servana Kasir tidak bisa mencetak ke kertas. Printer layar menampilkan struk dan tiket di Printer, untuk latihan atau demo.</small>
               </span>
             </label>
+          ) : null}
+        </section>
+
+        <section className="c-card c-stack" aria-labelledby="settings-guest-screen">
+          <h2 id="settings-guest-screen">Layar pelanggan</h2>
+          <label className="c-switch">
+            <input type="checkbox" checked={guestScreen} onChange={(e) => void toggleGuestScreen(e.target.checked)} />
+            <span>
+              Tampilkan pesanan di layar pelanggan
+              <small className="c-muted">Keranjang, total, dan ucapan terima kasih. Tanpa nama atau nomor pelanggan. Hanya untuk perangkat ini.</small>
+            </span>
+          </label>
+          {guestScreenNote ? <p role="status" className="c-muted">{guestScreenNote}</p> : null}
+          {guestScreen && !hasShell ? (
+            <a className="c-btn c-btn-ghost" href={DISPLAY_PATH} target="_blank" rel="noopener">
+              Buka layar pelanggan di jendela baru
+            </a>
           ) : null}
         </section>
 

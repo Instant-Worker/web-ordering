@@ -110,6 +110,14 @@ export interface ServanaCounterNative {
    * app is not paired, so native crashes carry the same device_id as the web app's errors.
    */
   setDeviceId?(id: string | null): Promise<void> | void;
+  /**
+   * Optional (KSR-08), shells for a T-series till: opens the customer display, `/counter/display`, in a
+   * WebView on the second screen. Resolves false when the device has no second screen.
+   */
+  showCustomerDisplay?(): Promise<boolean>;
+  hideCustomerDisplay?(): Promise<void> | void;
+  /** Optional: the display state as JSON, for a shell that cannot share BroadcastChannel between its WebViews. */
+  updateCustomerDisplay?(json: string): Promise<void> | void;
 }
 
 declare global {

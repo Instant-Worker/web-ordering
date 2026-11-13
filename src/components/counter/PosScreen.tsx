@@ -1,7 +1,8 @@
 "use client";
 
+import { buildCartState, readDisplayEnabled, startDisplaySender, thanksState } from "@/lib/counter/customer-display";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeMobilePhone } from "@/lib/contact";
 import { nationalPhone } from "@/lib/counter/receipt";
 import { CounterApiError, staleCartMessage } from "@/lib/counter/api";
@@ -85,6 +86,29 @@ export function PosScreen() {
     () => (snapshot && menu ? cartTotals(snapshot, menu, lines, channel, discount) : null),
     [snapshot, menu, lines, channel, discount],
   );
+
+  // The guest-facing second screen (KSR-08), when this device has it on: the cart as it grows, then a thank-you.
+  const [thanks, setThanks] = useState<number | null>(null);
+  const display = useRef<ReturnType<typeof startDisplaySender> | null>(null);
+  useEffect(() => {
+    if (!readDisplayEnabled()) return;
+    display.current = startDisplaySender();
+    return () => {
+      display.current?.stop();
+      display.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (!display.current || !snapshot || !menu) return;
+    display.current.send(
+      lines.length === 0 && thanks !== null ? thanksState(snapshot, thanks) : buildCartState(snapshot, menu, lines, channel, discount),
+    );
+  }, [snapshot, menu, lines, channel, discount, thanks]);
+  useEffect(() => {
+    if (thanks === null) return;
+    const timer = window.setTimeout(() => setThanks(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [thanks]);
 
   const dishes = useMemo(() => {
     if (!snapshot || !menu) return [];
@@ -565,6 +589,7 @@ export function PosScreen() {
             setPaying(false);
             if (target) {
               if (!paid) notify("info", "Pesanan tersimpan dan belum lunas. Lanjutkan pembayaran di menu Pesanan.");
+              else if (totals) setThanks(totals.grandTotal);
               clearCart();
               void refresh().catch(() => undefined);
             }
