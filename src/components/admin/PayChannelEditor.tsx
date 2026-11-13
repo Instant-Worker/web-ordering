@@ -100,7 +100,8 @@ export function PayChannelEditor({ saveAction, copyAction, storeId, storeName, c
   }
 
   const preview = live.filter((r) => r.enabled);
-  const summary = preview.map((r) => name(r.channel)).join(", ");
+  // The copy takes what is stored, not what is moved on screen, so its summary reads the props.
+  const summary = channels.filter((r) => r.enabled && isAvailable(r.channel)).map((r) => name(r.channel)).join(", ");
 
   return (
     <div className="studio-pay-channels">
@@ -147,7 +148,7 @@ export function PayChannelEditor({ saveAction, copyAction, storeId, storeName, c
             );
           })}
         </ol>
-        <p className="admin-error" role="status" aria-live="polite">{message}</p>
+        <p className={message === LAST_CHANNEL_MESSAGE ? "admin-error" : "admin-muted"} role="status" aria-live="polite">{message}</p>
         <div className="studio-form-actions">
           <SubmitButton disabled={!dirty}>Simpan</SubmitButton>
           <button type="button" className="admin-button admin-button-quiet" disabled={!dirty} onClick={() => { setRows(channels); setMessage(""); }}>Batalkan</button>

@@ -47,6 +47,14 @@ describe.skipIf(!testDatabaseUrl)("store pay channels (PAY-10a)", () => {
     expect(await listGuestPayChannels(db, MERCHANT, STORE)).toEqual(["pay_at_counter"]);
   });
 
+  it("reads back the saved order through the guest list (sort_order round trip)", async () => {
+    await saveStorePayChannels(db, actor, STORE, only(["pay_at_counter"], ["ewallet", "card", "pay_at_counter", "qris", "virtual_account"]));
+    const rows = await db.selectFrom("store_pay_channels").select(["channel", "sort_order"]).where("store_id", "=", STORE).orderBy("sort_order").execute();
+    expect(rows.map((r) => r.channel)).toEqual(["ewallet", "card", "pay_at_counter", "qris", "virtual_account"]);
+    expect((await listStorePayChannels(db, MERCHANT, STORE)).map((c) => c.channel)).toEqual(["ewallet", "card", "pay_at_counter", "qris", "virtual_account"]);
+    expect(await listGuestPayChannels(db, MERCHANT, STORE)).toEqual(["pay_at_counter"]);
+  });
+
   it("refuses no active channel and a channel that is not available, and keeps the old list", async () => {
     await expect(saveStorePayChannels(db, actor, STORE, only([]))).rejects.toThrow("Sisakan minimal satu cara bayar yang aktif.");
     await expect(saveStorePayChannels(db, actor, STORE, only(["qris", "pay_at_counter"]))).rejects.toThrow("QRIS belum tersedia.");
