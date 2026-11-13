@@ -9,7 +9,7 @@ import { BASE_URL, MERCHANT, makeWorld, paymentBody, type World } from "./helper
 
 const ENDPOINT = "/v1/webhooks/singapay";
 const SECRET = "singapay-test-secret";
-const CREDENTIALS = { clientId: "cid", clientSecret: SECRET, apiKey: "pk", hmacKey: null };
+const CREDENTIALS = { environment: "sandbox" as const, clientId: "cid", clientSecret: SECRET, apiKey: "pk", hmacKey: null };
 const SG_CONFIG = "00000000-0000-7000-8000-0000000000f2";
 
 /** Singapay as the adapter sees it: it makes QRs and answers the status of a transaction the test moves. */
@@ -163,9 +163,9 @@ describe.skipIf(!BASE_URL)("Singapay sandbox adapter and webhook", () => {
     expect((await w.call("GET", `/v1/payments/${p.id}?refresh=true`)).body.status).toBe("paid");
   });
 
-  it("refuses production and any method but QRIS", async () => {
+  it("takes QRIS in either environment and refuses any other method", async () => {
     const adapter = createSingapayAdapter({ credentials: CREDENTIALS, transport: sg.transport });
-    expect(() => adapter.capabilities({ environment: "live", config: {} })).toThrow(/sandbox only/);
+    expect(adapter.capabilities({ environment: "live", config: {} }).methods[0].method).toBe("qris");
     await expect(adapter.createCharge({ environment: "sandbox", config: { accountId: "A" } }, { providerRef: "r", method: "va_bca", amount: 10_000, expireAt: new Date(), description: null, idempotencyKey: "i" })).rejects.toThrow(/cannot do va_bca/);
   });
 });

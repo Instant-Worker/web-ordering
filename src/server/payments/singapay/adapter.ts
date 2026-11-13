@@ -14,7 +14,7 @@ import { dateStamp, tokenSignature } from "./signature";
 import type { SingapayHttpResponse, SingapayTransport } from "./transport";
 
 /*
- * Singapay behind the provider-neutral PaymentProvider (ADR-034), sandbox only for now. The only
+ * Singapay behind the provider-neutral PaymentProvider (ADR-034). The only
  * module that knows Singapay's request and response shapes, taken from https://docs.singapay.id and
  * its OpenAPI file (merchant-api.json), read 10 Nov 2026:
  * - POST /api/v1.1/access-token/b2b with X-CLIENT-ID, X-PARTNER-ID (the API key) and X-Signature
@@ -73,7 +73,6 @@ export class SingapayPaymentProvider implements PaymentProvider {
     private readonly transport: SingapayTransport,
     private readonly clock: () => Date = () => new Date(),
   ) {
-    if (credentials.environment !== "sandbox") throw new PaymentProviderError("Singapay is sandbox only until the gateway is approved for production", false);
     if (!credentials.clientId || !credentials.clientSecret || !credentials.apiKey) throw new PaymentProviderError("Singapay credentials are missing", false);
   }
 

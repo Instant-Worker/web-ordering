@@ -1,7 +1,8 @@
 /*
- * Singapay settings, read only from the environment (never stored in code, tests or docs). Sandbox
- * only for now: the payment gateway is not approved for production, so "production" is refused here
- * until that changes on purpose. Hosts are from https://docs.singapay.id/api-reference/introduction.
+ * Singapay settings, read only from the environment (never stored in code, tests or docs). Both
+ * environments are supported: SINGAPAY_ENVIRONMENT picks the host, and an unknown value is refused
+ * rather than silently falling back to sandbox. Hosts are from
+ * https://docs.singapay.id/api-reference/introduction.
  */
 
 export const SINGAPAY_HOSTS = {
@@ -12,7 +13,7 @@ export const SINGAPAY_HOSTS = {
 export type SingapayEnvironment = keyof typeof SINGAPAY_HOSTS;
 
 export interface SingapayConfig {
-  environment: "sandbox";
+  environment: SingapayEnvironment;
   clientId: string;
   clientSecret: string;
   /** Sent as X-PARTNER-ID. */
@@ -28,13 +29,15 @@ export const SINGAPAY_WEBHOOK_PATH = "/api/payments/singapay/notification";
 
 const text = (value: string | undefined) => (value?.trim() ? value.trim() : null);
 
-/** The configuration, or null when Singapay is not set up here (the default). Throws when asked for production. */
+const isEnvironment = (value: string): value is SingapayEnvironment => value in SINGAPAY_HOSTS;
+
+/** The configuration, or null when Singapay is not set up here (the default). Throws on an unknown environment. */
 export function singapayConfigFromEnv(env: Record<string, string | undefined> = process.env): SingapayConfig | null {
   const clientId = text(env.SINGAPAY_CLIENT_ID);
   const clientSecret = text(env.SINGAPAY_CLIENT_SECRET);
   const apiKey = text(env.SINGAPAY_API_KEY);
   if (!clientId || !clientSecret || !apiKey) return null;
   const environment = text(env.SINGAPAY_ENVIRONMENT) ?? "sandbox";
-  if (environment !== "sandbox") throw new Error("Singapay is sandbox only until the gateway is approved for production");
+  if (!isEnvironment(environment)) throw new Error(`Singapay environment must be sandbox or production, not "${environment}"`);
   return { environment, clientId, clientSecret, apiKey, hmacKey: text(env.SINGAPAY_HMAC_KEY), accountId: text(env.SINGAPAY_ACCOUNT_ID) };
 }

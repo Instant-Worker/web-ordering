@@ -58,12 +58,13 @@ describe("Singapay token and QRIS charge", () => {
     expect(requests.filter((r) => r.url.includes("generate-qr"))).toHaveLength(1);
   });
 
-  it("rejects an answer for another payment or without a QR, and is sandbox only", async () => {
+  it("rejects an answer for another payment or without a QR, and takes either environment", async () => {
     await expect(provider([TOKEN, qris({ merchant_reff_no: "other" })]).singapay.createQrisCharge({ providerPaymentId: PAYMENT, amountRupiah: 1000, currency: "IDR", expiryMinutes: 5 })).rejects.toThrow(/another payment/);
     const noQr = await provider([TOKEN, qris({ qr_data: null })]).singapay.createQrisCharge({ providerPaymentId: PAYMENT, amountRupiah: 1000, currency: "IDR", expiryMinutes: 5 }).catch((e: PaymentProviderError) => e);
     expect((noQr as PaymentProviderError).retryable).toBe(false);
-    expect(() => new SingapayPaymentProvider({ ...CREDS, environment: "production" as never }, async () => ({ status: 200, body: null }))).toThrow(/sandbox only/);
-    expect(() => singapayConfigFromEnv({ SINGAPAY_CLIENT_ID: "a", SINGAPAY_CLIENT_SECRET: "b", SINGAPAY_API_KEY: "c", SINGAPAY_ENVIRONMENT: "production" })).toThrow(/sandbox only/);
+    expect(() => new SingapayPaymentProvider({ ...CREDS, environment: "production" }, async () => ({ status: 200, body: null }))).not.toThrow();
+    expect(singapayConfigFromEnv({ SINGAPAY_CLIENT_ID: "a", SINGAPAY_CLIENT_SECRET: "b", SINGAPAY_API_KEY: "c", SINGAPAY_ENVIRONMENT: "production" })?.environment).toBe("production");
+    expect(() => singapayConfigFromEnv({ SINGAPAY_CLIENT_ID: "a", SINGAPAY_CLIENT_SECRET: "b", SINGAPAY_API_KEY: "c", SINGAPAY_ENVIRONMENT: "live" })).toThrow(/sandbox or production/);
     expect(singapayConfigFromEnv({})).toBeNull();
   });
 });
