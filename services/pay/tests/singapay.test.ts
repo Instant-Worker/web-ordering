@@ -171,6 +171,29 @@ describe.skipIf(!BASE_URL)("Singapay sandbox adapter and webhook", () => {
     await expect(none.createCharge({ environment: "sandbox", config: {} }, request)).rejects.toThrow(/SINGAPAY_ACCOUNT_ID/);
   });
 
+  it("serves one environment: live calls the production host and refuses sandbox configs, sandbox the reverse", async () => {
+    const request = { providerRef: "r", method: "qris", amount: 10_000, expireAt: new Date(), description: null, idempotencyKey: "i" };
+    const calls = fakeSingapay();
+    const live = createSingapayAdapter({ credentials: CREDENTIALS, transport: calls.transport, environment: "live" });
+    await live.createCharge({ environment: "live", config: { accountId: "A" } }, request);
+    expect(calls.state.calls.length).toBeGreaterThan(0);
+    expect(calls.state.calls.every((c) => c.url.startsWith("https://payment-b2b.singapay.id/"))).toBe(true);
+    expect(() => live.capabilities({ environment: "sandbox", config: {} })).toThrow(/live only/);
+    const sandbox = createSingapayAdapter({ credentials: CREDENTIALS, transport: calls.transport });
+    expect(() => sandbox.capabilities({ environment: "live", config: {} })).toThrow(/sandbox only/);
+  });
+
+  it("a live deployment never uses a sandbox gateway config", async () => {
+    w.deps.mode = "live";
+    try {
+      const res = await w.call("POST", "/v1/payments", { body: paymentBody(), key: `sg-live-${++k}` });
+      expect(res.status).toBe(422);
+      expect(res.body.error?.code ?? res.body.code).toBe("method_not_enabled");
+    } finally {
+      w.deps.mode = undefined;
+    }
+  });
+
   it("refuses production and any method but QRIS", async () => {
     const adapter = createSingapayAdapter({ credentials: CREDENTIALS, transport: sg.transport });
     expect(() => adapter.capabilities({ environment: "live", config: {} })).toThrow(/sandbox only/);

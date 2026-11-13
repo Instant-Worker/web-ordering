@@ -9,8 +9,8 @@ import { uuidv7 } from "./ids.ts";
 /*
  * What a merchant sets up before it can take a payment (PRD section 12): its stores, a gateway, and the
  * methods that gateway may be used for. Gateway keys are not set here: each adapter reads them from
- * Pay's own environment, so nothing secret passes through this API. Only sandbox can be connected until
- * a gateway is approved for production (ADR-112).
+ * Pay's own environment, so nothing secret passes through this API. A deployment serves one environment (sandbox, or live when started with
+ * PAY_ENVIRONMENT=live, ADR-112) and only connects that one.
  */
 
 const TEST_AMOUNT = 10_000;
@@ -32,13 +32,15 @@ function adapterOrThrow(deps: Deps, provider: string): ProviderAdapter {
 
 type ConfigRow = Selectable<ProviderConfigs>;
 
-async function configRow(deps: Deps, merchantId: string, provider: string, environment = "sandbox"): Promise<ConfigRow | undefined> {
+const modeOf = (deps: Deps) => deps.mode ?? "sandbox";
+
+async function configRow(deps: Deps, merchantId: string, provider: string, environment = modeOf(deps)): Promise<ConfigRow | undefined> {
   return deps.db.selectFrom("provider_configs").selectAll().where("merchant_id", "=", merchantId).where("provider", "=", provider).where("environment", "=", environment).executeTakeFirst();
 }
 
-function sandboxMethods(adapter: ProviderAdapter) {
+function gatewayMethods(deps: Deps, adapter: ProviderAdapter) {
   try {
-    return adapter.capabilities({ environment: "sandbox", config: {} }).methods;
+    return adapter.capabilities({ environment: modeOf(deps), config: {} }).methods;
   } catch (error) {
     if (error instanceof ProviderError) return [];
     throw error;
@@ -56,13 +58,13 @@ export async function getSetup(deps: Deps, claims: AuthClaims, merchantId: strin
   return {
     stores,
     gateways: Object.entries(deps.adapters).map(([provider, adapter]) => {
-      const config = configs.find((c) => c.provider === provider && c.environment === "sandbox");
+      const config = configs.find((c) => c.provider === provider && c.environment === modeOf(deps));
       return {
         provider,
-        environment: "sandbox",
+        environment: modeOf(deps),
         status: config?.status ?? null,
         verified_at: config?.verified_at?.toISOString() ?? null,
-        supported_methods: sandboxMethods(adapter).map((m) => ({ method: m.method, min_amount: m.minAmount ?? null, max_amount: m.maxAmount ?? null })),
+        supported_methods: gatewayMethods(deps, adapter).map((m) => ({ method: m.method, min_amount: m.minAmount ?? null, max_amount: m.maxAmount ?? null })),
         methods: methods
           .filter((m) => m.provider_config_id === config?.provider_config_id)
           .map((m) => ({ method: m.method, store_id: m.store_id, enabled: m.enabled, min_amount: m.min_amount, max_amount: m.max_amount })),
@@ -90,8 +92,8 @@ export async function connectGateway(deps: Deps, claims: AuthClaims, merchantId:
   await requireMerchant(deps, claims, merchantId);
   adapterOrThrow(deps, provider);
   const now = deps.now();
-  await deps.db.insertInto("provider_configs").values({ provider_config_id: uuidv7(now), merchant_id: merchantId, provider, environment: "sandbox", created_at: now }).onConflict((oc) => oc.columns(["merchant_id", "provider", "environment"]).doNothing()).execute();
-  await audit(deps, claims, merchantId, "gateway.connected", "provider_config", provider, { environment: "sandbox" });
+  await deps.db.insertInto("provider_configs").values({ provider_config_id: uuidv7(now), merchant_id: merchantId, provider, environment: modeOf(deps), created_at: now }).onConflict((oc) => oc.columns(["merchant_id", "provider", "environment"]).doNothing()).execute();
+  await audit(deps, claims, merchantId, "gateway.connected", "provider_config", provider, { environment: modeOf(deps) });
   return (await getSetup(deps, claims, merchantId)).gateways.find((g) => g.provider === provider)!;
 }
 
@@ -108,7 +110,7 @@ export async function putMethod(deps: Deps, claims: AuthClaims, merchantId: stri
   const adapter = adapterOrThrow(deps, provider);
   const config = await configRow(deps, merchantId, provider);
   if (!config) throw new ApiError(409, "gateway_not_connected", `Connect ${provider} first`);
-  if (!sandboxMethods(adapter).some((m) => m.method === method)) throw new ApiError(422, "method_not_supported", `${provider} cannot do ${method}`, "method");
+  if (!gatewayMethods(deps, adapter).some((m) => m.method === method)) throw new ApiError(422, "method_not_supported", `${provider} cannot do ${method}`, "method");
   if (input.storeId && !(await deps.db.selectFrom("stores").select("store_id").where("store_id", "=", input.storeId).where("merchant_id", "=", merchantId).executeTakeFirst())) throw new ApiError(422, "store_not_found", "No such store for this merchant", "store_id");
   const existing = await deps.db
     .selectFrom("enabled_methods")
@@ -132,7 +134,7 @@ export async function startGatewayTest(deps: Deps, claims: AuthClaims, merchantI
   const config = await configRow(deps, merchantId, provider);
   if (!config) throw new ApiError(409, "gateway_not_connected", `Connect ${provider} first`);
   const cfg = configOf(config);
-  const method = sandboxMethods(adapter)[0]?.method;
+  const method = gatewayMethods(deps, adapter)[0]?.method;
   if (!method) throw new ApiError(422, "method_not_supported", `${provider} has no method to test`);
   const now = deps.now();
   const testId = uuidv7(now);
@@ -140,7 +142,7 @@ export async function startGatewayTest(deps: Deps, claims: AuthClaims, merchantI
   const expireAt = new Date(now.getTime() + TEST_EXPIRES_SECONDS * 1000);
   let charge;
   try {
-    charge = await adapter.createCharge(cfg, { providerRef, method, amount: TEST_AMOUNT, expireAt, description: "Servana Pay sandbox test", idempotencyKey: testId });
+    charge = await adapter.createCharge(cfg, { providerRef, method, amount: TEST_AMOUNT, expireAt, description: "Servana Pay test", idempotencyKey: testId });
   } catch (error) {
     if (error instanceof ProviderError) throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the test charge");
     throw error;
@@ -170,7 +172,7 @@ export async function checkGatewayTest(deps: Deps, claims: AuthClaims, merchantI
   }
   const paid = snapshot.state === "paid" && snapshot.paidAmount === detail.amount;
   if (paid && config.status === "draft") {
-    const moved = await deps.db.updateTable("provider_configs").set({ status: "sandbox_ok", verified_at: deps.now() }).where("provider_config_id", "=", config.provider_config_id).where("status", "=", "draft").executeTakeFirst();
+    const moved = await deps.db.updateTable("provider_configs").set({ status: modeOf(deps) === "live" ? "active" : "sandbox_ok", verified_at: deps.now() }).where("provider_config_id", "=", config.provider_config_id).where("status", "=", "draft").executeTakeFirst();
     // Two tabs polling at once both get here; only the one that moved the status writes the audit line.
     if (moved.numUpdatedRows > 0n) await audit(deps, claims, merchantId, "gateway.test_passed", "gateway_test", testId, { provider });
   }
