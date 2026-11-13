@@ -94,13 +94,13 @@ export const paymentChannelOf: Record<string, PaymentChannel> = {
 
 /** Neutral colours for a merchant that has not chosen its own in `merchant_settings.extra.theme`. */
 export const defaultTheme: TenantTheme = {
-  primary: "#2f5d50",
-  primaryStrong: "#1d3c33",
-  accent: "#d89245",
-  canvas: "#ebe7e1",
-  surface: "#fffdf8",
-  ink: "#211c18",
-  mutedInk: "#6b625a",
+  primary: "#0b6477",
+  primaryStrong: "#084856",
+  accent: "#45dfb1",
+  canvas: "#f1f8f8",
+  surface: "#ffffff",
+  ink: "#213a57",
+  mutedInk: "#566262",
 };
 
 const QR_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;

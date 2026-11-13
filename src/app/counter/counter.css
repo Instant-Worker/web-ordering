@@ -6,16 +6,16 @@
  */
 
 .counter {
-  --c-brand: #b44e2b;
-  --c-brand-strong: #71301f;
+  --c-brand: #0b6477;
+  --c-brand-strong: #084856;
   /* The brand at a shade that reads as small text on white (4.5:1). */
-  --c-brand-text: #9a4224;
-  --c-accent: #d89245;
+  --c-brand-text: #0b6477;
+  --c-accent: #45dfb1;
   --c-on-brand: #ffffff;
-  --c-bg: #f3f1ee;
+  --c-bg: #f1f8f8;
   --c-surface: #ffffff;
-  --c-surface-2: #f8f6f3;
-  --c-line: #e3ddd6;
+  --c-surface-2: #f6fafa;
+  --c-line: #d9e4e4;
   --c-ink: #1f1b17;
   --c-ink-2: #5d554d;
   --c-ok: #18794e;

@@ -84,7 +84,7 @@ export function buildEmail(input: { purpose: MessagePurpose; body: string; ident
 }
 
 /** The colours an email wears when the merchant has saved no brand: Studio's default green. */
-const DEFAULT_PRIMARY = "#1f5c4b";
+const DEFAULT_PRIMARY = "#0b6477";
 
 /** The brand an HTML email wears: the merchant's main brand, else its sender name in the default colours. */
 export function emailBrandOrDefault(brand: EmailBrand | null | undefined, senderName: string): EmailBrand {

@@ -123,7 +123,7 @@ export function getTemplate(key: string): ThemeTemplate {
  * The guest surfaces colours sit on. Fixed in code (`defaultTheme` in `server/order/menu.ts`; a test
  * keeps the two equal), not a merchant choice.
  */
-export const GUEST_SURFACES = { canvas: "#ebe7e1", surface: "#fffdf8" } as const;
+export const GUEST_SURFACES = { canvas: "#f1f8f8", surface: "#ffffff" } as const;
 const SURFACES: readonly string[] = [GUEST_SURFACES.canvas, GUEST_SURFACES.surface];
 
 export interface ThemeIssue {

@@ -293,7 +293,7 @@
 }
 .kds-pair input:focus-visible,
 .kds-pair button:focus-visible {
-  outline: 3px solid #1f5c4b;
+  outline: 3px solid #0b6477;
   outline-offset: 2px;
 }
 .kds-pair small {
@@ -308,7 +308,7 @@
   margin-top: 12px;
   border: 0;
   border-radius: 10px;
-  background: #1f5c4b;
+  background: #0b6477;
   color: #fff;
   font: inherit;
   font-weight: 700;
@@ -333,7 +333,7 @@
   text-decoration: none;
 }
 .kds-stores a[aria-current="page"] {
-  background: var(--studio-primary, #1f5c4b);
-  border-color: var(--studio-primary, #1f5c4b);
+  background: var(--studio-primary, #0b6477);
+  border-color: var(--studio-primary, #0b6477);
   color: #fff;
 }

@@ -47,7 +47,7 @@ function text(value: string | undefined, max: number, label: string): string | n
 
 function color(value: string | undefined, label: string): string {
   const hex = normalizeHex(value ?? "");
-  if (!hex) throw new BrandError(`${label} harus kode warna seperti #1f5c4b.`);
+  if (!hex) throw new BrandError(`${label} harus kode warna seperti #0b6477.`);
   return hex;
 }
 

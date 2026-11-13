@@ -63,7 +63,7 @@
 .bulk-help-icon:focus-visible,
 .bulk-table select:focus-visible,
 .bulk-paste-text:focus-visible {
-  outline: 3px solid var(--studio-primary, #1f5c4b);
+  outline: 3px solid var(--studio-primary, #0b6477);
   outline-offset: 2px;
 }
 
