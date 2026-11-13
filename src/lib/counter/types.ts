@@ -299,6 +299,16 @@ export interface TableSessionView {
   payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null }[];
 }
 
+/** A refund waiting for the cashier to hand the money back (GET refunds/pending). */
+export interface ManualRefundView {
+  id: string;
+  orderNo: string;
+  amount: number;
+  reason: string;
+  method: string;
+  createdAt: string;
+}
+
 /** A guest's request from the table (GET service-requests): call a waiter or bring the bill. */
 export interface ServiceRequestView {
   id: string;

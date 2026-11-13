@@ -2481,6 +2481,13 @@ export interface StoreOrderModes {
   updated_at: Generated<Timestamp>;
 }
 
+export interface StorePayChannels {
+  channel: string;
+  is_enabled: Generated<boolean>;
+  sort_order: number;
+  store_id: string;
+}
+
 export interface StorePaymentMethods {
   channels: string[] | null;
   is_enabled: Generated<boolean>;
@@ -3010,6 +3017,7 @@ export interface DB {
   store_edc_terminals: StoreEdcTerminals;
   store_hours: StoreHours;
   store_order_modes: StoreOrderModes;
+  store_pay_channels: StorePayChannels;
   store_payment_methods: StorePaymentMethods;
   store_queue_counters: StoreQueueCounters;
   store_reservation_hours: StoreReservationHours;

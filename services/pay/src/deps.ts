@@ -1,4 +1,5 @@
 import type { AdapterRegistry, ProviderAdapter, ProviderConfig } from "./adapter.ts";
+import { CASHIER_PROVIDER, cashierAdapter } from "./adapters/cashier.ts";
 import type { Db } from "./db.ts";
 import { ApiError } from "./errors.ts";
 import type { DeliveryRequest } from "./outbound.ts";
@@ -15,7 +16,7 @@ export interface Deps {
 }
 
 export function adapterFor(deps: Deps, provider: string): ProviderAdapter {
-  const adapter = deps.adapters[provider];
+  const adapter = provider === CASHIER_PROVIDER ? cashierAdapter : deps.adapters[provider];
   if (!adapter) throw new ApiError(502, "provider_unavailable", `No adapter for ${provider}`);
   return adapter;
 }

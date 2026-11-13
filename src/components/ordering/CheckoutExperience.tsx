@@ -385,7 +385,8 @@ function ServerCheckout({
     if (result.ok && result.value.status === "pending_payment") {
       const order = result.value;
       const statusHref = `/order/${tenant.slug}/status/${order.id}`;
-      if (!order.payment?.token || !tenant.onlinePayment) {
+      // Servana Pay has no popup: the status page draws the QR and waits for the server to say it is paid.
+      if (!order.payment?.token || !tenant.onlinePayment || tenant.onlinePayment.provider === "servana_pay") {
         router.push(statusHref);
         return;
       }

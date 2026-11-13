@@ -6,7 +6,7 @@ import { assertMerchant, signTicket, signToken, verifySecret, verifyTicket, veri
 import type { Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
 import { EVENT_TYPES } from "./events.ts";
-import { cancelPayment, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
+import { cancelPayment, confirmCashier, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
 import { eventStream } from "./stream.ts";
 import { createStreamGuard, type StreamGuard } from "./stream-guard.ts";
 import { completeManualRefund, createRefund, listRefunds } from "./refunds.ts";
@@ -34,6 +34,7 @@ const createPaymentBody = z.object({
   description: z.string().max(200).nullish(),
   metadata: z.record(z.string(), z.string().max(200)).refine((m) => Object.keys(m).length <= 20, "At most 20 keys").default({}),
 });
+const confirmCashierBody = z.object({ amount: rupiah, confirmed_by: z.string().trim().min(1).max(120).nullish() });
 const createRefundBody = z.object({ amount: rupiah.optional(), reason: z.string().min(1).max(200) });
 const completeRefundBody = z.object({ note: z.string().trim().min(1).max(500) });
 const createSubscriptionBody = z.object({ url: z.string().max(2000), event_types: z.array(z.enum(EVENT_TYPES)).max(EVENT_TYPES.length).default([]) });
@@ -171,6 +172,11 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
 
   app.get("/v1/payments/:id", async (c) => c.json(await getPayment(deps, c.get("claims"), pathId(c), c.req.query("refresh") === "true")));
   app.post("/v1/payments/:id/cancel", async (c) => c.json(await cancelPayment(deps, c.get("claims"), idempotencyKey(c), pathId(c))));
+
+  app.post("/v1/payments/:id/confirm-cashier", async (c) => {
+    const body = await parse(c, confirmCashierBody);
+    return c.json(await confirmCashier(deps, c.get("claims"), idempotencyKey(c), pathId(c), { amount: body.amount, confirmedBy: body.confirmed_by ?? null }));
+  });
 
   app.post("/v1/payments/:id/refunds", async (c) => {
     const answer = await createRefund(deps, c.get("claims"), pathId(c), idempotencyKey(c), await parse(c, createRefundBody));
