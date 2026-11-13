@@ -1,0 +1,35 @@
+import type { NextRequest } from "next/server";
+import { agentEnabled } from "@/server/agent/access";
+import { tableCsvLines } from "@/server/agent/csv";
+import { buildDailyTable } from "@/server/agent/tools/daily";
+import { buildSalesTable } from "@/server/agent/tools/sales";
+import { csvResponse } from "@/server/reports/csv";
+import { isDate, parseReportFilter } from "@/server/reports/filters";
+import { todayFor } from "@/server/reports/scope";
+import { requireReportAccess } from "../../_reports/access";
+
+/**
+ * A table the agent showed, downloaded as CSV (AGT-00). It is built again here from the same functions the
+ * tools use and under the session's own access, so the file holds exactly what the person may see and never
+ * what a client sends.
+ */
+export const dynamic = "force-dynamic";
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ merchant: string }> }) {
+  const { merchant: slug } = await params;
+  const { db, scope, stores, access } = await requireReportAccess(slug);
+  if (!agentEnabled(slug)) return new Response(null, { status: 404 });
+  const query = request.nextUrl.searchParams;
+  const table = query.get("table");
+  if (table === "sales") {
+    const filter = parseReportFilter(query, todayFor(stores, null));
+    return csvResponse(`penjualan-per-hari-${slug}-${filter.from}-${filter.to}.csv`, tableCsvLines(await buildSalesTable(db, scope, slug, filter)));
+  }
+  if (table === "daily") {
+    if (scope.storeIds !== null) return new Response("Ringkasan hari hanya untuk staf yang melihat semua toko.", { status: 403 });
+    const asked = query.get("date");
+    const date = isDate(asked) ? asked : todayFor(stores, null);
+    return csvResponse(`ringkasan-hari-${slug}-${date}.csv`, tableCsvLines(await buildDailyTable(db, access.merchantId, slug, date)));
+  }
+  return new Response("Tabel tidak dikenal.", { status: 400 });
+}
