@@ -139,7 +139,7 @@ describe("guest sheets keep focus inside and give it back (#377)", () => {
     const dialog = host.querySelector('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
     expect(dialog.contains(document.activeElement)).toBe(true);
-    expectTrapped(dialog);
+    expectTrapped(dialog, { radix: true });
     await act(async () => void key("Escape"));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
@@ -155,6 +155,14 @@ describe("guest sheets keep focus inside and give it back (#377)", () => {
     added.mockRestore();
     await act(async () => void key("Escape"));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("the demo payment sheet ignores Esc while the payment is being checked", async () => {
+    await render(createElement(PaymentHarness));
+    await click(host.querySelector<HTMLButtonElement>("#opener")!);
+    await act(async () => document.querySelector<HTMLButtonElement>(".primary-button")!.click());
+    await act(async () => void key("Escape"));
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
   it("the loyalty sheet traps Tab, including focus that slipped out, and returns focus on Esc", async () => {
