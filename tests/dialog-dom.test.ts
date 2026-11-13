@@ -27,10 +27,15 @@ function Demo() {
     open
       ? createElement(
           Dialog,
-          { onClose: () => setOpen(false), className: "sheet" },
-          createElement(DialogTitle, null, "Judul"),
-          createElement("button", { id: "close" }, "Tutup"),
-          createElement("input", { id: "name", "data-autofocus": true }),
+          {
+            onClose: () => setOpen(false),
+            className: "sheet",
+            children: [
+              createElement(DialogTitle, { key: "title" }, "Judul"),
+              createElement("button", { key: "close", id: "close" }, "Tutup"),
+              createElement("input", { key: "name", id: "name", "data-autofocus": true }),
+            ],
+          },
         )
       : null,
   );
