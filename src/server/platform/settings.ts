@@ -9,11 +9,11 @@ type Db = Kysely<DB> | Transaction<DB>;
  * default, so "reset to default" is deleting the row. Commission is in basis points (200 = 2%): integers only.
  */
 export const PLATFORM_SETTINGS = {
-  commission_default_bps: { label: "Komisi standar (basis poin, 200 = 2%)", default: 200, min: 0, max: 1000 },
-  commission_cap_bps: { label: "Batas atas komisi (basis poin, 1000 = 10%)", default: 1000, min: 0, max: 10000 },
-  wa_ai_quota_default: { label: "Kuota awal AI order WhatsApp per merchant per bulan", default: 5000, min: 0, max: 1_000_000 },
-  web_ai_quota_default: { label: "Kuota awal AI chat web per merchant per bulan", default: 5000, min: 0, max: 1_000_000 },
-} as const;
+  commission_default_bps: { label: "Komisi standar (%)", default: 200, min: 0, max: 1000, percent: true },
+  commission_cap_bps: { label: "Batas atas komisi (%)", default: 1000, min: 0, max: 10000, percent: true },
+  wa_ai_quota_default: { label: "Kuota awal AI order WhatsApp per merchant per bulan", default: 5000, min: 0, max: 1_000_000, percent: false },
+  web_ai_quota_default: { label: "Kuota awal AI chat web per merchant per bulan", default: 5000, min: 0, max: 1_000_000, percent: false },
+} as const satisfies Record<string, { label: string; default: number; min: number; max: number; percent: boolean }>;
 
 export type PlatformSettingKey = keyof typeof PLATFORM_SETTINGS;
 
@@ -37,17 +37,27 @@ export async function listSettings(db: Db) {
     key,
     ...PLATFORM_SETTINGS[key],
     value: byKey.get(key)?.value ?? PLATFORM_SETTINGS[key].default,
+    shown: displaySetting(key, byKey.get(key)?.value ?? PLATFORM_SETTINGS[key].default),
+    defaultShown: displaySetting(key, PLATFORM_SETTINGS[key].default),
+    percent: PLATFORM_SETTINGS[key].percent,
     changed: byKey.has(key),
     updatedAt: byKey.get(key)?.updated_at ?? null,
   }));
 }
 
+/** How a stored value reads on screen: a rate in basis points shows as a percent ("1,5"), the rest as the number. */
+export function displaySetting(key: PlatformSettingKey, value: number): string {
+  return PLATFORM_SETTINGS[key].percent ? (value / 100).toLocaleString("id-ID", { maximumFractionDigits: 2 }) : String(value);
+}
+
+/** Reads the form. A percent such as "2" or "1,5" becomes basis points; a quota is a whole number. */
 export function parseSettingValue(key: PlatformSettingKey, raw: unknown): number {
-  const text = typeof raw === "string" ? raw.trim() : "";
-  const { min, max, label } = PLATFORM_SETTINGS[key];
-  if (!/^\d{1,9}$/.test(text)) throw new SettingError(`${label}: isi dengan bilangan bulat.`);
-  const value = Number(text);
-  if (value < min || value > max) throw new SettingError(`${label}: harus antara ${min} dan ${max}.`);
+  const text = (typeof raw === "string" ? raw.trim() : "").replace(",", ".");
+  const { min, max, label, percent } = PLATFORM_SETTINGS[key];
+  const shape = percent ? /^\d{1,3}(\.\d{1,2})?$/ : /^\d{1,9}$/;
+  if (!shape.test(text)) throw new SettingError(`${label}: ${percent ? "isi dalam persen, misalnya 2 atau 1,5." : "isi dengan bilangan bulat."}`);
+  const value = percent ? Math.round(Number(text) * 100) : Number(text);
+  if (value < min || value > max) throw new SettingError(`${label}: harus antara ${displaySetting(key, min)} dan ${displaySetting(key, max)}.`);
   return value;
 }
 

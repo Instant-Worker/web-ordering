@@ -6,9 +6,9 @@
  */
 
 .site {
-  --site-green: #1f5c4b;
-  --site-green-deep: #123a2f;
-  --site-green-soft: #e3efe9;
+  --site-green: #0b6477;
+  --site-green-deep: #06363f;
+  --site-green-soft: #e0f0f2;
   --site-cream: #fbf6ee;
   --site-cream-deep: #f3eadb;
   --site-card: #ffffff;
@@ -1074,7 +1074,7 @@ html:has(.site) {
 
 .site-product-icon--order { --tile: #b8431f; }
 .site-product-icon--kiosk { --tile: #9a5b04; }
-.site-product-icon--counter { --tile: #1f5c4b; }
+.site-product-icon--counter { --tile: #0b6477; }
 .site-product-icon--studio { --tile: #2a5f8f; }
 .site-product-icon--crm { --tile: #a3325a; }
 

@@ -11,7 +11,7 @@
 .sl,
 .sl-spin {
   --sl-primary: var(--brand-primary, var(--c-brand, var(--tenant-primary, #b44e2b)));
-  --sl-accent: var(--brand-accent, var(--c-accent, var(--tenant-accent, #d89245)));
+  --sl-accent: var(--brand-accent, var(--c-accent, var(--tenant-accent, #45dfb1)));
   --sl-soft: var(--brand-primary-soft, color-mix(in srgb, var(--sl-primary) 16%, #fff8f1));
   --sl-ink: currentColor;
   --sl-steam: color-mix(in srgb, var(--sl-accent) 72%, transparent);
