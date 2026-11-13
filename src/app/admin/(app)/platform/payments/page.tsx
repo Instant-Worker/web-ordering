@@ -15,7 +15,7 @@ export default async function PlatformPaymentsPage({ searchParams }: { searchPar
   const db = getDb();
   const status = parsePaymentStatus(params.status);
   const merchant = params.merchant ? await db.selectFrom("merchants").select(["id", "name", "slug"]).where("slug", "=", params.merchant.slice(0, 60)).executeTakeFirst() : undefined;
-  const [rows, active] = await Promise.all([listOnlinePayments(db, { status, merchantId: merchant?.id }), countActivePayments(db)]);
+  const [rows, active] = await Promise.all([listOnlinePayments(db, { status, merchantId: merchant?.id }), countActivePayments(db, merchant?.id)]);
   const link = (next: { status?: string }) => {
     const query = new URLSearchParams();
     if (next.status) query.set("status", next.status);
@@ -36,7 +36,7 @@ export default async function PlatformPaymentsPage({ searchParams }: { searchPar
             <CreditCard size={20} />
           </span>
           <div>
-            <h2 id="payments-title">{active} pembayaran sedang menunggu{merchant ? "" : " di semua merchant"}</h2>
+            <h2 id="payments-title">{active} pembayaran sedang menunggu{merchant ? ` di ${merchant.name}` : " di semua merchant"}</h2>
             <nav aria-label="Saring status" className="platform-inline-form">
               <Link href={link({})} aria-current={status ? undefined : "page"} className="studio-chip">Semua</Link>
               {PAYMENT_STATUSES.map((value) => (
