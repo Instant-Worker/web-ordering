@@ -260,7 +260,7 @@ async function sendCashierRefunds(
         .set({ pay_refunded: target, refund_attempts: 0, refund_error: null })
         .where("payment_id", "=", row.payment_id)
         // A tick that ran at the same time may have written a higher total: it is never moved back.
-        .where("pay_refunded", "<", target)
+        .where("pay_refunded", "<", String(target))
         .execute();
       sent += 1;
     } catch (error) {
