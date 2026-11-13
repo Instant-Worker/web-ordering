@@ -9,8 +9,8 @@ import { uuidv7 } from "./ids.ts";
 /*
  * What a merchant sets up before it can take a payment (PRD section 12): its stores, a gateway, and the
  * methods that gateway may be used for. Gateway keys are not set here: each adapter reads them from
- * Pay's own environment, so nothing secret passes through this API. Only sandbox can be connected until
- * a gateway is approved for production (ADR-112).
+ * Pay's own environment, so nothing secret passes through this API. The environment a gateway is
+ * connected in is the one this deployment's credentials belong to (deps.gatewayEnvironment).
  */
 
 const TEST_AMOUNT = 10_000;
@@ -32,7 +32,10 @@ function adapterOrThrow(deps: Deps, provider: string): ProviderAdapter {
 
 type ConfigRow = Selectable<ProviderConfigs>;
 
-async function configRow(deps: Deps, merchantId: string, provider: string, environment = "sandbox"): Promise<ConfigRow | undefined> {
+/** The environment this deployment's gateway credentials belong to; every gateway row and read uses it. */
+const gatewayEnvironment = (deps: Deps) => deps.gatewayEnvironment ?? "sandbox";
+
+async function configRow(deps: Deps, merchantId: string, provider: string, environment = gatewayEnvironment(deps)): Promise<ConfigRow | undefined> {
   return deps.db.selectFrom("provider_configs").selectAll().where("merchant_id", "=", merchantId).where("provider", "=", provider).where("environment", "=", environment).executeTakeFirst();
 }
 
@@ -53,13 +56,14 @@ export async function getSetup(deps: Deps, claims: AuthClaims, merchantId: strin
     deps.db.selectFrom("provider_configs").selectAll().where("merchant_id", "=", merchantId).execute(),
     deps.db.selectFrom("enabled_methods").selectAll().where("merchant_id", "=", merchantId).execute(),
   ]);
+  const environment = gatewayEnvironment(deps);
   return {
     stores,
     gateways: Object.entries(deps.adapters).map(([provider, adapter]) => {
-      const config = configs.find((c) => c.provider === provider && c.environment === "sandbox");
+      const config = configs.find((c) => c.provider === provider && c.environment === environment);
       return {
         provider,
-        environment: "sandbox",
+        environment,
         status: config?.status ?? null,
         verified_at: config?.verified_at?.toISOString() ?? null,
         supported_methods: sandboxMethods(adapter).map((m) => ({ method: m.method, min_amount: m.minAmount ?? null, max_amount: m.maxAmount ?? null })),
@@ -90,8 +94,8 @@ export async function connectGateway(deps: Deps, claims: AuthClaims, merchantId:
   await requireMerchant(deps, claims, merchantId);
   adapterOrThrow(deps, provider);
   const now = deps.now();
-  await deps.db.insertInto("provider_configs").values({ provider_config_id: uuidv7(now), merchant_id: merchantId, provider, environment: deps.gatewayEnvironment ?? "sandbox", created_at: now }).onConflict((oc) => oc.columns(["merchant_id", "provider", "environment"]).doNothing()).execute();
-  await audit(deps, claims, merchantId, "gateway.connected", "provider_config", provider, { environment: "sandbox" });
+  await deps.db.insertInto("provider_configs").values({ provider_config_id: uuidv7(now), merchant_id: merchantId, provider, environment: gatewayEnvironment(deps), created_at: now }).onConflict((oc) => oc.columns(["merchant_id", "provider", "environment"]).doNothing()).execute();
+  await audit(deps, claims, merchantId, "gateway.connected", "provider_config", provider, { environment: gatewayEnvironment(deps) });
   return (await getSetup(deps, claims, merchantId)).gateways.find((g) => g.provider === provider)!;
 }
 
