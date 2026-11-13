@@ -51,7 +51,7 @@ describe("brand palette", () => {
 
   it("falls back to the default for unreadable input and exposes one variable contract", () => {
     const palette = brandPalette({ primary: "nope", secondary: "#fff", accent: "#000" });
-    expect(palette.primary).toBe("#2f5d50");
+    expect(palette.primary).toBe("#0b6477");
     expect(palette.onSecondary).toBe("#1b1a18");
     expect(palette.onAccent).toBe("#ffffff");
     expect(Object.keys(brandCssVars(palette)).sort()).toEqual([
@@ -248,7 +248,7 @@ describe.skipIf(!testDatabaseUrl)("brand against PostgreSQL", () => {
   it("uses the merchant name and neutral colours before a brand is saved", async () => {
     const brand = await brandModule.getBrand(db, owner.merchantId);
     expect(brand).toMatchObject({ name: "Nostro Cafe", customName: null, version: 0, displayFont: "classic", logoUrl: null });
-    expect(brand?.colors).toEqual({ primary: "#2f5d50", secondary: "#211c18", accent: "#d89245" });
+    expect(brand?.colors).toEqual({ primary: "#0b6477", secondary: "#213a57", accent: "#45dfb1" });
     expect(await brandModule.getBrand(db, "00000000-0000-0000-0000-000000000000")).toBeNull();
   });
 

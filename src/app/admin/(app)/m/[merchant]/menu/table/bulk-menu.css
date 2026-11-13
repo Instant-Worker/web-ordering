@@ -63,7 +63,7 @@
 .bulk-help-icon:focus-visible,
 .bulk-table select:focus-visible,
 .bulk-paste-text:focus-visible {
-  outline: 3px solid var(--studio-primary, #1f5c4b);
+  outline: 3px solid var(--studio-primary, #0b6477);
   outline-offset: 2px;
 }
 
@@ -106,7 +106,7 @@
 .bulk-summary { list-style: none; padding: 0; margin: 8px 0; }
 .bulk-review-row { padding: 10px 12px; border: 1px solid var(--studio-border, #e2ded6); border-left-width: 6px; border-radius: 8px; margin-bottom: 8px; }
 .bulk-status-ready { border-left-color: var(--studio-success, #1f7a4d); }
-.bulk-status-check { border-left-color: var(--studio-accent, #c9771f); }
+.bulk-status-check { border-left-color: var(--studio-accent, #0a7a64); }
 .bulk-status-error { border-left-color: var(--danger, #b3261e); }
 .bulk-status-skipped { border-left-color: var(--studio-border-strong, #c9c4ba); }
 .bulk-summary { display: flex; flex-wrap: wrap; gap: 8px 16px; }
