@@ -100,8 +100,19 @@ export async function monthlyStatements(db: Kysely<DB>, month: string): Promise<
 /** Makes (or remakes) the draft invoice of a merchant's month from the statement. An issued invoice is not touched. */
 export async function draftInvoice(db: Kysely<DB>, adminId: string, merchantId: string, month: string, now = new Date()): Promise<void> {
   const statement = (await monthlyStatements(db, month)).find((row) => row.merchantId === merchantId);
-  // A month with only refunds of earlier sales has nothing to bill; the refund waits in the statement.
+  // A month with only refunds of earlier sales has nothing to bill. Known limit (phase 1): that refund is not carried into
+  // a later month, so the commission on the earlier sale is not corrected.
   if (!statement || statement.gross === 0) throw new PlatformError("Merchant ini tidak punya pembayaran online di bulan itu.");
+  try {
+    await makeDraft(db, adminId, merchantId, month, statement, now);
+  } catch (error) {
+    // Two clicks at once: the second meets the unique index of the first.
+    if ((error as { code?: string }).code === "23505") throw new PlatformError("Draf bulan ini baru saja dibuat. Muat ulang halaman.");
+    throw error;
+  }
+}
+
+async function makeDraft(db: Kysely<DB>, adminId: string, merchantId: string, month: string, statement: Statement, now: Date): Promise<void> {
   await db.transaction().execute(async (trx) => {
     const live = await trx.selectFrom("platform_invoices").select(["id", "status"]).where("merchant_id", "=", merchantId).where("period", "=", sql<Date>`${`${month}-01`}::date`).where("status", "<>", "void").forUpdate().executeTakeFirst();
     if (live && live.status !== "draft") throw new PlatformError("Tagihan bulan ini sudah terbit. Batalkan dulu bila perlu membuat ulang.");

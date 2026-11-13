@@ -13,6 +13,7 @@ export default async function PlatformLayout({ children }: Readonly<{ children: 
     { href: "/admin/platform/merchants", label: "Merchant & toko", icon: "merchants", needs: "platform.merchants.read" },
     { href: "/admin/platform/people", label: "Akun staf", icon: "people", needs: "platform.people.read" },
     { href: "/admin/platform/admins", label: "Admin platform", icon: "admins", needs: "platform.roles.manage" },
+    { href: "/admin/platform/payments", label: "Pembayaran", icon: "payments", needs: "platform.payments.read" },
     { href: "/admin/platform/finance", label: "Keuangan", icon: "payments", needs: "platform.finance.read" },
     { href: "/admin/platform/settings", label: "Pengaturan", icon: "settings", needs: "platform.settings.manage" },
     { href: "/admin/platform/activity", label: "Aktivitas", icon: "activity", needs: "platform.activity.read" },

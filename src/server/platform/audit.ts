@@ -38,6 +38,9 @@ const PLATFORM_ACTIONS = {
 
 export type PlatformAction = keyof typeof PLATFORM_ACTIONS;
 
+/** The money-related actions, for the finance filter of the activity list (ADM-08). */
+export const FINANCE_ACTIONS = Object.keys(PLATFORM_ACTIONS).filter((action) => /^(commission_|invoice_|platform_setting_)/.test(action)) as PlatformAction[];
+
 export interface PlatformAuditEntry {
   action: PlatformAction;
   merchantId?: string | null;
@@ -82,7 +85,7 @@ export const ACTIVITY_PAGE_SIZE = 50;
 /** The newest platform actions, optionally for one merchant, `before` an id for the next page. */
 export async function listPlatformActivity(
   db: Db,
-  filter: { merchantId?: string; before?: string; limit?: number } = {},
+  filter: { merchantId?: string; before?: string; limit?: number; actions?: readonly PlatformAction[] } = {},
 ): Promise<PlatformActivity[]> {
   let query = db
     .selectFrom("platform_audit_log as a")
@@ -106,6 +109,7 @@ export async function listPlatformActivity(
     .orderBy("a.id", "desc")
     .limit(filter.limit ?? ACTIVITY_PAGE_SIZE);
   if (filter.merchantId) query = query.where("a.merchant_id", "=", filter.merchantId);
+  if (filter.actions) query = query.where("a.action", "in", [...filter.actions]);
   if (filter.before && /^\d{1,18}$/.test(filter.before)) query = query.where("a.id", "<", filter.before);
   const rows = await query.execute();
   return rows.map((row) => {
