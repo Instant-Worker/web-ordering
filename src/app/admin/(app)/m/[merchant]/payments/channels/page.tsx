@@ -8,7 +8,7 @@ import { availablePayChannels, listStorePayChannels } from "@/server/payments/pa
 import { listStores } from "@/server/stores/config";
 import { copyPayChannelsAction, savePayChannelsAction } from "./actions";
 
-export const metadata = { title: "Channel pembayaran · Servana Studio" };
+export const metadata = { title: "Pilihan bayar · Servana Studio" };
 
 export default async function PayChannelsPage({ params, searchParams }: { params: Promise<{ merchant: string }>; searchParams: Promise<{ store?: string }> }) {
   const { merchant: slug } = await params;
@@ -25,7 +25,7 @@ export default async function PayChannelsPage({ params, searchParams }: { params
     <>
       <header className="studio-page-head">
         <h1>Pembayaran</h1>
-        <p>Channel pembayaran per toko</p>
+        <p>Pilihan cara bayar per toko</p>
       </header>
       <PayTabs slug={slug} current="channels" />
       {!store ? (

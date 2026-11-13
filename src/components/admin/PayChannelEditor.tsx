@@ -157,7 +157,7 @@ export function PayChannelEditor({ saveAction, copyAction, storeId, storeName, c
 
       <aside className="studio-pay-preview" aria-label="Pratinjau layar tamu">
         <h3>Pratinjau layar tamu</h3>
-        <p className="admin-muted">Hanya channel aktif. Teratas jadi pilihan awal.</p>
+        <p className="admin-muted">Hanya cara bayar yang aktif. Teratas jadi pilihan awal.</p>
         <ul>
           {preview.map((row, index) => {
             const Icon = ICONS[row.channel];
@@ -186,7 +186,7 @@ export function PayChannelEditor({ saveAction, copyAction, storeId, storeName, c
               ))}
             </fieldset>
             <p className="admin-muted" aria-live="polite">
-              {targets.length ? `Akan menimpa ${targets.length} toko dengan pengaturan yang tersimpan di ${storeName}: ${summary || "belum ada channel aktif"}. Perubahan yang belum disimpan tidak ikut.` : "Pilih toko tujuan untuk melihat apa yang akan ditimpa."}
+              {targets.length ? `Akan menimpa ${targets.length} toko dengan pengaturan yang tersimpan di ${storeName}: ${summary || "belum ada cara bayar aktif"}. Perubahan yang belum disimpan tidak ikut.` : "Pilih toko tujuan untuk melihat apa yang akan ditimpa."}
             </p>
             <SubmitButton disabled={!targets.length}>Salin</SubmitButton>
           </ActionForm>
