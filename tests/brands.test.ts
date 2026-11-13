@@ -590,7 +590,7 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
       // Another store of the same brand keeps the brand's colours.
       expect((await getStoreBrand(db, NOSTRO, TEBET))?.colors).toEqual(brand!.colors);
       const page = await loadOrderPage(db, "nostro-cafe", { kind: "chosen", storeCode: "BTR" });
-      expect(page!.tenant.brand.cssVars["--brand-primary"]).toBe("#123456");
+      expect(page!.tenant?.brand?.cssVars?.["--brand-primary"]).toBe("#123456");
       await saveStoreColors(db, owner, bintaro, { primary: null, secondary: null, accent: null });
       expect((await getStoreBrand(db, NOSTRO, bintaro))?.colors).toEqual(brand!.colors);
     });
