@@ -31,11 +31,19 @@ export interface PayHttpResponse {
   /** Parsed JSON, or null when empty or not JSON. */
   body: unknown;
 }
-export type PayTransport = (request: PayHttpRequest) => Promise<PayHttpResponse>;
+export type PayTransport = (
+  request: PayHttpRequest,
+) => Promise<PayHttpResponse>;
 
 export function fetchPayTransport(timeoutMs = 15_000): PayTransport {
   return async (request) => {
-    const response = await fetch(request.url, { method: request.method, headers: request.headers, body: request.body, signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
+    const response = await fetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.body,
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: "no-store",
+    });
     const text = await response.text();
     let body: unknown = null;
     try {
@@ -48,7 +56,10 @@ export function fetchPayTransport(timeoutMs = 15_000): PayTransport {
 }
 
 /** Pay payment statuses mapped to the contract. Only `paid` moves money in; refunded states are left for an operator. */
-export function payState(status: string | null, substatus: string | null): ProviderPaymentState {
+export function payState(
+  status: string | null,
+  substatus: string | null,
+): ProviderPaymentState {
   switch (status) {
     case "paid":
       return substatus === "review" ? "review" : "paid";
@@ -66,17 +77,26 @@ export function payState(status: string | null, substatus: string | null): Provi
   }
 }
 
-const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
-const obj = (value: unknown): Record<string, unknown> => (value && typeof value === "object" ? (value as Record<string, unknown>) : {});
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() ? value.trim() : null;
+const obj = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 const rupiah = (value: unknown): number | null => {
   const n = typeof value === "string" ? Number(value) : value;
   return typeof n === "number" && Number.isSafeInteger(n) ? n : null;
 };
 
-function failure(response: PayHttpResponse, what: string): PaymentProviderError {
+function failure(
+  response: PayHttpResponse,
+  what: string,
+): PaymentProviderError {
   const error = obj(obj(response.body).error);
   const code = text(error.code);
-  return new PaymentProviderError(`Servana Pay ${what} failed (${response.status}${code ? ` ${code}` : ""})`, response.status >= 500 || response.status === 429, { status: response.status, code, message: text(error.message) });
+  return new PaymentProviderError(
+    `Servana Pay ${what} failed (${response.status}${code ? ` ${code}` : ""})`,
+    response.status >= 500 || response.status === 429,
+    { status: response.status, code, message: text(error.message) },
+  );
 }
 
 /** What Studio's Servana Pay screens read and set (PAY-07). Shapes of services/pay/openapi.yaml, merchant setup. */
@@ -93,7 +113,11 @@ export interface PayGateway {
   /** null until the gateway is connected for this merchant. */
   status: "draft" | "sandbox_ok" | "active" | "degraded" | "disabled" | null;
   verified_at: string | null;
-  supported_methods: { method: string; min_amount: number | null; max_amount: number | null }[];
+  supported_methods: {
+    method: string;
+    min_amount: number | null;
+    max_amount: number | null;
+  }[];
   methods: PayMethodSetting[];
 }
 export interface PaySetup {
@@ -108,14 +132,28 @@ export interface PayTest {
   instruction: { kind: string; value?: string };
   expires_at: string;
 }
-export type PayTestState = "pending" | "paid" | "wrong_amount" | "expired" | "failed" | "cancelled" | "not_found";
+export type PayTestState =
+  | "pending"
+  | "paid"
+  | "wrong_amount"
+  | "expired"
+  | "failed"
+  | "cancelled"
+  | "not_found";
 
-const unknownShape = () => new PaymentProviderError("Servana Pay answered in a shape Studio does not know", false, { status: 502, code: "bad_response" });
+const unknownShape = () =>
+  new PaymentProviderError(
+    "Servana Pay answered in a shape Studio does not know",
+    false,
+    { status: 502, code: "bad_response" },
+  );
 
 /** The Pay client of one merchant, for the Studio screens; null when this server is not set up to reach Pay. */
 export function payClientFor(merchantId: string): PayPaymentProvider | null {
   const config = payConfigFromEnv();
-  return config ? new PayPaymentProvider(config, merchantId, fetchPayTransport()) : null;
+  return config
+    ? new PayPaymentProvider(config, merchantId, fetchPayTransport())
+    : null;
 }
 
 export class PayPaymentProvider implements PaymentProvider {
@@ -123,13 +161,21 @@ export class PayPaymentProvider implements PaymentProvider {
   private token: { value: string; expiresAt: number } | null = null;
 
   constructor(
-    private readonly config: Pick<PayConfig, "baseUrl" | "clientId" | "clientSecret">,
+    private readonly config: Pick<
+      PayConfig,
+      "baseUrl" | "clientId" | "clientSecret"
+    >,
     private readonly merchantId: string,
     private readonly transport: PayTransport,
     private readonly now: () => number = Date.now,
   ) {}
 
-  private async call(method: "GET" | "POST" | "PUT", path: string, body?: unknown, idempotencyKey?: string): Promise<PayHttpResponse> {
+  private async call(
+    method: "GET" | "POST" | "PUT",
+    path: string,
+    body?: unknown,
+    idempotencyKey?: string,
+  ): Promise<PayHttpResponse> {
     const send = async (token: string) => {
       try {
         return await this.transport({
@@ -138,7 +184,9 @@ export class PayPaymentProvider implements PaymentProvider {
           headers: {
             authorization: `Bearer ${token}`,
             accept: "application/json",
-            ...(body !== undefined ? { "content-type": "application/json" } : {}),
+            ...(body !== undefined
+              ? { "content-type": "application/json" }
+              : {}),
             ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
           },
           body: body === undefined ? undefined : JSON.stringify(body),
@@ -155,14 +203,21 @@ export class PayPaymentProvider implements PaymentProvider {
   }
 
   private async accessToken(): Promise<string> {
-    if (this.token && this.token.expiresAt > this.now() + 30_000) return this.token.value;
+    if (this.token && this.token.expiresAt > this.now() + 30_000)
+      return this.token.value;
     let response: PayHttpResponse;
     try {
       response = await this.transport({
         method: "POST",
         url: `${this.config.baseUrl}/auth/token`,
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ client_id: this.config.clientId, client_secret: this.config.clientSecret }),
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify({
+          client_id: this.config.clientId,
+          client_secret: this.config.clientSecret,
+        }),
       });
     } catch {
       throw new PaymentProviderError("Servana Pay did not answer", true);
@@ -170,11 +225,22 @@ export class PayPaymentProvider implements PaymentProvider {
     const data = obj(response.body);
     const value = text(data.access_token);
     if (response.status !== 200 || !value) throw failure(response, "sign-in");
-    this.token = { value, expiresAt: this.now() + (typeof data.expires_in === "number" ? data.expires_in : 600) * 1000 };
+    this.token = {
+      value,
+      expiresAt:
+        this.now() +
+        (typeof data.expires_in === "number" ? data.expires_in : 600) * 1000,
+    };
     return value;
   }
 
-  private async open(input: { providerPaymentId: string; amountRupiah: number; method: string; expiryMinutes: number; description?: string }) {
+  private async open(input: {
+    providerPaymentId: string;
+    amountRupiah: number;
+    method: string;
+    expiryMinutes: number;
+    description?: string;
+  }) {
     assertRupiah(input.amountRupiah);
     const response = await this.call(
       "POST",
@@ -184,13 +250,17 @@ export class PayPaymentProvider implements PaymentProvider {
         reference: input.providerPaymentId,
         amount: input.amountRupiah,
         method: input.method,
-        expires_in: Math.min(86_400, Math.max(60, Math.round(input.expiryMinutes * 60))),
+        expires_in: Math.min(
+          86_400,
+          Math.max(60, Math.round(input.expiryMinutes * 60)),
+        ),
         ...(input.description ? { description: input.description } : {}),
       },
       // One Pay payment per our payment id: a retry returns the first answer.
       `order-payment:${input.providerPaymentId}`,
     );
-    if (response.status !== 200 && response.status !== 201) throw failure(response, "payment");
+    if (response.status !== 200 && response.status !== 201)
+      throw failure(response, "payment");
     const data = obj(response.body);
     return { id: text(data.payment_id), instruction: obj(data.instruction) };
   }
@@ -198,34 +268,74 @@ export class PayPaymentProvider implements PaymentProvider {
   async createCheckout(input: PaymentRequest): Promise<CheckoutSession> {
     const method = input.methods[0];
     if (!method) throw new PaymentProviderError("no payment method", false);
-    const { instruction } = await this.open({ providerPaymentId: input.providerPaymentId, amountRupiah: input.amountRupiah, method, expiryMinutes: input.expiryMinutes });
+    const { instruction } = await this.open({
+      providerPaymentId: input.providerPaymentId,
+      amountRupiah: input.amountRupiah,
+      method,
+      expiryMinutes: input.expiryMinutes,
+    });
     // The guest page opens a gateway page from a token or link; a QR instruction has neither, so the
     // QR goes in `token` for the page that draws it (PAY-08b).
     const token = text(instruction.token) ?? text(instruction.value);
-    if (!token) throw new PaymentProviderError("Servana Pay gave no payment instruction", false);
-    return { providerPaymentId: input.providerPaymentId, token, redirectUrl: text(instruction.url) ?? "" };
+    if (!token)
+      throw new PaymentProviderError(
+        "Servana Pay gave no payment instruction",
+        false,
+      );
+    return {
+      providerPaymentId: input.providerPaymentId,
+      token,
+      redirectUrl: text(instruction.url) ?? "",
+    };
   }
 
   async createQrisCharge(input: QrisChargeRequest): Promise<QrisCharge> {
-    const { id, instruction } = await this.open({ providerPaymentId: input.providerPaymentId, amountRupiah: input.amountRupiah, method: "qris", expiryMinutes: input.expiryMinutes });
-    const qrString = instruction.kind === "qr_string" ? text(instruction.value) : null;
-    if (!qrString) throw new PaymentProviderError("Servana Pay gave no QRIS code", false);
-    return { providerPaymentId: input.providerPaymentId, qrString, providerTransactionId: id };
+    const { id, instruction } = await this.open({
+      providerPaymentId: input.providerPaymentId,
+      amountRupiah: input.amountRupiah,
+      method: "qris",
+      expiryMinutes: input.expiryMinutes,
+    });
+    const qrString =
+      instruction.kind === "qr_string" ? text(instruction.value) : null;
+    if (!qrString)
+      throw new PaymentProviderError("Servana Pay gave no QRIS code", false);
+    return {
+      providerPaymentId: input.providerPaymentId,
+      qrString,
+      providerTransactionId: id,
+    };
   }
 
-  private async find(providerPaymentId: string): Promise<Record<string, unknown> | null> {
-    const query = new URLSearchParams({ merchant_id: this.merchantId, reference: providerPaymentId });
+  private async find(
+    providerPaymentId: string,
+  ): Promise<Record<string, unknown> | null> {
+    const query = new URLSearchParams({
+      merchant_id: this.merchantId,
+      reference: providerPaymentId,
+    });
     const response = await this.call("GET", `/payments?${query}`);
     if (response.status !== 200) throw failure(response, "status check");
     const rows = obj(response.body).data;
-    const payment = Array.isArray(rows) ? rows.map(obj).find((row) => row.reference === providerPaymentId) : undefined;
+    const payment = Array.isArray(rows)
+      ? rows.map(obj).find((row) => row.reference === providerPaymentId)
+      : undefined;
     return payment ?? null;
   }
 
   async getStatus(providerPaymentId: string): Promise<ProviderPaymentStatus> {
     const payment = await this.find(providerPaymentId);
     if (!payment) {
-      return { providerPaymentId, state: "not_found", transactionId: null, grossAmountRupiah: null, methodCode: null, paymentType: null, rawStatus: null, fraudStatus: null };
+      return {
+        providerPaymentId,
+        state: "not_found",
+        transactionId: null,
+        grossAmountRupiah: null,
+        methodCode: null,
+        paymentType: null,
+        rawStatus: null,
+        fraudStatus: null,
+      };
     }
     const status = text(payment.status);
     return {
@@ -244,9 +354,15 @@ export class PayPaymentProvider implements PaymentProvider {
     const payment = await this.find(providerPaymentId);
     const id = text(payment?.payment_id);
     if (id) {
-      const response = await this.call("POST", `/payments/${id}/cancel`, undefined, `order-cancel:${providerPaymentId}`);
+      const response = await this.call(
+        "POST",
+        `/payments/${id}/cancel`,
+        undefined,
+        `order-cancel:${providerPaymentId}`,
+      );
       // Not cancellable (already paid): the status below says so.
-      if (response.status >= 500 || response.status === 429) throw failure(response, "cancel");
+      if (response.status >= 500 || response.status === 429)
+        throw failure(response, "cancel");
     }
     return this.getStatus(providerPaymentId);
   }
@@ -255,17 +371,88 @@ export class PayPaymentProvider implements PaymentProvider {
     assertRupiah(input.amountRupiah, "Refund amount");
     const payment = await this.find(input.providerPaymentId);
     const id = text(payment?.payment_id);
-    if (!id) return { outcome: "refused", providerRef: null, message: "Servana Pay has no such payment", raw: null };
-    const response = await this.call("POST", `/payments/${id}/refunds`, { amount: input.amountRupiah, reason: input.reason.slice(0, 200) }, `order-refund:${input.idempotencyKey}`);
-    if (response.status >= 500 || response.status === 429) throw failure(response, "refund");
+    if (!id)
+      return {
+        outcome: "refused",
+        providerRef: null,
+        message: "Servana Pay has no such payment",
+        raw: null,
+      };
+    const response = await this.call(
+      "POST",
+      `/payments/${id}/refunds`,
+      { amount: input.amountRupiah, reason: input.reason.slice(0, 200) },
+      `order-refund:${input.idempotencyKey}`,
+    );
+    if (response.status >= 500 || response.status === 429)
+      throw failure(response, "refund");
     const data = obj(response.body);
     if (response.status !== 200 && response.status !== 201) {
-      return { outcome: "refused", providerRef: null, message: text(obj(data.error).message), raw: { status: response.status, error: data.error ?? null } };
+      return {
+        outcome: "refused",
+        providerRef: null,
+        message: text(obj(data.error).message),
+        raw: { status: response.status, error: data.error ?? null },
+      };
     }
     // Only `succeeded` is money back. `pending` (the gateway still working) and `pending_manual` (staff
     // return it at the gateway) stay with staff until it is.
     const done = data.status === "succeeded";
-    return { outcome: done ? "refunded" : "refused", providerRef: text(data.refund_id), message: done ? null : "Refund menunggu pengembalian manual di gateway", raw: { refund_id: data.refund_id ?? null, status: data.status ?? null, mode: data.mode ?? null } };
+    return {
+      outcome: done ? "refunded" : "refused",
+      providerRef: text(data.refund_id),
+      message: done ? null : "Refund menunggu pengembalian manual di gateway",
+      raw: {
+        refund_id: data.refund_id ?? null,
+        status: data.status ?? null,
+        mode: data.mode ?? null,
+      },
+    };
+  }
+
+  /**
+   * Records money the cashier took at the counter (cash, EDC): a `cashier` payment for exactly this amount,
+   * then its confirmation. Every call carries a key made from our payment id, so repeating the whole thing,
+   * or half of it, after a failure changes nothing. Returns Pay's payment status.
+   */
+  async recordCashierPayment(input: {
+    paymentId: string;
+    storeId: string;
+    amountRupiah: number;
+    confirmedBy: string | null;
+  }): Promise<string> {
+    assertRupiah(input.amountRupiah);
+    const create = await this.call(
+      "POST",
+      "/payments",
+      {
+        merchant_id: this.merchantId,
+        store_id: input.storeId,
+        reference: input.paymentId,
+        purpose: "counter",
+        amount: input.amountRupiah,
+        method: "cashier",
+        expires_in: 86_400,
+      },
+      `counter-cash:${input.paymentId}`,
+    );
+    if (create.status !== 200 && create.status !== 201)
+      throw failure(create, "cashier payment");
+    const id = text(obj(create.body).payment_id);
+    if (!id) throw unknownShape();
+    const confirm = await this.call(
+      "POST",
+      `/payments/${id}/confirm-cashier`,
+      {
+        amount: input.amountRupiah,
+        ...(input.confirmedBy
+          ? { confirmed_by: input.confirmedBy.slice(0, 120) }
+          : {}),
+      },
+      `counter-cash-confirm:${input.paymentId}`,
+    );
+    if (confirm.status !== 200) throw failure(confirm, "cashier confirmation");
+    return text(obj(confirm.body).status) ?? "unknown";
   }
 
   private get base() {
@@ -276,36 +463,72 @@ export class PayPaymentProvider implements PaymentProvider {
     const response = await this.call("GET", `${this.base}/setup`);
     if (response.status !== 200) throw failure(response, "setup");
     const data = obj(response.body);
-    if (!Array.isArray(data.stores) || !Array.isArray(data.gateways)) throw unknownShape();
+    if (!Array.isArray(data.stores) || !Array.isArray(data.gateways))
+      throw unknownShape();
     return data as unknown as PaySetup;
   }
 
   async putStore(storeId: string, name: string): Promise<void> {
-    const response = await this.call("PUT", `${this.base}/stores/${encodeURIComponent(storeId)}`, { name });
+    const response = await this.call(
+      "PUT",
+      `${this.base}/stores/${encodeURIComponent(storeId)}`,
+      { name },
+    );
     if (response.status !== 200) throw failure(response, "store registration");
   }
 
   async connectGateway(provider: string): Promise<void> {
-    const response = await this.call("PUT", `${this.base}/gateways/${encodeURIComponent(provider)}`);
+    const response = await this.call(
+      "PUT",
+      `${this.base}/gateways/${encodeURIComponent(provider)}`,
+    );
     if (response.status !== 200) throw failure(response, "gateway connection");
   }
 
-  async putMethod(provider: string, method: string, input: { enabled: boolean; minAmount: number | null; maxAmount: number | null }): Promise<void> {
-    const response = await this.call("PUT", `${this.base}/gateways/${encodeURIComponent(provider)}/methods/${encodeURIComponent(method)}`, { enabled: input.enabled, store_id: null, min_amount: input.minAmount, max_amount: input.maxAmount });
+  async putMethod(
+    provider: string,
+    method: string,
+    input: {
+      enabled: boolean;
+      minAmount: number | null;
+      maxAmount: number | null;
+    },
+  ): Promise<void> {
+    const response = await this.call(
+      "PUT",
+      `${this.base}/gateways/${encodeURIComponent(provider)}/methods/${encodeURIComponent(method)}`,
+      {
+        enabled: input.enabled,
+        store_id: null,
+        min_amount: input.minAmount,
+        max_amount: input.maxAmount,
+      },
+    );
     if (response.status !== 200) throw failure(response, "method setting");
   }
 
   /** A Rp 10.000 sandbox charge outside any payment, to prove the gateway works. */
   async startTest(provider: string): Promise<PayTest> {
-    const response = await this.call("POST", `${this.base}/gateways/${encodeURIComponent(provider)}/tests`);
+    const response = await this.call(
+      "POST",
+      `${this.base}/gateways/${encodeURIComponent(provider)}/tests`,
+    );
     if (response.status !== 201) throw failure(response, "test");
     const data = obj(response.body);
-    if (typeof data.test_id !== "string" || !data.instruction || typeof data.instruction !== "object") throw unknownShape();
+    if (
+      typeof data.test_id !== "string" ||
+      !data.instruction ||
+      typeof data.instruction !== "object"
+    )
+      throw unknownShape();
     return data as unknown as PayTest;
   }
 
   async checkTest(provider: string, testId: string): Promise<PayTestState> {
-    const response = await this.call("GET", `${this.base}/gateways/${encodeURIComponent(provider)}/tests/${encodeURIComponent(testId)}`);
+    const response = await this.call(
+      "GET",
+      `${this.base}/gateways/${encodeURIComponent(provider)}/tests/${encodeURIComponent(testId)}`,
+    );
     if (response.status !== 200) throw failure(response, "test check");
     const state = text(obj(response.body).state);
     if (!state) throw unknownShape();

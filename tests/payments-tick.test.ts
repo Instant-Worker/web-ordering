@@ -20,6 +20,7 @@ vi.mock("@/server/order/test-orders", () => ({
     return { deleted: 0 };
   },
 }));
+vi.mock("@/server/payments/pay/cashier", () => ({ sendCashierRecords: async () => ({ checked: 0, done: 0, retry: 0, failed: 0 }) }));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
 
 const { POST } = await import("@/app/api/internal/payments/tick/route");
