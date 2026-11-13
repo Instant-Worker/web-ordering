@@ -43,3 +43,27 @@ export async function recordGatewayError(deps: Deps, merchantId: string, provide
     await appendEvent(trx, { merchantId, paymentId: null, type: "provider.degraded", paymentVersion: null, livemode: deps.mode === "live", data: { provider, provider_config_id: providerConfigId, errors: HEALTH_THRESHOLD, window_seconds: HEALTH_WINDOW_MS / 1000 }, now });
   });
 }
+
+/**
+ * After a charge was accepted: if the last health event of this gateway config says degraded and it is healthy
+ * now, say `provider.recovered` once. The last event decides, under the same lock as the errors, so two accepted
+ * charges at once still say it once.
+ */
+export async function noteGatewayRecovered(deps: Deps, merchantId: string, providerConfigId: string, provider: string): Promise<void> {
+  const now = deps.now();
+  await deps.db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`gateway-health:${providerConfigId}`}, 0))`.execute(trx);
+    const last = await trx
+      .selectFrom("events")
+      .select("type")
+      .where("merchant_id", "=", merchantId)
+      .where("type", "in", ["provider.degraded", "provider.recovered"])
+      .where(sql<boolean>`data->>'provider_config_id' = ${providerConfigId}`)
+      .orderBy("seq", "desc")
+      .limit(1)
+      .executeTakeFirst();
+    if (last?.type !== "provider.degraded") return;
+    if ((await recentErrors(deps, trx, merchantId, providerConfigId)).length >= HEALTH_THRESHOLD) return;
+    await appendEvent(trx, { merchantId, paymentId: null, type: "provider.recovered", paymentVersion: null, livemode: deps.mode === "live", data: { provider, provider_config_id: providerConfigId }, now });
+  });
+}

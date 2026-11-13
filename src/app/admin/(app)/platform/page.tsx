@@ -4,6 +4,7 @@ import { hasPlatformPermission } from "@/server/auth/platform-roles";
 import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { servanaDashboard, type SalesWindow } from "@/server/platform/dashboard";
+import { gatewayProblems, type GatewayProblem } from "@/server/platform/gateway-alerts";
 import { formatAgo } from "./format";
 
 export const metadata = { title: "Dasbor · Servana Admin" };
@@ -39,12 +40,37 @@ function WindowStats({ title, window, showSales }: { title: string; window: Sale
   );
 }
 
+/** The red banner while Servana Pay says a gateway refuses charges, or cannot be reached (ADM-04). */
+function GatewayBanner({ problems }: { problems: GatewayProblem[] }) {
+  if (problems.length === 0) return null;
+  const unreachable = problems.some((p) => p.kind === "unreachable");
+  return (
+    <div className="platform-alert" role="alert">
+      <strong>{unreachable ? "Servana Pay tidak bisa dihubungi" : "Gateway pembayaran bermasalah"}</strong>
+      <p>
+        {unreachable
+          ? "Status gateway tidak bisa dibaca dari Servana Pay. Pembayaran online mungkin terganggu; pesanan tetap bisa dibayar di kasir."
+          : "Gateway menolak pembayaran berturut-turut. Pesanan tetap bisa dibayar di kasir. Banner hilang sendiri saat gateway menerima pembayaran lagi."}
+      </p>
+      <ul>
+        {problems.map((p) => (
+          <li key={`${p.merchantId}:${p.provider ?? p.kind}`}>
+            <Link href={`/admin/platform/merchants/${p.slug}`}>{p.merchantName}</Link>
+            {p.provider ? ` · ${p.provider}` : ""}
+            {p.since ? ` · mulai ${formatAgo(new Date(p.since))}` : ""}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Servana Admin home (ADM-01): how the platform is doing at a glance. */
 export default async function PlatformDashboardPage() {
   const admin = await requirePlatformPermission("platform.dashboard.read");
   // Support sees order counts, never sales values (ADR-114).
   const showSales = hasPlatformPermission(admin.platformRole, "platform.sales.read");
-  const data = await servanaDashboard(getDb());
+  const [data, problems] = await Promise.all([servanaDashboard(getDb()), gatewayProblems(getDb())]);
 
   return (
     <>
@@ -53,6 +79,8 @@ export default async function PlatformDashboardPage() {
         <h1>Dasbor</h1>
         <p>Keadaan merchant, toko, dan pesanan di seluruh Servana saat ini.</p>
       </header>
+
+      <GatewayBanner problems={problems} />
 
       <dl className="studio-print-stats platform-stats">
         <div>

@@ -14,6 +14,7 @@ export const EVENT_TYPES = [
   "refund.succeeded",
   "refund.failed",
   "provider.degraded",
+  "provider.recovered",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
