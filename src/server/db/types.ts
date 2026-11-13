@@ -1865,6 +1865,20 @@ export interface PasswordResetLinks {
   user_id: string;
 }
 
+export interface PayCashierRecords {
+  amount: Int8;
+  attempts: Generated<number>;
+  confirmed_by: string | null;
+  created_at: Generated<Timestamp>;
+  done_at: Timestamp | null;
+  last_error: string | null;
+  merchant_id: string;
+  next_attempt_at: Generated<Timestamp>;
+  payment_id: string;
+  status: Generated<string>;
+  store_id: string;
+}
+
 export interface PaymentMethods {
   code: string;
   display_name: string;
@@ -2894,8 +2908,8 @@ export interface DB {
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
   crm_wa_redeem_codes: CrmWaRedeemCodes;
-  crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_contacts: CrmWhatsappContacts;
+  crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;
   crm_win_draws: CrmWinDraws;
@@ -2966,6 +2980,7 @@ export interface DB {
   owner_summary_settings: OwnerSummarySettings;
   pairing_rules: PairingRules;
   password_reset_links: PasswordResetLinks;
+  pay_cashier_records: PayCashierRecords;
   payment_methods: PaymentMethods;
   payments: Payments;
   permissions: Permissions;
