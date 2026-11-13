@@ -48,6 +48,7 @@ class FakePay {
   readonly created: Loose[] = [];
   readonly payments = new Map<string, Loose>();
   readonly confirmed: Loose[] = [];
+  readonly refunds: Loose[] = [];
   /** The next answer to a create or confirm call, instead of the normal one (a status, or "down" for no answer). */
   failNext: number | "down" | null = null;
 
@@ -59,12 +60,23 @@ class FakePay {
       request.method === "POST" &&
       this.failNext !== null &&
       (url.pathname.endsWith("/payments") ||
+        url.pathname.endsWith("/refunds") ||
         url.pathname.endsWith("/confirm-cashier"))
     ) {
       const fail = this.failNext;
       this.failNext = null;
       if (fail === "down") throw new Error("connection refused");
       return { status: fail, body: { error: { code: "refused" } } };
+    }
+    if (request.method === "POST" && url.pathname.endsWith("/refunds")) {
+      const body = JSON.parse(request.body!) as Loose;
+      const key = request.headers["idempotency-key"];
+      if (!this.refunds.some((r) => r.key === key))
+        this.refunds.push({ ...body, key, path: url.pathname });
+      return {
+        status: 201,
+        body: { refund_id: `r-${key}`, status: "pending_manual" },
+      };
     }
     if (
       request.method === "POST" &&
@@ -572,6 +584,91 @@ describe.skipIf(!testDatabaseUrl)(
         expect(pay.created.find((c) => c.reference === part)).toMatchObject({
           amount: 30_000,
         });
+      });
+
+      it("tells Pay about money that went back after it was recorded, once per refund", async () => {
+        const id = await payCash();
+        await send(new Date(Date.now() + 60_000));
+        expect(await record(id)).toMatchObject({
+          status: "done",
+          sent_amount: "50000",
+        });
+        const orderId = (
+          await db
+            .selectFrom("payments")
+            .select("order_id")
+            .where("id", "=", id)
+            .executeTakeFirstOrThrow()
+        ).order_id;
+        const refund = (amount: number) =>
+          db
+            .insertInto("refunds")
+            .values({
+              payment_id: id,
+              order_id: orderId,
+              amount,
+              reason: "Batal",
+              status: "pending",
+            })
+            .execute();
+        await refund(20_000);
+        const later = (min: number) => new Date(Date.now() + min * 60_000);
+        expect(await send(later(2))).toMatchObject({ refunded: 1 });
+        expect(pay.refunds).toHaveLength(1);
+        expect(pay.refunds[0]).toMatchObject({
+          amount: 20_000,
+          key: `counter-cash-refund:${id}:20000`,
+          path: `/v1/payments/pay-${id}/refunds`,
+        });
+        // Nothing new went back: the next tick says nothing.
+        expect(await send(later(3))).toMatchObject({ refunded: 0 });
+        await refund(30_000);
+        expect(await send(later(4))).toMatchObject({ refunded: 1 });
+        expect(pay.refunds[1]).toMatchObject({
+          amount: 30_000,
+          key: `counter-cash-refund:${id}:50000`,
+        });
+        expect(await record(id)).toMatchObject({ pay_refunded: "50000" });
+        expect(await send(later(5))).toMatchObject({ refunded: 0 });
+        expect(pay.refunds).toHaveLength(2);
+      });
+
+      it("tries a refund again later when Pay cannot be reached", async () => {
+        const id = await payCash();
+        await send(new Date(Date.now() + 60 * 60_000));
+        const orderId = (
+          await db
+            .selectFrom("payments")
+            .select("order_id")
+            .where("id", "=", id)
+            .executeTakeFirstOrThrow()
+        ).order_id;
+        await db
+          .insertInto("refunds")
+          .values({
+            payment_id: id,
+            order_id: orderId,
+            amount: 10_000,
+            reason: "Batal",
+            status: "succeeded",
+          })
+          .execute();
+        const before = pay.refunds.length;
+        pay.failNext = 503;
+        expect(await send(new Date(Date.now() + 61 * 60_000))).toMatchObject({
+          refunded: 0,
+        });
+        expect(await record(id)).toMatchObject({
+          refund_attempts: 1,
+          pay_refunded: "0",
+        });
+        // Not due yet a few seconds later; due after the wait.
+        await send(new Date(Date.now() + 61 * 60_000 + 5_000));
+        expect(pay.refunds).toHaveLength(before);
+        expect(await send(new Date(Date.now() + 63 * 60_000))).toMatchObject({
+          refunded: 1,
+        });
+        expect(await record(id)).toMatchObject({ pay_refunded: "10000" });
       });
 
       it("leaves rows untouched on a server that cannot reach Pay", async () => {

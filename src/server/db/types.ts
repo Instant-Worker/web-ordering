@@ -1874,7 +1874,12 @@ export interface PayCashierRecords {
   last_error: string | null;
   merchant_id: string;
   next_attempt_at: Generated<Timestamp>;
+  pay_refunded: Generated<Int8>;
   payment_id: string;
+  refund_attempts: Generated<number>;
+  refund_error: string | null;
+  refund_next_attempt_at: Generated<Timestamp>;
+  sent_amount: Int8 | null;
   status: Generated<string>;
   store_id: string;
 }
