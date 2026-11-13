@@ -31,6 +31,7 @@ import {
   setPlatformRole,
   setUserDisabled,
 } from "@/server/platform/people";
+import { cancelCommission, decideCommission, parseProposal, proposeCommission } from "@/server/platform/commission";
 import { SettingError, changeSetting, isSettingKey, parseSettingValue } from "@/server/platform/settings";
 import { QuotaResetError, parseQuota, resetAiQuota } from "@/server/order/wa/quota-status";
 import { adjustWebQuota, parseReason } from "@/server/robot/web-quota";
@@ -176,6 +177,25 @@ export async function platformSettingAction(key: string, _state: ActionState, fo
     }
     await changeSetting(getDb(), adminId, key, reset ? null : parseSettingValue(key, field(formData, "value")));
   });
+}
+
+// ---------------------------------------------------------------- commission (ADM-02)
+
+export async function proposeCommissionAction(merchantId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  return platformForm("commission_proposed", (adminId) =>
+    proposeCommission(getDb(), adminId, merchantId, parseProposal({ rate: field(formData, "rate"), effectiveFrom: field(formData, "effectiveFrom"), note: field(formData, "note") })),
+  );
+}
+
+export async function decideCommissionAction(agreementId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  const approve = field(formData, "intent") === "approve";
+  return platformForm(approve ? "commission_approved" : "commission_rejected", (adminId) =>
+    decideCommission(getDb(), adminId, agreementId, approve ? "approved" : "rejected", field(formData, "decisionNote").trim().slice(0, 500) || null),
+  );
+}
+
+export async function cancelCommissionAction(agreementId: string): Promise<ActionState> {
+  return platformForm("commission_cancelled", (adminId) => cancelCommission(getDb(), adminId, agreementId));
 }
 
 export async function revokePlatformAdminAction(userId: string): Promise<ActionState> {

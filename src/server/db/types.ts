@@ -131,6 +131,20 @@ export interface ChargeRules {
   type: string;
 }
 
+export interface CommissionAgreements {
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  decision_note: string | null;
+  effective_from: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  note: string | null;
+  proposed_at: Generated<Timestamp>;
+  proposed_by: string;
+  rate_bps: number;
+  status: Generated<string>;
+}
+
 export interface CounterCommands {
   device_created_at: Timestamp | null;
   device_id: string;
@@ -2882,6 +2896,7 @@ export interface DB {
   category_dishes: CategoryDishes;
   channels: Channels;
   charge_rules: ChargeRules;
+  commission_agreements: CommissionAgreements;
   counter_commands: CounterCommands;
   counter_customer_number_events: CounterCustomerNumberEvents;
   counter_enrollments: CounterEnrollments;

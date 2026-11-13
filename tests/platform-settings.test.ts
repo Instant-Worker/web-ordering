@@ -33,6 +33,7 @@ describe.skipIf(!testDatabaseUrl)("platform settings against PostgreSQL", () => 
     await client.end();
     db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
     const made = await createMerchantAccount(db, { businessName: "Kopi Satu", fullName: "A", email: "a@satu.test", password: "pemilik-rahasia-1" });
+    if (!made.ok) throw new Error("sign-up failed");
     adminId = made.userId;
   });
   afterAll(async () => {
