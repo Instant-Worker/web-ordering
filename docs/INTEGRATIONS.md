@@ -159,8 +159,3 @@ Each send stores the request and the provider's answer in `crm_messages.provider
 - [Midtrans pricing](https://midtrans.com/pricing) provides public reference pricing; Nostro's signed merchant terms remain authoritative.
 - [Midtrans API idempotency](https://docs.midtrans.com/reference/api-headers) documents retry protection and its limits.
 - [Xendit Indonesia pricing](https://help.xendit.co/hc/id/articles/360039086452-Bagaimana-rincian-biaya-untuk-produk-Xendit) was reviewed as a viable future provider alternative.
-
-### WhatsApp Business API (official, WABA-01)
-
-`WA_PROVIDER=official` moves the shared number from OpenWA to the official API (ADR-116). It needs a provider adapter, which the owner has not chosen, so production stays "off" with it. Settings read today: `WABA_OTP_TEMPLATE` (default `servana_otp`), `WABA_LANGUAGE` (default `id`), and `WABA_PROVIDER=fake` outside production. Template names, Meta business verification and per-message prices are ASSUMPTIONS until the owner registers the account.
-

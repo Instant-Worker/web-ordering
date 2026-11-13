@@ -2,7 +2,6 @@ import { ChannelSender, FakeMessageSender, type MessageChannel, type MessageSend
 import type { HttpTransport } from "./http";
 import { OpenWaWhatsAppSender, openWaConfig } from "./openwa";
 import { ResendEmailSender, resendConfig } from "./resend-email";
-import { WabaWhatsAppSender, officialWhatsApp, wabaConfig, wabaProvider } from "./waba";
 
 export type SenderMode = "live" | "fake" | "off";
 
@@ -17,16 +16,11 @@ export function whatsAppProvider(): WhatsAppProvider {
   return "openwa";
 }
 
-/**
- * `WA_PROVIDER=official` moves the shared number to the WhatsApp Business API (ADR-116); until a provider is
- * chosen it is not configured, so in production its messages wait in the queue instead of falling back to OpenWA.
- */
 function whatsAppConfigured(env: Record<string, string | undefined>): boolean {
-  return officialWhatsApp(env) ? wabaProvider(env) !== null : openWaConfig(env) !== null;
+  return openWaConfig(env) !== null;
 }
 
 function whatsAppSender(env: Record<string, string | undefined>, transport?: HttpTransport): MessageSender {
-  if (officialWhatsApp(env)) return new WabaWhatsAppSender(wabaProvider(env)!, wabaConfig(env));
   return new OpenWaWhatsAppSender(openWaConfig(env)!, transport);
 }
 
