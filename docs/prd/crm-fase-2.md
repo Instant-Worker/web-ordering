@@ -71,6 +71,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | CRM2-09 | Undangan staf lewat email (#630 bagian c) | Selesai | Selesai | Ada | Belum | Sebagian | Sebagian | Belum |
 | CRM2-10 | Penghapusan data pelanggan: penanda hapus dan nomor mentah di pesanan (#748, #754) | Belum | Belum | Belum | Belum | Belum | N/A | Belum |
 | CRM2-11 | Satu profil semua kanal (tahap 7, C9) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
+| CRM2-12 | WhatsApp Business API resmi di belakang `MessageSender` (WABA-01, #1317) | Sebagian | Ada di PR | Ada di PR | Belum | Belum | N/A | Belum |
 
 ## 7. Desain di Figcraft
 
@@ -479,6 +480,39 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 - Tunggu #62.
 
 **Pemilik.** Engineering/INTEGRASI.
+
+### CRM2-12. WhatsApp Business API resmi di belakang `MessageSender` (WABA-01, #1317)
+
+**Tujuan.** Pesan ke HP (OTP, struk, ringkasan, promo) bisa keluar lewat jalur resmi Meta tanpa mengubah kode CRM, supaya risiko nomor diblokir hilang (keputusan owner 11 Nov 2026, ADR-116).
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Sebagian | Adapter dan penyedia palsu ada; penyedia nyata menunggu pilihan BSP oleh owner |
+| Progres kode | Ada di PR | `src/server/crm/providers/waba.ts`, saklar `WA_PROVIDER=official`, kunci pengaman `waba` |
+| Unit test | Ada di PR | `tests/waba.test.ts` |
+| Automation / E2E | Belum | Butuh penyedia nyata |
+| QA manual | Belum | - |
+| Desain (Figcraft) | N/A | Tidak ada layar baru |
+| Deploy dan uji prod | Belum | Produksi dengan `WA_PROVIDER=official` tanpa penyedia: pesan menunggu di antrean |
+| Dokumen | Ada | ADR-116, `docs/INTEGRATIONS.md` |
+
+**Sudah ada sebelumnya.** Email cadangan kode Poin saya (#1244, ADR-115), balasan masuk berisi tautan chat web (#1245), promo hanya ke nomor yang menulis duluan (#1249), batas 200 per hari, jam kirim 09-20 dan jeda per nomor (ADR-071).
+
+**Risiko**
+
+- Struk email tidak terkirim untuk pesanan yang tidak punya struk WhatsApp (celah di ADR-115).
+- Template belum disetujui Meta: pesan tanpa template tetap antre.
+
+**Pertanyaan terbuka**
+
+- BSP atau Meta langsung (owner); dokumen PT untuk verifikasi bisnis Meta.
+- Biaya per pesan marketing (verifikasi di halaman tarif Meta).
+
+**Langkah berikutnya**
+
+- Penyedia nyata setelah owner memilih; daftar template di Meta; ORD2-08 sesi OpenWA per merchant (e2).
+
+**Pemilik.** Engineering.
 
 ## 9. Risiko lintas fitur
 

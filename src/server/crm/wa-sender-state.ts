@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import { senderModes } from "./providers";
 import { openWaConfig, openWaSessionReady } from "./providers/openwa";
+import { officialWhatsApp } from "./providers/waba";
 import { ownNumberUp } from "@/server/whatsapp/channels";
 import { inTransaction, type CrmConn, type CrmTx } from "./db";
 import { CRM_TIME_ZONE } from "./time";
@@ -406,6 +407,8 @@ export async function promoBacklog(db: CrmConn): Promise<number> {
  */
 export function liveWhatsAppGuard(env: Record<string, string | undefined> = process.env, timeZones?: StoreTimeZonesLookup): WhatsAppGuard | null {
   if (senderModes(env).whatsapp !== "live") return null;
+  // The official API has no session to poll; the same limits apply, kept under one key for the Servana number (ADR-116).
+  if (officialWhatsApp(env)) return { config: waGuardConfig(env), senderKey: "waba", timeZones, sessionReady: async () => true };
   const openWa = openWaConfig(env);
   // Live without a valid OpenWA config sends nothing, so there is no number to guard.
   if (!openWa) return null;
