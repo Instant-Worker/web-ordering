@@ -13,18 +13,24 @@ const SLOT = /\{\{fact:([A-Za-z0-9_.:-]+)\}\}/g;
 
 export class SlotError extends Error {}
 
-/** The facts a table offers: `totals.<column>` and `rows.<index>.<column>`. */
-export function factsFromTable(table: ReportTable): Record<string, Fact> {
+/** The facts a table offers: `totals.<column>` and `rows.<index>.<column>`, behind `<ref>.` when given. */
+export function factsFromTable(table: ReportTable, ref?: string): Record<string, Fact> {
   const facts: Record<string, Fact> = {};
+  const lead = ref ? `${ref}.` : "";
   const add = (prefix: string, row: Record<string, string | number | null>) => {
     for (const column of table.columns) {
       const value = row[column.key];
-      if (value !== undefined && value !== null) facts[`${prefix}.${column.key}`] = { type: column.type, value };
+      if (value !== undefined && value !== null) facts[`${lead}${prefix}.${column.key}`] = { type: column.type, value };
     }
   };
   if (table.totals) add("totals", table.totals);
   table.rows.forEach((row, index) => add(`rows.${index}`, row));
   return facts;
+}
+
+/** The facts of every table a run made, each behind its own `t1.`, `t2.`... */
+export function factsFromTables(tables: readonly ReportTable[]): Record<string, Fact> {
+  return Object.assign({}, ...tables.map((table, index) => factsFromTable(table, table.ref ?? `t${index + 1}`)));
 }
 
 export function showFact(fact: Fact): string {

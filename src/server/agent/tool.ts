@@ -1,6 +1,7 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import { agentContextSchema, readAgentContext, type AgentContext } from "./context";
+import { reportTableSchema, type ReportTable } from "./report-table";
 
 /*
  * A tool the agent may call. Two rules the wrapper enforces so no tool author can forget them (ADR-116):
@@ -42,7 +43,23 @@ export function defineAgentTool<I extends z.ZodType, O extends z.ZodType>(defini
     inputSchema: definition.inputSchema,
     outputSchema: definition.outputSchema,
     requestContextSchema: agentContextSchema,
-    // The cast only bridges two generic names for the same output type; `run` is typed by the tool's own schemas.
-    execute: async (input, context) => (await definition.run(input as z.infer<I>, readAgentContext(context?.requestContext))) as never,
+    // The casts only bridge two generic names for the same output type; `run` is typed by the tool's own schemas.
+    execute: async (input, context) => {
+      const result = await definition.run(input as z.infer<I>, readAgentContext(context?.requestContext));
+      return collectTable(context?.requestContext, result) as never;
+    },
   });
+}
+
+/**
+ * A run keeps the tables its tools made (request context key `tables`) and gives each a `ref`, so the
+ * model can point at a figure in it and the server can fill that slot. Outside a run nothing is kept.
+ */
+function collectTable<T>(requestContext: { get(key: string): unknown } | undefined, result: T): T {
+  const tables = requestContext?.get("tables");
+  const table = reportTableSchema.safeParse(result);
+  if (!Array.isArray(tables) || !table.success) return result;
+  const numbered: ReportTable = { ...table.data, ref: `t${tables.length + 1}` };
+  tables.push(numbered);
+  return numbered as T;
 }

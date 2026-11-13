@@ -14,6 +14,8 @@ const cell = z.union([z.string(), z.number(), z.null()]);
 
 export const reportTableSchema = z.object({
   id: z.string().min(1),
+  /** Set by the run: `t1`, `t2`... in the order the tables were made, so a slot can name one (`{{fact:t1.totals.net}}`). */
+  ref: z.string().optional(),
   title: z.string().min(1),
   generatedAt: z.string(),
   range: z.object({ from: z.string(), to: z.string() }),

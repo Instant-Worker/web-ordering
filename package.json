@@ -25,6 +25,7 @@
     "guardrail:alert:dry": "tsx --env-file-if-exists=.env.local scripts/guardrail-daily-alert.ts --dry-run"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.105",
     "@anthropic-ai/sdk": "^0.128.0",
     "@mastra/core": "^1.83.0",
     "@sentry/nextjs": "^11.0.0",
