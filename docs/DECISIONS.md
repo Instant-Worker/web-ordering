@@ -1363,3 +1363,11 @@ Extends ADR-033 and ADR-113. Plan: `docs/prd/servana-admin.md`.
 - **ASSUMPTION** until the first run on the owner's instance: the routes follow OpenWA's `openapi.json` 0.30.0, and Servana's API key may create sessions.
 - **Tests.** `tests/wa-merchant-number.test.ts`, `tests/wa-openwa-sessions.test.ts`.
 
+### ADR-117: WhatsApp stays OpenWA only; no Business API, no provider switch (owner, 13 Nov 2026)
+
+**Status:** accepted. No code, no migration. Reaffirms ADR-073 and closes the "official WhatsApp" plan.
+
+- **Decision.** Servana sends WhatsApp only through OpenWA. No WhatsApp Business API, no business solution provider (BSP), no Meta verification, and no adapter written for one. The plan to put an official provider behind `MessageSender` is withdrawn.
+- **Why.** The owner does not want any WhatsApp provider other than OpenWA. This is the same choice as 21 Oct 2026 (Qontak and Meta removed), now stated again after the official-API plan came up.
+- **The ban risk stays and is reduced above OpenWA, not by changing the provider:** the promo limit of 200 a day, warm-up and an automatic pause when sends fail, promos only to numbers that wrote first (#1250), the Poin saya code falling back to a confirmed email (ADR-115, #1247), replies to inbound messages that carry the web chat link (#1246), and a number of the merchant's own (ORD2-08).
+- **Not needed any more:** the choice of a BSP and the company documents for Meta verification.
