@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { recordGatewayError } from "../src/health.ts";
 import { BASE_URL, MERCHANT, makeWorld, paymentBody, type World } from "./helpers.ts";
 
 let w: World;
@@ -35,6 +36,15 @@ describe.skipIf(!BASE_URL)("gateway health", () => {
     w.fake.state.failCreate = false;
     expect((await attempt()).status).toBe(201);
     expect((await health()).health).toBe("ok");
+  });
+
+  it("announces once when the refusals arrive together", async () => {
+    w.clock.now = new Date(w.clock.now.getTime() + 10 * 60_000);
+    const before = (await degradedEvents()).length;
+    const config = await w.db.selectFrom("provider_configs").select("provider_config_id").where("merchant_id", "=", MERCHANT).where("provider", "=", "fake").executeTakeFirstOrThrow();
+    await Promise.all(Array.from({ length: 8 }, () => recordGatewayError(w.deps, MERCHANT, config.provider_config_id, "fake")));
+    expect((await health()).health).toBe("degraded");
+    expect((await degradedEvents()).length - before).toBe(1);
   });
 
   it("clears by itself when the errors age out, and a new episode is announced again", async () => {
