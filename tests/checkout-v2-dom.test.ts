@@ -110,6 +110,11 @@ describe("the v2 payment picker", () => {
     await settle();
     expect(host.querySelectorAll(".pay-v2__group, .pay-v2__row[data-off]")).toHaveLength(0);
     expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["QRIS", "Virtual account"]);
+    // Every card carries its own "Cara bayar" guide, closed until the guest opens it.
+    const guides = [...host.querySelectorAll<HTMLDetailsElement>(".pay-v2__guide")];
+    expect(guides).toHaveLength(2);
+    expect(guides.every((g) => !g.open && g.querySelector("summary")!.textContent === "Cara bayar")).toBe(true);
+    expect(guides[0]!.querySelectorAll("li")).toHaveLength(copy.checkoutV2.howToPay.steps.QRIS.length);
   });
 
   it("picks the first method on, and a tap on another only changes which channel is sent", async () => {

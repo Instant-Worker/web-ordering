@@ -16,10 +16,9 @@ import { eventData, paymentView, reasonOf } from "./view.ts";
 
 type PaymentRow = Selectable<Payments>;
 const DEFAULT_EXPIRES_IN = 900;
-/** The cashier needs no gateway setup: every store can take it. It is live when the merchant has a live gateway. */
-async function cashierTarget(trx: Transaction<DB>, merchantId: string) {
-  const live = await trx.selectFrom("provider_configs").select("provider_config_id").where("merchant_id", "=", merchantId).where("environment", "=", "live").where("status", "=", "active").executeTakeFirst();
-  return { store_id: null, priority: 0, min_amount: null, max_amount: null, provider_config_id: null, provider: CASHIER_PROVIDER, environment: live ? "live" : "sandbox", config: {} };
+/** The cashier needs no gateway setup: every store can take it. It is live exactly when the deployment is live. */
+function cashierTarget(deps: Deps) {
+  return { store_id: null, priority: 0, min_amount: null, max_amount: null, provider_config_id: null, provider: CASHIER_PROVIDER, environment: deps.mode ?? "sandbox", config: {} };
 }
 
 const OPEN: PaymentStatus[] = ["created", "pending", "failed"];
@@ -63,7 +62,7 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
     if (input.storeId && !(await trx.selectFrom("stores").select("store_id").where("store_id", "=", input.storeId).where("merchant_id", "=", input.merchantId).executeTakeFirst())) throw new ApiError(422, "store_not_found", "No such store for this merchant", "store_id");
 
     // The method must be on for this store (a store row beats the merchant-wide row), at a gateway that is set up.
-    const candidates = input.method === CASHIER_PROVIDER ? [await cashierTarget(trx, input.merchantId)] : await trx
+    const candidates = input.method === CASHIER_PROVIDER ? [cashierTarget(deps)] : await trx
       .selectFrom("enabled_methods as em")
       .innerJoin("provider_configs as pc", (join) => join.onRef("pc.provider_config_id", "=", "em.provider_config_id").onRef("pc.merchant_id", "=", "em.merchant_id"))
       .select(["em.store_id", "em.priority", "em.min_amount", "em.max_amount", "pc.provider_config_id", "pc.provider", "pc.environment", "pc.config"])
