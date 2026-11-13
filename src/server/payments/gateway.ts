@@ -68,7 +68,8 @@ export async function getGatewayAccount(db: Db, merchantId: string): Promise<Gat
 
 /** What a guest page may know: which gateway, its public client key and script. Null means pay-first channels are paid at the counter (ADR-034). */
 export interface PublicGateway {
-  provider: "midtrans";
+  provider: "midtrans" | "servana_pay";
+  /** Empty for Servana Pay: the guest page draws a QR and loads no gateway script. */
   clientKey: string;
   scriptUrl: string;
   /** Whether this gateway can take a payment method (`payment_methods.code`). */
@@ -81,6 +82,10 @@ export type PublicGatewayState = { gateway: PublicGateway; reason: null } | { ga
 export async function publicGatewayState(db: Db, merchantId: string): Promise<PublicGatewayState> {
   // A key that cannot be decrypted here cannot take payments, so the page must not offer them.
   const on = await isGatewayOn(db, merchantId);
+  // Servana Pay takes the payment as a QRIS the page draws itself (PAY-08b); it has no browser key or script.
+  if (on?.providerCode === SERVANA_PAY) {
+    return { gateway: { provider: SERVANA_PAY, clientKey: "", scriptUrl: "", canTake: (code) => gatewayCanTake(SERVANA_PAY, code) }, reason: null };
+  }
   if (on?.providerCode !== PROVIDER) return { gateway: null, reason: "none" };
   const account = await getGatewayAccount(db, merchantId);
   if (!account) return { gateway: null, reason: "none" };
