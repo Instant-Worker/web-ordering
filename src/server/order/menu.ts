@@ -182,11 +182,16 @@ const LEGACY_SECONDARY = "#211c18";
 
 /** A brand's colours on guest pages, over the merchant's theme from settings (`readTheme`). */
 export function guestColors(brand: Brand | null, baseTheme: TenantTheme): { palette: BrandPalette; theme: TenantTheme } {
-  // A main brand never saved keeps the colours the merchant set earlier in settings, unless the store set its own.
-  const own = brand?.stored || brand?.colorsFromStore;
-  const palette = own
+  // A main brand never saved keeps the colours the merchant set earlier in settings. A store's own colours go
+  // over those, colour by colour, so the ones the store did not set stay what the page shows today (ADR-119).
+  const own = brand?.stored || brand?.storeColors;
+  const palette = brand?.stored
     ? brand.palette
-    : brandPalette({ primary: baseTheme.primary, secondary: LEGACY_SECONDARY, accent: baseTheme.accent });
+    : brandPalette({
+        primary: brand?.storeColors?.primary ?? baseTheme.primary,
+        secondary: brand?.storeColors?.secondary ?? LEGACY_SECONDARY,
+        accent: brand?.storeColors?.accent ?? baseTheme.accent,
+      });
   // Guest buttons put white text on the primary, so they get the shade that reads at AA.
   const theme = own
     ? { ...baseTheme, primary: palette.primaryText, primaryStrong: palette.primaryStrong, accent: palette.accent }

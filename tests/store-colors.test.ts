@@ -10,20 +10,21 @@ const { StoreColorsError, parseStoreColor } = await import("@/server/stores/colo
 
 const brandColors = { primary: "#b44e2b", secondary: "#211c18", accent: "#d89245" };
 const brand = (colors = brandColors, stored = true): Brand =>
-  ({ colors, palette: brandPalette(colors), stored, colorsFromStore: false }) as Brand;
+  ({ colors, palette: brandPalette(colors), stored, storeColors: null }) as Brand;
 
 describe("a store's own colours over its brand's", () => {
   it("keeps the brand untouched when the store sets nothing", () => {
     const b = brand();
     expect(withStoreColors(b, {})).toBe(b);
-    expect(withStoreColors(b, { primary: b.colors.primary })).toBe(b);
+    // The same colour set on purpose changes no colour.
+    expect(withStoreColors(b, { primary: b.colors.primary }).colors).toEqual(b.colors);
   });
 
   it("replaces only the colours the store set", () => {
     const merged = withStoreColors(brand(), { primary: "#0b6477" });
     expect(merged.colors).toEqual({ ...brandColors, primary: "#0b6477" });
     expect(merged.palette).toEqual(brandPalette(merged.colors));
-    expect(merged.colorsFromStore).toBe(true);
+    expect(merged.storeColors).toEqual({ primary: "#0b6477" });
   });
 
   it("beats a brand, and a brand beats the default", () => {
@@ -34,9 +35,14 @@ describe("a store's own colours over its brand's", () => {
     expect(guestColors(brand(DEFAULT_BRAND_COLORS, false), base).palette.primary).toBe(DEFAULT_BRAND_COLORS.primary);
   });
 
-  it("lets a store override an unsaved main brand", () => {
-    const merged = withStoreColors(brand(DEFAULT_BRAND_COLORS, false), { accent: "#d89245" });
-    expect(guestColors(merged, readTheme(undefined)).palette.accent).toBe("#d89245");
+  it("lets a store override an unsaved main brand and keeps the colours it did not set", () => {
+    // The merchant's older settings theme: terracotta primary and amber accent, no merchant_brand row.
+    const base = { ...readTheme(undefined), primary: "#b44e2b", accent: "#d89245" };
+    const merged = withStoreColors(brand(DEFAULT_BRAND_COLORS, false), { accent: "#123456" });
+    const { palette } = guestColors(merged, base);
+    expect(palette.accent).toBe("#123456");
+    expect(palette.primary).toBe("#b44e2b");
+    expect(palette.secondary).toBe("#211c18");
   });
 });
 

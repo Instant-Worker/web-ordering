@@ -68,7 +68,7 @@ describe("the brand choice on the merchant's link", () => {
       mapsUrl: null,
       version: 1,
       stored: true,
-      colorsFromStore: false,
+      storeColors: null,
     };
   };
   const store = (code: string, brandId: string | null, state: GuestStore["state"]): GuestStore => ({
@@ -581,12 +581,12 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
   describe("a store's own colours (ADR-119)", () => {
     it("win over the brand colour by colour, and clearing them gives the brand back", async () => {
       const brand = await getStoreBrand(db, NOSTRO, bintaro);
-      expect(brand?.colorsFromStore).toBe(false);
+      expect(brand?.storeColors).toBeNull();
       await saveStoreColors(db, owner, bintaro, { primary: "#123456", secondary: null, accent: null });
       const own = await getStoreBrand(db, NOSTRO, bintaro);
       expect(own?.colors).toEqual({ primary: "#123456", secondary: brand!.colors.secondary, accent: brand!.colors.accent });
       expect(own?.palette.primary).toBe("#123456");
-      expect(own?.colorsFromStore).toBe(true);
+      expect(own?.storeColors).toEqual({ primary: "#123456" });
       // Another store of the same brand keeps the brand's colours.
       expect((await getStoreBrand(db, NOSTRO, TEBET))?.colors).toEqual(brand!.colors);
       const page = await loadOrderPage(db, "nostro-cafe", { kind: "chosen", storeCode: "BTR" });

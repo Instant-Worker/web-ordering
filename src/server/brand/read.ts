@@ -35,8 +35,8 @@ export interface Brand {
   version: number;
   /** False when the merchant has no brand row yet, so older colour settings still apply. */
   stored: boolean;
-  /** True when the store's own colours (ADR-119) replace at least one of the brand's. */
-  colorsFromStore: boolean;
+  /** The colours the store itself set over the brand's (ADR-119); null when it set none. */
+  storeColors: Partial<BrandColors> | null;
   /** The theme template the brand was published with (U14); `kustom` with no overrides for a brand that never chose one. */
   theme?: { key: string; templateVersion: number; overrides: unknown };
 }
@@ -92,7 +92,7 @@ function toBrand(merchantId: string, merchantName: string, brandId: string | nul
     mapsUrl: row.maps_url,
     version: row.version ?? 0,
     stored: row.version !== null,
-    colorsFromStore: false,
+    storeColors: null,
     theme: { key: row.theme_key ?? "kustom", templateVersion: row.theme_template_version ?? 1, overrides: row.theme_overrides ?? {} },
   };
 }
@@ -154,8 +154,8 @@ export function withStoreColors(brand: Brand, own: Partial<BrandColors>): Brand 
     secondary: own.secondary ?? brand.colors.secondary,
     accent: own.accent ?? brand.colors.accent,
   };
-  if (colors.primary === brand.colors.primary && colors.secondary === brand.colors.secondary && colors.accent === brand.colors.accent) return brand;
-  return { ...brand, colors, palette: brandPalette(colors), colorsFromStore: true };
+  if (Object.values(own).every((value) => value === undefined)) return brand;
+  return { ...brand, colors, palette: brandPalette(colors), storeColors: own };
 }
 
 /**
@@ -170,6 +170,7 @@ export async function getStoreBrand(db: Db, merchantId: string, storeId: string 
     .select(["brand_id", "brand_primary_color", "brand_secondary_color", "brand_accent_color"])
     .where("id", "=", storeId)
     .where("merchant_id", "=", merchantId)
+    .where("deleted_at", "is", null)
     .executeTakeFirst();
   const brand = await getBrand(db, merchantId, store?.brand_id ?? null);
   if (!brand || !store) return brand;
