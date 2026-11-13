@@ -455,6 +455,31 @@ export class PayPaymentProvider implements PaymentProvider {
     return text(obj(confirm.body).status) ?? "unknown";
   }
 
+  /**
+   * Tells Pay that part of a recorded cashier payment went back to the guest. `refundedTotal` is the running
+   * total after this refund, so the key is the same for a retry and new for the next refund. Pay keeps a
+   * cashier refund as `pending_manual`: it is recorded, staff return the money.
+   */
+  async refundCashierPayment(input: {
+    paymentId: string;
+    amountRupiah: number;
+    refundedTotal: number;
+  }): Promise<void> {
+    assertRupiah(input.amountRupiah, "Refund amount");
+    const payment = await this.find(input.paymentId);
+    const id = text(payment?.payment_id);
+    if (!id)
+      throw new PaymentProviderError("Servana Pay has no such payment", false);
+    const response = await this.call(
+      "POST",
+      `/payments/${id}/refunds`,
+      { amount: input.amountRupiah, reason: "Dikembalikan di kasir Counter" },
+      `counter-cash-refund:${input.paymentId}:${input.refundedTotal}`,
+    );
+    if (response.status !== 200 && response.status !== 201)
+      throw failure(response, "cashier refund");
+  }
+
   private get base() {
     return `/merchants/${encodeURIComponent(this.merchantId)}`;
   }
