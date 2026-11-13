@@ -2,7 +2,8 @@ import { ActionField, ActionForm, SubmitButton } from "@/components/admin/Action
 import { formatPhone } from "@/server/crm/contact";
 import type { MerchantNumber } from "@/server/whatsapp/merchant-number";
 import { BLOCKED_TITLE, FELL_BACK_LABEL, STATUS_TEXT } from "@/server/whatsapp/number-status";
-import { cancelWaNumberAction, requestWaNumberAction } from "./actions";
+import { QrPanel } from "./QrPanel";
+import { cancelWaNumberAction, requestWaNumberAction, startWaSessionAction } from "./actions";
 
 /**
  * Pengaturan > WhatsApp, the sender number: the shared Servana number by default, or the merchant's own with the
@@ -59,6 +60,12 @@ export function NumberCard({
           <SubmitButton>{number.status === "requested" ? "Simpan nomor" : "Minta nomor ini"}</SubmitButton>
         </ActionForm>
       )}
+      {canEdit && (number.status === "requested" || number.status === "disconnected" || number.status === "session_created") && (
+        <ActionForm action={startWaSessionAction.bind(null, slug)} className="order-wa-number-form" aria-label="Buat kode QR untuk nomor toko">
+          <SubmitButton>{number.status === "disconnected" ? "Pindai kode QR lagi" : "Buat kode QR"}</SubmitButton>
+        </ActionForm>
+      )}
+      {canEdit && number.status === "awaiting_scan" && <QrPanel slug={slug} status={number.status} />}
       {canEdit && own && number.status !== "not_requested" && number.status !== "active" && (
         <ActionForm action={cancelWaNumberAction.bind(null, slug)} className="order-wa-number-form" aria-label="Pakai nomor Servana lagi" confirm="Kembali memakai nomor Servana bersama?">
           <SubmitButton variant="quiet">Pakai nomor Servana lagi</SubmitButton>

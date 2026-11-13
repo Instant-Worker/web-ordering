@@ -6,7 +6,7 @@ import type { ProviderLog } from "../sender";
  * the adapter.
  */
 export interface HttpRequest {
-  method: "POST" | "GET";
+  method: "POST" | "GET" | "DELETE";
   url: string;
   headers: Record<string, string>;
   body: string | null;

@@ -52,8 +52,8 @@ export const STATUS_TEXT: Record<NumberStatus, StatusText> = {
   requested: {
     label: "Diminta",
     tone: "wait",
-    sentence: "Permintaan nomor sudah masuk. Tim Servana menyiapkan sambungannya.",
-    next: "Tunggu kabar dari tim Servana. Tidak ada yang perlu Anda lakukan.",
+    sentence: "Permintaan nomor sudah masuk. Tinggal membuat kode QR untuk dipindai.",
+    next: "Siapkan HP pemilik nomor, lalu tekan Buat kode QR.",
   },
   session_created: {
     label: "Sesi dibuat",

@@ -3,6 +3,7 @@ import type { Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import type { DB } from "@/server/db/types";
 import { canMove, isNumberStatus, movesInto, type NumberMode, type NumberStatus } from "./number-status";
+import type { WaSessionProvider } from "./session-provider";
 
 /**
  * A merchant's own WhatsApp number (ADR-090 part e1, R-WA-16). Every query is scoped by `merchant_id`; the
@@ -41,7 +42,7 @@ export async function getMerchantNumber(db: Kysely<DB>, merchantId: string): Pro
 }
 
 /** Whether a number is in use by anyone else: another merchant's request, or any channel of ours (including the shared one). */
-async function takenElsewhere(db: Kysely<DB>, merchantId: string, phone: string): Promise<boolean> {
+export async function takenElsewhere(db: Kysely<DB>, merchantId: string, phone: string): Promise<boolean> {
   const [request, channel] = await Promise.all([
     db.selectFrom("merchant_wa_numbers").select("merchant_id").where("phone", "=", phone).where("merchant_id", "<>", merchantId).executeTakeFirst(),
     db
@@ -120,10 +121,23 @@ export async function moveNumber(db: Kysely<DB>, merchantId: string, to: NumberS
   return Number(result.numUpdatedRows) > 0;
 }
 
-/** The merchant gives up its request, or a number that dropped or was blocked, and goes back to the shared number. */
-export async function cancelOwnNumber(db: Kysely<DB>, merchantId: string, now = new Date()): Promise<void> {
+/**
+ * The merchant gives up its request, or a number that dropped or was blocked, and goes back to the shared number.
+ * With a session provider the session behind it is dropped too, so it stops using the server's memory.
+ */
+export async function cancelOwnNumber(db: Kysely<DB>, merchantId: string, now = new Date(), provider?: WaSessionProvider): Promise<void> {
   const current = await getMerchantNumber(db, merchantId);
   if (current.status === "not_requested") return;
   if (!canMove(current.status, "not_requested")) throw new WaNumberError("Nomor yang sedang aktif tidak bisa dibatalkan dari sini. Hubungi tim Servana.");
-  await moveNumber(db, merchantId, "not_requested", now);
+  const channel = await db
+    .selectFrom("merchant_wa_numbers as n")
+    .innerJoin("whatsapp_channels as c", "c.id", "n.channel_id")
+    .select(["c.id", "c.session_id"])
+    .where("n.merchant_id", "=", merchantId)
+    .executeTakeFirst();
+  if (!(await moveNumber(db, merchantId, "not_requested", now))) return;
+  if (!channel) return;
+  // The channel row goes with the request: a later request makes a new session.
+  await db.deleteFrom("whatsapp_channels").where("id", "=", channel.id).where("merchant_id", "=", merchantId).execute();
+  await provider?.deleteSession(channel.session_id).catch(() => undefined);
 }

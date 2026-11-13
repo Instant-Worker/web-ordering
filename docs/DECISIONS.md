@@ -1349,3 +1349,17 @@ Extends ADR-033 and ADR-113. Plan: `docs/prd/servana-admin.md`.
 - **Receipts.** No change. The email struk already goes 2 minutes behind the WhatsApp one to a confirmed address when `EMAIL_RECEIPTS=on` and the merchant's switch is on, so a failed WhatsApp struk is covered by it; the order's status page shows the struk as well. Not covered: an order with no WhatsApp struk due (WhatsApp off, or no number on the order) still gets no struk email, because the email is built from the WhatsApp struk's due record.
 - **Not covered.** Sending a code to an email when WhatsApp is switched off for the whole platform: the Poin saya form is hidden then (`otpSendingAvailable`).
 - **Tests.** `tests/guest-loyalty.test.ts` ("a code by email when WhatsApp cannot take it"), `tests/crm-providers.test.ts`.
+
+
+### ADR-116: A merchant links its own WhatsApp number by scanning a QR code in Studio, on OpenWA only (owner decision 13 Nov 2026, issue #1327)
+
+**Status:** accepted. No migration. Completes ORD2-08 part e2 of ADR-090/ADR-091. Owner, 13 Nov 2026: no WhatsApp provider other than OpenWA; the WhatsApp Business API plan (#1317, #1325) is dropped.
+
+- **Flow.** "Diminta" -> "Buat kode QR" makes an OpenWA session (`POST /api/sessions`), a `whatsapp_channels` row for it, and starts it; Studio shows the QR (polled every 3 seconds) -> "Menunggu pindai" -> "Aktif" when OpenWA reports `ready`. A dropped session is "Terputus" and "Pindai kode QR lagi" starts it again; its messages fall to the Servana number as before.
+- **One number, one merchant.** The number is checked against other merchants and channels again before a channel carries it, and a session scanned with a different phone than the one given is deleted and never activated.
+- **Replies and BERHENTI.** Each new session gets the inbound webhook (`message.received`, signed with `OPENWA_WEBHOOK_SECRET`) so a reply or BERHENTI on the merchant's number reaches the same router. When the secret or an https `SITE_URL`/`ORDER_BASE_URL` is missing, no webhook is made; the merchant can send but replies are not heard, so production must set them.
+- **Cancel** deletes the session and the channel row. The session id and the QR never leave the server except the QR picture shown to the merchant who owns it.
+- **Status refresh.** On each poll and page load; `merchant_wa_numbers.status` and `whatsapp_channels.state` move together (`ownNumberUp` needs both). `action_required` is read as "Terputus": a block is not detectable from the documented statuses, so only Servana sets "Diblokir".
+- **ASSUMPTION** until the first run on the owner's instance: the routes follow OpenWA's `openapi.json` 0.30.0, and Servana's API key may create sessions.
+- **Tests.** `tests/wa-merchant-number.test.ts`, `tests/wa-openwa-sessions.test.ts`.
+
