@@ -285,7 +285,7 @@ p {
 
 /* The default cover is shorter than a photo, so an older layout without a cover keeps its first screen. */
 .menu-header__cover--default {
-  height: var(--theme-cover-h, clamp(96px, 28vw, 132px));
+  height: clamp(96px, 28vw, 132px);
 }
 
 .menu-header__cover img {
