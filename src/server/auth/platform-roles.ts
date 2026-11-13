@@ -69,3 +69,31 @@ export function effectivePlatformRole(role: string | null | undefined): Platform
 export function hasPlatformPermission(role: string | null | undefined, permission: PlatformPermission): boolean {
   return ROLE_PERMISSIONS[effectivePlatformRole(role)].has(permission);
 }
+
+/** Merchant permissions that show or move money. A support admin works inside a merchant without them (ADR-114). */
+const MERCHANT_MONEY_PERMISSIONS: ReadonlySet<string> = new Set([
+  "report.read",
+  "report.close_day",
+  "payment.config",
+  "payment.take",
+  "recon.read",
+  "recon.upload",
+  "expense.manage",
+  "charge.config",
+  "integration.manage",
+]);
+
+/**
+ * The merchant permissions a platform admin gets inside a merchant: all of them, except `finance.*` for everyone
+ * (ADR-113) and the money ones for a role without `platform.sales.read` (support).
+ */
+export function platformMerchantPermissions(role: string | null | undefined, codes: Iterable<string>): Set<string> {
+  const sees = hasPlatformPermission(role, "platform.sales.read");
+  const out = new Set<string>();
+  for (const code of codes) {
+    if (code.startsWith("finance.")) continue;
+    if (!sees && MERCHANT_MONEY_PERMISSIONS.has(code)) continue;
+    out.add(code);
+  }
+  return out;
+}

@@ -25,7 +25,7 @@ Halaman «Servana Admin» di Figcraft (frame ADM-07 Orang dan peran; tautan diki
 
 1. **Migrasi 0175**: kolom `users.platform_role` (owner, admin, finance, support) dan `platform_admin_invites.platform_role`. Semua admin yang ada menjadi `admin`; owner diisi sekali lewat `npm run admin:create-user -- --platform-role owner`.
 2. **Peta izin** `src/server/auth/platform-roles.ts` dan `src/server/platform/action-permissions.ts` (Record lengkap: aksi baru tanpa izin gagal typecheck). Akun tanpa peran dibaca `admin`.
-3. **Guard**: `requirePlatformPermission` di tiap halaman, cek peran di `platformChange`, navigasi menyesuaikan peran, dukungan tidak melihat nilai penjualan, keuangan tidak membuka merchant, `hasPermission` tidak memberi `finance.*` lewat jalan pintas admin (ADR-113).
+3. **Guard**: `requirePlatformPermission` di tiap halaman, cek peran di `platformChange`, navigasi menyesuaikan peran, dukungan tidak melihat nilai penjualan, keuangan tidak membuka merchant, `hasPermission` tidak memberi `finance.*` lewat jalan pintas admin (ADR-113). Di dalam merchant (Studio dan Counter) dukungan tidak mendapat izin uang (`report.read`, `report.close_day`, `payment.*`, `recon.*`, `expense.manage`, `charge.config`, `integration.manage`), dan finance tidak bisa masuk Counter atau membuka merchant.
 4. **Orang dan peran**: undangan membawa peran, ubah peran (owner saja, bukan peran sendiri, owner terakhir tidak bisa diturunkan atau dicabut), dicatat di aktivitas.
 
 ## Definition of Done

@@ -6,11 +6,10 @@ import {
   LOCKOUT_WINDOW_MS,
   SESSION_TOUCH_INTERVAL_MS,
   SESSION_TTL_MS,
-  isFinancePermission,
   isLockedOut,
   normalizeEmail,
 } from "./policy";
-import { hasPlatformPermission } from "./platform-roles";
+import { hasPlatformPermission, platformMerchantPermissions } from "./platform-roles";
 import { hashSessionToken, newSessionToken } from "./tokens";
 
 export interface RequestMeta {
@@ -177,7 +176,7 @@ export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Pro
         .execute(),
       db.selectFrom("permissions").select("code").execute(),
     ]);
-    const all = new Set(permissions.map((row) => row.code).filter((code) => !isFinancePermission(code)));
+    const all = platformMerchantPermissions(user.platformRole, permissions.map((row) => row.code));
     return merchants.map((m) => ({
       merchantId: m.id,
       merchantName: m.name,

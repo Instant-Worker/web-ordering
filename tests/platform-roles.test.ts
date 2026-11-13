@@ -9,11 +9,14 @@ import { hasPermission } from "@/server/auth/policy";
 import { listMerchantAccess, type SessionUser } from "@/server/auth/service";
 import { ACTION_PERMISSION } from "@/server/platform/action-permissions";
 import { migrate } from "@/server/db/migrations";
+import { createMerchantAccount } from "@/server/onboarding/service";
 import type { DB } from "@/server/db/types";
 
 vi.mock("server-only", () => ({}));
 
 const people = await import("@/server/platform/people");
+const counter = await import("@/server/counter/auth");
+const { registerCounterDevice } = await import("./counter-device");
 
 const allow = (role: string | null, permission: PlatformPermission) => hasPlatformPermission(role, permission);
 
@@ -165,5 +168,32 @@ describe.skipIf(!testDatabaseUrl)("platform roles against PostgreSQL", () => {
     const asUser = (userId: string, role: string): SessionUser => ({ sessionId: "s", userId, email: "x", fullName: "x", isPlatformAdmin: true, platformRole: role });
     expect(await listMerchantAccess(db, asUser(finance, "finance"))).toEqual([]);
     expect((await listMerchantAccess(db, asUser(admin, "admin"))).map((m) => m.merchantSlug)).toContain("kopi-uji");
+  });
+  it("keeps money permissions from support inside a merchant, in Studio and in Counter, and refuses finance in Counter", async () => {
+    const account = await createMerchantAccount(db, { businessName: "Kopi Rolling", fullName: "Rolli", email: "rolli@rolling.test", password: "pemilik-rahasia-1" });
+    if (!account.ok) throw new Error("sign-up failed");
+    const store = await db.selectFrom("stores").select("id").where("merchant_id", "=", account.merchantId).executeTakeFirstOrThrow();
+    const device = await registerCounterDevice(db, { merchantId: account.merchantId, storeId: store.id, code: "POS-9", name: "Kasir" });
+    const paired = (await counter.loadDevice(db, device.deviceId))!;
+    const meta = { ip: "203.0.113.9", userAgent: "vitest" };
+    const sign = (email: string) => counter.signIn(db, paired, { email, password: "rahasia-panjang-1" }, meta);
+    const asUser = (userId: string, role: string): SessionUser => ({ sessionId: "s", userId, email: "x", fullName: "x", isPlatformAdmin: true, platformRole: role });
+
+    const support = await addAdmin("dukungan@servana.test", "support");
+    const admin = await addAdmin("admin2@servana.test", "admin");
+    await addAdmin("keuangan2@servana.test", "finance");
+
+    const supportAccess = (await listMerchantAccess(db, asUser(support, "support"))).find((m) => m.merchantId === account.merchantId)!;
+    expect(supportAccess.permissions.has("menu.write")).toBe(true);
+    for (const code of ["report.read", "report.close_day", "payment.take", "payment.config", "recon.read", "expense.manage"]) {
+      expect(supportAccess.permissions.has(code), code).toBe(false);
+    }
+    const adminAccess = (await listMerchantAccess(db, asUser(admin, "admin"))).find((m) => m.merchantId === account.merchantId)!;
+    expect(adminAccess.permissions.has("report.read")).toBe(true);
+
+    const supportSigned = await sign("dukungan@servana.test");
+    expect(supportSigned.actor.permissions.has("counter.access")).toBe(true);
+    expect(supportSigned.actor.permissions.has("payment.take")).toBe(false);
+    await expect(sign("keuangan2@servana.test")).rejects.toThrow(/tidak punya akses kasir/);
   });
 });
