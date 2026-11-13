@@ -80,12 +80,12 @@ describe("theme templates", () => {
     expect(r.issues.map((i) => i.token)).toContain("accent");
   });
 
-  it("never rewrites the saved colours: Nostro's accent stays, only a darker variant is derived", () => {
+  it("never rewrites the saved colours: the default accent stays, only a darker variant is derived", () => {
     const r = resolveThemeSelection({ templateKey: "kustom", colors: DEFAULT_BRAND_COLORS, displayFont: "classic" });
     expect(r.colors).toEqual(DEFAULT_BRAND_COLORS);
     expect(r.palette).toEqual(brandPalette(DEFAULT_BRAND_COLORS));
-    expect(r.palette.accent).toBe("#d89245");
-    expect(r.contrast.accent).not.toBe("#d89245");
+    expect(r.palette.accent).toBe("#45dfb1");
+    expect(r.contrast.accent).not.toBe("#45dfb1");
     expect(contrast(r.contrast.accent, GUEST_SURFACES.canvas)).toBeGreaterThanOrEqual(AA_GRAPHIC);
   });
 

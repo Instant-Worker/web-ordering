@@ -6,20 +6,20 @@
  */
 
 .admin {
-  --studio-bg: #f5f3ef;
+  --studio-bg: #f1f8f8;
   --studio-surface: #ffffff;
-  --studio-sunken: #efece6;
-  --studio-ink: #1d1c1a;
-  --studio-muted: #5f5c55;
-  --studio-border: #e2ded6;
-  --studio-border-strong: #c9c4ba;
+  --studio-sunken: #ecf2f2;
+  --studio-ink: #14201f;
+  --studio-muted: #566262;
+  --studio-border: #dbe5e5;
+  --studio-border-strong: #bccdcd;
   /* A control's outline: 3:1 or more on surface, page and sunken (WCAG 1.4.11, #599). */
-  --studio-control-border: #8a8478;
-  --studio-primary: #1f5c4b;
-  --studio-primary-strong: #153f34;
-  --studio-primary-soft: #e3efe9;
-  --studio-accent: #c9771f;
-  --studio-accent-soft: #fbeedc;
+  --studio-control-border: #738585;
+  --studio-primary: #0b6477;
+  --studio-primary-strong: #084856;
+  --studio-primary-soft: #e0f0f2;
+  --studio-accent: #0a7a64;
+  --studio-accent-soft: #dff5ee;
   --studio-success: #1f7a4d;
   --studio-success-soft: #e1f3e8;
   --studio-warning: #8a5a00;
@@ -3075,7 +3075,7 @@ details[open] > :not(summary) {
   padding: 6px;
   border: 1px solid var(--studio-border);
   border-radius: 12px;
-  background: #ebe7e1;
+  background: #f1f8f8;
   color: #1f1d1a;
 }
 

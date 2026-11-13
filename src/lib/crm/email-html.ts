@@ -75,8 +75,8 @@ export interface EmailHtmlInput {
 export const SERVANA_STUDIO_BRAND: EmailBrand = {
   name: "Servana Studio",
   logoUrl: null,
-  primary: "#1f5c4b",
-  primaryText: "#1f5c4b",
+  primary: "#0b6477",
+  primaryText: "#0b6477",
   instagram: null,
   tiktok: null,
   whatsapp: null,
