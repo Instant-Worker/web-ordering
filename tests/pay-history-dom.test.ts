@@ -21,7 +21,7 @@ afterEach(() => {
   host.remove();
 });
 
-const paid = { id: "p1", when: "13 Nov 14.02", order: "A-214", method: "QRIS", amount: 84_000, chip: { label: "Berhasil", tone: "ok" as const }, cancelText: null, refunded: 0, refundable: 84_000, qris: true };
+const paid = { id: "p1", when: "13 Nov 14.02", order: "A-214", method: "QRIS", amount: 84_000, paid: 84_000, chip: { label: "Berhasil", tone: "ok" as const }, cancelText: null, refunded: 0, refundable: 84_000, qris: true };
 const noop = () => async () => ({});
 const tap = (label: string) => act(async () => (document.querySelector<HTMLElement>(`[aria-label="${label}"]`) ?? [...document.querySelectorAll("button")].find((b) => b.textContent === label))!.click());
 
@@ -35,6 +35,14 @@ describe("payment detail", () => {
     expect(dialog.textContent).toContain("QRIS tidak bisa dikembalikan otomatis");
     expect(dialog.querySelector<HTMLInputElement>("input[name=amount]")!.value).toBe("84000");
     expect(dialog.querySelector(".admin-button-danger")?.textContent).toBe("Ajukan refund");
+  });
+
+  it("shows what the gateway took on an overpayment, and the refund cap follows it", async () => {
+    act(() => root.render(createElement(PaymentRows, { rows: [{ ...paid, amount: 50_000, paid: 52_000, refundable: 52_000 }], canRefund: true, refund: noop })));
+    await tap("Rincian pembayaran A-214");
+    const dialog = document.querySelector("[role=dialog]")!;
+    expect(dialog.textContent).toContain("Diterima gateway");
+    expect(dialog.textContent).toContain("Paling banyak Rp52.000");
   });
 
   it("offers no refund form to staff without the permission, or when nothing is left to return", async () => {

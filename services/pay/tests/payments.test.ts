@@ -447,6 +447,9 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
       const queue = () => w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}`);
       const row = async () => (await queue()).body.data.find((x: { refund_id: string }) => x.refund_id === r.body.refund_id);
       expect((await row()).payment).toMatchObject({ amount: 50_000, paid_amount: 52_000 });
+      expect((await get(p.id)).paid_amount).toBe(52_000); // the payment carries it too, for the history screen
+      expect((await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&mode=provider`)).body.data.some((x: { refund_id: string }) => x.refund_id === r.body.refund_id)).toBe(false);
+      expect((await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&mode=manual`)).body.data.some((x: { refund_id: string }) => x.refund_id === r.body.refund_id)).toBe(true);
       expect((await row()).completed).toBeNull();
       w.clock.now = at(710);
       await w.call("POST", `/v1/refunds/${r.body.refund_id}/complete`, { body: { note: "ref 8812", actor_name: "Rina" }, key: key() });

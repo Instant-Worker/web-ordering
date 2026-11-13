@@ -33,6 +33,8 @@ export function paymentView(p: PaymentRow, attempts: AttemptRow[], refunds: Refu
     store_id: p.store_id,
     reference: p.reference,
     amount: p.amount,
+    // What the gateway took, once it has: the cap of a refund (an overpayment can go back).
+    paid_amount: attempts.find((a) => a.status === "succeeded")?.paid_amount ?? null,
     currency: p.currency,
     method: p.method,
     status: p.status,

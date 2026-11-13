@@ -103,6 +103,7 @@ paths:
       parameters:
         - { name: merchant_id, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: status, in: query, schema: { type: string, enum: [pending, succeeded, failed, pending_manual] } }
+        - { name: mode, in: query, schema: { type: string, enum: [provider, manual] } }
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc }, description: "By creation time. A cursor belongs to the order it came from." }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -481,6 +482,7 @@ components:
         substatus: { type: [string, "null"], enum: [grace, review, null] }
         version: { type: integer }
         livemode: { type: boolean }
+        paid_amount: { oneOf: [{ $ref: "#/components/schemas/Rupiah" }, { type: "null" }], description: What the gateway took; null until paid. The cap of a refund. }
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         accept_until: { type: string, format: date-time }

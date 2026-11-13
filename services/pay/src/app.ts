@@ -188,9 +188,9 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
   app.get("/v1/payments/:id/refunds", async (c) => c.json(await listRefunds(deps, c.get("claims"), pathId(c))));
 
   app.get("/v1/refunds", async (c) => {
-    const q = z.object({ merchant_id: uuid, status: z.enum(["pending", "succeeded", "failed", "pending_manual"]).optional(), order: z.enum(["asc", "desc"]).default("asc"), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
+    const q = z.object({ merchant_id: uuid, status: z.enum(["pending", "succeeded", "failed", "pending_manual"]).optional(), mode: z.enum(["provider", "manual"]).optional(), order: z.enum(["asc", "desc"]).default("asc"), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
     if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
-    return c.json(await listMerchantRefunds(deps, c.get("claims"), { merchantId: q.data.merchant_id, status: q.data.status, order: q.data.order, cursor: q.data.cursor, limit: q.data.limit }));
+    return c.json(await listMerchantRefunds(deps, c.get("claims"), { merchantId: q.data.merchant_id, status: q.data.status, mode: q.data.mode, order: q.data.order, cursor: q.data.cursor, limit: q.data.limit }));
   });
   app.post("/v1/refunds/:id/complete", async (c) => {
     idempotencyKey(c);

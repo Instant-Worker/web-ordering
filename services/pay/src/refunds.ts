@@ -99,7 +99,7 @@ export async function listRefunds(deps: Deps, claims: AuthClaims, paymentId: str
  * The refunds of one merchant, oldest first (or newest first with `order: "desc"`), for a staff screen (the manual refund queue is `status=pending_manual`).
  * Each carries the payment it belongs to, so the screen needs no second call.
  */
-export async function listMerchantRefunds(deps: Deps, claims: AuthClaims, q: { merchantId: string; status?: string; order?: "asc" | "desc"; cursor?: string; limit: number }) {
+export async function listMerchantRefunds(deps: Deps, claims: AuthClaims, q: { merchantId: string; status?: string; mode?: string; order?: "asc" | "desc"; cursor?: string; limit: number }) {
   assertMerchant(claims, q.merchantId);
   const desc = q.order === "desc";
   let query = deps.db
@@ -109,6 +109,7 @@ export async function listMerchantRefunds(deps: Deps, claims: AuthClaims, q: { m
     .select(["r.refund_id", "r.payment_id", "r.amount", "r.status", "r.automatic", "r.reason", "r.mode", "r.created_at", "p.reference", "p.method", "p.store_id", "p.amount as payment_amount", "a.paid_amount"])
     .where("r.merchant_id", "=", q.merchantId);
   if (q.status) query = query.where("r.status", "=", q.status);
+  if (q.mode) query = query.where("r.mode", "=", q.mode);
   if (q.cursor) {
     const parts = Buffer.from(q.cursor, "base64url").toString().split("|");
     // `d|time|id` belongs to a newest-first listing, `time|id` to an oldest-first one; the other kind is refused.

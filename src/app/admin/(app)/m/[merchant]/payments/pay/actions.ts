@@ -31,7 +31,10 @@ function explain(error: PaymentProviderError): string {
   if (code === "store_not_found") return "Toko tidak ditemukan.";
   if (code === "payment_not_found" || code === "refund_not_found") return "Pembayaran atau refund tidak ditemukan.";
   if (code === "payment_not_refundable") return "Pembayaran ini belum berhasil atau sudah dikembalikan seluruhnya.";
-  if (code === "refund_exceeds_paid") return message ?? "Jumlah melebihi sisa yang bisa dikembalikan.";
+  if (code === "refund_exceeds_paid") {
+    const left = /(\d+)/.exec(message ?? "")?.[1];
+    return left ? `Jumlah melebihi sisa yang bisa dikembalikan: Rp${Number(left).toLocaleString("id-ID")}.` : "Jumlah melebihi sisa yang bisa dikembalikan.";
+  }
   if (code === "refund_not_manual") return "Refund ini tidak menunggu transfer manual.";
   if (status === undefined || status >= 500 || code === "provider_unavailable") return "Gateway atau Servana Pay sedang tidak bisa dihubungi. Coba lagi sebentar lagi.";
   return message ?? "Servana Pay menolak permintaan.";

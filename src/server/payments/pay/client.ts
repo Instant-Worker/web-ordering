@@ -135,6 +135,8 @@ export interface PayPaymentRow {
   store_id: string | null;
   reference: string;
   amount: number;
+  /** What the gateway took, once paid. */
+  paid_amount: number | null;
   method: string;
   status: string;
   created_at: string;
@@ -609,9 +611,10 @@ export class PayPaymentProvider implements PaymentProvider {
   }
 
   /** The merchant's refunds, oldest first; `pending_manual` is the queue staff work through. */
-  async listRefunds(q: { status?: string; order?: "asc" | "desc"; cursor?: string; limit: number }): Promise<PayPage<PayRefundRow>> {
+  async listRefunds(q: { status?: string; mode?: "provider" | "manual"; order?: "asc" | "desc"; cursor?: string; limit: number }): Promise<PayPage<PayRefundRow>> {
     const params = new URLSearchParams({ merchant_id: this.merchantId, limit: String(q.limit) });
     if (q.status) params.set("status", q.status);
+    if (q.mode) params.set("mode", q.mode);
     if (q.order) params.set("order", q.order);
     if (q.cursor) params.set("cursor", q.cursor);
     const response = await this.call("GET", `/refunds?${params}`);

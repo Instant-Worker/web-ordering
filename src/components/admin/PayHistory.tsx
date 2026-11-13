@@ -61,6 +61,8 @@ export interface PaymentView {
   order: string;
   method: string;
   amount: number;
+  /** What the gateway took; differs from `amount` on an overpayment. */
+  paid: number;
   chip: Chip;
   cancelText: string | null;
   refunded: number;
@@ -123,6 +125,7 @@ function PaymentDialog({ row, canRefund, action, onClose }: { row: PaymentView; 
         <div><dt>Status</dt><dd><StatusChip chip={row.chip} /></dd></div>
         {row.cancelText ? <div><dt>Keterangan</dt><dd>{row.cancelText}</dd></div> : null}
         <div><dt>Jumlah</dt><dd>{rupiah(row.amount)}</dd></div>
+        {row.paid !== row.amount ? <div><dt>Diterima gateway</dt><dd>{rupiah(row.paid)}</dd></div> : null}
         <div><dt>Metode</dt><dd>{row.method}</dd></div>
         <div><dt>Refund</dt><dd>{rupiah(row.refunded)}</dd></div>
       </dl>

@@ -24,9 +24,9 @@ async function load(merchantId: string, range: ReturnType<typeof parseRange>, st
     const [payments, waiting, done] = await Promise.all([
       pay.listPayments({ from: rangeStart(range, Date.now()), status: status || undefined, cursor, limit: PAGE }),
       pay.listRefunds({ status: "pending_manual", limit: 100 }),
-      pay.listRefunds({ status: "succeeded", order: "desc", limit: 20 }),
+      pay.listRefunds({ status: "succeeded", mode: "manual", order: "desc", limit: 5 }),
     ]);
-    return { payments, waiting: waiting.data, done: done.data.filter((r) => r.mode === "manual").slice(0, 5) };
+    return { payments, waiting: waiting.data, done: done.data };
   } catch (error) {
     if (error instanceof PaymentProviderError) return null;
     throw error;
@@ -59,10 +59,11 @@ export default async function PayHistoryPage({ params, searchParams }: { params:
       order: order(p.reference),
       method: methodLabel(p.method),
       amount: p.amount,
+      paid: p.paid_amount ?? p.amount,
       chip: statusChip(p.status),
       cancelText: p.cancel_reason_text,
       refunded,
-      refundable: p.status === "paid" || p.status === "partially_refunded" ? refundable(p.amount, p.refunds) : 0,
+      refundable: p.status === "paid" || p.status === "partially_refunded" ? refundable(p.paid_amount ?? p.amount, p.refunds) : 0,
       qris: p.method === "qris",
     };
   });
