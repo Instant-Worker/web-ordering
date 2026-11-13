@@ -2,6 +2,8 @@
 
 Status per **28 Oktober 2026** (main sesudah merge #634; #609, #610, #633 dan #634 sudah digabung, menunggu uji prod #610 dan #634 serta uji klik ulang #558). Dokumen ini satu-satunya tempat untuk melihat seluruh rencana Servana dari fondasi sampai fase terakhir. Isinya:
 
+> **Pembaruan 13 November 2026.** Header di bawah masih menggambarkan 28 Okt; kartu per fitur di `docs/prd/` yang terbaru. Sejak itu: Servana Pay (PAY-03 sampai PAY-10) dan Servana Admin berjalan di thread masing-masing; Kak Servi, Kasir (KSR), KDS, edit menu massal (ORD2-09), template tema (ORD2-10), layar antrean dengan bunyi (ORD2-13), halaman setelah login (ORD2-16) dan gambar default (ORD2-15a sampai c) sudah di `development`. Semua PR menuju `development` (dev.servana.id), `main` hanya menerima PR rilis. ESB tidak dipakai (ADR-102). WhatsApp hanya lewat OpenWA, tanpa Business API atau BSP (ADR-116, owner 13 Nov). Sisa pekerjaan dan yang menunggu owner: `docs/prd/README.md` dan kartu per fitur.
+
 - setiap fase dan isinya;
 - semua keputusan yang sudah diambil owner, PM, dan tim, lengkap dengan sumbernya;
 - progres saat ini dan apa yang masih kurang;

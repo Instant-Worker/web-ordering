@@ -1,6 +1,6 @@
 # PRD Servana CRM, Fase 2: tahap 4 sampai 7
 
-*Diperbarui 3 November 2026. Pemilik dokumen: PM (lihat tiap fitur). Dokumen ini dibaca dan diperbarui oleh manusia dan agent; ikuti bagian "Cara memperbarui".*
+*Diperbarui 13 November 2026. Pemilik dokumen: PM (lihat tiap fitur). Dokumen ini dibaca dan diperbarui oleh manusia dan agent; ikuti bagian "Cara memperbarui".*
 
 ## 1. Ringkasan
 
@@ -48,10 +48,10 @@ Tamu bisa mengecek poin dan menukar hadiah lewat WhatsApp, merchant mendapat ula
 | 3 Nov | Pesan masuk dari sebuah nomor tidak membuktikan pengirim; POIN, STEMPEL, VOUCHER, TUKAR tetap jalan dengan balasan hanya ke nomor yang sama (ADR-091). | PM CRM dan PM ordering |
 | 3 Nov | Nomor merchant terputus: semua pesan keluar termasuk promo lewat nomor Servana; kuota 200 per hari dibagi bergiliran antar toko dan tetap 200. | Owner |
 | 3 Nov | BERHENTI di nomor Servana mencabut izin promo dari semua toko dalam 30 hari. | Owner |
-| 3 Nov | Ajakan ulasan: semua tamu yang menilai (bukan hanya 4 sampai 5); pilihan 4 sampai 5 tetap ada dengan peringatan. | Owner |
+| 5 Nov | Ajakan ulasan: bawaan "Ajak siapa" nilai 4 sampai 5 saja; "Semua yang menilai" tetap ada dengan satu kalimat larangan Google (ADR-094, menggantikan keputusan 3 Nov). | Owner |
 | 3 Nov | Merchant memindai QR sendiri di Studio untuk menyambungkan nomor; kuota AI 5.000 per bulan. | Owner |
 | 3 Nov | Rekonsiliasi hanya QRIS lewat Midtrans; payment gateway belum disetujui sehingga bagian PG diparkir. | Owner |
-| 21 Okt | WhatsApp hanya lewat OpenWA; kode Qontak dan Meta dihapus. | Owner |
+| 21 Okt, ditegaskan 13 Nov | WhatsApp hanya lewat OpenWA; kode Qontak dan Meta dihapus. Tidak ada WhatsApp Business API, BSP, atau verifikasi Meta; rencana itu dibatalkan (ADR-116). Risiko blokir dikurangi di atas OpenWA, bukan dengan ganti penyedia. | Owner |
 | 3 Nov | Uji email boleh jalan sejak 21:28 UTC (menggantikan 5 Nov 09:00 WIB); penerima uji jamalbhr@gmail.com, WhatsApp 087832132821. | Owner |
 
 ## 6. Matriks progres per fitur
@@ -63,7 +63,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | CRM2-01 | CRM lewat WhatsApp, bagian a: saluran WhatsApp dan pengaman pesan masuk | Selesai | Selesai | Ada | Belum | Sebagian | N/A | Belum |
 | CRM2-02 | CRM lewat WhatsApp, bagian b: `chooseSender` dan pengalihan semua titik kirim | Selesai | Selesai | Ada | Belum | Sebagian | Selesai | Belum |
 | CRM2-03 | CRM lewat WhatsApp, bagian c: kata kunci baca (POIN, STEMPEL, VOUCHER, BANTUAN) dan saklar | Selesai | Selesai | Ada | Belum | Belum | Selesai | Belum |
-| CRM2-04 | CRM lewat WhatsApp, bagian d: TUKAR, kode tukar, dan pemakaian di Counter | Berjalan | Sebagian | Ada | Belum | Belum | Selesai | Belum |
+| CRM2-04 | CRM lewat WhatsApp, bagian d: TUKAR, kode tukar, dan pemakaian di Counter | Selesai | Selesai | Ada | Belum | Belum | Selesai | Belum |
 | CRM2-05 | CRM lewat WhatsApp, bagian e: balasan YA dan baris di struk | Selesai | Selesai | Ada | Belum | Belum | Selesai | Belum |
 | CRM2-06 | Ajakan ulasan Google Maps, Langkah 1 (#406) | Selesai | Selesai | Ada | Belum | Belum | Selesai | Belum |
 | CRM2-07 | Ulasan Google, Langkah 2: tampil dan balas di Penilaian tamu (#746) | Ditunda | Belum | Belum | Belum | Belum | Sebagian | Belum |
@@ -220,9 +220,9 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Sisi server merged: d1 lewat #813 (`f430ae42`) dan d2 lewat #815 (`e31577af`), 4 Nov 2026; layar kasir lewat #831 (`22aa26f6`, merged 4 Nov 2026); tinggal QA STU-19 dan uji prod |
-| Progres kode | Sebagian | Migrasi 0120 sampai 0122 di main (`crm_wa_redeem_codes`, CHECK `counter_member_proofs.method`), 0124 (audit Counter); layar Counter lewat #831 (merged). **Jalur uang dan poin.** |
-| Unit test | Belum | Kriteria 4 dan 5: LANJUT dua kali hasilkan satu kode, kode baru membatalkan lama, kedaluwarsa dan terpakai ditolak, poin berubah sekali saat dipakai. |
+| Status keseluruhan | Selesai | d1 (#813), d2 (#815) dan layar kasir (#831) semua merged 4 Nov 2026; tinggal QA STU-19 dan uji prod (diverifikasi 13 Nov 2026) |
+| Progres kode | Selesai | Migrasi 0120 sampai 0122 di main (`crm_wa_redeem_codes`, CHECK `counter_member_proofs.method`), 0124 (audit Counter); layar Counter lewat #831 (merged). **Jalur uang dan poin.** |
+| Unit test | Ada | `tests/wa-redeem.test.ts`, `tests/counter-wa-code.test.ts`, `tests/counter-wa-code-dom.test.ts`. Kriteria 4 dan 5: LANJUT dua kali hasilkan satu kode, kode baru membatalkan lama, kedaluwarsa dan terpakai ditolak, poin berubah sekali saat dipakai. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | STU-19, menunggu kode. |
 | Desain (Figcraft) | Selesai | «Fase 2» / WhatsApp tamu: tukar hadiah, YA, BANTUAN; «Fase 2» / WhatsApp tamu: voucher, tukar lanjutan, kasus khusus; «Fase 2» / Counter: cari nomor HP, lihat kode tukar aktif, pakai (tanpa mengetik kode) |
@@ -453,12 +453,12 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 ### CRM2-11. Satu profil semua kanal (tahap 7, C9)
 
-**Tujuan.** Pesanan dari ESB atau POS lain masuk CRM sehingga satu pelanggan satu profil.
+**Tujuan.** Pesanan dari semua kanal Servana (QR meja, takeaway, WhatsApp, Counter) masuk satu profil pelanggan. ESB tidak dipakai (ADR-100, ADR-102, #926): kodenya dihapus, jadi tidak ada lagi pesanan ESB atau POS lain yang perlu digabung.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu ESB asli |
-| Progres kode | Belum | Issue #62 (ESB masih fake, butuh dokumen API OMS). |
+| Status keseluruhan | Belum | Prioritas rendah, Fase 3. Tidak lagi menunggu ESB |
+| Progres kode | Belum | Issue #62 tidak berlaku lagi (ESB dihapus, ADR-102). |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -468,15 +468,15 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 **Risiko**
 
-- Tidak boleh menebak endpoint ESB.
+- Hanya pesanan dari kanal Servana; tidak ada integrasi ESB atau POS lain.
 
 **Pertanyaan terbuka**
 
-- Dokumen API ESB dari owner.
+- Tidak ada.
 
 **Langkah berikutnya**
 
-- Tunggu #62.
+- Dikerjakan setelah Fase 2 selesai; tidak ada dependensi eksternal.
 
 **Pemilik.** Engineering/INTEGRASI.
 
@@ -484,10 +484,10 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Risiko | Mitigasi |
 | --- | --- |
-| Nomor WhatsApp diblokir (OpenWA tidak resmi) | ADR-071, `chooseSender`, batas per nomor, kuota bergiliran |
+| Nomor WhatsApp diblokir (OpenWA tidak resmi) | OpenWA saja (ADR-116). ADR-071, `chooseSender`, batas promo 200 per hari, pemanasan dan jeda otomatis saat gagal, hanya promo ke nomor yang pernah menulis, email cadangan untuk kode Poin saya (#1247, ADR-115), balasan masuk berisi tautan chat web (#1246), nomor sendiri per merchant (ORD2-08) |
 | Bentuk pesan masuk OpenWA asli berbeda dari asumsi (grup, LID, `session.status`) | Minta fixture asli dari Hermes sebelum klaim kriteria 10 |
 | BERHENTI di nomor bersama mencabut izin terlalu luas | Himpunan sempit dibangun di bagian c; sementara perilaku lama berlaku |
-| Kebijakan Google soal ajakan ulasan selektif | Bawaan "semua tamu"; peringatan di pilihan 4 sampai 5 |
+| Kebijakan Google soal ajakan ulasan selektif | Bawaan nilai 4 sampai 5 (keputusan owner 5 Nov, risiko diterima); pilihan "Semua yang menilai" tetap ada dan kartu Studio menyebut larangan Google |
 | `docs/DECISIONS.md` dan ROADMAP bentrok antar PR | Merge main sebelum tiap push; risiko bentrok kini #768, #778, dan #790 di `docs/DECISIONS.md` |
 | Nomor migrasi dan ADR bentrok | Lihat daftar di PRD Ordering Fase 2 bagian 9 |
 
@@ -495,12 +495,11 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Pertanyaan | Siapa |
 | --- | --- |
-| Google review: undang semua atau 4 sampai 5 bintang (dijawab owner 3 Nov: semua); Langkah 2 ditunda? | PM CRM |
 | Berbagi poin antar brand | Owner, PM CRM |
-| #754 (penghapusan data) | User |
-| #756 minor (selesai di PR #768) | PM CRM |
-| CRM-via-WA bagian c menyentuh jalur auth dan poin: perlu persetujuan owner | Owner |
-| Hasil tes API sesi sementara OpenWA dan pesan masuk (Hermes #168) | Hermes |
+| #746 (Ulasan Google Langkah 2, ditunda) dan #748, #754 (penghapusan data pelanggan) | Owner |
+| #808 SPF/DKIM untuk email promo | Owner |
+
+Sudah terjawab dan dihapus dari daftar (13 Nov 2026): ulasan Google bawaan nilai 4 sampai 5 (owner 5 Nov), #756 (selesai di #768), persetujuan owner untuk CRM-via-WA bagian c (merged), hasil tes API sesi OpenWA (#168), WhatsApp resmi atau BSP (dibatalkan, hanya OpenWA).
 
 ## Cara memperbarui dokumen ini (untuk Hermes, Codex, Claude, dan agent lain)
 
@@ -519,5 +518,6 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 13 Nov 2026 | Penyegaran dari audit PM: CRM2-04 Selesai (#813, #815, #831); ulasan Google bawaan nilai 4 sampai 5 (5 Nov); CRM2-11 tanpa ESB (ADR-102); pertanyaan terbuka dibersihkan; keputusan OpenWA saja (ADR-116) dan mitigasi blokir di atas OpenWA. Dicatat juga: struk email sungguhan (#838) dengan anggaran bersama `EMAIL_DAILY_LIMIT` 100 dan cadangan struk `EMAIL_RECEIPT_RESERVE` 30 (#856 menghitung ulang dari DB), saklar struk email per merchant (#925), Penilaian tamu mengikuti desain (#879), halaman berhenti email promo (#936). |
 | 3 Nov 2026 (revisi) | Menanggapi review Hermes: status ditulis sebagai fakta dengan head SHA, #761 diperbarui menjadi merge (`d84210bc`), ADR yang masih di PR terbuka ditandai, jalur berkas diberi awalan `/mnt/project-files/`, penanda Figcraft dijelaskan, ADR index ROADMAP diperbarui, CLAUDE.md dan AGENTS.md menunjuk ke `docs/prd/`. |
 | 3 Nov 2026 | PRD dirombak menjadi komprehensif: tujuan, persona, ruang lingkup, keputusan, dan kartu per fitur dengan progres kode, unit test, E2E, QA, desain, dan uji prod. Status diambil dari main `4bfa76a`, PR terbuka #758 #761 #765 #768 #769 #778 #779, dan laporan QA. |
