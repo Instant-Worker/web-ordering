@@ -1,6 +1,6 @@
 # PRD: Servana Agentic, persona keahlian dengan laporan, tabel, dan diagram
 
-Status: **rencana disetujui owner, Fase 0 dimulai** (13 November 2026, ID AGT-00, #1380). Peminta: owner. Menggantikan rencana di #1194 (Hermes, 10 November); isu itu tetap terbuka sebagai topik. Rencana kerja: `docs/plans/2026-11-13-1380-servana-agentic.md`. Keputusan arsitektur: ADR-116.
+Status: **rencana disetujui owner, Fase 0 dimulai** (13 November 2026, ID AGT-00, #1380; PR dokumen #1381). Peminta: owner. Menggantikan rencana di #1194 (Hermes, 10 November); isu itu tetap terbuka sebagai topik. Rencana kerja: `docs/plans/2026-11-13-1380-servana-agentic.md`. Keputusan arsitektur: ADR-116.
 
 Desain UI: papan **AGT** di Figcraft https://figcraft.instantserver.dev/ (belum digambar; gerbang kesiapan di `docs/prd/README.md` berlaku, jadi tidak ada UI yang ditulis sebelum papannya ada). {{FIG:AGT}}
 
@@ -110,7 +110,7 @@ Dibuat dari sistem desain Studio, brand merchant berlaku (keputusan 8 November).
 2. Tool read-only kecuali `write: true`; setiap tool tulis punya persetujuan manusia.
 3. Tidak ada `merchantId`, `storeId`, atau `actorId` di `inputSchema`. Semua dari `requestContext`.
 4. Model tidak mengetik angka uang (bagian 7).
-5. Uang tidak bergerak karena agent (ADR-034): tidak ada tool yang memanggil gateway, menandai refund selesai, atau mengubah status pembayaran.
+5. Uang tidak bergerak karena agent: tidak ada tool yang memanggil gateway, menandai refund selesai, atau mengubah status pembayaran.
 6. Data dari tamu dan menu tidak tepercaya (bisa memuat perintah tersembunyi): tidak ada jalan tulis tanpa persetujuan manusia.
 7. Penjaga deterministik sebelum model, memakai pola `src/server/robot/guard-words.ts` (ADR-108).
 8. Kuota per merchant per persona per bulan; kuota habis berarti agent diam dan fitur biasa tetap jalan. Setiap aksi agent punya jalan manual di Studio.
@@ -122,7 +122,7 @@ Dibuat dari sistem desain Studio, brand merchant berlaku (keputusan 8 November).
 
 | ID | Fitur | Status | Progres kode | Unit test | E2E | QA | Desain | Deploy |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| AGT-00 | Fondasi: Mastra di Next 16, `requestContext`, dua tool (`facts.daily`, `reports.sales`) menjadi `ReportTable`, unduh CSV, kuota, jejak metadata, uji dua merchant | Dimulai 13 Nov 2026 | Isu #1380 | Belum | Belum | Belum | Papan AGT belum ada | Belum |
+| AGT-00 | Fondasi: Mastra di Next 16, `requestContext`, dua tool (`facts.daily`, `reports.sales`) menjadi `ReportTable`, unduh CSV, kuota, jejak metadata, uji dua merchant | Sebagian (dimulai 13 Nov 2026) | Isu #1380; PR #1381 (dokumen, terbuka); ADR-116 ada di PR #1381 (belum merge); PR #1384 (kode: modul agent, `reports_sales`, `facts_daily`, slot angka, unduh CSV, persona Keuangan dan route `POST /admin/m/[merchant]/agent/run` lewat Mastra dan Anthropic, batas harian; terbuka); Mastra di Next 16.3.5 terbukti (build dan jalan) | Belum | Belum | Belum | Papan AGT belum ada | Belum |
 | AGT-01 | Katalog A2UI v1 dan panel agent di Studio | Menunggu desain | Belum | Belum | Belum | Belum | Belum | Belum |
 | AGT-02 | Persona Keuangan: laba rugi, food cost, margin, biaya, diagram | Direncanakan | Belum | Belum | Belum | Belum | Belum | Belum |
 | AGT-03 | Persona Pajak: rekap PB1, laporan, proyeksi | Direncanakan | Belum | Belum | Belum | Belum | Belum | Belum |

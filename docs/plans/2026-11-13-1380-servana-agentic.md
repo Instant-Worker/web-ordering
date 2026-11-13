@@ -15,14 +15,14 @@ Dibaca 13 November 2026, `origin/main` `60a5140`:
 - `src/server/robot/web-quota.ts`: pola kuota yang dipakai ulang (pool bulanan per merchant, transaksi bersyarat, `adjust` hanya oleh admin platform).
 - `package.json`: tidak ada `zod`, `@mastra/*`, atau `ai`. `engines.node >= 24`; mesin ini Node 22, jadi `npm run check` dijalankan di CI atau di Node 24. Belum ada `node_modules`.
 - Tidak ada model paket di kode: kata "Emas" hanya di `src/lib/marketing/*`. Pembatas awal: saklar per merchant oleh admin platform.
-- `src/server/ai/*` sudah menjadi sambungan AI repo ini (jalur berisiko). Modul baru `src/server/agent/` bersebelahan dengannya dan masuk `.github/CODEOWNERS` yang sama.
+- `src/server/ai/*` sudah menjadi sambungan AI repo ini (jalur berisiko). Hari ini `.github/CODEOWNERS` hanya memuat `/src/server/ai/`; modul baru `src/server/agent/` ditambahkan ke CODEOWNERS di unit 2 sebagai jalur berisiko yang sama.
 - Dokumentasi Mastra dan A2UI dibaca; daftar yang belum terverifikasi ada di PRD bagian 15.
 
 Klaim #1194 yang tidak bertahan: `listLevel1` dikira read-only; `approvals.ts` dikira bisa dipakai ulang; `/api/internal/*` dikira sudah ada (tidak diperiksa, dan tidak diperlukan bila tool memanggil fungsi Server langsung).
 
 ## Principles that apply
 
-`CLAUDE.md`: IDR integer rupiah (D-money), semua query merchant-owned scoped `merchant_id` dan `store_id`, validasi di setiap batas, tidak ada Server Key di browser, TypeScript strict, Server Component default. `docs/principles/data-security.md` (scoping, audit), `testing.md` (uji dua merchant, uji penjaga), `code.md`, `frontend.md` (UI hanya setelah gerbang kesiapan), `ponytail.md` (tanpa pustaka grafik baru, tanpa vector DB). Aturan owner 13 November: desain di Figcraft dan audit `no-ai-slop` untuk setiap teks pengguna.
+`CLAUDE.md`: IDR integer rupiah (D-money), semua query merchant-owned scoped `merchant_id` dan `store_id`, validasi di setiap batas, tidak ada Server Key di browser, TypeScript strict, Server Component default. `docs/principles/data-security.md` (scoping, audit), `testing.md` (uji dua merchant, uji penjaga), `code.md`, `frontend.md`, `ponytail.md` (perubahan terkecil yang lengkap, tanpa pustaka baru untuk beberapa baris kode), dan gerbang kesiapan UI di `docs/prd/README.md` (bagian "Gerbang kesiapan sebelum UI ditulis"). Tanpa pustaka grafik dan tanpa vector DB adalah keputusan rencana ini, bukan aturan ponytail. Aturan owner 13 November: desain di Figcraft dan audit `no-ai-slop` untuk setiap teks pengguna.
 
 ## Desain (Figcraft)
 
@@ -34,7 +34,7 @@ Papan **AGT** (panel agent, katalog komponen, keadaan kosong, error, kuota habis
 2. **Dasar modul** `src/server/agent/`: tipe `ReportTable` (rupiah integer), `requestContext` dari sesi (merchant, toko, izin), pembungkus `defineAgentTool` yang menolak schema berisi `merchantId`, `storeId`, atau `actorId`. Uji: pemindaian semua tool; tool gagal tertutup tanpa konteks.
 3. **Tool awal** `facts.daily` (`src/server/owner-summary/facts.ts`) dan `reports.sales` menjadi `ReportTable`. Uji: dua merchant tidak saling melihat; angka sama dengan halaman laporan.
 4. **Penyaji angka (slot).** Narasi memakai `{{fact:id}}`; server mengisi lewat `formatRupiah`. Uji: tidak ada digit di teks bebas di luar slot; angka dari payload.
-5. **Route** `POST /api/agent/run` (sesi Studio, izin `report.read`, pembatas laju, kuota, saklar paket Emas per merchant) dan **unduh CSV** (`GET`, sesi, merchant, toko, audit). Uji: tanpa sesi ditolak; merchant lain ditolak; CSV cocok dengan tabel.
+5. **Unduh CSV dan saklar** (PR pertama): `GET /admin/m/[merchant]/agent/export`, dibangun dari fungsi yang sama dengan tool, di bawah akses sesi; saklar Emas sementara berupa daftar `AGENT_MERCHANT_SLUGS` (`*` untuk semua), karena belum ada model paket di kode. **Route** `POST /admin/m/[merchant]/agent/run` (di pohon Studio seperti unduhan; sebelumnya ditulis `/api/agent/run`; sesi Studio, izin `report.read`, pembatas laju, kuota, saklar paket Emas per merchant) dan **unduh CSV** (`GET`, sesi, merchant, toko, audit). Uji: tanpa sesi ditolak; merchant lain ditolak; CSV cocok dengan tabel.
 6. **Kuota dan jejak.** Kuota per merchant per persona per bulan memakai pola `web-quota.ts`; jejak PostHog hanya metadata. Bagian tabel kuota yang butuh migrasi **menunggu kartu persetujuan owner**; sebelum itu, penyimpanan Postgres Mastra dibuktikan cukup atau tidak.
 7. **Evaluasi.** Satu set uji otomatis (kepatuhan slot, tool terlarang, tutur persona) yang dipakai juga sebelum mengganti model. Kalimat uji ditulis dengan audit `no-ai-slop`.
 
@@ -57,7 +57,7 @@ Sesudah AGT-00 (rencana terpisah per kartu, masing-masing satu PR atau beberapa)
 
 ## Rollout
 
-Tanpa migrasi di unit 1 sampai 5. Variabel lingkungan baru: model dan kunci dari penyedia yang sudah dipakai (dicatat di PR, nilainya tidak). Agent mati untuk semua merchant sampai admin platform menyalakannya. Migrasi `agent_*` memerlukan kartu persetujuan owner; migrasi tidak pernah diubah setelah diterapkan (aturan repo). Mundur: revert PR lewat PR baru.
+Tanpa migrasi di unit 1 sampai 5. Variabel lingkungan baru: `AGENT_MERCHANT_SLUGS`; model memakai `ANTHROPIC_API_KEY` dan `AI_ANTHROPIC_BASE_URL` yang sudah dipakai fitur AI lain (tanpa kunci baru) dan `AI_AGENT_MODEL` (bawaan `claude-haiku-5-5`); batas harian sementara `AGENT_DAILY_LIMIT_PER_MERCHANT` (bawaan 200 per merchant per hari, memakai `rate_events` yang ada) sampai tabel kuota unit 6; (daftar merchant yang memiliki agent; kosong berarti tidak ada); model dan kunci dari penyedia yang sudah dipakai (dicatat di PR, nilainya tidak). Agent mati untuk semua merchant sampai admin platform menyalakannya. Migrasi `agent_*` memerlukan kartu persetujuan owner; migrasi tidak pernah diubah setelah diterapkan (aturan repo). Mundur: revert PR lewat PR baru.
 
 ## Plan review
 
