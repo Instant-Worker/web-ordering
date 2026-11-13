@@ -38,7 +38,7 @@ export default async function PlatformSettingsPage() {
                   name="value"
                   label={setting.label}
                   hint={`Bawaan ${setting.percent ? `${setting.defaultShown}%` : setting.default.toLocaleString("id-ID")}${setting.changed && setting.updatedAt ? ` · diubah ${formatDateTime(setting.updatedAt)}` : ""}`}
-                  inputMode="decimal"
+                  inputMode={setting.percent ? "decimal" : "numeric"}
                   autoComplete="off"
                   defaultValue={setting.shown}
                 />
