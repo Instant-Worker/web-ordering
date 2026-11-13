@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createChime, type AudioContextLike } from "@/lib/kds/chime";
 import { motionDuration } from "@/lib/motion";
 import { QUEUE_PAGE_MS, QUEUE_POLL_MS, QUEUE_STALE_MS, newlyReady, queuePage, queueCardKey, queueKey, type QueueColumn, type QueueEntry } from "@/lib/ordering/queue";
 
@@ -17,22 +18,6 @@ function fitCount(list: HTMLElement): number {
   if (!first || !first.offsetHeight || !list.clientHeight || !columns) return 0;
   const gap = parseFloat(style.rowGap) || 0;
   return columns * Math.max(1, Math.floor((list.clientHeight + gap) / (first.offsetHeight + gap)));
-}
-
-/** Two soft notes through the audio context made on the staff's tap (browsers block sound before a tap). */
-function chime(audio: AudioContext) {
-  [660, 880].forEach((hz, i) => {
-    const osc = audio.createOscillator();
-    const gain = audio.createGain();
-    const start = audio.currentTime + i * 0.22;
-    osc.frequency.value = hz;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.25, start + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.4);
-    osc.connect(gain).connect(audio.destination);
-    osc.start(start);
-    osc.stop(start + 0.45);
-  });
 }
 
 /** What an address without a valid screen token shows (ADR-104): how to pair, and no data. */
@@ -63,20 +48,21 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
   const [capacity, setCapacity] = useState<Record<string, number>>({});
   const [turn, setTurn] = useState(0);
   const [unpaired, setUnpaired] = useState(false);
-  // Off by default (R-BZ-12): staff turn the sound on with one tap, which also lets the browser play it.
-  const audio = useRef<AudioContext | null>(null);
+  // Off by default (R-BZ-12): staff turn the sound on with one tap, which also lets the browser play it. Same chime as the kitchen screen.
+  const chime = useRef<ReturnType<typeof createChime> | null>(null);
   const [sound, setSound] = useState(false);
   const soundOn = useRef(false);
-  function toggleSound() {
-    const next = !sound;
-    if (next) {
-      const Context = window.AudioContext;
-      if (Context) {
-        audio.current ??= new Context();
-        void audio.current.resume();
-        chime(audio.current);
-      }
-    }
+  useEffect(() => {
+    const Ctor = (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) as (new () => AudioContextLike) | undefined;
+    chime.current = createChime(Ctor ? () => new Ctor() : null);
+    return () => {
+      chime.current?.close();
+      chime.current = null;
+    };
+  }, []);
+  async function toggleSound() {
+    const next = !sound && (await (chime.current?.unlock() ?? Promise.resolve(false)));
+    if (next) chime.current?.play();
     soundOn.current = next;
     setSound(next);
   }
@@ -101,7 +87,7 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
             setEntries(body.entries);
             setAt(new Date(body.at).getTime());
             if (added.length) {
-              if (soundOn.current && audio.current) chime(audio.current);
+              if (soundOn.current) chime.current?.play();
               const keys = added.map(queueKey);
               setFresh((current) => [...current, ...keys]);
               setAnnounce(`${added.map((e) => (e.kind === "buzzer" ? `Buzzer ${e.label}` : `Kode ${e.label}`)).join(", ")} siap diambil`);

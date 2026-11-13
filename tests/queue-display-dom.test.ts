@@ -133,11 +133,13 @@ describe("QueueDisplay (ORD2-13b)", () => {
   it("is silent until staff tap the sound button, then chimes once for a number that turns ready, and goes quiet again when switched off", async () => {
     let notes = 0;
     class FakeAudio {
+      state = "suspended";
       currentTime = 0;
       destination = {};
-      resume = async () => {};
-      createOscillator = () => ({ frequency: { value: 0 }, connect: (n: unknown) => n, start: () => void (notes += 1), stop: () => {} });
-      createGain = () => ({ gain: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, connect: (n: unknown) => n });
+      resume = async () => void (this.state = "running");
+      close = async () => {};
+      createOscillator = () => ({ type: "", frequency: { value: 0 }, connect: () => {}, disconnect: () => {}, onended: null, start: () => void (notes += 1), stop: () => {} });
+      createGain = () => ({ gain: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, connect: () => {}, disconnect: () => {} });
     }
     vi.stubGlobal("AudioContext", FakeAudio);
     (window as unknown as { AudioContext: unknown }).AudioContext = FakeAudio;
