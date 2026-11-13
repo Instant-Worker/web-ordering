@@ -9,7 +9,8 @@ export const metadata = { title: "Konsol platform · Servana Studio" };
 export default async function PlatformLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const admin = await requirePlatformAdmin();
   const items: (StudioNavItem & { needs: PlatformPermission })[] = [
-    { href: "/admin/platform", label: "Merchant & toko", icon: "merchants", needs: "platform.merchants.read" },
+    { href: "/admin/platform", label: "Dasbor", icon: "home", needs: "platform.dashboard.read" },
+    { href: "/admin/platform/merchants", label: "Merchant & toko", icon: "merchants", needs: "platform.merchants.read" },
     { href: "/admin/platform/people", label: "Akun staf", icon: "people", needs: "platform.people.read" },
     { href: "/admin/platform/admins", label: "Admin platform", icon: "admins", needs: "platform.roles.manage" },
     { href: "/admin/platform/activity", label: "Aktivitas", icon: "activity", needs: "platform.activity.read" },

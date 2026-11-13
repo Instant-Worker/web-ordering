@@ -13,6 +13,7 @@ export const PLATFORM_ROLE_LABEL: Record<PlatformRole, string> = {
 };
 
 export type PlatformPermission =
+  | "platform.dashboard.read"
   | "platform.merchants.read"
   | "platform.merchants.manage"
   | "platform.sales.read"
@@ -29,6 +30,7 @@ export type PlatformPermission =
   | "platform.finance.approve";
 
 const OWNER: readonly PlatformPermission[] = [
+  "platform.dashboard.read",
   "platform.merchants.read",
   "platform.merchants.manage",
   "platform.sales.read",
@@ -50,6 +52,7 @@ const ROLE_PERMISSIONS: Record<PlatformRole, ReadonlySet<PlatformPermission>> = 
   // No finance, no role changes.
   admin: new Set(OWNER.filter((p) => !p.startsWith("platform.finance.") && p !== "platform.roles.manage")),
   finance: new Set<PlatformPermission>([
+    "platform.dashboard.read",
     "platform.merchants.read",
     "platform.sales.read",
     "platform.activity.read",
@@ -58,7 +61,7 @@ const ROLE_PERMISSIONS: Record<PlatformRole, ReadonlySet<PlatformPermission>> = 
     "platform.finance.manage",
   ]),
   // Sees merchants and order counts, never money.
-  support: new Set<PlatformPermission>(["platform.merchants.read", "platform.people.read", "platform.people.reset", "platform.support.enter"]),
+  support: new Set<PlatformPermission>(["platform.dashboard.read", "platform.merchants.read", "platform.people.read", "platform.people.reset", "platform.support.enter"]),
 };
 
 /** A platform admin with no stored role (an account made before roles) is read as `admin`, which has no finance access. */
