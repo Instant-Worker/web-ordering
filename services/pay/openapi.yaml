@@ -439,7 +439,7 @@ components:
         type:
           type: string
           enum:
-            [payment.created, payment.pending, payment.paid, payment.expired, payment.cancelled, payment.auto_cancelled, refund.created, refund.succeeded, refund.failed, provider.degraded]
+            [payment.created, payment.pending, payment.paid, payment.expired, payment.cancelled, payment.auto_cancelled, refund.created, refund.succeeded, refund.failed, provider.degraded, provider.recovered]
         created_at: { type: string, format: date-time }
         merchant_id: { type: string, format: uuid }
         livemode: { type: boolean }

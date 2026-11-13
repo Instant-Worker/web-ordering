@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { configuredSender } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { clientIp } from "@/server/http/client-ip";
 import { consumeRate } from "@/server/limits";
@@ -29,6 +30,6 @@ export async function POST(request: NextRequest) {
   } catch {
     return Response.json({ error: "invalid" }, { status: 400 });
   }
-  const result = await handlePayEvent(getDb(), body);
+  const result = await handlePayEvent(getDb(), body, { sender: configuredSender() });
   return Response.json({ outcome: result.outcome }, { status: result.status });
 }
