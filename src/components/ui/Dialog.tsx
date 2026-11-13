@@ -18,7 +18,7 @@ export function Dialog({
   onClose: () => void;
   scrimClassName?: string;
   className?: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   // No Radix trigger here (the caller decides when to mount), so remember the opener ourselves.
   const [opener] = useState(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
@@ -35,9 +35,10 @@ export function Dialog({
           onOpenAutoFocus={(event) => {
             // A field marked data-autofocus wins; otherwise the first control after the close button.
             const node = event.currentTarget as HTMLElement;
-            const target =
-              node.querySelector<HTMLElement>("[data-autofocus]") ??
-              Array.from(node.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), textarea, select, [tabindex]:not([tabindex='-1'])"))[1];
+            const list = Array.from(
+              node.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), textarea, select, [tabindex]:not([tabindex='-1'])"),
+            );
+            const target = node.querySelector<HTMLElement>("[data-autofocus]") ?? list[1] ?? list[0];
             if (target) {
               event.preventDefault();
               target.focus();
