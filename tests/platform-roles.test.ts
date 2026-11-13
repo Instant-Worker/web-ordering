@@ -209,4 +209,14 @@ describe.skipIf(!testDatabaseUrl)("platform roles against PostgreSQL", () => {
     const staff = (await db.insertInto("users").values({ email: "staf9@x.test", full_name: "Staf", password_hash: "x" }).returning("id").executeTakeFirstOrThrow()).id;
     expect((await people.createPasswordResetLink(db, support, staff)).email).toBe("staf9@x.test");
   });
+
+  it("keeps re-enabling a platform admin's account to the owner too", async () => {
+    const owner = await addAdmin("owner6@servana.test", "owner");
+    const admin = await addAdmin("admin4@servana.test", "admin");
+    const target = await addAdmin("target@servana.test", "support");
+    await db.updateTable("users").set({ disabled_at: new Date() }).where("id", "=", target).execute();
+    await expect(people.setUserDisabled(db, admin, target, false)).rejects.toThrow(/Hanya owner/);
+    await people.setUserDisabled(db, owner, target, false);
+    expect((await db.selectFrom("users").select("disabled_at").where("id", "=", target).executeTakeFirstOrThrow()).disabled_at).toBeNull();
+  });
 });

@@ -683,8 +683,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | 15a merged (#941); 15b di PR (migrasi 0143, ADR-105); 15c belum. |
-| Progres kode | Sebagian | 15a: `DefaultArt` (SVG inline, aksen `--art-accent` mengikuti warna merek) untuk foto dish (kartu, baris, fitur, hero, galeri, keranjang) dan foto opsi kustomisasi, menggantikan petak huruf awal. Jenis selalu «umum». 15b: kolom `categories.art_kind` (migrasi 0143), pilihan «Jenis gambar contoh» di «Ubah kategori» Studio dengan pratinjau, jenis ikut menu tamu ke dish dan opsi, 5 SVG dish dan 5 SVG opsi lengkap. Belum: 15c. |
+| Status keseluruhan | Berjalan | 15a merged (#941); 15b merged (migrasi 0143, ADR-105); 15c di PR (13 Nov 2026): sampul di kartu toko dan banner di pratinjau Studio. |
+| Progres kode | Sebagian | 15a: `DefaultArt` (SVG inline, aksen `--art-accent` mengikuti warna merek) untuk foto dish (kartu, baris, fitur, hero, galeri, keranjang) dan foto opsi kustomisasi, menggantikan petak huruf awal. Jenis selalu «umum». 15b: kolom `categories.art_kind` (migrasi 0143), pilihan «Jenis gambar contoh» di «Ubah kategori» Studio dengan pratinjau, jenis ikut menu tamu ke dish dan opsi, 5 SVG dish dan 5 SVG opsi lengkap. 15c: `DefaultCover` (sampul-toko dan banner-promo, aksen mengikuti merek) menggantikan pin di kartu toko tanpa sampul dan teks kosong di pratinjau banner Studio. Logo tanpa unggahan sudah memakai huruf awal merek (`TenantMark`), sama dengan monogram desain. Tidak dikerjakan: header menu dan layar sambutan tanpa sampul tetap barisan ringkas berwarna merek (mengubahnya menggeser tata letak merchant yang sudah tayang); katalog Counter Android ada di repo Counter. |
 | Unit test | Sebagian | `tests/art-kind.test.ts`, `tests/migration-0143.test.ts`, `tests/default-art-dom.test.ts`, `tests/dish-gallery-dom.test.ts`, `tests/item-sheet-customization-v2-dom.test.ts` |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -697,7 +697,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - PM ordering, 6 Nov 2026: komponen React inline supaya aksen ikut warna merek; jenis (makanan, minuman panas, minuman dingin, kue, paket, umum) kelak dipilih lewat kolom opsional di kategori Studio, bawaan umum, tanpa menebak dari nama; alt teks «Gambar contoh».
 - Gambar default bukan foto menu dan tidak membawa klaim isi, bahan, atau porsi.
 
-**Langkah berikutnya.** 15b selesai di PR (kolom jenis di kategori Studio, jenis opsi dari kategori dish anak; pemetaan kategori ke opsi-* adalah asumsi engineering, PM mengonfirmasi, ADR-105). 15c: sampul toko, banner, logo, katalog Counter dan pratinjau Studio.
+**Langkah berikutnya.** 15b selesai di PR (kolom jenis di kategori Studio, jenis opsi dari kategori dish anak; pemetaan kategori ke opsi-* adalah asumsi engineering, PM mengonfirmasi, ADR-105). 15c selesai di PR untuk sampul toko dan banner; sisa: katalog Counter Android (repo Counter) dan keputusan owner apakah header tanpa sampul boleh memakai sampul default.
 
 **Pemilik.** PM ordering; engineering.
 
