@@ -3,6 +3,7 @@ import { PaymentProviderError } from "@/lib/integrations/payment-provider";
 import type { DB } from "@/server/db/types";
 import { captureServerMessage } from "@/server/telemetry/posthog";
 import { PayPaymentProvider, fetchPayTransport } from "./client";
+import { keptAmount } from "../settlement";
 import { payConfigFromEnv } from "./config";
 
 /*
@@ -16,6 +17,10 @@ import { payConfigFromEnv } from "./config";
 type Db = Kysely<DB> | Transaction<DB>;
 
 const MAX_ATTEMPTS = 12;
+/** Each row may cost three calls to Pay, so a tick takes few rows and stops after this long: a hung Pay cannot hold the minute tick. */
+const BATCH = 10;
+const TIME_BUDGET_MS = 45_000;
+const CALL_TIMEOUT_MS = 8_000;
 /** Wait before the next try, growing from a minute to an hour. */
 export const retryDelayMs = (attempts: number) =>
   Math.min(60 * 60_000, 60_000 * 2 ** Math.max(0, attempts - 1));
@@ -62,6 +67,7 @@ export interface CashierSendReport {
   done: number;
   retry: number;
   failed: number;
+  skipped: number;
 }
 
 export type CashierRecorder = Pick<PayPaymentProvider, "recordCashierPayment">;
@@ -71,21 +77,29 @@ export async function sendCashierRecords(
   db: Kysely<DB>,
   deps: { recorder?: (merchantId: string) => CashierRecorder | null } = {},
   now: Date = new Date(),
-  limit = 25,
+  limit = BATCH,
 ): Promise<CashierSendReport> {
   const config = payConfigFromEnv();
   const recorder =
     deps.recorder ??
     ((merchantId: string) =>
       config
-        ? new PayPaymentProvider(config, merchantId, fetchPayTransport())
+        ? new PayPaymentProvider(
+            config,
+            merchantId,
+            fetchPayTransport(CALL_TIMEOUT_MS),
+          )
         : null);
   const report: CashierSendReport = {
     checked: 0,
     done: 0,
     retry: 0,
     failed: 0,
+    skipped: 0,
   };
+  // A server that cannot reach Pay leaves the rows alone: they wait, untouched, until it can.
+  if (!deps.recorder && !config) return report;
+  const started = Date.now();
   const due = await db
     .selectFrom("pay_cashier_records")
     .selectAll()
@@ -95,6 +109,7 @@ export async function sendCashierRecords(
     .limit(limit)
     .execute();
   for (const row of due) {
+    if (Date.now() - started > TIME_BUDGET_MS) break;
     // Claim the row for this tick: another tick that reads it a moment later finds its next try in the future.
     const claimed = await db
       .updateTable("pay_cashier_records")
@@ -105,14 +120,24 @@ export async function sendCashierRecords(
       .executeTakeFirst();
     if (!Number(claimed.numUpdatedRows)) continue;
     report.checked += 1;
-    const pay = recorder(row.merchant_id);
-    // This server cannot reach Pay (no setup): leave the row for when it can; it is not the row's fault.
-    if (!pay) {
+    // Money voided or refunded at the till before this job came to it is not sent; a part refund sends what is kept.
+    const held = await db
+      .selectFrom("payments")
+      .select(keptAmount("payments").as("kept"))
+      .where("id", "=", row.payment_id)
+      .executeTakeFirst();
+    const amount = Math.min(Number(held?.kept ?? 0), Number(row.amount));
+    if (amount <= 0) {
       await db
         .updateTable("pay_cashier_records")
-        .set({ next_attempt_at: new Date(now.getTime() + 60_000) })
+        .set({ status: "skipped", last_error: "payment keeps no money" })
         .where("payment_id", "=", row.payment_id)
         .execute();
+      report.skipped += 1;
+      continue;
+    }
+    const pay = recorder(row.merchant_id);
+    if (!pay) {
       report.retry += 1;
       continue;
     }
@@ -120,7 +145,7 @@ export async function sendCashierRecords(
       const status = await pay.recordCashierPayment({
         paymentId: row.payment_id,
         storeId: row.store_id,
-        amountRupiah: Number(row.amount),
+        amountRupiah: amount,
         confirmedBy: row.confirmed_by,
       });
       if (status !== "paid")

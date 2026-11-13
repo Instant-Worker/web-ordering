@@ -530,6 +530,69 @@ describe.skipIf(!testDatabaseUrl)(
         });
       });
 
+      it("sends nothing for a payment voided at the till first, and only what is kept after a part refund", async () => {
+        const gone = await payCash();
+        const part = await payCash();
+        await db
+          .insertInto("refunds")
+          .values({
+            payment_id: gone,
+            amount: 50_000,
+            reason: "Batal",
+            status: "succeeded",
+            order_id: (
+              await db
+                .selectFrom("payments")
+                .select("order_id")
+                .where("id", "=", gone)
+                .executeTakeFirstOrThrow()
+            ).order_id,
+          })
+          .execute();
+        await db
+          .insertInto("refunds")
+          .values({
+            payment_id: part,
+            amount: 20_000,
+            reason: "Satu item batal",
+            status: "pending",
+            order_id: (
+              await db
+                .selectFrom("payments")
+                .select("order_id")
+                .where("id", "=", part)
+                .executeTakeFirstOrThrow()
+            ).order_id,
+          })
+          .execute();
+        await send(new Date(Date.now() + 40 * 60_000));
+        expect((await record(gone)).status).toBe("skipped");
+        expect(pay.created.some((c) => c.reference === gone)).toBe(false);
+        expect((await record(part)).status).toBe("done");
+        expect(pay.created.find((c) => c.reference === part)).toMatchObject({
+          amount: 30_000,
+        });
+      });
+
+      it("leaves rows untouched on a server that cannot reach Pay", async () => {
+        const id = await payCash();
+        const before = await record(id);
+        const saved = process.env.PAY_API_URL;
+        delete process.env.PAY_API_URL;
+        try {
+          expect(
+            await sendCashierRecords(
+              db,
+              {},
+              new Date(Date.now() + 50 * 60_000),
+            ),
+          ).toMatchObject({ checked: 0 });
+        } finally {
+          process.env.PAY_API_URL = saved;
+        }
+        expect(await record(id)).toEqual(before);
+      });
+
       it("backs off from a minute to an hour", () => {
         expect([1, 2, 3, 8, 12].map(retryDelayMs)).toEqual([
           60_000, 120_000, 240_000, 3_600_000, 3_600_000,

@@ -6,6 +6,7 @@ import { sweepExpiredTestOrders } from "@/server/order/test-orders";
 import { sweepExpiredPayments } from "@/server/payments/online";
 import { sendCashierRecords } from "@/server/payments/pay/cashier";
 import {
+  captureServerError,
   captureServerMessage,
   isFlagEnabled,
   systemActor,
@@ -52,9 +53,18 @@ export async function POST(request: NextRequest) {
     sweepExpiredTestOrders(db),
   );
   // Cash and EDC taken at Counter go to Servana Pay for merchants on it (PAY-09d).
+  let cashierCrashed = false;
+  // A failure here must not lose the tick's own report, so it is caught and counted.
   const cashier = await withServerSpan("order.pay_cashier_send", () =>
     sendCashierRecords(db),
-  );
+  ).catch((error: unknown) => {
+    captureServerError(error, {
+      service: "order",
+      tags: { area: "payments", job: "pay_cashier_send" },
+    });
+    cashierCrashed = true;
+    return { checked: 0, done: 0, retry: 0, failed: 1, skipped: 0 };
+  });
   trackServer(
     "order.payment_tick_completed",
     {
@@ -93,6 +103,8 @@ export async function POST(request: NextRequest) {
       testOrdersDeleted: testOrders.deleted,
       payCashier: cashier,
     },
-    { status: report.failed || counterQris.failed ? 500 : 200 },
+    {
+      status: report.failed || counterQris.failed || cashierCrashed ? 500 : 200,
+    },
   );
 }
