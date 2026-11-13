@@ -192,6 +192,63 @@
   outline-offset: 2px;
 }
 
+/* The shared Select (ADR-118): the field looks like .c-input; the list opens inside .counter so it keeps --c-*. */
+.c-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.c-select[data-placeholder] {
+  color: var(--c-muted, var(--c-ink));
+}
+
+.c-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.c-select-list {
+  z-index: 60;
+  width: var(--radix-select-trigger-width);
+  max-height: min(var(--radix-select-content-available-height), 360px);
+  overflow: auto;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--c-line);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  box-shadow: 0 16px 40px rgb(20 16 12 / 22%);
+  animation: motion-pop-in var(--motion-base) var(--ease-enter);
+}
+
+.c-select-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 17px;
+  cursor: pointer;
+  outline: none;
+}
+
+.c-select-item[data-highlighted] {
+  background: color-mix(in srgb, var(--c-brand) 12%, white);
+}
+
+.c-select-item[data-state="checked"] {
+  font-weight: 700;
+  color: var(--c-brand-strong);
+}
+
 .c-input-big {
   min-height: 64px;
   font-size: 28px;

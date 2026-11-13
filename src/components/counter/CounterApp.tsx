@@ -82,7 +82,7 @@ function Root() {
   const brand = useMemo(() => readBrand(snapshot?.brand), [snapshot?.brand]);
 
   return (
-    <div className="counter" style={brandVars(brand)}>
+    <div className="counter" data-ui-scope="" style={brandVars(brand)}>
       {phase === "boot" ? (
         <div className="c-boot">
           <ServingLoader
