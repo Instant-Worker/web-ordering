@@ -1,9 +1,9 @@
-import { ProviderError, type ChargeSnapshot, type ChargeState, type ProviderAdapter } from "../../adapter.ts";
+import { ProviderError, type ChargeSnapshot, type ChargeState, type ProviderAdapter, type ProviderConfig } from "../../adapter.ts";
 import { dateStamp, tokenSignature } from "./signature.ts";
 import type { SingapayHttpResponse, SingapayTransport } from "./transport.ts";
 
 /*
- * Singapay QRIS behind Pay's ProviderAdapter, sandbox unless the deployment runs live (PAY_ENVIRONMENT, ADR-112). Ported from
+ * Singapay QRIS behind Pay's ProviderAdapter. Ported from
  * src/server/payments/singapay/ (web-ordering, #1202); the request and response shapes are from
  * https://docs.singapay.id and its OpenAPI file, read 10 Nov 2026:
  * - POST /api/v1.1/access-token/b2b with X-CLIENT-ID, X-PARTNER-ID (the API key) and X-Signature answers a
@@ -19,7 +19,11 @@ import type { SingapayHttpResponse, SingapayTransport } from "./transport.ts";
 
 export const SINGAPAY_HOSTS = { sandbox: "https://sandbox-payment-b2b.singapay.id", production: "https://payment-b2b.singapay.id" } as const;
 
+export type SingapayEnvironment = keyof typeof SINGAPAY_HOSTS;
+
 export interface SingapayCredentials {
+  /** Which Singapay host every call goes to. */
+  environment: SingapayEnvironment;
   clientId: string;
   clientSecret: string;
   /** Sent as X-PARTNER-ID. */
@@ -38,7 +42,9 @@ export function singapayCredentialsFromEnv(env: Record<string, string | undefine
   const clientSecret = text(env.SINGAPAY_CLIENT_SECRET);
   const apiKey = text(env.SINGAPAY_API_KEY);
   if (!clientId || !clientSecret || !apiKey) return null;
-  return { clientId, clientSecret, apiKey, hmacKey: text(env.SINGAPAY_HMAC_KEY), accountId: text(env.SINGAPAY_ACCOUNT_ID) };
+  const environment = text(env.SINGAPAY_ENVIRONMENT) ?? "sandbox";
+  if (!Object.hasOwn(SINGAPAY_HOSTS, environment)) throw new Error(`Singapay environment must be sandbox or production, not "${environment}"`);
+  return { environment: environment as SingapayEnvironment, clientId, clientSecret, apiKey, hmacKey: text(env.SINGAPAY_HMAC_KEY), accountId: text(env.SINGAPAY_ACCOUNT_ID) };
 }
 
 /** Singapay's QRIS statuses as Pay's charge states. Money moves only on "success"; anything unknown stays pending. */
@@ -68,11 +74,9 @@ function failure(response: SingapayHttpResponse, what: string): ProviderError {
   return new ProviderError(`Singapay ${what} answered ${response.status}${message ? `: ${message.slice(0, 200)}` : ""}`, retryable);
 }
 
-/** `environment` picks the Singapay host and the only provider config environment this adapter serves; sandbox unless the deployment says live. */
-export function createSingapayAdapter(opts: { credentials: SingapayCredentials; transport: SingapayTransport; clock?: () => Date; environment?: "sandbox" | "live" }): ProviderAdapter {
+/** The host comes from the merchant's provider config row; the credentials decide which environment this deployment may serve. */
+export function createSingapayAdapter(opts: { credentials: SingapayCredentials; transport: SingapayTransport; clock?: () => Date }): ProviderAdapter {
   const { credentials, transport } = opts;
-  const environment = opts.environment ?? "sandbox";
-  const host = SINGAPAY_HOSTS[environment === "live" ? "production" : "sandbox"];
   const clock = opts.clock ?? (() => new Date());
   if (!credentials.clientId || !credentials.clientSecret || !credentials.apiKey) throw new Error("Singapay credentials are missing");
   let token: { value: string; expiresAt: number } | null = null;
@@ -85,7 +89,15 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
     }
   };
 
-  async function accessToken(): Promise<string> {
+  /** The host the merchant's config row asks for; refuses when this deployment holds the other environment's credentials. */
+  const hostFor = (cfg: ProviderConfig) => {
+    const wanted = cfg.environment === "live" ? "production" : "sandbox";
+    if (wanted !== credentials.environment)
+      throw new ProviderError(`This Pay deployment holds ${credentials.environment} Singapay credentials, so it cannot charge a ${cfg.environment} merchant`, false);
+    return SINGAPAY_HOSTS[wanted];
+  };
+
+  async function accessToken(host: string): Promise<string> {
     const now = clock();
     if (token && token.expiresAt > now.getTime() + 60_000) return token.value;
     let response: SingapayHttpResponse | null = null;
@@ -110,9 +122,10 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
     return value;
   }
 
-  async function call(method: "GET" | "POST", path: string, what: string, body?: unknown): Promise<SingapayHttpResponse> {
+  async function call(cfg: ProviderConfig, method: "GET" | "POST", path: string, what: string, body?: unknown): Promise<SingapayHttpResponse> {
+    const host = hostFor(cfg);
     const request = async () =>
-      send({ method, url: `${host}${path}`, headers: { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${await accessToken()}`, "x-partner-id": credentials.apiKey }, body: body === undefined ? undefined : JSON.stringify(body) }, what);
+      send({ method, url: `${host}${path}`, headers: { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${await accessToken(host)}`, "x-partner-id": credentials.apiKey }, body: body === undefined ? undefined : JSON.stringify(body) }, what);
     const response = await request();
     // An expired or revoked token: get a new one and ask again. A POST refused for its token did nothing.
     if (response.status === 401 && token) {
@@ -131,15 +144,13 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
   return {
     id: "singapay",
     capabilities: (cfg) => {
-      if (cfg.environment !== environment) throw new ProviderError(`Singapay is ${environment} only in this deployment`, false);
       return { methods: [{ method: "qris", minAmount: 1 }], cancel: "none", refund: { full: false, partial: false, unsupportedMethods: ["qris"] }, webhookAuth: "hmac", lateSettlement: true };
     },
 
     async createCharge(cfg, input) {
-      if (cfg.environment !== environment) throw new ProviderError(`Singapay is ${environment} only in this deployment`, false);
       if (input.method !== "qris") throw new ProviderError(`Singapay cannot do ${input.method} yet`, false);
       if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new ProviderError("amount must be whole rupiah", false);
-      const response = await call("POST", `/api/v1.0/qris-dynamic/${account(cfg.config)}/generate-qr`, "QRIS charge", { amount: input.amount, expired_at: input.expireAt.toISOString(), merchant_reff_no: input.providerRef });
+      const response = await call(cfg, "POST", `/api/v1.0/qris-dynamic/${account(cfg.config)}/generate-qr`, "QRIS charge", { amount: input.amount, expired_at: input.expireAt.toISOString(), merchant_reff_no: input.providerRef });
       if (response.status !== 200 && response.status !== 201) throw failure(response, "QRIS charge");
       const data = dataOf(response);
       if (str(data?.merchant_reff_no) !== input.providerRef) throw new ProviderError("Singapay QRIS charge answered for another payment", false);
@@ -153,7 +164,7 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
     async getCharge(cfg, providerRef, hint): Promise<ChargeSnapshot> {
       const txn = hint?.providerTxnId;
       if (!txn || !/^\d{1,18}$/.test(txn)) throw new ProviderError("Singapay status needs the transaction id returned when the QR was made", false);
-      const response = await call("GET", `/api/v1.0/qris-dynamic/${account(cfg.config)}/inquiry-status/${txn}`, "status");
+      const response = await call(cfg, "GET", `/api/v1.0/qris-dynamic/${account(cfg.config)}/inquiry-status/${txn}`, "status");
       const empty = { providerRef, paidAmount: null, paidAt: null, providerFee: null };
       if (response.status === 404) return { ...empty, state: "not_found" };
       if (response.status !== 200) throw failure(response, "status");

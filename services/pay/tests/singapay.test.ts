@@ -9,7 +9,7 @@ import { BASE_URL, MERCHANT, makeWorld, paymentBody, type World } from "./helper
 
 const ENDPOINT = "/v1/webhooks/singapay";
 const SECRET = "singapay-test-secret";
-const CREDENTIALS = { clientId: "cid", clientSecret: SECRET, apiKey: "pk", hmacKey: null, accountId: null };
+const CREDENTIALS = { environment: "sandbox" as const, clientId: "cid", clientSecret: SECRET, apiKey: "key", hmacKey: null, accountId: null };
 const SG_CONFIG = "00000000-0000-7000-8000-0000000000f2";
 
 /** Singapay as the adapter sees it: it makes QRs and answers the status of a transaction the test moves. */
@@ -171,16 +171,15 @@ describe.skipIf(!BASE_URL)("Singapay sandbox adapter and webhook", () => {
     await expect(none.createCharge({ environment: "sandbox", config: {} }, request)).rejects.toThrow(/SINGAPAY_ACCOUNT_ID/);
   });
 
-  it("serves one environment: live calls the production host and refuses sandbox configs, sandbox the reverse", async () => {
+  it("serves the environment its credentials belong to: a live config on sandbox credentials is refused", async () => {
     const request = { providerRef: "r", method: "qris", amount: 10_000, expireAt: new Date(), description: null, idempotencyKey: "i" };
     const calls = fakeSingapay();
-    const live = createSingapayAdapter({ credentials: CREDENTIALS, transport: calls.transport, environment: "live" });
-    await live.createCharge({ environment: "live", config: { accountId: "A" } }, request);
-    expect(calls.state.calls.length).toBeGreaterThan(0);
-    expect(calls.state.calls.every((c) => c.url.startsWith("https://payment-b2b.singapay.id/"))).toBe(true);
-    expect(() => live.capabilities({ environment: "sandbox", config: {} })).toThrow(/live only/);
     const sandbox = createSingapayAdapter({ credentials: CREDENTIALS, transport: calls.transport });
-    expect(() => sandbox.capabilities({ environment: "live", config: {} })).toThrow(/sandbox only/);
+    await sandbox.createCharge({ environment: "sandbox", config: { accountId: "A" } }, request);
+    expect(calls.state.calls.every((c) => c.url.startsWith("https://sandbox-payment-b2b.singapay.id/"))).toBe(true);
+    await expect(sandbox.createCharge({ environment: "live", config: { accountId: "A" } }, request)).rejects.toThrow(/cannot charge a live merchant/);
+    const live = createSingapayAdapter({ credentials: { ...CREDENTIALS, environment: "production" }, transport: calls.transport });
+    await expect(live.createCharge({ environment: "sandbox", config: { accountId: "A" } }, request)).rejects.toThrow(/cannot charge a sandbox merchant/);
   });
 
   it("a live deployment never uses a sandbox gateway config", async () => {
@@ -194,9 +193,9 @@ describe.skipIf(!BASE_URL)("Singapay sandbox adapter and webhook", () => {
     }
   });
 
-  it("refuses production and any method but QRIS", async () => {
+  it("takes QRIS in either environment and refuses any other method", async () => {
     const adapter = createSingapayAdapter({ credentials: CREDENTIALS, transport: sg.transport });
-    expect(() => adapter.capabilities({ environment: "live", config: {} })).toThrow(/sandbox only/);
+    expect(adapter.capabilities({ environment: "live", config: {} }).methods[0].method).toBe("qris");
     await expect(adapter.createCharge({ environment: "sandbox", config: { accountId: "A" } }, { providerRef: "r", method: "va_bca", amount: 10_000, expireAt: new Date(), description: null, idempotencyKey: "i" })).rejects.toThrow(/cannot do va_bca/);
   });
 });

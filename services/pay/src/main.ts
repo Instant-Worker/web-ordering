@@ -22,7 +22,11 @@ if (!url) throw new Error("PAY_DATABASE_URL is not set");
 const mode = payMode();
 const singapayCredentials = singapayCredentialsFromEnv();
 if (mode === "live" && !singapayCredentials) throw new Error("PAY_ENVIRONMENT=live needs the SINGAPAY_* credentials; live has no other gateway");
-const singapay: AdapterRegistry = singapayCredentials ? { singapay: createSingapayAdapter({ credentials: singapayCredentials, transport: fetchTransport(), environment: mode }) } : {};
+// One switch, two names: PAY_ENVIRONMENT decides what this deployment serves, SINGAPAY_ENVIRONMENT which host its
+// credentials belong to. A disagreement is refused here instead of charging a live merchant on the sandbox host.
+if (singapayCredentials && (singapayCredentials.environment === "production") !== (mode === "live"))
+  throw new Error(`PAY_ENVIRONMENT=${mode} disagrees with SINGAPAY_ENVIRONMENT=${singapayCredentials.environment}`);
+const singapay: AdapterRegistry = singapayCredentials ? { singapay: createSingapayAdapter({ credentials: singapayCredentials, transport: fetchTransport() }) } : {};
 const adapters: AdapterRegistry = mode === "live" ? singapay : { fake: createFakeAdapter().adapter, ...singapay };
 const deps = { db: createDb(url), adapters, mode, now: () => new Date(), deliver: httpsPost, secretsKey: parseSecretsKey(process.env.PAY_SECRETS_KEY) };
 const webhooks = singapayCredentials ? { singapay: { keys: [singapayCredentials.clientSecret, ...(singapayCredentials.hmacKey ? [singapayCredentials.hmacKey] : [])], endpoint: "/v1/webhooks/singapay" } } : {};
