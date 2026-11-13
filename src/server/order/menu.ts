@@ -1,5 +1,7 @@
 import { stockSoldOut } from "@/server/counter/catalog";
 import "server-only";
+import { applyPayChannelSettings, orderGuestChannels } from "@/lib/payments/pay-channels";
+import { savedPayChannelSettings } from "@/server/payments/pay-channels";
 import { topSellerDishIds } from "@/server/robot/top-sellers";
 import { webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
@@ -411,8 +413,11 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
     .where("c.channel", "=", channel)
     .executeTakeFirst();
 
+  // The store's own list of pay channels (Studio, PAY-10): off channels are left out, the rest follow its order.
+  const saved = await savedPayChannelSettings(db, merchantId, storeId);
+
   // A store with no rows of its own takes every method the merchant turned on.
-  return offeredMethodCodes({
+  const offers = offeredMethodCodes({
     storeRows: storeRows.map((row) => ({ code: row.code, isEnabled: row.is_enabled, channels: row.channels })),
     merchantCodes,
     channel,
@@ -422,6 +427,7 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
       const row = storeRows.find((r) => r.code === code);
       return { code, range: { min: row?.min_amount == null ? null : Number(row.min_amount), max: row?.max_amount == null ? null : Number(row.max_amount) } };
     });
+  return applyPayChannelSettings(offers, saved.length ? saved : null);
 }
 
 /**
@@ -434,6 +440,8 @@ async function loadPaymentChannels(
   storeId: string,
   channel: GuestChannel,
   usable: (code: string) => boolean,
+  /** An online gateway is on, so a guest can choose between paying online and at the cashier. */
+  gatewayOn: boolean,
 ) {
   const result: PaymentChannel[] = [];
   const ranges = new Map<PaymentChannel, AmountRange[]>();
@@ -450,7 +458,11 @@ async function loadPaymentChannels(
   for (const [channel, list] of ranges) {
     if (!list.some((r) => r.min === null && r.max === null)) limits[channel] = list;
   }
-  return { channels: result, limits };
+  // "Bayar di kasir" (CASHAC) beside the online channels, always on as the fallback (owner, 13 Nov 2026), while an online gateway is on
+  // and the till can take the money (otherwise the channel is already paid at the counter, or refused).
+  const saved = await savedPayChannelSettings(db, merchantId, storeId);
+  const counterOn = Boolean(gatewayOn) && (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
+  return { channels: orderGuestChannels(result, saved, counterOn), limits };
 }
 
 const tones: MenuItem["artworkTone"][] = ["terracotta", "gold", "sage", "plum"];
@@ -731,7 +743,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now, promotions))),
     // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
     // placement filters); without it the guest pays at the counter and no online channel is offered.
-    loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts),
+    loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts, payFirst.gatewayName !== null),
     storeOrderingState(db, entry.storeId, now),
     // The store's brand (ADR-049); the merchant's link waiting for a store choice wears the main brand.
     getStoreBrand(db, merchant.id, needsStoreChoice ? null : entry.storeId),
@@ -779,7 +791,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   const modes = offeredModes(entry, entry.channels, orderable);
   const menu = (orderable.length ? menus[serviceModeOf[firstChannel]] : undefined) ?? menuList[0];
   const shownPayment =
-    firstChannel === priceChannel ? payment : await loadPaymentChannels(db, merchant.id, entry.storeId, firstChannel, payFirst.accepts);
+    firstChannel === priceChannel ? payment : await loadPaymentChannels(db, merchant.id, entry.storeId, firstChannel, payFirst.accepts, payFirst.gatewayName !== null);
   // No channel this link can order through: the menu is still shown, as an e-menu. When the link has
   // channels but none can take payment, it says so (the guest is told to order at the cashier).
   const ordering: OrderingState = !entry.channels.length

@@ -354,7 +354,7 @@ function optionalInstant(value: unknown): Date | null {
   return at;
 }
 
-const PAYMENT_CHANNELS: readonly PaymentChannel[] = ["QRIS", "GOPAY", "SHOPEEPAY", "DANA", "OVO", "VIRTUAL_ACCOUNT"];
+const PAYMENT_CHANNELS: readonly PaymentChannel[] = ["QRIS", "GOPAY", "SHOPEEPAY", "DANA", "OVO", "VIRTUAL_ACCOUNT", "CASHAC"];
 
 function optionalPaymentChannel(value: unknown): PaymentChannel | null {
   if (value === undefined || value === null) return null;
@@ -808,6 +808,8 @@ async function prepareGuestOrder(
   test = false,
   /** An order from WhatsApp: paid at the counter whatever the channel's timing, as no payment link is made yet (ADR-090). */
   counterOnly = false,
+  /** The way to pay the guest picked; "CASHAC" (Bayar di kasir) turns a channel paid online first into one paid at the cashier. */
+  chosenChannel: PaymentChannel | null = null,
 ) {
   const storeId = entry.storeId;
   if (!entry.channels.includes(cart.channel)) {
@@ -851,7 +853,16 @@ async function prepareGuestOrder(
   const tillOn = gatewayOn || (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
   const guest = guestTiming(channel.paymentTiming, gatewayOn, tillOn);
   if (!test && guest === null) throw new GuestOrderError("no_payment", NO_PAYMENT_MESSAGE);
-  const timing: PaymentTiming = test ? "pay_at_counter" : (guest ?? effectiveTiming(channel.paymentTiming, gatewayOn));
+  let timing: PaymentTiming = test ? "pay_at_counter" : (guest ?? effectiveTiming(channel.paymentTiming, gatewayOn));
+  // The guest chose "Bayar di kasir" (CASHAC) on a channel paid online first: always on as the fallback (owner, 13 Nov 2026),
+  // allowed while the till can take the money, checked again here whatever the page showed (R-PCG-05, R-PCH-09).
+  if (chosenChannel === "CASHAC" && timing === "pay_per_order") {
+    // `tillOn` is always true here (the gateway is on), so the till is read again.
+    if (!(await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId)) {
+      throw new GuestOrderError("payment_method_unavailable", "Cara bayar ini baru saja tidak tersedia. Pilih yang lain.", { paymentChannel: chosenChannel });
+    }
+    timing = "pay_at_counter";
+  }
   const paidOnline = timing === "pay_per_order";
   // An open bill belongs to a table; without one the guest pays at the counter.
   const onBill = timing === "open_bill" && entry.table !== null;
@@ -1526,6 +1537,7 @@ async function placeNewGuestOrder(
     input.scheduledFor,
     test,
     Boolean(options.whatsapp),
+    input.paymentChannel,
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
   // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough. So is

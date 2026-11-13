@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, ArrowLeft, Building2, CalendarClock, CheckCircle2, Clock, Copy, QrCode, ShoppingBag, Smartphone, Ticket, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Banknote, Building2, CalendarClock, CheckCircle2, Clock, Copy, QrCode, ShoppingBag, Smartphone, Ticket, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
@@ -33,6 +33,7 @@ const channelIcons: Record<PaymentChannel, typeof QrCode> = {
   DANA: Smartphone,
   OVO: Smartphone,
   VIRTUAL_ACCOUNT: Building2,
+  CASHAC: Banknote,
 };
 
 const qrCells = [

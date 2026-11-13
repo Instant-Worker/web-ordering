@@ -2,7 +2,7 @@
 
 import { useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, Banknote, Building2, CreditCard, GripVertical, QrCode, Wallet } from "lucide-react";
-import { LAST_CHANNEL_MESSAGE, PAY_CHANNEL_INFO, type PayChannel, type PayChannelSetting } from "@/lib/payments/pay-channels";
+import { CASHAC_REQUIRED_MESSAGE, PAY_CHANNEL_INFO, type PayChannel, type PayChannelSetting } from "@/lib/payments/pay-channels";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 
@@ -52,8 +52,8 @@ export function PayChannelEditor({ saveAction, copyAction, storeId, storeName, c
   }
 
   function toggle(channel: PayChannel, enabled: boolean) {
-    if (!enabled && live.filter((r) => r.enabled).length === 1 && live.find((r) => r.channel === channel)?.enabled) {
-      setMessage(LAST_CHANNEL_MESSAGE);
+    if (!enabled && channel === "pay_at_counter") {
+      setMessage(CASHAC_REQUIRED_MESSAGE);
       return;
     }
     setMessage("");
@@ -100,7 +100,8 @@ export function PayChannelEditor({ saveAction, copyAction, storeId, storeName, c
   }
 
   const preview = live.filter((r) => r.enabled);
-  const summary = preview.map((r) => name(r.channel)).join(", ");
+  // The copy takes what is stored, not what is moved on screen, so its summary reads the props.
+  const summary = channels.filter((r) => r.enabled && isAvailable(r.channel)).map((r) => name(r.channel)).join(", ");
 
   return (
     <div className="studio-pay-channels">
@@ -125,8 +126,8 @@ export function PayChannelEditor({ saveAction, copyAction, storeId, storeName, c
                   <button type="button" className="admin-button admin-button-quiet" aria-label={`Turunkan ${name(row.channel)}`} disabled={index === live.length - 1} onClick={() => move(row.channel, 1)}><ArrowDown size={16} aria-hidden="true" /> Turun</button>
                 </span>
                 <label className="studio-pay-channel-switch">
-                  <input type="checkbox" role="switch" checked={row.enabled} onChange={(e) => toggle(row.channel, e.target.checked)} />
-                  <span>{row.enabled ? "Aktif" : "Nonaktif"}<span className="admin-visually-hidden">: {name(row.channel)}</span></span>
+                  <input type="checkbox" role="switch" checked={row.enabled} disabled={row.channel === "pay_at_counter"} onChange={(e) => toggle(row.channel, e.target.checked)} />
+                  <span>{row.channel === "pay_at_counter" ? "Selalu aktif" : row.enabled ? "Aktif" : "Nonaktif"}<span className="admin-visually-hidden">: {name(row.channel)}</span></span>
                 </label>
               </li>
             );
@@ -147,7 +148,7 @@ export function PayChannelEditor({ saveAction, copyAction, storeId, storeName, c
             );
           })}
         </ol>
-        <p className="admin-error" role="status" aria-live="polite">{message}</p>
+        <p className={message === CASHAC_REQUIRED_MESSAGE ? "admin-error" : "admin-muted"} role="status" aria-live="polite">{message}</p>
         <div className="studio-form-actions">
           <SubmitButton disabled={!dirty}>Simpan</SubmitButton>
           <button type="button" className="admin-button admin-button-quiet" disabled={!dirty} onClick={() => { setRows(channels); setMessage(""); }}>Batalkan</button>

@@ -1,34 +1,26 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { methodGroups, orderErrorAction } from "@/lib/ordering/checkout-v2";
+import { methodRows, orderErrorAction } from "@/lib/ordering/checkout-v2";
 import { getOrderingCopy } from "@/lib/ordering/copy";
 
 /* Checkout of Servana Order v2 (ORD2-12 part d, ORD2-14): the rules its screens draw, and the stylesheet's scope. */
 
-describe("the payment method groups", () => {
-  it("lists cashier, QRIS, virtual account and card, in that order, with Studio's channels in their groups", () => {
-    expect(methodGroups(["VIRTUAL_ACCOUNT", "QRIS"])).toEqual([
-      { kind: "tap", channels: [] },
-      { kind: "qris", channels: ["QRIS"] },
-      { kind: "va", channels: ["VIRTUAL_ACCOUNT"] },
-      { kind: "card", channels: [] },
+describe("the payment method cards (PAY-10c)", () => {
+  it("lists only the channels that are on, in Studio's order, with no group names and no switched-off cards", () => {
+    expect(methodRows(["VIRTUAL_ACCOUNT", "QRIS"])).toEqual([
+      { channel: "VIRTUAL_ACCOUNT", kind: "va" },
+      { channel: "QRIS", kind: "qris" },
     ]);
+    expect(methodRows([])).toEqual([]);
   });
 
-  it("never turns tap-to-pay or card on: neither is a payment channel yet", () => {
-    const groups = methodGroups(["QRIS", "VIRTUAL_ACCOUNT", "GOPAY", "SHOPEEPAY", "DANA", "OVO"]);
-    expect(groups.find((g) => g.kind === "tap")!.channels).toEqual([]);
-    expect(groups.find((g) => g.kind === "card")!.channels).toEqual([]);
+  it("draws Bayar di kasir (CASHAC) as a card where Studio put it", () => {
+    expect(methodRows(["CASHAC", "QRIS"]).map((r) => [r.channel, r.kind])).toEqual([["CASHAC", "cashac"], ["QRIS", "qris"]]);
   });
 
-  it("shows the wallets as one group, in Studio's order, and only when one is on", () => {
-    expect(methodGroups(["QRIS"]).some((g) => g.kind === "wallet")).toBe(false);
-    expect(methodGroups(["OVO", "GOPAY"]).find((g) => g.kind === "wallet")!.channels).toEqual(["OVO", "GOPAY"]);
-  });
-
-  it("keeps a method switched off when no channel is on for this total", () => {
-    expect(methodGroups([]).map((g) => [g.kind, g.channels.length])).toEqual([["tap", 0], ["qris", 0], ["va", 0], ["card", 0]]);
+  it("keeps the wallets in the order given", () => {
+    expect(methodRows(["OVO", "GOPAY"]).map((r) => r.kind)).toEqual(["wallet", "wallet"]);
   });
 });
 

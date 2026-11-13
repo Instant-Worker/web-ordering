@@ -29,6 +29,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | order mode | mode pesanan | A store's own way of ordering on top of a base channel (`dine_in` or `takeaway`), with its own link and order form, such as "Room Service" (ADR-038). Shares the base channel's prices, availability and payment timing. | `store_order_modes` | custom channel |
 | order form | form pesanan | A merchant's questions guests answer at checkout (text, number or one choice), attached to a store's channel or order mode. The answers are saved on the order as label and value. | `form_templates`, `orders.form_answers` | form template |
 | payment timing | waktu bayar | Per store and channel: `pay_per_order`, `pay_at_counter`, `open_bill` (dine-in only) or `partner`. | `store_channels.payment_timing` | |
+| CASHAC | Cash At Counter, guests read it as "Bayar di kasir": the pay channel that is always on as the fallback and that Studio cannot switch off. Code: guest `PaymentChannel` `CASHAC`; stored channel `pay_at_counter` in `store_pay_channels`. | Tunai (the cash method), pay_at_counter (the timing of a channel) |
 | e-menu | e-menu | View-only web ordering, set by `web_ordering_mode = view_only`. | settings | |
 | dining table | meja | A table in a store, with its QR code. | `dining_tables` | |
 | reservation | reservasi | A guest's booking of a time at a store for a party, with a cancel link; `booked`, `arrived`, `no_show` or `cancelled`. | `reservations`, `store_reservation_settings` | booking |

@@ -38,19 +38,30 @@ describe("PayChannelEditor", () => {
     expect(host.querySelector('[aria-label="Pratinjau layar tamu"] li strong')?.textContent).toBe("Bayar di kasir");
   });
 
-  it("keeps the last active channel on and says why", async () => {
-    await mount(["qris"]);
-    const toggle = host.querySelector<HTMLInputElement>('input[role="switch"]')!;
-    await click(toggle);
-    expect(saved()[0].enabled).toBe(true);
-    expect(host.textContent).toContain("Sisakan minimal satu cara bayar yang aktif.");
+  it("keeps Bayar di kasir (CASHAC) on: its switch is locked and the list always sends it on", async () => {
+    await mount(["pay_at_counter"]);
+    const switches = [...host.querySelectorAll<HTMLInputElement>('input[role="switch"]')];
+    const cashac = switches[1];
+    expect(cashac.disabled).toBe(true);
+    expect(cashac.checked).toBe(true);
+    expect(host.textContent).toContain("Selalu aktif");
+    expect(saved().find((c) => c.channel === "pay_at_counter")!.enabled).toBe(true);
+  });
+
+  it("lets QRIS be switched off and on again", async () => {
+    await mount(["qris", "pay_at_counter"]);
+    const qris = host.querySelector<HTMLInputElement>('input[role="switch"]')!;
+    await click(qris);
+    expect(saved().find((c) => c.channel === "qris")!.enabled).toBe(false);
+    await click(qris);
+    expect(saved().find((c) => c.channel === "qris")!.enabled).toBe(true);
   });
 
   it("shows channels that are not available as disabled and never sends them on", async () => {
-    await mount(["qris"]);
+    await mount(["qris", "pay_at_counter"]);
     const off = host.querySelector<HTMLInputElement>('input[aria-label="Kartu, belum tersedia"]')!;
     expect(off.disabled).toBe(true);
-    expect(saved().filter((c) => c.enabled).map((c) => c.channel)).toEqual(["qris"]);
+    expect(saved().filter((c) => c.enabled).map((c) => c.channel)).toEqual(["qris", "pay_at_counter"]);
     expect(host.textContent).toContain("Belum tersedia");
   });
 });

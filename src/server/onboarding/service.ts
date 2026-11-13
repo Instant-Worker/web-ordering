@@ -135,5 +135,14 @@ export async function seedMerchant(
     ])
     .execute();
 
+  // The store's pay channels (PAY-10): Bayar di kasir (CASHAC) is on from the start and cannot be switched off, so a
+  // new store always has a way to pay; QRIS is on and reaches guests once the gateway is connected.
+  await trx
+    .insertInto("store_pay_channels")
+    .values(STARTER_PAY_CHANNELS.map((channel, sort_order) => ({ store_id: store.id, channel, is_enabled: channel === "pay_at_counter" || channel === "qris", sort_order })))
+    .execute();
+
   return { merchantId: merchant.id, slug: input.slug, ownerRoleId: role.id, storeId: store.id };
 }
+
+const STARTER_PAY_CHANNELS = ["pay_at_counter", "qris", "virtual_account", "ewallet", "card"] as const;

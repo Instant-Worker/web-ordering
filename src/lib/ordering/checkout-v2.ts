@@ -4,13 +4,7 @@ import type { PaymentChannel } from "@/types/ordering";
  * Checkout of Servana Order v2 (ORD2-12 part d, ORD2-14). Pure rules the v2 screens share; the screens only draw them.
  */
 
-export type MethodKind = "tap" | "qris" | "va" | "wallet" | "card";
-
-/** One group of the picker: the channels the merchant has on, or none, which draws the group switched off. */
-export interface MethodGroup {
-  kind: MethodKind;
-  channels: PaymentChannel[];
-}
+export type MethodKind = "cashac" | "qris" | "va" | "wallet";
 
 const KIND_OF: Record<PaymentChannel, MethodKind> = {
   QRIS: "qris",
@@ -19,23 +13,21 @@ const KIND_OF: Record<PaymentChannel, MethodKind> = {
   SHOPEEPAY: "wallet",
   DANA: "wallet",
   OVO: "wallet",
+  CASHAC: "cashac",
 };
 
+/** One card of the picker. */
+export interface MethodRow {
+  channel: PaymentChannel;
+  kind: MethodKind;
+}
+
 /**
- * Cashier, QRIS, virtual account, wallets, card (PM, 5 Nov 2026). `active` are the channels the guest may use for this total,
- * in Studio's order. Tap-to-pay is the cashier's card machine and a card needs the gateway's card payment: neither is a channel
- * yet, so both are always switched off here. A wallet group appears only when the merchant has one on.
+ * The cards a guest picks from (PAY-10c, R-PCG-01): the channels the guest may use for this total, in the order
+ * Studio set, and nothing else. No group names and no switched-off cards: a way to pay the store does not offer is not drawn.
  */
-export function methodGroups(active: readonly PaymentChannel[]): MethodGroup[] {
-  const of = (kind: MethodKind) => active.filter((channel) => KIND_OF[channel] === kind);
-  const groups: MethodGroup[] = [
-    { kind: "tap", channels: [] },
-    { kind: "qris", channels: of("qris") },
-    { kind: "va", channels: of("va") },
-    { kind: "wallet", channels: of("wallet") },
-    { kind: "card", channels: [] },
-  ];
-  return groups.filter((group) => group.kind !== "wallet" || group.channels.length > 0);
+export function methodRows(active: readonly PaymentChannel[]): MethodRow[] {
+  return active.map((channel) => ({ channel, kind: KIND_OF[channel] }));
 }
 
 /**

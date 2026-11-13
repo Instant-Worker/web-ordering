@@ -1,3 +1,5 @@
+import type { PaymentChannel } from "@/types/ordering";
+
 /**
  * The payment channels a guest chooses between (PAY-10, R-PCH and R-PCG). Pure, so Studio, the guest
  * loader and the save path share one catalog and one rule. No gateway name and no fee appears here: the
@@ -15,7 +17,8 @@ export const PAY_CHANNEL_INFO: Record<PayChannel, { name: string; hint: string }
   card: { name: "Kartu", hint: "Belum diaktifkan" },
 };
 
-export const LAST_CHANNEL_MESSAGE = "Sisakan minimal satu cara bayar yang aktif.";
+/** "Bayar di kasir" (CASHAC, Cash At Counter) is the fallback and stays on (owner, 13 Nov 2026); the other channels switch freely. */
+export const CASHAC_REQUIRED_MESSAGE = "Bayar di kasir harus selalu aktif sebagai cadangan.";
 
 export interface PayChannelSetting {
   channel: PayChannel;
@@ -35,7 +38,7 @@ export function payChannelProblem(list: readonly PayChannelSetting[], available:
     if (item.enabled && !available.has(item.channel)) return `${PAY_CHANNEL_INFO[item.channel].name} belum tersedia.`;
   }
   if (seen.size !== PAY_CHANNELS.length) return "Daftar cara bayar tidak lengkap. Muat ulang halaman.";
-  if (!list.some((item) => item.enabled)) return LAST_CHANNEL_MESSAGE;
+  if (!list.some((item) => item.channel === "pay_at_counter" && item.enabled)) return CASHAC_REQUIRED_MESSAGE;
   return null;
 }
 
@@ -51,10 +54,71 @@ export function mergePayChannels(
   const byChannel = new Map(saved.map((row) => [row.channel, row]));
   const ordered = [...saved].sort((a, b) => a.sortOrder - b.sortOrder).map((row) => row.channel);
   const rest = PAY_CHANNELS.filter((channel) => !byChannel.has(channel));
-  return [...ordered, ...rest].map((channel) => ({ channel, enabled: (byChannel.get(channel)?.enabled ?? false) && available.has(channel) }));
+  return [...ordered, ...rest].map((channel) => ({ channel, enabled: channel === "pay_at_counter" || ((byChannel.get(channel)?.enabled ?? false) && available.has(channel)) }));
 }
 
 /** What a guest is offered: the channels that are on and available, in the store's order. */
 export function guestPayChannels(list: readonly PayChannelSetting[], available: ReadonlySet<PayChannel>): PayChannel[] {
   return list.filter((item) => item.enabled && available.has(item.channel)).map((item) => item.channel);
+}
+
+/** The guest-facing channel a payment method belongs to, or null for methods not offered as a pay channel (cash, EDC cards). */
+export function payChannelOfMethod(code: string): PayChannel | null {
+  if (code === "qris") return "qris";
+  if (code.startsWith("va_")) return "virtual_account";
+  if (["gopay", "shopeepay", "dana", "ovo"].includes(code)) return "ewallet";
+  return null;
+}
+
+/**
+ * Applies a store's saved channel list to the methods it offers guests: a method whose channel is off
+ * is dropped, and the rest follow the store's channel order (methods of one channel keep their order).
+ * `settings` null means the store never saved a list, so nothing changes. Methods with no pay channel stay last.
+ */
+export function applyPayChannelSettings<T extends { code: string }>(offers: readonly T[], settings: readonly PayChannelSetting[] | null): T[] {
+  if (!settings?.length) return [...offers];
+  const rank = new Map(settings.map((item, index) => [item.channel, index]));
+  const on = new Set(settings.filter((item) => item.enabled).map((item) => item.channel));
+  const rankOf = (code: string) => {
+    const channel = payChannelOfMethod(code);
+    return channel === null ? settings.length : (rank.get(channel) ?? settings.length);
+  };
+  return offers
+    .filter((offer) => {
+      const channel = payChannelOfMethod(offer.code);
+      return channel === null || on.has(channel);
+    })
+    .map((offer, index) => ({ offer, index }))
+    .sort((a, b) => rankOf(a.offer.code) - rankOf(b.offer.code) || a.index - b.index)
+    .map(({ offer }) => offer);
+}
+
+export const OF_GUEST: Record<PaymentChannel, PayChannel> = {
+  QRIS: "qris",
+  VIRTUAL_ACCOUNT: "virtual_account",
+  GOPAY: "ewallet",
+  SHOPEEPAY: "ewallet",
+  DANA: "ewallet",
+  OVO: "ewallet",
+  CASHAC: "pay_at_counter",
+};
+
+/**
+ * The cards a guest sees, in Studio's order. "Bayar di kasir" (CASHAC, Cash At Counter) is always on as the fallback
+ * (owner, 13 Nov 2026). It joins the online channels when `counterOn` says it can really be taken (gateway on, till takes
+ * money): at its place in the store's saved list, or last for a store that never saved one, so the first card (the
+ * default choice) stays what it was.
+ */
+export function orderGuestChannels(online: readonly PaymentChannel[], settings: readonly PayChannelSetting[] | null, counterOn: boolean): PaymentChannel[] {
+  if (!counterOn) return [...online];
+  if (!settings?.length) return [...online, "CASHAC"];
+  const all: PaymentChannel[] = [...online, "CASHAC"];
+  const rank = (channel: PaymentChannel) => {
+    const at = settings.findIndex((item) => item.channel === OF_GUEST[channel]);
+    return at < 0 ? settings.length : at;
+  };
+  return all
+    .map((channel, index) => ({ channel, index }))
+    .sort((a, b) => rank(a.channel) - rank(b.channel) || a.index - b.index)
+    .map(({ channel }) => channel);
 }
