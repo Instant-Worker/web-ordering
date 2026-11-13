@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, Fragment, useState } from "react";
+import { act, createElement, createRef, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
@@ -61,5 +61,34 @@ describe("Dialog", () => {
     // Radix hands focus back on the next tick.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(document.activeElement?.id).toBe("opener");
+  });
+
+  it("renders inside a given container as an alertdialog, described, with the chosen control focused first", async () => {
+    const host = document.createElement("div");
+    const canvas = document.createElement("div");
+    document.body.append(host, canvas);
+    root = createRoot(host);
+    const ref = createRef<HTMLButtonElement>();
+    await act(async () =>
+      root!.render(
+        createElement(
+          Dialog,
+          { onClose: () => {}, container: canvas, role: "alertdialog", describedBy: "why", initialFocus: ref },
+          createElement(
+            Fragment,
+            null,
+            createElement(DialogTitle, null, "Judul"),
+            createElement("p", { id: "why" }, "Alasan"),
+            createElement("button", { id: "cancel" }, "Batal"),
+            createElement("button", { id: "ok", ref }, "Ya"),
+          ),
+        ),
+      ),
+    );
+    const dialog = canvas.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    expect(dialog).not.toBeNull();
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(dialog.getAttribute("aria-describedby")).toBe("why");
+    expect(document.activeElement?.id).toBe("ok");
   });
 });
