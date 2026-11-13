@@ -10,6 +10,7 @@
     "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
     "start": "tsx src/main.ts",
     "migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
+    "singapay:sandbox": "tsx --env-file-if-exists=.env scripts/singapay-sandbox.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
