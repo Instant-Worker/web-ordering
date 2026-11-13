@@ -19,6 +19,7 @@ import { buildSnapshot } from "./snapshot";
 import { listStock, listStockMovements } from "./stock";
 import { getStoreConfig } from "./store-config";
 import { listOpenRejects, MAX_COMMANDS_PER_PUSH, pushOfflineCommands, recordPull } from "./sync";
+import { listManualRefunds } from "./manual-refunds";
 import { listServiceRequests } from "./service-requests";
 import { getTableSession, listTables } from "./tables";
 import { listCounterReservations } from "@/server/reservations/counter";
@@ -293,6 +294,9 @@ route("GET", "reservations", async (env, _params, { device }) => ok(await listCo
 route("POST", "reservations/:id/mark", command("reservation.mark", (body, [id]) => ({ ...body, reservationId: id })));
 route("GET", "service-requests", async (env, _params, { device }) => ok(await listServiceRequests({ db: env.db, device })));
 route("POST", "service-requests/:id/done", command("service_request.resolve", (_body, [id]) => ({ requestId: id })));
+
+route("GET", "refunds/pending", async (env, _params, { device, actor }) => ok(await listManualRefunds({ db: env.db, device, actor })));
+route("POST", "refunds/:id/done", command("refund.complete", (_body, [id]) => ({ refundId: id })));
 
 route("GET", "shifts/current", async (env, _params, { device }) => ok(await currentShift({ db: env.db, device })));
 route("GET", "shifts/:id", async (env, [id], { device }) => ok(await shiftSummary(env.db, device.storeId, parse(uuid, id))));

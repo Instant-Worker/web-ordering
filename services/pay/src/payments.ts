@@ -289,7 +289,7 @@ async function applyPaid(deps: Deps, trx: Transaction<DB>, notice: PaidNotice): 
 export async function confirmCashier(deps: Deps, claims: AuthClaims, key: string, paymentId: string, input: { amount: number; confirmedBy: string | null }) {
   await load(deps, claims, paymentId); // 404 unless granted
   let refundId: string | null = null;
-  const answer = await idempotent<{ ok: true }>(deps, claims.sub, key, { route: `confirm-cashier:${paymentId}`, body: input }, async (trx) => {
+  await idempotent<{ ok: true }>(deps, claims.sub, key, { route: `confirm-cashier:${paymentId}`, body: input }, async (trx) => {
     const payment = await trx.selectFrom("payments").selectAll().where("payment_id", "=", paymentId).forUpdate().executeTakeFirstOrThrow();
     if (payment.method !== CASHIER_PROVIDER) throw new ApiError(409, "not_cashier_payment", "Only a cashier payment can be confirmed by the cashier");
     if (input.amount !== payment.amount) throw new ApiError(422, "amount_mismatch", `The amount must be ${payment.amount}`, "amount");
@@ -300,7 +300,6 @@ export async function confirmCashier(deps: Deps, claims: AuthClaims, key: string
     if (done.outcome.kind === "accepted") await trx.insertInto("audit_log").values({ audit_id: uuidv7(deps.now()), merchant_id: payment.merchant_id, actor: `client:${claims.sub}`, action: "payment.cashier_confirmed", object_type: "payment", object_id: paymentId, detail: JSON.stringify({ amount: input.amount, confirmed_by: input.confirmedBy }), created_at: deps.now() }).execute();
     return { status: 200, body: { ok: true } };
   });
-  void answer;
   if (refundId) await executeRefund(deps, refundId).catch((error: unknown) => console.error("auto refund failed", error instanceof Error ? error.message : "unknown"));
   return getPayment(deps, claims, paymentId);
 }
