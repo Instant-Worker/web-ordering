@@ -2,6 +2,7 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { QuotaResetError, quotaState, wholePercent, type QuotaStatus } from "@/server/order/wa/quota-status";
+import { getSetting, settingValueSql } from "@/server/platform/settings";
 import { platformAudit } from "@/server/platform/audit";
 
 /**
@@ -12,8 +13,6 @@ import { platformAudit } from "@/server/platform/audit";
  * cap leaves the merchant pool and the other branches untouched. Studio reads the pool (`getWebQuotaStatus`); only a
  * Servana admin changes it (`adjustWebQuota`, ROB-01e).
  */
-
-export const DEFAULT_WEB_AI_QUOTA = 5000;
 
 /** The branch's own cap is used up: thrown inside the charge so the merchant's count rolls back with it. */
 class BranchFull extends Error {}
@@ -28,7 +27,7 @@ export async function chargeWebReply(db: Kysely<DB>, merchantId: string, storeId
       // The first use of a month makes the row, or starts the new month on the old one.
       await sql`
         INSERT INTO robot_web_quota (merchant_id, period_start, quota, updated_at)
-        VALUES (${merchantId}, ${month}, ${DEFAULT_WEB_AI_QUOTA}, ${now})
+        VALUES (${merchantId}, ${month}, ${settingValueSql("web_ai_quota_default")}, ${now})
         ON CONFLICT (merchant_id) DO UPDATE SET period_start = EXCLUDED.period_start, used = 0, updated_at = ${now}
           WHERE robot_web_quota.period_start < EXCLUDED.period_start`.execute(trx);
       const pool = await sql<{ period_start: string }>`
@@ -84,7 +83,7 @@ export async function getWebQuotaStatus(db: Kysely<DB>, merchantId: string, now 
     FROM (SELECT ${monthOf(now)} AS month) m
     LEFT JOIN robot_web_quota q ON q.merchant_id = ${merchantId}`.execute(db);
   const row = rows[0];
-  const quota = row.quota ?? DEFAULT_WEB_AI_QUOTA;
+  const quota = row.quota ?? (await getSetting(db, "web_ai_quota_default"));
   const used = row.stale ? 0 : (row.used ?? 0);
   return {
     quota,
@@ -143,7 +142,7 @@ export async function adjustWebQuota(db: Kysely<DB>, adminId: string, merchantId
     const month = monthOf(now);
     await sql`
       INSERT INTO robot_web_quota (merchant_id, period_start, quota, updated_at)
-      VALUES (${merchantId}, ${month}, ${DEFAULT_WEB_AI_QUOTA}, ${now})
+      VALUES (${merchantId}, ${month}, ${settingValueSql("web_ai_quota_default")}, ${now})
       ON CONFLICT (merchant_id) DO NOTHING`.execute(trx);
     const before = await trx
       .selectFrom("robot_web_quota")
