@@ -110,4 +110,19 @@ describe.skipIf(!BASE_URL)("Servana Pay merchant setup", () => {
     expect((await other("GET", `/v1/merchants/${OTHER_MERCHANT}/gateways/singapay/tests/${id}`)).body.error.code).toBe("provider_not_found");
     expect((await other("GET", `${gw}/tests/00000000-0000-7000-8000-00000000dead`)).body.error.code).toBe("test_not_found");
   });
+  it("sets the merchant's gateway account, which resets a passed test, and clears it again", async () => {
+    expect((await other("PUT", `${gw}/account`, { account_id: "bad id!" })).status).toBe(400);
+    expect((await other("PUT", `/v1/merchants/${OTHER_MERCHANT}/gateways/fake/account`, {})).status).toBe(400);
+    const gateway = async () => ((await other("GET", `/v1/merchants/${OTHER_MERCHANT}/setup`)).body.gateways as { provider: string; account_id: string | null; status: string }[]).find((g) => g.provider === "fake")!;
+    expect(await gateway()).toMatchObject({ account_id: null, status: "sandbox_ok" });
+    // The same value again changes nothing: the test still stands.
+    expect((await other("PUT", `${gw}/account`, { account_id: null })).body).toMatchObject({ account_id: null, status: "sandbox_ok" });
+    const set = await other("PUT", `${gw}/account`, { account_id: " 1234-ab_c " });
+    expect(set.body).toMatchObject({ account_id: "1234-ab_c", status: "draft", verified_at: null });
+    expect((await w.db.selectFrom("provider_configs").select("config").where("merchant_id", "=", OTHER_MERCHANT).executeTakeFirstOrThrow()).config).toEqual({ accountId: "1234-ab_c" });
+    expect((await other("PUT", `${gw}/account`, { account_id: null })).body).toMatchObject({ account_id: null, status: "draft" });
+    expect((await w.db.selectFrom("audit_log").select("action").where("merchant_id", "=", OTHER_MERCHANT).where("action", "=", "gateway.account_changed").execute())).toHaveLength(2);
+    // Another merchant is not reachable.
+    expect((await other("PUT", `/v1/merchants/${MERCHANT}/gateways/fake/account`, { account_id: "1" })).status).toBe(403);
+  });
 });

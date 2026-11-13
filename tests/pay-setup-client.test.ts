@@ -30,12 +30,15 @@ describe("Pay merchant setup client", () => {
     await pay.putStore("00000000-0000-7000-8000-0000000000b1", "Cabang A");
     await pay.connectGateway("singapay");
     await pay.putMethod("singapay", "qris", { enabled: true, minAmount: 1000, maxAmount: null });
-    const [, store, gateway, method] = calls;
+    await pay.putAccount("singapay", "1234");
+    const [, store, gateway, method, account] = calls;
     expect(store).toMatchObject({ method: "PUT", url: `https://pay.test/v1/merchants/${MERCHANT}/stores/00000000-0000-7000-8000-0000000000b1` });
     expect(body(store!)).toEqual({ name: "Cabang A" });
     expect(gateway).toMatchObject({ method: "PUT", url: `https://pay.test/v1/merchants/${MERCHANT}/gateways/singapay` });
     expect(method).toMatchObject({ method: "PUT", url: `https://pay.test/v1/merchants/${MERCHANT}/gateways/singapay/methods/qris` });
     expect(body(method!)).toEqual({ enabled: true, store_id: null, min_amount: 1000, max_amount: null });
+    expect(account).toMatchObject({ method: "PUT", url: `https://pay.test/v1/merchants/${MERCHANT}/gateways/singapay/account` });
+    expect(body(account!)).toEqual({ account_id: "1234" });
   });
 
   it("starts a test (201) and reads its state", async () => {
