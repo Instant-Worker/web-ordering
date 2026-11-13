@@ -4,7 +4,7 @@ import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { lockStore } from "./access";
 
-/** A store's own colours over its brand's (ADR-118). A colour left null follows the brand. */
+/** A store's own colours over its brand's (ADR-119). A colour left null follows the brand. */
 export type StoreColors = { [K in keyof BrandColors]: string | null };
 
 export class StoreColorsError extends Error {}

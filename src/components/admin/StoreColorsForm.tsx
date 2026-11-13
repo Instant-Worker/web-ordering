@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { normalizeHex } from "@/lib/brand/palette";
+import { useId, useState, type CSSProperties } from "react";
+import { brandPalette, normalizeHex } from "@/lib/brand/palette";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 
@@ -11,10 +11,14 @@ type Key = "primaryColor" | "secondaryColor" | "accentColor";
 const FIELDS: { key: Key; label: string; hint: string }[] = [
   { key: "primaryColor", label: "Warna utama", hint: "Tombol, harga, dan tanda pilihan." },
   { key: "secondaryColor", label: "Warna kedua", hint: "Bilah keranjang dan latar gelap." },
-  { key: "accentColor", label: "Warna aksen", hint: "Label unggulan dan sorotan kecil." },
+  { key: "accentColor", label: "Warna aksen", hint: "Label unggulan dan sorotan kecil. Hanya untuk isian, tidak untuk teks." },
 ];
 
-/** A store's own colours (ADR-118). An empty field follows the brand; the swatch shows what guests will see. */
+/**
+ * A store's own colours (ADR-119). An empty field follows the brand. The strip below the fields runs the
+ * same palette function as the server, so it shows what guests get, including the darker shade the
+ * primary takes when white text on it would not read.
+ */
 export function StoreColorsForm({
   action,
   storeId,
@@ -31,13 +35,20 @@ export function StoreColorsForm({
   disabled?: boolean;
 }) {
   const [values, setValues] = useState(initial);
-  const shown = (key: Key) => normalizeHex(values[key]) ?? brandColors[key];
+  const id = useId();
+  const own = (key: Key) => normalizeHex(values[key]);
+  const shown = (key: Key) => own(key) ?? brandColors[key];
+  const palette = brandPalette({ primary: shown("primaryColor"), secondary: shown("secondaryColor"), accent: shown("accentColor") });
+  const set = (key: Key, value: string) => setValues({ ...values, [key]: value });
   return (
     <ActionForm action={action} className="admin-form" aria-label="Warna cabang">
       <input type="hidden" name="storeId" value={storeId} />
+      {disabled && <p className="admin-muted">Anda tidak punya izin mengubah warna cabang.</p>}
       <div className="studio-color-grid">
         {FIELDS.map(({ key, label, hint }) => {
-          const valid = values[key].trim() === "" || normalizeHex(values[key]) !== null;
+          const empty = values[key].trim() === "";
+          const valid = empty || own(key) !== null;
+          const errorId = `${id}-${key}-galat`;
           return (
             <div className="studio-color-field" key={key}>
               <span className="studio-color-swatch" style={{ background: shown(key) }}>
@@ -46,11 +57,14 @@ export function StoreColorsForm({
                   value={shown(key)}
                   disabled={disabled}
                   aria-label={`${label}, pemilih warna`}
-                  onChange={(event) => setValues({ ...values, [key]: event.target.value })}
+                  onChange={(event) => set(key, event.target.value)}
                 />
               </span>
               <label>
-                <strong>{label}</strong>
+                <strong>
+                  {label}
+                  {empty && <span className="admin-muted"> · Ikut brand</span>}
+                </strong>
                 <small>{hint}</small>
                 <input
                   name={key}
@@ -58,16 +72,43 @@ export function StoreColorsForm({
                   maxLength={7}
                   spellCheck={false}
                   autoComplete="off"
-                  placeholder={`Ikuti brand (${brandColors[key]})`}
+                  placeholder={brandColors[key]}
                   aria-invalid={!valid}
+                  aria-describedby={valid ? undefined : errorId}
                   disabled={disabled}
-                  onChange={(event) => setValues({ ...values, [key]: event.target.value })}
+                  onChange={(event) => set(key, event.target.value)}
                 />
+                {!valid && (
+                  <small id={errorId} className="studio-field-error">
+                    Tulis kode warna seperti #0b6477, atau kosongkan untuk ikut brand.
+                  </small>
+                )}
               </label>
+              {!disabled && !empty && (
+                <button type="button" className="admin-button admin-button-quiet" onClick={() => set(key, "")}>
+                  Ikut brand
+                </button>
+              )}
             </div>
           );
         })}
       </div>
+      <div className="studio-color-sample" aria-label="Contoh di menu tamu" role="group">
+        <span className="studio-color-sample__button" style={{ background: palette.primary, color: palette.onPrimary } as CSSProperties}>
+          Tambah
+        </span>
+        <span className="studio-color-sample__cart" style={{ background: palette.secondary, color: palette.onSecondary }}>
+          Keranjang
+        </span>
+        <span className="studio-color-sample__tag" style={{ background: palette.accent, color: palette.onAccent }}>
+          Favorit
+        </span>
+      </div>
+      {palette.primaryAdjusted && (
+        <p className="admin-muted">
+          Teks dan harga di menu tamu memakai {palette.primaryText}, sedikit lebih gelap dari {palette.primary}, supaya terbaca.
+        </p>
+      )}
       {!disabled && (
         <div className="studio-form-actions">
           <button
@@ -75,7 +116,7 @@ export function StoreColorsForm({
             className="admin-button admin-button-quiet"
             onClick={() => setValues({ primaryColor: "", secondaryColor: "", accentColor: "" })}
           >
-            Ikuti warna brand
+            Kosongkan semua warna
           </button>
           <SubmitButton>Simpan warna</SubmitButton>
         </div>
@@ -83,4 +124,3 @@ export function StoreColorsForm({
     </ActionForm>
   );
 }
-

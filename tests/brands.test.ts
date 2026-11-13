@@ -578,7 +578,7 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
     });
   });
 
-  describe("a store's own colours (ADR-118)", () => {
+  describe("a store's own colours (ADR-119)", () => {
     it("win over the brand colour by colour, and clearing them gives the brand back", async () => {
       const brand = await getStoreBrand(db, NOSTRO, bintaro);
       expect(brand?.colorsFromStore).toBe(false);

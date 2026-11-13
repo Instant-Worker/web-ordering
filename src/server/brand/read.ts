@@ -35,7 +35,7 @@ export interface Brand {
   version: number;
   /** False when the merchant has no brand row yet, so older colour settings still apply. */
   stored: boolean;
-  /** True when the store's own colours (ADR-118) replace at least one of the brand's. */
+  /** True when the store's own colours (ADR-119) replace at least one of the brand's. */
   colorsFromStore: boolean;
   /** The theme template the brand was published with (U14); `kustom` with no overrides for a brand that never chose one. */
   theme?: { key: string; templateVersion: number; overrides: unknown };
@@ -147,7 +147,7 @@ export async function getBrand(db: Db, merchantId: string, brandId: string | nul
   return row ? toBrand(row.id, row.merchant_name, null, row) : null;
 }
 
-/** A store's own colours over its brand's, colour by colour (ADR-118); a store with none keeps the brand as it is. */
+/** A store's own colours over its brand's, colour by colour (ADR-119); a store with none keeps the brand as it is. */
 export function withStoreColors(brand: Brand, own: Partial<BrandColors>): Brand {
   const colors: BrandColors = {
     primary: own.primary ?? brand.colors.primary,
@@ -160,7 +160,7 @@ export function withStoreColors(brand: Brand, own: Partial<BrandColors>): Brand 
 
 /**
  * The brand a store wears: the brand it is paired with, else the merchant's main brand, with the store's
- * own colours on top where it has set any (ADR-118). A null store (the merchant's link before a store is
+ * own colours on top where it has set any (ADR-119). A null store (the merchant's link before a store is
  * picked) wears the main brand.
  */
 export async function getStoreBrand(db: Db, merchantId: string, storeId: string | null): Promise<Brand | null> {

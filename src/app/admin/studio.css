@@ -7700,3 +7700,11 @@ fieldset.studio-dish-tags {
 .studio-pay-preview li[data-selected] { border-color: var(--studio-primary); border-width: 2px; }
 .studio-pay-preview small { display: block; color: var(--studio-muted, #5c554e); }
 @media (max-width: 640px) { .studio-pay-channel-row { grid-template-columns: auto auto minmax(0, 1fr); } .studio-pay-channel-row .studio-order-buttons, .studio-pay-channel-row .studio-pay-channel-switch { grid-column: 2 / -1; } }
+
+/* Store colours (ADR-119): per-field reset, error text and the sample strip. */
+.studio-color-field { flex-wrap: wrap; }
+.studio-color-field > .admin-button { min-height: 44px; margin-left: auto; }
+.studio-field-error { display: block; margin-top: 4px; color: var(--danger); font-weight: 600; }
+.studio-color-sample { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--studio-border); border-radius: var(--studio-radius-sm); background: #ffffff; }
+.studio-color-sample > span { padding: 10px 16px; border-radius: 12px; font-weight: 700; font-size: .9rem; }
+.studio-color-sample__tag { border-radius: 999px !important; padding: 4px 12px !important; font-size: .78rem !important; }

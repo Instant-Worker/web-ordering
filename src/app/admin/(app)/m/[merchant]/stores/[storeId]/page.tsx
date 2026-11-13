@@ -569,7 +569,7 @@ export default async function StorePage({
           <span className="studio-icon-tile" aria-hidden="true"><Palette size={20} /></span>
           <div>
             <h2 id="judul-warna">Warna cabang</h2>
-            <p>Kosongkan untuk memakai warna brand. Yang diisi menggantikan warna brand hanya di cabang ini.</p>
+            <p>Kosongkan untuk ikut warna brand. Isian menggantikannya di cabang ini saja.</p>
           </div>
         </header>
         <StoreColorsForm

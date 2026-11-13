@@ -1393,4 +1393,4 @@ Extends ADR-033 and ADR-113. Plan: `docs/prd/servana-admin.md`.
 - **Storage.** `stores.brand_primary_color`, `brand_secondary_color`, `brand_accent_color`, nullable, `#rrggbb` only. NULL for every existing store, so nothing changes until a store sets one. The same migration moves the column defaults of `merchant_brand` and `brands` to Laut Hijau; saved brands keep their colours.
 - **Who reads it.** Every service that reads `getStoreBrand`: Servana Order, Counter (`GET me`, sync, printed headers), KDS, the WhatsApp menu book. The merchant link before a store is picked, Studio's merchant pages and CRM email keep the brand.
 - **Studio.** "Warna cabang" on the store's info tab, with `store.write`. Changes go to `settings_audit_log`.
-- **Not done.** The live phone preview on the store page still shows the brand, not the store's colours.
+- **Preview.** The phone preview on the store page shows the store's own colours once saved. The card carries a live sample strip (button, cart bar, tag) from the same palette function as the server, and says when the primary is darkened for reading. Design notes: 13 Nov 2026 review.
