@@ -26,6 +26,8 @@ export interface SingapayCredentials {
   apiKey: string;
   /** The dashboard's "HMAC Validation Key". The docs say webhooks use the client secret, so both are accepted. */
   hmacKey: string | null;
+  /** The receiving account, used when a merchant's provider config does not name one. */
+  accountId: string | null;
 }
 
 const text = (value: string | undefined) => (value?.trim() ? value.trim() : null);
@@ -36,7 +38,7 @@ export function singapayCredentialsFromEnv(env: Record<string, string | undefine
   const clientSecret = text(env.SINGAPAY_CLIENT_SECRET);
   const apiKey = text(env.SINGAPAY_API_KEY);
   if (!clientId || !clientSecret || !apiKey) return null;
-  return { clientId, clientSecret, apiKey, hmacKey: text(env.SINGAPAY_HMAC_KEY) };
+  return { clientId, clientSecret, apiKey, hmacKey: text(env.SINGAPAY_HMAC_KEY), accountId: text(env.SINGAPAY_ACCOUNT_ID) };
 }
 
 /** Singapay's QRIS statuses as Pay's charge states. Money moves only on "success"; anything unknown stays pending. */
@@ -118,8 +120,8 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
   }
 
   const account = (config: Record<string, unknown>) => {
-    const id = str(config.accountId);
-    if (!id) throw new ProviderError("Singapay accountId is not set in the provider config", false);
+    const id = str(config.accountId) ?? credentials.accountId;
+    if (!id) throw new ProviderError("Singapay accountId is not set in the provider config or SINGAPAY_ACCOUNT_ID", false);
     return encodeURIComponent(id);
   };
 
