@@ -23,9 +23,17 @@ export function factsFromTable(table: ReportTable, ref?: string): Record<string,
       if (value !== undefined && value !== null) facts[`${lead}${prefix}.${column.key}`] = { type: column.type, value };
     }
   };
+  facts[`${lead}range.from`] = { type: "date", value: table.range.from };
+  facts[`${lead}range.to`] = { type: "date", value: table.range.to };
+  facts[`${lead}range.days`] = { type: "integer", value: daysBetween(table.range.from, table.range.to) };
   if (table.totals) add("totals", table.totals);
   table.rows.forEach((row, index) => add(`rows.${index}`, row));
   return facts;
+}
+
+/** Calendar days in a range, both ends counted. */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
 }
 
 /** The facts of every table a run made, each behind its own `t1.`, `t2.`... */
@@ -33,9 +41,15 @@ export function factsFromTables(tables: readonly ReportTable[]): Record<string, 
   return Object.assign({}, ...tables.map((table, index) => factsFromTable(table, table.ref ?? `t${index + 1}`)));
 }
 
+/** A count with dot thousands ("1.250"), not money: no "Rp", and a fraction is a bug. */
+function formatCount(value: number): string {
+  if (!Number.isInteger(value)) throw new Error("Counts must be integers");
+  return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
 export function showFact(fact: Fact): string {
   if (fact.type === "rupiah") return `Rp${formatRupiah(Number(fact.value))}`;
-  if (fact.type === "integer") return formatRupiah(Number(fact.value));
+  if (fact.type === "integer") return formatCount(Number(fact.value));
   if (fact.type === "percent") return `${fact.value}%`;
   return String(fact.value);
 }

@@ -22,8 +22,8 @@ export function agentRequestContext(context: AgentContext): RequestContext {
   return requestContext;
 }
 
-/** Throws when anything is missing or malformed, so a tool run without a session fails closed. */
+/** Throws when anything is missing or malformed, so a tool run without a session fails closed. `storeIds` must be present: null means every store, a missing key is not that. */
 export function readAgentContext(requestContext: { get(key: string): unknown } | undefined): AgentContext {
   const read = (key: string) => requestContext?.get(key);
-  return agentContextSchema.parse({ merchantId: read("merchantId"), merchantSlug: read("merchantSlug"), storeIds: read("storeIds") ?? null, membershipId: read("membershipId") });
+  return agentContextSchema.parse({ merchantId: read("merchantId"), merchantSlug: read("merchantSlug"), storeIds: read("storeIds"), membershipId: read("membershipId") });
 }

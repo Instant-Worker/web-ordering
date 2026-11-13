@@ -51,6 +51,10 @@ describe("agent tools never take the tenant from the model", () => {
   it("fails closed without a session context", () => {
     expect(() => readAgentContext(undefined)).toThrow();
     expect(() => readAgentContext({ get: () => undefined })).toThrow();
+    // A missing storeIds key is not "every store": only an explicit null is.
+    const keys: Record<string, unknown> = { merchantId: A.merchantId, merchantSlug: "a", membershipId: A.membershipId };
+    expect(() => readAgentContext({ get: (key) => keys[key] })).toThrow();
+    expect(readAgentContext({ get: (key) => ({ ...keys, storeIds: null })[key] }).storeIds).toBeNull();
   });
 
   it("reads the merchant from the context, so a merchant named in the input is ignored", async () => {
@@ -85,6 +89,12 @@ describe("the model's words hold slots, never figures", () => {
     expect(hasLooseNumber("Penjualan naik 12 persen")).toBe(true);
     expect(hasLooseNumber("Penjualan {{fact:totals.net}}")).toBe(false);
     expect(() => narration("Total Rp1.250.000", facts)).toThrow(SlotError);
+  });
+  it("shows counts as plain numbers and the range as facts, so a period needs no loose digit", () => {
+    const many = { ...table(), totals: { date: "Total", orders: 1250, net: 1 } };
+    expect(fillSlots("{{fact:totals.orders}} pesanan", factsFromTable(many))).toBe("1.250 pesanan");
+    expect(fillSlots("{{fact:t1.range.days}} hari, {{fact:t1.range.from}} sampai {{fact:t1.range.to}}", factsFromTable(table(), "t1"))).toBe("2 hari, 2026-11-01 sampai 2026-11-02");
+    expect(hasLooseNumber("{{fact:t1.range.days}} hari terakhir")).toBe(false);
   });
   it("refuses a slot the table does not have", () => {
     expect(() => fillSlots("{{fact:totals.profit}}", facts)).toThrow(SlotError);

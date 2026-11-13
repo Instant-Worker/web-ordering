@@ -8,6 +8,7 @@ import { agentTools } from "./tools";
 export const SLOT_RULES = `Cara menulis angka (wajib):
 - Kamu tidak pernah menulis angka sendiri. Tidak ada digit di kalimatmu, juga untuk tanggal, jumlah, persen, dan rupiah.
 - Untuk menyebut angka dari tabel, tulis slot: {{fact:t1.totals.net}} untuk baris total kolom "net" di tabel pertama, atau {{fact:t1.rows.0.net}} untuk baris pertama (mulai dari 0). t1, t2, dan seterusnya adalah nomor tabel menurut urutan kamu memanggil tool; nomornya ada di kolom "ref" hasil tool.
+- Rentang tabel juga slot: {{fact:t1.range.from}} (tanggal awal), {{fact:t1.range.to}} (tanggal akhir), {{fact:t1.range.days}} (jumlah hari). Tulis "{{fact:t1.range.days}} hari terakhir", bukan angkanya.
 - Nama kolom adalah kunci kolom di tabel (key), bukan labelnya.
 - Server mengisi slot dengan angka dari database. Tabel lengkap ditampilkan ke pengguna di bawah kalimatmu, jadi tidak perlu mengulang seluruh isinya.
 - Kalau datanya kosong atau kamu tidak punya tool untuk pertanyaannya, katakan itu apa adanya. Jangan menebak.`;

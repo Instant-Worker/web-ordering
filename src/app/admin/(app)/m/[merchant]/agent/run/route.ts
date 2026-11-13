@@ -15,8 +15,9 @@ export const maxDuration = 60;
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { db, scope, access } = await requireReportAccess(slug);
+  // The switch first: a merchant without the agent costs no query.
   if (!agentEnabled(slug)) return new Response(null, { status: 404 });
+  const { db, scope, access } = await requireReportAccess(slug);
   // The agent is for the merchant's own staff: no membership, no agent.
   if (!access.membershipId) return new Response(null, { status: 403 });
   const body = (await request.json().catch(() => null)) as { persona?: unknown; question?: unknown } | null;
