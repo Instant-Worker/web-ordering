@@ -1,5 +1,6 @@
 "use client";
 
+import QRCode from "qrcode";
 import { ChevronRight, ReceiptText, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader } from "@/components/motion/ServingLoader";
@@ -23,6 +24,29 @@ const CHECK_MS = 4_000;
  * the order over after its payment time (`pay_at_counter`), it shows the order with "pay at the
  * cashier", as for an order paid at the counter.
  */
+/** The QRIS of a Servana Pay payment, drawn here; the server alone decides it is paid, and this page keeps asking it. */
+function PayQr({ qrString, label, hint }: { qrString: string; label: string; hint: string }) {
+  const [drawn, setDrawn] = useState<{ text: string; url: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    QRCode.toDataURL(qrString, { margin: 1, width: 360, errorCorrectionLevel: "M" })
+      .then((url) => live && setDrawn({ text: qrString, url }))
+      .catch(() => live && setDrawn(null));
+    return () => {
+      live = false;
+    };
+  }, [qrString]);
+  return (
+    <section className="success-card" aria-label={label}>
+      {drawn && drawn.text === qrString ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={drawn.url} alt={label} width={240} height={240} style={{ margin: "0 auto", maxWidth: "100%", height: "auto" }} />
+      ) : null}
+      <p>{hint}</p>
+    </section>
+  );
+}
+
 export function OrderStatusExperience({ orderId }: { orderId: string }) {
   const { tenant, placedOrder, cart, copy, locale, clearCart, restartCheckout } = useOrder();
   const router = useMotionRouter();
@@ -118,7 +142,8 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
           {order.pickup ? <div><span>{copy.pickup.label}</span><strong>{formatPickup(order.pickup.at, order.pickup.timeZone, locale)}</strong></div> : null}
         </section>
         {pageFailed ? <p className="checkout-alert" role="alert">{copy.paymentPageFailed}</p> : null}
-        {payment?.token && tenant.onlinePayment ? (
+        {payment?.token && tenant.onlinePayment?.provider === "servana_pay" ? <PayQr qrString={payment.token} label={copy.payQrLabel} hint={copy.payQrHint} /> : null}
+        {payment?.token && tenant.onlinePayment?.provider === "midtrans" ? (
           <button className="primary-button" type="button" onClick={() => void resume()} disabled={opening} aria-busy={opening}>
             {opening ? copy.openingPayment : copy.resumePayment} <ChevronRight size={19} aria-hidden="true" />
           </button>
