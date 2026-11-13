@@ -196,9 +196,12 @@ describe.skipIf(!testDatabaseUrl)("gateway alerts against PostgreSQL", () => {
   });
 
   it("counts an unexpected error as Pay unreachable instead of failing the dashboard", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const problems = await gatewayProblems(db, async () => {
       throw new TypeError("loader bug");
     });
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
     expect(problems.map((p) => p.kind)).toEqual(["unreachable", "unreachable"]);
   });
 
@@ -209,7 +212,12 @@ describe.skipIf(!testDatabaseUrl)("gateway alerts against PostgreSQL", () => {
     const again = await gatewayProblemsCached(db, () => clock + 59_000);
     expect(again).toBe(first);
     clock += 61_000;
-    expect(await gatewayProblemsCached(db, () => clock)).not.toBe(first);
+    const later = await gatewayProblemsCached(db, () => clock);
+    expect(later).not.toBe(first);
+    // A clock that stepped back does not keep the old answer.
+    expect(await gatewayProblemsCached(db, () => clock - 120_000)).not.toBe(
+      later,
+    );
   });
 
   it("is empty while every gateway is healthy, and ignores a merchant Pay does not know", async () => {

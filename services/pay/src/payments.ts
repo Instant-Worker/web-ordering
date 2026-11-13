@@ -352,7 +352,7 @@ export async function pollOpenAttempts(deps: Deps, limit = 50): Promise<number> 
   const open = await deps.db
     .selectFrom("attempts as a")
     .innerJoin("payments as p", "p.payment_id", "a.payment_id")
-    .select(["a.attempt_id", "a.created_at"])
+    .select(["a.attempt_id", "a.created_at", "a.merchant_id", "a.provider_config_id", "a.provider"])
     .where("a.status", "in", ["pending", "requires_action"])
     .where("a.provider", "<>", CASHIER_PROVIDER)
     .where("p.status", "in", OPEN)
@@ -368,7 +368,12 @@ export async function pollOpenAttempts(deps: Deps, limit = 50): Promise<number> 
     lastPolled.set(a.attempt_id, now);
     if (lastPolled.size > MAX_TRACKED) lastPolled.delete(lastPolled.keys().next().value!);
     asked += 1;
-    await pollAttempt(deps, a.attempt_id).catch((error: unknown) => console.error("poll failed", a.attempt_id, error instanceof Error ? error.message : "unknown"));
+    await pollAttempt(deps, a.attempt_id).catch(async (error: unknown) => {
+      console.error("poll failed", a.attempt_id, error instanceof Error ? error.message : "unknown");
+      // A gateway that cannot answer a status check is as unavailable as one that refuses a charge; a refusal of the
+      // question itself (not retryable: wrong transaction, missing id) says nothing about the gateway.
+      if (error instanceof ProviderError && error.retryable && a.provider_config_id) await recordGatewayError(deps, a.merchant_id, a.provider_config_id, a.provider).catch((e: unknown) => console.error("health", e instanceof Error ? e.message : "unknown"));
+    });
   }
   return asked;
 }

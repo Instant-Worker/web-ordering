@@ -65,6 +65,8 @@ export async function gatewayProblems(
               }));
           } catch (error) {
             // Whatever went wrong, the banner must not take the dashboard down: an unknown error counts as unreachable.
+            if (!(error instanceof PaymentProviderError))
+              console.error("gateway health read failed", m.id, error);
             const code =
               error instanceof PaymentProviderError
                 ? (error.detail as { code?: string | null } | undefined)?.code
@@ -97,7 +99,8 @@ export async function gatewayProblemsCached(
   db: Kysely<DB>,
   now: () => number = Date.now,
 ): Promise<GatewayProblem[]> {
-  if (cached && now() - cached.at < CACHE_MS) return cached.problems;
+  const age = cached ? now() - cached.at : -1;
+  if (cached && age >= 0 && age < CACHE_MS) return cached.problems;
   const problems = await gatewayProblems(db);
   cached = { at: now(), problems };
   return problems;
