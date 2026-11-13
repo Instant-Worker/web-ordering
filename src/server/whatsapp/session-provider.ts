@@ -71,7 +71,7 @@ export async function syncNumberStatus(db: Kysely<DB>, merchantId: string, provi
   if (info.state === "connected" && info.phone && row.phone && info.phone !== row.phone) {
     await provider.deleteSession(row.session_id).catch(() => undefined);
     const moved = await moveNumber(db, merchantId, "disconnected", now, null);
-    if (moved) await db.deleteFrom("whatsapp_channels").where("id", "=", row.channel_id).where("merchant_id", "=", merchantId).execute();
+    if (moved) await db.updateTable("whatsapp_channels").set({ state: "disconnected", state_changed_at: now }).where("id", "=", row.channel_id).where("merchant_id", "=", merchantId).execute();
     return { changed: moved, wrongPhone: true };
   }
   const moved = await moveNumber(db, merchantId, STATUS_OF[info.state], now);

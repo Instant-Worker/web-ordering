@@ -137,7 +137,8 @@ export async function cancelOwnNumber(db: Kysely<DB>, merchantId: string, now = 
     .executeTakeFirst();
   if (!(await moveNumber(db, merchantId, "not_requested", now))) return;
   if (!channel) return;
-  // The channel row goes with the request: a later request makes a new session.
-  await db.deleteFrom("whatsapp_channels").where("id", "=", channel.id).where("merchant_id", "=", merchantId).execute();
+  // The channel row stays: conversations and chat states of guests who wrote to this number point at it. A closed row frees the phone
+  // (the live-phone index covers only pending and connected), and a later request makes a new session.
+  await db.updateTable("whatsapp_channels").set({ state: "disconnected", state_changed_at: now }).where("id", "=", channel.id).where("merchant_id", "=", merchantId).execute();
   await provider?.deleteSession(channel.session_id).catch(() => undefined);
 }
