@@ -9,7 +9,7 @@ import {
   type QrisCharge,
   type QrisChargeRequest,
 } from "@/lib/integrations/payment-provider";
-import { SINGAPAY_HOSTS, type SingapayConfig } from "./config";
+import { SINGAPAY_HOSTS, type SingapayConfig, type SingapayEnvironment } from "./config";
 import { dateStamp, tokenSignature } from "./signature";
 import type { SingapayHttpResponse, SingapayTransport } from "./transport";
 
@@ -32,7 +32,7 @@ import type { SingapayHttpResponse, SingapayTransport } from "./transport";
  */
 
 export interface SingapayCredentials extends Pick<SingapayConfig, "clientId" | "clientSecret" | "apiKey" | "accountId"> {
-  environment: "sandbox";
+  environment: SingapayEnvironment;
 }
 
 /** Singapay's QRIS statuses, mapped to the contract's states. Money moves only on "success". */

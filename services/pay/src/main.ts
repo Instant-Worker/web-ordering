@@ -22,7 +22,7 @@ if (process.env.NODE_ENV === "production") throw new Error("Servana Pay has no a
 // Singapay is on only when its sandbox credentials are in the environment.
 const singapayCredentials = singapayCredentialsFromEnv();
 const adapters = { fake: createFakeAdapter().adapter, ...(singapayCredentials ? { singapay: createSingapayAdapter({ credentials: singapayCredentials, transport: fetchTransport() }) } : {}) };
-const deps = { db: createDb(url), adapters, now: () => new Date(), deliver: httpsPost, secretsKey: parseSecretsKey(process.env.PAY_SECRETS_KEY) };
+const deps = { db: createDb(url), adapters, now: () => new Date(), deliver: httpsPost, secretsKey: parseSecretsKey(process.env.PAY_SECRETS_KEY), gatewayEnvironment: singapayCredentials?.environment === "production" ? ("live" as const) : ("sandbox" as const) };
 const webhooks = singapayCredentials ? { singapay: { keys: [singapayCredentials.clientSecret, ...(singapayCredentials.hmacKey ? [singapayCredentials.hmacKey] : [])], endpoint: "/v1/webhooks/singapay" } } : {};
 const port = Number(process.env.PORT ?? 8080);
 const keys = loadKeys(process.env.PAY_JWT_PRIVATE_KEY);

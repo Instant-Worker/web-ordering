@@ -90,7 +90,7 @@ export async function connectGateway(deps: Deps, claims: AuthClaims, merchantId:
   await requireMerchant(deps, claims, merchantId);
   adapterOrThrow(deps, provider);
   const now = deps.now();
-  await deps.db.insertInto("provider_configs").values({ provider_config_id: uuidv7(now), merchant_id: merchantId, provider, environment: "sandbox", created_at: now }).onConflict((oc) => oc.columns(["merchant_id", "provider", "environment"]).doNothing()).execute();
+  await deps.db.insertInto("provider_configs").values({ provider_config_id: uuidv7(now), merchant_id: merchantId, provider, environment: deps.gatewayEnvironment ?? "sandbox", created_at: now }).onConflict((oc) => oc.columns(["merchant_id", "provider", "environment"]).doNothing()).execute();
   await audit(deps, claims, merchantId, "gateway.connected", "provider_config", provider, { environment: "sandbox" });
   return (await getSetup(deps, claims, merchantId)).gateways.find((g) => g.provider === provider)!;
 }

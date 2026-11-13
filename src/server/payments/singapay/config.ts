@@ -29,7 +29,7 @@ export const SINGAPAY_WEBHOOK_PATH = "/api/payments/singapay/notification";
 
 const text = (value: string | undefined) => (value?.trim() ? value.trim() : null);
 
-const isEnvironment = (value: string): value is SingapayEnvironment => value in SINGAPAY_HOSTS;
+const isEnvironment = (value: string): value is SingapayEnvironment => Object.hasOwn(SINGAPAY_HOSTS, value);
 
 /** The configuration, or null when Singapay is not set up here (the default). Throws on an unknown environment. */
 export function singapayConfigFromEnv(env: Record<string, string | undefined> = process.env): SingapayConfig | null {
