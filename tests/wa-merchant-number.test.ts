@@ -218,6 +218,9 @@ describe.skipIf(!testDatabaseUrl)("merchant WhatsApp number", () => {
   describe("scan in Studio (ORD2-08 part e2, stub)", () => {
     const fresh = async (m: Menu, phone: string) => {
       await db.deleteFrom("merchant_wa_numbers").where("merchant_id", "=", m.merchantId).execute();
+      const own = db.selectFrom("whatsapp_channels").select("id").where("merchant_id", "=", m.merchantId);
+      await db.deleteFrom("wa_order_conversations").where("channel_id", "in", own).execute();
+      await db.deleteFrom("whatsapp_chat_states").where("channel_id", "in", own).execute();
       await db.deleteFrom("whatsapp_channels").where("merchant_id", "=", m.merchantId).execute();
       await requestOwnNumber(db, m.merchantId, phone, NOW);
     };
@@ -296,6 +299,21 @@ describe.skipIf(!testDatabaseUrl)("merchant WhatsApp number", () => {
       await requestOwnNumber(db, b.merchantId, "081300000025", NOW);
       await startOwnSession(db, b.merchantId, provider, NOW);
       expect((await getMerchantNumber(db, b.merchantId)).status).toBe("awaiting_scan");
+    });
+
+    it("frees a cancelled number for another merchant, and refuses one a live channel holds", async () => {
+      const provider = new StubSessionProvider();
+      await fresh(b, "081300000026");
+      await db.deleteFrom("merchant_wa_numbers").where("merchant_id", "=", a.merchantId).execute();
+      await startOwnSession(db, b.merchantId, provider, NOW);
+      // While b's session is live, a cannot take the number.
+      await expect(requestOwnNumber(db, a.merchantId, "081300000026", NOW)).rejects.toThrow(NUMBER_TAKEN);
+      await cancelOwnNumber(db, b.merchantId, NOW, provider);
+      await requestOwnNumber(db, a.merchantId, "081300000026", NOW);
+      expect((await getMerchantNumber(db, a.merchantId)).status).toBe("requested");
+      // And now a holds it: b is refused in turn.
+      await expect(requestOwnNumber(db, b.merchantId, "081300000026", NOW)).rejects.toThrow(NUMBER_TAKEN);
+      await db.deleteFrom("merchant_wa_numbers").where("merchant_id", "=", a.merchantId).execute();
     });
 
     it("starts nothing for a merchant that has not asked for a number", async () => {

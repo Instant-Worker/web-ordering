@@ -49,7 +49,8 @@ export async function takenElsewhere(db: Kysely<DB>, merchantId: string, phone: 
       .selectFrom("whatsapp_channels")
       .select("id")
       .where("phone", "=", phone)
-      .where((eb) => eb.or([eb("merchant_id", "is", null), eb("merchant_id", "<>", merchantId)]))
+      // The shared number always counts; another merchant's channel counts only while it is live, like the `whatsapp_channels_live_phone` index.
+      .where((eb) => eb.or([eb("merchant_id", "is", null), eb.and([eb("merchant_id", "<>", merchantId), eb("state", "in", ["pending", "connected"])])]))
       .executeTakeFirst(),
   ]);
   return Boolean(request || channel);
@@ -138,7 +139,7 @@ export async function cancelOwnNumber(db: Kysely<DB>, merchantId: string, now = 
   if (!(await moveNumber(db, merchantId, "not_requested", now))) return;
   if (!channel) return;
   // The channel row stays: conversations and chat states of guests who wrote to this number point at it. A closed row frees the phone
-  // (the live-phone index covers only pending and connected), and a later request makes a new session.
+  // (the live-phone index and `takenElsewhere` count only pending and connected channels), and a later request makes a new session.
   await db.updateTable("whatsapp_channels").set({ state: "disconnected", state_changed_at: now }).where("id", "=", channel.id).where("merchant_id", "=", merchantId).execute();
   await provider?.deleteSession(channel.session_id).catch(() => undefined);
 }
