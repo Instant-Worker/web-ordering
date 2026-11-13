@@ -95,8 +95,8 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
   const hasReservations = Boolean(reservations && (reservations.enabled || reservations.today.length || reservations.upcoming.length));
   // Without order.create the server refuses every order, so a sell tab would only offer refusals (#688).
   const canSell = snapshot.cashier.permissions.includes("order.create");
-  // Kelola holds store open/close and channels (`store.write`) and stock (`stock.manage`): shown to those who hold either.
-  const canManage = snapshot.cashier.permissions.some((p) => p === "store.write" || p === "stock.manage");
+  // Kelola holds store open/close and channels (`store.write`), stock (`stock.manage`) and refunds to hand back (`payment.config`): shown to those who hold any.
+  const canManage = snapshot.cashier.permissions.some((p) => p === "store.write" || p === "stock.manage" || p === "payment.config");
   const tabs = TABS.filter((t) => (hasReservations || t.id !== "reservations") && (canSell || t.id !== "sell") && (canManage || t.id !== "manage"));
   const waiting = reservations?.today.filter((r) => r.status === "booked").length ?? 0;
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
