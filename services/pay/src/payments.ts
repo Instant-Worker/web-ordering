@@ -372,7 +372,7 @@ export async function pollOpenAttempts(deps: Deps, limit = 50): Promise<number> 
       console.error("poll failed", a.attempt_id, error instanceof Error ? error.message : "unknown");
       // A gateway that cannot answer a status check is as unavailable as one that refuses a charge; a refusal of the
       // question itself (not retryable: wrong transaction, missing id) says nothing about the gateway.
-      if (error instanceof ProviderError && error.retryable && a.provider_config_id) await recordGatewayError(deps, a.merchant_id, a.provider_config_id, a.provider).catch((e: unknown) => console.error("health", e instanceof Error ? e.message : "unknown"));
+      if (error instanceof ProviderError && error.retryable && a.provider_config_id) await recordGatewayError(deps, a.merchant_id, a.provider_config_id, a.provider, a.attempt_id).catch((e: unknown) => console.error("health", e instanceof Error ? e.message : "unknown"));
     });
   }
   return asked;

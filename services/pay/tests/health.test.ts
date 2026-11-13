@@ -72,27 +72,37 @@ describe.skipIf(!BASE_URL)("gateway health", () => {
     expect(await degradedEvents()).toHaveLength(3);
     w.fake.state.failCreate = false;
   });
-  it("counts a gateway that cannot answer status checks, but not one that refuses the question", async () => {
+  it("counts a gateway that cannot answer status checks, but not one that refuses the question or one flaky attempt", async () => {
     w.clock.now = new Date(w.clock.now.getTime() + 10 * 60_000);
     expect((await attempt()).status).toBe(201);
     expect((await health()).health).toBe("ok");
     const original = w.deps.adapters.fake!.getCharge;
+    const tick = async () => {
+      w.clock.now = new Date(w.clock.now.getTime() + 11_000);
+      await pollOpenAttempts(w.deps);
+    };
+    const errorRows = async () => Number((await w.db.selectFrom("audit_log").select((eb) => eb.fn.countAll().as("n")).where("action", "=", "gateway.error").where("created_at", ">", new Date(w.clock.now.getTime() - 5 * 60_000)).executeTakeFirstOrThrow()).n);
     try {
       w.deps.adapters.fake!.getCharge = async () => {
         throw new ProviderError("fake gateway is down", false);
       };
-      for (let i = 1; i <= 4; i++) {
-        w.clock.now = new Date(w.clock.now.getTime() + 11_000);
-        await pollOpenAttempts(w.deps);
-      }
+      for (let i = 0; i < 4; i++) await tick();
       expect((await health()).health).toBe("ok");
+      // One stuck attempt asked again and again is one error, not a down gateway.
       w.deps.adapters.fake!.getCharge = async () => {
-        throw new ProviderError("fake gateway is down", true);
+        throw new ProviderError("fake gateway timed out", true);
       };
-      for (let i = 1; i <= 3; i++) {
-        w.clock.now = new Date(w.clock.now.getTime() + 11_000);
-        await pollOpenAttempts(w.deps);
-      }
+      for (let i = 0; i < 4; i++) await tick();
+      expect((await health()).health).toBe("ok");
+      // Three different attempts failing is.
+      expect((await attempt()).status).toBe(201);
+      expect((await attempt()).status).toBe(201);
+      for (let i = 0; i < 3; i++) await tick();
+      expect((await health()).health).toBe("degraded");
+      // While degraded the outage writes about one row a minute, not one per poll.
+      const before = await errorRows();
+      for (let i = 0; i < 12; i++) await tick();
+      expect((await errorRows()) - before).toBeLessThanOrEqual(8);
       expect((await health()).health).toBe("degraded");
     } finally {
       w.deps.adapters.fake!.getCharge = original;
