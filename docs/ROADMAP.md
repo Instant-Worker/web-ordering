@@ -285,6 +285,8 @@ Setiap item mulai dengan `/team-plan` dan issue sendiri.
 
 **Servana Admin (ADM-00, issue #1199, 11 Nov 2026):** rencana desain ulang konsol platform (`/admin/platform`) menjadi Servana Admin: dasbor Servana (merchant, toko, order sekarang, payment aktif), tarif komisi per merchant (usul dan persetujuan dua orang), pembayaran lintas merchant, kesehatan gateway, pengaturan platform, dan peran platform tetap (owner, admin, finance, support). Baru dokumen: `docs/prd/servana-admin.md`, ADR-114 (usulan). Kartu ADM-01 sampai ADM-08. Migrasi kolom peran (ADM-07) disetujui owner 11 Nov 2026. Pajak dan faktur ditunda ke akuntan; sementara dipakai «Tagihan layanan» tanpa klaim pajak.
 
+**Servana Agentic (AGT-00, issue #1380, 13 Nov 2026):** persona agent berkeahlian dengan Mastra dan A2UI: Keuangan lebih dulu, lalu Pajak (rekap, laporan, proyeksi sebagai estimasi), Onboarding, Owner, Operasional, CRM, Kasir/POS (laporan), rekonsiliasi setelah Servana Pay stabil. Laporan, tabel, dan diagram dari data merchant; model tidak mengetik angka uang; uang tidak bergerak karena agent; masuk paket Emas. Dimulai di dalam Next, Fase 0 membuktikan Mastra di Next 16. Menggantikan rencana di #1194. Detail di `docs/prd/agentic.md`, rencana `docs/plans/2026-11-13-1380-servana-agentic.md`, ADR-116.
+
 Dari peta layanan, ada juga yang termasuk Fase 3: device management, aplikasi pelanggan white-label, dan data warehouse.
 
 ## 9. Backlog dan yang tidak dikerjakan

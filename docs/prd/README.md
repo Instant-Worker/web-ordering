@@ -6,6 +6,7 @@ PRD per layanan dan fase. Dibaca dan diperbarui oleh owner, PM, dan semua agent 
 
 | Berkas | Isi | Status fase |
 | --- | --- | --- |
+| [agentic.md](agentic.md) | Servana Agentic: persona agent berkeahlian (Keuangan, Pajak, Onboarding, Owner, Operasional, CRM, Kasir/POS) dengan Mastra dan A2UI, laporan, tabel, diagram, proyeksi pajak | Disetujui owner, Fase 0 dimulai 13 Nov 2026 (AGT-00, #1380) |
 | [payment-service.md](payment-service.md) | Servana Pay: service pembayaran mandiri lintas gateway (Midtrans, Xendit, doit.id), adapter, API, refund, realtime, migrasi web-ordering | Rencana, 10 Nov 2026 (PAY-00, #1195) |
 | [servana-admin.md](servana-admin.md) | Servana Admin: konsol platform baru (dasbor Servana, komisi per merchant, pembayaran, kesehatan gateway, pengaturan, peran platform termasuk staf keuangan) | Rencana, 11 Nov 2026 (ADM-00, #1199) |
 | [situs-publik.md](situs-publik.md) | Landing page, komparasi jenis alat, harga segera hadir, halaman legal | Berjalan sejak 6 Nov 2026 |
