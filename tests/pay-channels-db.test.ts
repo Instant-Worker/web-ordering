@@ -9,7 +9,7 @@ import type { PayChannel, PayChannelSetting } from "@/lib/payments/pay-channels"
 
 vi.mock("server-only", () => ({}));
 // No gateway is wired in this test: QRIS is not available, so only Bayar di kasir can be switched on.
-vi.mock("@/server/payments/providers", () => ({ isGatewayOn: async () => null, gatewayCanTake: () => false }));
+vi.mock("@/server/payments/providers", () => ({ SERVANA_PAY: "servana_pay", isGatewayOn: async () => null, gatewayCanTake: () => false }));
 
 const { loadMethodOffers, paymentChannelOf } = await import("@/server/order/menu");
 const { OF_GUEST, payChannelOfMethod } = await import("@/lib/payments/pay-channels");
