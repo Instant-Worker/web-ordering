@@ -22,7 +22,7 @@ import { OrderErrorV2, PaymentMethodsV2 } from "./CheckoutV2";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
 import { OrderFormFields, formErrors, type FormErrors } from "./OrderFormFields";
 import { checkBuzzer } from "@/lib/ordering/buzzer";
-import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
+import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
@@ -43,43 +43,13 @@ const qrCells = [
   1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1,
 ];
 
-/** The demo payment sheet: aria-modal, Tab trapped, focus given back on close. Exported for the DOM test. */
+/** The demo payment sheet, on the shared Radix Dialog (ADR-118): Tab trapped, Esc closes, focus given back. Exported for the DOM test. */
 export function DemoPaymentSheet({ channel, total, onClose }: { channel: PaymentChannel; total: number; onClose: () => void }) {
   const { completeDemoPayment, showToast, tenant, copy } = useOrder();
   const router = useMotionRouter();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const sheetRef = useRef<HTMLElement>(null);
   const [checking, setChecking] = useState(false);
   const Icon = channelIcons[channel];
-  // The page hands a new onClose on every render; the key listener reads the latest through a ref,
-  // as ItemSheet does, so it is bound once per `checking` state instead of on every render.
-  const closeRef = useRef(onClose);
-  useEffect(() => {
-    closeRef.current = onClose;
-  });
-
-  // Opening moves focus into the sheet; closing gives it back to the payment button that opened it.
-  useEffect(() => {
-    const opener = currentFocus();
-    closeButtonRef.current?.focus();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      restoreFocus(opener);
-    };
-  }, []);
-
-  // Esc closes (not while the payment is being checked) and Tab stays inside the sheet.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !checking) closeRef.current();
-      trapTab(event, sheetRef.current);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [checking]);
-
   function verifyDemoPayment() {
     setChecking(true);
     window.setTimeout(() => {
@@ -98,12 +68,14 @@ export function DemoPaymentSheet({ channel, total, onClose }: { channel: Payment
   const isQris = channel === "QRIS";
 
   return (
-    <div className="sheet-backdrop" onMouseDown={(event) => !checking && event.target === event.currentTarget && onClose()}>
-      <section ref={sheetRef} className="payment-sheet payment-sheet--demo" role="dialog" aria-modal="true" aria-labelledby="payment-demo-heading">
+    // Esc and a tap on the backdrop close it, except while the payment is being checked.
+    <Dialog onClose={() => !checking && onClose()} initialFocus={closeButtonRef} scrimClassName="sheet-backdrop" className="payment-sheet payment-sheet--demo">
         <button ref={closeButtonRef} className="icon-button payment-sheet__close" type="button" onClick={onClose} disabled={checking} aria-label={copy.closePaymentDemo}><X size={21} aria-hidden="true" /></button>
         <span className="payment-sheet__icon" aria-hidden="true"><Icon size={31} /></span>
         <p className="eyebrow">{copy.demoPayment}</p>
-        <h2 id="payment-demo-heading">{copy.channelTitle[channel]}</h2>
+        <DialogTitle asChild>
+          <h2 id="payment-demo-heading">{copy.channelTitle[channel]}</h2>
+        </DialogTitle>
         <p className="payment-sheet__amount">{formatIdr(total)}</p>
 
         {isQris ? <div className="payment-demo payment-demo--qris"><div className="demo-qr" aria-label={copy.demoQrLabel} role="img">{qrCells.map((cell, index) => <span key={index} className={cell ? "demo-qr__cell demo-qr__cell--filled" : "demo-qr__cell"} />)}<span className="demo-qr__badge">DEMO</span></div><p>{copy.demoQrNote}</p></div> : null}
@@ -112,8 +84,7 @@ export function DemoPaymentSheet({ channel, total, onClose }: { channel: Payment
 
         <p className="payment-sheet__disclaimer">{copy.demoLiveNote}</p>
         <button className="primary-button" type="button" onClick={verifyDemoPayment} disabled={checking}>{checking ? copy.checkingDemo : isVa ? copy.checkDemo : copy.simulatePaid}</button>
-      </section>
-    </div>
+    </Dialog>
   );
 }
 
