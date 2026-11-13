@@ -8,14 +8,25 @@ import { createMerchantAccount } from "@/server/onboarding/service";
 
 vi.mock("server-only", () => ({}));
 
-const { PLATFORM_SETTINGS, SettingError, changeSetting, getSetting, parseSettingValue } = await import("@/server/platform/settings");
+const { PLATFORM_SETTINGS, SettingError, changeSetting, displaySetting, getSetting, parseSettingValue } = await import("@/server/platform/settings");
 const { getWebQuotaStatus, chargeWebReply } = await import("@/server/robot/web-quota");
+
+describe("displaySetting", () => {
+  it("shows a rate as a percent and a quota as the number, matching what parseSettingValue reads", () => {
+    expect(displaySetting("commission_default_bps", 200)).toBe("2");
+    expect(displaySetting("commission_default_bps", 150)).toBe("1,5");
+    expect(displaySetting("web_ai_quota_default", 5000)).toBe("5000");
+    expect(parseSettingValue("commission_default_bps", displaySetting("commission_default_bps", 150))).toBe(150);
+  });
+});
 
 describe("parseSettingValue", () => {
   it("takes a whole number in range and refuses the rest", () => {
     expect(parseSettingValue("web_ai_quota_default", " 7000 ")).toBe(7000);
     for (const bad of ["", "1.5", "-1", "abc", "2000000"]) expect(() => parseSettingValue("web_ai_quota_default", bad)).toThrow(SettingError);
-    expect(() => parseSettingValue("commission_default_bps", "1001")).toThrow(SettingError);
+    expect(() => parseSettingValue("commission_default_bps", "11")).toThrow(SettingError);
+    expect(parseSettingValue("commission_default_bps", "1,5")).toBe(150);
+    expect(parseSettingValue("commission_default_bps", "2")).toBe(200);
   });
 });
 
