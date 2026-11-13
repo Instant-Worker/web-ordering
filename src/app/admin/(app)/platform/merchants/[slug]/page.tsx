@@ -9,12 +9,16 @@ import { getDb } from "@/server/db/client";
 import { getQuotaStatus } from "@/server/order/wa/quota-status";
 import { getWebQuotaStatus } from "@/server/robot/web-quota";
 import { openQuotaRequest } from "@/server/robot/quota";
+import { effectiveRateBps, formatRate, jakartaDate, listCommission } from "@/server/platform/commission";
 import { listPlatformActivity } from "@/server/platform/audit";
 import { MERCHANT_STATUSES, getPlatformMerchant } from "@/server/platform/merchants";
 import { takeawayOrderUrl } from "@/server/stores/qr";
 import { CHANNEL_NAMES } from "../../../m/[merchant]/stores/labels";
 import {
+  cancelCommissionAction,
   createStoreAction,
+  decideCommissionAction,
+  proposeCommissionAction,
   inviteOwnerAction,
   adjustWebAiQuotaAction,
   merchantStatusAction,
@@ -36,6 +40,10 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
   // Support reads this page; the buttons that change things show only to roles whose server check would pass.
   const canManage = hasPlatformPermission(admin.platformRole, "platform.merchants.manage");
   const canSettings = hasPlatformPermission(admin.platformRole, "platform.settings.manage");
+  // The rate is seen by owner and finance only (ADR-114).
+  const canSeeRate = hasPlatformPermission(admin.platformRole, "platform.finance.read");
+  const canPropose = hasPlatformPermission(admin.platformRole, "platform.finance.manage");
+  const canDecide = hasPlatformPermission(admin.platformRole, "platform.finance.approve");
   const { slug } = await params;
   const db = getDb();
   const merchant = await getPlatformMerchant(db, slug);
@@ -47,6 +55,8 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
     getWebQuotaStatus(db, merchant.id),
     openQuotaRequest(db, merchant.id, "web"),
   ]);
+  const today = jakartaDate(new Date());
+  const [rate, agreements] = canSeeRate ? await Promise.all([effectiveRateBps(db, merchant.id, today), listCommission(db, merchant.id)]) : [null, []];
   const studio = `/admin/m/${merchant.slug}`;
   const stopping = merchant.status === "active";
 
@@ -274,6 +284,63 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
         </InviteLinkForm>
 
 )}      </section>
+
+      {rate && (
+        <section className="studio-section" aria-labelledby="commission-title">
+          <header>
+            <div>
+              <h2 id="commission-title">Komisi</h2>
+              <p>
+                Berlaku sekarang: <strong>{formatRate(rate.rateBps)}</strong> {rate.agreed ? "(perjanjian)" : "(tarif standar platform)"}. Dihitung dari pembayaran online yang berhasil dan hanya ditagih ke toko; tamu tidak
+                melihatnya. Satu orang mengusulkan, orang lain menyetujui; tarif baru berlaku mulai tanggal yang dipilih, tidak mundur.
+              </p>
+            </div>
+          </header>
+          <ul className="platform-people">
+            {agreements.map((agreement) => (
+              <li key={agreement.id}>
+                <span>
+                  <strong>
+                    {formatRate(agreement.rate_bps)} · mulai {agreement.effective_from}
+                  </strong>
+                  <span className="admin-muted">
+                    Diusulkan {agreement.proposed_name} {formatDateTime(agreement.proposed_at)}
+                    {agreement.decided_name ? ` · diputuskan ${agreement.decided_name}` : ""}
+                    {agreement.note ? ` · ${agreement.note}` : ""}
+                    {agreement.decision_note ? ` · ${agreement.decision_note}` : ""}
+                  </span>
+                </span>
+                <span className="studio-chip" data-tone={agreement.status === "proposed" ? "warning" : undefined}>
+                  {{ proposed: "Menunggu persetujuan", approved: "Disetujui", rejected: "Ditolak", cancelled: "Ditarik" }[agreement.status]}
+                </span>
+                {agreement.status === "proposed" && canDecide && agreement.proposed_by !== admin.userId && (
+                  <ActionForm action={decideCommissionAction.bind(null, agreement.id)} className="platform-inline-form">
+                    <label>
+                      <span className="admin-visually-hidden">Catatan keputusan</span>
+                      <input name="decisionNote" placeholder="Catatan (opsional)" maxLength={500} />
+                    </label>
+                    <SubmitButton name="intent" value="approve">Setujui</SubmitButton>
+                    <SubmitButton name="intent" value="reject" variant="quiet">Tolak</SubmitButton>
+                  </ActionForm>
+                )}
+                {agreement.status === "proposed" && canPropose && agreement.proposed_by === admin.userId && (
+                  <ActionForm action={cancelCommissionAction.bind(null, agreement.id)} announceSaved={false} className="platform-inline-form">
+                    <SubmitButton variant="quiet">Tarik usulan</SubmitButton>
+                  </ActionForm>
+                )}
+              </li>
+            ))}
+          </ul>
+          {canPropose && (
+            <ActionForm action={proposeCommissionAction.bind(null, merchant.id)} className="admin-form platform-stack">
+              <ActionField name="rate" label="Tarif usulan (%)" hint="Misalnya 2 atau 1,5. Tidak boleh melebihi batas atas di Pengaturan." inputMode="decimal" autoComplete="off" required />
+              <ActionField name="effectiveFrom" label="Berlaku mulai" hint="Hari ini atau sesudahnya." type="date" min={today} defaultValue={today} required />
+              <ActionField name="note" label="Catatan perjanjian (opsional)" hint="Misalnya kesepakatan atau nomor dokumen." maxLength={500} autoComplete="off" />
+              <SubmitButton>Usulkan tarif</SubmitButton>
+            </ActionForm>
+          )}
+        </section>
+      )}
 
       {canSettings && (
         <>
