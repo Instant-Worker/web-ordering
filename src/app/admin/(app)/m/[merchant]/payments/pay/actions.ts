@@ -65,6 +65,17 @@ export async function connectPayStoreAction(slug: string, storeId: string): Prom
   return result;
 }
 
+const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The merchant's own Singapay account id; empty clears it so the deployment's account is used. Changing it needs a new test. */
+export async function savePayAccountAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  const value = String(formData.get("account_id") ?? "").trim();
+  if (value && !ACCOUNT_ID.test(value)) return { error: "ID akun hanya boleh huruf, angka, strip, dan garis bawah (maksimal 64)." };
+  return run("pay_account_saved", slug, "integration.manage", async (pay) => {
+    await pay.putAccount(PAY_PROVIDER, value || null);
+  });
+}
+
 /** The switch of one method for every store of the merchant. Limits are kept as they are in Pay. */
 export async function setPayMethodAction(slug: string, provider: string, method: string, limits: { min: number | null; max: number | null }, enabled: boolean): Promise<ActionState> {
   return run("pay_method_saved", slug, "payment.config", async (pay) => {

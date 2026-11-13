@@ -116,6 +116,8 @@ export interface PayGateway {
   /** Pay's reading of the gateway: degraded after repeated refused charges, and clears by itself. */
   health?: "ok" | "degraded";
   degraded_since?: string | null;
+  /** The merchant's own gateway account (Singapay account id); null = the deployment's. */
+  account_id?: string | null;
   supported_methods: {
     method: string;
     min_amount: number | null;
@@ -511,6 +513,16 @@ export class PayPaymentProvider implements PaymentProvider {
       `${this.base}/gateways/${encodeURIComponent(provider)}`,
     );
     if (response.status !== 200) throw failure(response, "gateway connection");
+  }
+
+  /** Sets the merchant's gateway account, or clears it (null). Pay puts a tested gateway back to draft when it changes. */
+  async putAccount(provider: string, accountId: string | null): Promise<void> {
+    const response = await this.call(
+      "PUT",
+      `${this.base}/gateways/${encodeURIComponent(provider)}/account`,
+      { account_id: accountId },
+    );
+    if (response.status !== 200) throw failure(response, "gateway account");
   }
 
   async putMethod(

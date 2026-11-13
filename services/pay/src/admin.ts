@@ -71,6 +71,7 @@ export async function getSetup(deps: Deps, claims: AuthClaims, merchantId: strin
         verified_at: config?.verified_at?.toISOString() ?? null,
         health: health.state,
         degraded_since: health.since,
+        account_id: typeof (config?.config as { accountId?: unknown } | undefined)?.accountId === "string" ? (config!.config as { accountId: string }).accountId : null,
         supported_methods: gatewayMethods(deps, adapter).map((m) => ({ method: m.method, min_amount: m.minAmount ?? null, max_amount: m.maxAmount ?? null })),
         methods: methods
           .filter((m) => m.provider_config_id === config?.provider_config_id)
@@ -102,6 +103,26 @@ export async function connectGateway(deps: Deps, claims: AuthClaims, merchantId:
   const now = deps.now();
   await deps.db.insertInto("provider_configs").values({ provider_config_id: uuidv7(now), merchant_id: merchantId, provider, environment: modeOf(deps), created_at: now }).onConflict((oc) => oc.columns(["merchant_id", "provider", "environment"]).doNothing()).execute();
   await audit(deps, claims, merchantId, "gateway.connected", "provider_config", provider, { environment: modeOf(deps) });
+  return (await getSetup(deps, claims, merchantId)).gateways.find((g) => g.provider === provider)!;
+}
+
+/**
+ * Sets the gateway account of this merchant (Singapay: the account that receives the money), or clears it so the
+ * deployment's own account is used. The account is not a secret. A tested gateway is only tested for the account it
+ * was tested with, so a changed account puts it back to `draft` until the test passes again.
+ */
+export async function putGatewayAccount(deps: Deps, claims: AuthClaims, merchantId: string, provider: string, accountId: string | null) {
+  await requireMerchant(deps, claims, merchantId);
+  adapterOrThrow(deps, provider);
+  const config = await configRow(deps, merchantId, provider);
+  if (!config) throw new ApiError(409, "gateway_not_connected", `Connect ${provider} first`);
+  const current = (config.config as { accountId?: unknown } | null)?.accountId;
+  if ((typeof current === "string" ? current : null) !== accountId) {
+    const { accountId: _old, ...rest } = (config.config ?? {}) as Record<string, unknown>;
+    const next = accountId === null ? rest : { ...rest, accountId };
+    await deps.db.updateTable("provider_configs").set({ config: JSON.stringify(next), status: "draft", verified_at: null }).where("provider_config_id", "=", config.provider_config_id).execute();
+    await audit(deps, claims, merchantId, "gateway.account_changed", "provider_config", provider, { environment: modeOf(deps), set: accountId !== null });
+  }
   return (await getSetup(deps, claims, merchantId)).gateways.find((g) => g.provider === provider)!;
 }
 

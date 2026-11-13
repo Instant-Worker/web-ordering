@@ -5,7 +5,7 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { listStores } from "@/server/stores/config";
 import Link from "next/link";
-import { connectPayStoreAction } from "./actions";
+import { connectPayStoreAction, savePayAccountAction } from "./actions";
 import { loadPaySetup, PAY_PROVIDER, NOT_READY_TEXT, NOT_READY_TITLE } from "./setup";
 
 export const metadata = { title: "Servana Pay · Servana Studio" };
@@ -35,6 +35,20 @@ export default async function PayPage({ params }: { params: Promise<{ merchant: 
           <p className="admin-muted">{NOT_READY_TEXT[data.kind]}</p>
         </section>
       ) : (
+        <>
+          {gateway?.status != null ? (
+            <section className="studio-pay-card">
+              <h2>Akun Singapay</h2>
+              <p className="admin-muted">ID akun Singapay tempat uang masuk. Kosongkan untuk memakai akun bawaan Servana. Mengubahnya mengembalikan status ke draft sampai uji bayar berhasil lagi.</p>
+              <ActionForm action={savePayAccountAction.bind(null, slug)} aria-label="Akun Singapay">
+                <label>
+                  ID akun Singapay
+                  <input name="account_id" defaultValue={gateway.account_id ?? ""} maxLength={64} autoComplete="off" disabled={!canManage} />
+                </label>
+                <SubmitButton disabled={!canManage}>Simpan</SubmitButton>
+              </ActionForm>
+            </section>
+          ) : null}
         <ul className="studio-pay-stores">
           {stores
             .filter((s) => s.isActive)
@@ -61,6 +75,7 @@ export default async function PayPage({ params }: { params: Promise<{ merchant: 
               );
             })}
         </ul>
+        </>
       )}
     </>
   );
