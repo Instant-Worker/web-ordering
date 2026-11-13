@@ -117,7 +117,7 @@ export type EventCatalog = {
   /** A gateway payment settled for more than its order could take (paid twice, cancelled, changed, or partly paid at the counter); a refund row waits for staff. */
   "order.payment_needs_refund": { order_id: string; payment_id: string; reason: "duplicate_payment" | "needs_refund" | "overpaid"; refund_rupiah: number };
   "order.payment_tick_skipped": { reason: "flag_off" };
-  "order.payment_tick_completed": { checked: number; expired: number; paid: number; failed: number; counter_qris_checked: number; counter_qris_ended: number; counter_qris_paid: number; counter_qris_failed: number; test_orders_deleted: number; duration_ms: number };
+  "order.payment_tick_completed": { checked: number; expired: number; paid: number; failed: number; counter_qris_checked: number; counter_qris_ended: number; counter_qris_paid: number; counter_qris_failed: number; test_orders_deleted: number; pay_cashier_sent: number; pay_cashier_retry: number; pay_cashier_failed: number; duration_ms: number };
   /** A guest rated a completed order (ADR-041). The comment and any contact stay out of the event. */
   "order.feedback_submitted": { order_id: string; merchant_slug: string; rating: number };
 
@@ -191,7 +191,7 @@ export const STUDIO_ACTIONS = [
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
   "merchant_payment_methods_saved", "store_payment_methods_saved", "store_payment_order_saved", "payment_gateway_saved", "payment_refund_marked",
   "store_edc_terminal_saved",
-  "pay_gateway_connected", "pay_method_saved", "pay_test_started",
+  "pay_gateway_connected", "pay_method_saved", "pay_test_started", "store_pay_channels_saved", "store_pay_channels_copied",
   // promotions
   "promotion_created", "promotion_updated", "promotion_active_changed",
   // brand

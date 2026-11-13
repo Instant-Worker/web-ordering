@@ -5,8 +5,12 @@ import { keptAmount, takeOrderStock } from "@/server/payments/settlement";
 import { lockKey, requirePermission } from "./auth";
 import { requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
-import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
+import {
+  refuseWhileCounterQrisOpen,
+  refuseWhilePayingOnline,
+} from "./online-payment";
 import { getOrder, setOrderStatus } from "./orders";
+import { queueCashierRecord } from "@/server/payments/pay/cashier";
 import { printKitchenTickets } from "./printing";
 import { recountClosedShift } from "./shifts";
 import { getTableSession } from "./tables";
@@ -43,78 +47,163 @@ async function loadMethod(ctx: CounterContext, code: string) {
   const method = await ctx.db
     .selectFrom("merchant_payment_methods as m")
     .innerJoin("payment_methods as p", "p.code", "m.payment_method_code")
-    .select(["m.id", "m.integration_id", "m.is_enabled", "p.type", "p.is_active", "p.code"])
+    .select([
+      "m.id",
+      "m.integration_id",
+      "m.is_enabled",
+      "p.type",
+      "p.is_active",
+      "p.code",
+    ])
     .where("m.merchant_id", "=", ctx.device.merchantId)
     .where("m.payment_method_code", "=", code)
     .executeTakeFirst();
   if (!method || !method.is_enabled || !method.is_active) {
-    throw new CounterError("unprocessable", "Metode bayar ini belum aktif untuk merchant.", { method: code });
+    throw new CounterError(
+      "unprocessable",
+      "Metode bayar ini belum aktif untuk merchant.",
+      { method: code },
+    );
   }
-  if (method.integration_id || !["cash", "card_present"].includes(method.type)) {
-    throw new CounterError("unprocessable", "Metode ini lewat gateway pembayaran dan belum bisa diterima di kasir.", { method: code });
+  if (
+    method.integration_id ||
+    !["cash", "card_present"].includes(method.type)
+  ) {
+    throw new CounterError(
+      "unprocessable",
+      "Metode ini lewat gateway pembayaran dan belum bisa diterima di kasir.",
+      { method: code },
+    );
   }
   // A store with its own list only takes what is on it, and a row limited to sources must include Counter.
   const storeRows = await ctx.db
     .selectFrom("store_payment_methods")
-    .select(["merchant_payment_method_id", "is_enabled", "sources", "min_amount", "max_amount"])
+    .select([
+      "merchant_payment_method_id",
+      "is_enabled",
+      "sources",
+      "min_amount",
+      "max_amount",
+    ])
     .where("store_id", "=", ctx.device.storeId)
     .execute();
-  let range: { min: number | null; max: number | null } = { min: null, max: null };
+  let range: { min: number | null; max: number | null } = {
+    min: null,
+    max: null,
+  };
   if (storeRows.length) {
-    const row = storeRows.find((r) => r.merchant_payment_method_id === method.id);
+    const row = storeRows.find(
+      (r) => r.merchant_payment_method_id === method.id,
+    );
     if (!row?.is_enabled || (row.sources && !row.sources.includes("console"))) {
-      throw new CounterError("unprocessable", "Metode bayar ini tidak aktif di toko ini.", { method: code });
+      throw new CounterError(
+        "unprocessable",
+        "Metode bayar ini tidak aktif di toko ini.",
+        { method: code },
+      );
     }
-    range = { min: row.min_amount === null ? null : Number(row.min_amount), max: row.max_amount === null ? null : Number(row.max_amount) };
+    range = {
+      min: row.min_amount === null ? null : Number(row.min_amount),
+      max: row.max_amount === null ? null : Number(row.max_amount),
+    };
   }
   return { ...method, range };
 }
 
-const TEST_ORDER_UNPAID = "Pesanan uji tidak dibayar. Hapus pesanan ini setelah selesai mencoba.";
+const TEST_ORDER_UNPAID =
+  "Pesanan uji tidak dibayar. Hapus pesanan ini setelah selesai mencoba.";
 
 /** Whether a table bill holds a test order: such a bill takes no money (ADR-058, #512). */
 async function billHoldsTestOrder(ctx: CounterContext, sessionId: string) {
-  const row = await ctx.db.selectFrom("orders").select("id").where("table_session_id", "=", sessionId).where("store_id", "=", ctx.device.storeId).where("is_test", "=", true).executeTakeFirst();
+  const row = await ctx.db
+    .selectFrom("orders")
+    .select("id")
+    .where("table_session_id", "=", sessionId)
+    .where("store_id", "=", ctx.device.storeId)
+    .where("is_test", "=", true)
+    .executeTakeFirst();
   return Boolean(row);
 }
 
 export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   requirePermission(ctx.actor, "payment.take");
   if (Boolean(input.orderId) === Boolean(input.tableSessionId)) {
-    throw new CounterError("invalid_input", "Isi orderId atau tableSessionId, salah satu.");
+    throw new CounterError(
+      "invalid_input",
+      "Isi orderId atau tableSessionId, salah satu.",
+    );
   }
   const shift = await requireShift(ctx, input.shiftId);
   const method = await loadMethod(ctx, input.method);
   if (method.type === "cash") {
-    if (input.referenceNo) throw new CounterError("invalid_input", "referenceNo: hanya untuk EDC");
+    if (input.referenceNo)
+      throw new CounterError("invalid_input", "referenceNo: hanya untuk EDC");
     if (input.tendered !== undefined && input.tendered < input.amount) {
-      throw new CounterError("unprocessable", "Uang diterima kurang dari jumlah bayar.");
+      throw new CounterError(
+        "unprocessable",
+        "Uang diterima kurang dari jumlah bayar.",
+      );
     }
   } else {
-    if (!input.referenceNo) throw new CounterError("invalid_input", "referenceNo: kode approval EDC wajib diisi");
-    if (input.tendered !== undefined) throw new CounterError("invalid_input", "tendered: hanya untuk tunai");
+    if (!input.referenceNo)
+      throw new CounterError(
+        "invalid_input",
+        "referenceNo: kode approval EDC wajib diisi",
+      );
+    if (input.tendered !== undefined)
+      throw new CounterError("invalid_input", "tendered: hanya untuk tunai");
   }
-  if (method.type !== "card_present" && (input.edcTerminalId || input.cardLast4)) throw new CounterError("invalid_input", "edcTerminalId, cardLast4: hanya untuk EDC");
+  if (
+    method.type !== "card_present" &&
+    (input.edcTerminalId || input.cardLast4)
+  )
+    throw new CounterError(
+      "invalid_input",
+      "edcTerminalId, cardLast4: hanya untuk EDC",
+    );
   if (input.cardLast4 !== undefined && !/^\d{4}$/.test(input.cardLast4)) {
     // Offline the card was charged already: an unreadable last four is dropped rather than the sale refused.
-    if (!ctx.offline) throw new CounterError("invalid_input", "cardLast4: harus 4 angka", { field: "cardLast4" });
+    if (!ctx.offline)
+      throw new CounterError("invalid_input", "cardLast4: harus 4 angka", {
+        field: "cardLast4",
+      });
     input = { ...input, cardLast4: undefined };
   }
   // An approval code is 4 to 8 letters or digits, kept in capitals (ADR-055). Offline the card was charged
   // already, so an older build's code is kept as typed.
   if (method.type === "card_present" && !ctx.offline) {
     const code = (input.referenceNo ?? "").trim().toUpperCase();
-    if (!/^[A-Z0-9]{4,8}$/.test(code)) throw new CounterError("invalid_input", "referenceNo: kode approval 4 sampai 8 huruf atau angka", { field: "referenceNo" });
+    if (!/^[A-Z0-9]{4,8}$/.test(code))
+      throw new CounterError(
+        "invalid_input",
+        "referenceNo: kode approval 4 sampai 8 huruf atau angka",
+        { field: "referenceNo" },
+      );
     input = { ...input, referenceNo: code };
   }
-  const edcTerminalId = method.type === "card_present" ? await resolveEdcTerminal(ctx, input.edcTerminalId) : null;
-  if (method.type === "card_present" && !ctx.offline && !input.confirmDuplicateReference) await warnReusedApproval(ctx, input.referenceNo!, edcTerminalId, shift.businessDate);
+  const edcTerminalId =
+    method.type === "card_present"
+      ? await resolveEdcTerminal(ctx, input.edcTerminalId)
+      : null;
+  if (
+    method.type === "card_present" &&
+    !ctx.offline &&
+    !input.confirmDuplicateReference
+  )
+    await warnReusedApproval(
+      ctx,
+      input.referenceNo!,
+      edcTerminalId,
+      shift.businessDate,
+    );
 
   // The range set for this method in Studio applies to each payment, so a split can bring a part into
   // range. The minimum is checked below, once the balance is known.
   checkMethodRange(method.range, input.amount);
 
-  const target = input.orderId ? { kind: "order" as const, id: input.orderId } : { kind: "session" as const, id: input.tableSessionId! };
+  const target = input.orderId
+    ? { kind: "order" as const, id: input.orderId }
+    : { kind: "session" as const, id: input.tableSessionId! };
   // No money is taken for a test order, or for a table bill holding one (ADR-058, #512); the database refuses both too (0048, 0087).
   if (input.orderId) {
     const order = await ctx.db
@@ -123,16 +212,28 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
       .where("id", "=", input.orderId)
       .where("merchant_id", "=", ctx.device.merchantId)
       .executeTakeFirst();
-    if (order?.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNPAID, { reason: "test_order" });
+    if (order?.is_test)
+      throw new CounterError("invalid_state", TEST_ORDER_UNPAID, {
+        reason: "test_order",
+      });
   } else if (await billHoldsTestOrder(ctx, input.tableSessionId!)) {
-    throw new CounterError("invalid_state", TEST_ORDER_UNPAID, { reason: "test_order" });
+    throw new CounterError("invalid_state", TEST_ORDER_UNPAID, {
+      reason: "test_order",
+    });
   }
   await lockKey(ctx.db, `${target.kind}:${target.id}`);
   const { grandTotal, paid } = await balance(ctx, target);
   const outstanding = grandTotal - paid;
-  if (outstanding <= 0) throw new CounterError("invalid_state", "Tagihan ini sudah lunas.", { outstanding: 0 });
+  if (outstanding <= 0)
+    throw new CounterError("invalid_state", "Tagihan ini sudah lunas.", {
+      outstanding: 0,
+    });
   if (input.amount > outstanding) {
-    throw new CounterError("unprocessable", "Jumlah bayar melebihi sisa tagihan.", { outstanding });
+    throw new CounterError(
+      "unprocessable",
+      "Jumlah bayar melebihi sisa tagihan.",
+      { outstanding },
+    );
   }
   checkMethodRange(method.range, input.amount, outstanding);
 
@@ -144,7 +245,8 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
       table_session_id: input.tableSessionId ?? null,
       merchant_payment_method_id: method.id,
       amount: input.amount,
-      amount_tendered: method.type === "cash" ? (input.tendered ?? input.amount) : null,
+      amount_tendered:
+        method.type === "cash" ? (input.tendered ?? input.amount) : null,
       reference_no: input.referenceNo ?? null,
       edc_terminal_id: edcTerminalId,
       card_last4: input.cardLast4 ?? null,
@@ -161,8 +263,24 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
     })
     .execute();
 
+  // A merchant on Servana Pay has this money recorded there too; the tick sends it (pay/cashier.ts).
+  await queueCashierRecord(ctx.db, {
+    paymentId: input.id,
+    merchantId: ctx.device.merchantId,
+    storeId: ctx.device.storeId,
+    amount: input.amount,
+    confirmedBy: ctx.actor.fullName,
+    now: ctx.at,
+  });
+
   if (paid + input.amount === grandTotal) await settle(ctx, target);
-  if (shift.status === "closed") await recountClosedShift(ctx.db, ctx.device.storeId, shift.id, ctx.device.merchantId);
+  if (shift.status === "closed")
+    await recountClosedShift(
+      ctx.db,
+      ctx.device.storeId,
+      shift.id,
+      ctx.device.merchantId,
+    );
   return paymentResult(ctx, target, input.id);
 }
 
@@ -171,7 +289,10 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
  * that lists machines needs one, and an active one. Offline the card was charged already, so a
  * replay keeps a machine switched off since, and one from an older Counter build may have none.
  */
-async function resolveEdcTerminal(ctx: CounterContext, terminalId: string | undefined): Promise<string | null> {
+async function resolveEdcTerminal(
+  ctx: CounterContext,
+  terminalId: string | undefined,
+): Promise<string | null> {
   if (terminalId) {
     const terminal = await ctx.db
       .selectFrom("store_edc_terminals")
@@ -180,9 +301,18 @@ async function resolveEdcTerminal(ctx: CounterContext, terminalId: string | unde
       .where("merchant_id", "=", ctx.device.merchantId)
       .where("store_id", "=", ctx.device.storeId)
       .executeTakeFirst();
-    if (!terminal) throw new CounterError("unprocessable", "Mesin EDC ini tidak terdaftar di toko ini.", { reason: "edc_terminal_unknown" });
+    if (!terminal)
+      throw new CounterError(
+        "unprocessable",
+        "Mesin EDC ini tidak terdaftar di toko ini.",
+        { reason: "edc_terminal_unknown" },
+      );
     if (!terminal.is_active && !ctx.offline) {
-      throw new CounterError("unprocessable", "Mesin EDC ini sudah dinonaktifkan di Studio. Pilih mesin lain.", { reason: "edc_terminal_inactive" });
+      throw new CounterError(
+        "unprocessable",
+        "Mesin EDC ini sudah dinonaktifkan di Studio. Pilih mesin lain.",
+        { reason: "edc_terminal_inactive" },
+      );
     }
     return terminal.id;
   }
@@ -194,7 +324,12 @@ async function resolveEdcTerminal(ctx: CounterContext, terminalId: string | unde
     .where("store_id", "=", ctx.device.storeId)
     .where("is_active", "=", true)
     .executeTakeFirst();
-  if (listed) throw new CounterError("invalid_input", "edcTerminalId: pilih mesin EDC yang dipakai", { field: "edcTerminalId", reason: "edc_terminal_required" });
+  if (listed)
+    throw new CounterError(
+      "invalid_input",
+      "edcTerminalId: pilih mesin EDC yang dipakai",
+      { field: "edcTerminalId", reason: "edc_terminal_required" },
+    );
   return null;
 }
 
@@ -203,7 +338,12 @@ async function resolveEdcTerminal(ctx: CounterContext, terminalId: string | unde
  * business day (the shift's, as Counter attributes money) is usually a slip read twice. The cashier is warned and may take it anyway (two cards can share
  * a code across machines or days). Online only: offline the card was charged already.
  */
-async function warnReusedApproval(ctx: CounterContext, referenceNo: string, edcTerminalId: string | null, businessDate: string) {
+async function warnReusedApproval(
+  ctx: CounterContext,
+  referenceNo: string,
+  edcTerminalId: string | null,
+  businessDate: string,
+) {
   const used = await ctx.db
     .selectFrom("payments as p")
     .innerJoin("cashier_shifts as s", "s.id", "p.shift_id")
@@ -211,22 +351,39 @@ async function warnReusedApproval(ctx: CounterContext, referenceNo: string, edcT
     .where("s.store_id", "=", ctx.device.storeId)
     .where("p.status", "=", "paid")
     .where("p.integration_id", "is", null)
-    .where(sql<boolean>`upper(btrim(p.reference_no)) = upper(btrim(${referenceNo}))`)
-    .where(sql<boolean>`p.edc_terminal_id IS NOT DISTINCT FROM ${edcTerminalId}::uuid`)
+    .where(
+      sql<boolean>`upper(btrim(p.reference_no)) = upper(btrim(${referenceNo}))`,
+    )
+    .where(
+      sql<boolean>`p.edc_terminal_id IS NOT DISTINCT FROM ${edcTerminalId}::uuid`,
+    )
     .where(sql<boolean>`s.business_date = ${businessDate}::date`)
     .executeTakeFirst();
   if (used) {
-    throw new CounterError("invalid_state", "Kode approval ini sudah dipakai untuk pembayaran lain hari ini di mesin yang sama. Periksa struk EDC; kalau memang benar, terima tetap.", {
-      reason: "edc_reference_used",
-    });
+    throw new CounterError(
+      "invalid_state",
+      "Kode approval ini sudah dipakai untuk pembayaran lain hari ini di mesin yang sama. Periksa struk EDC; kalau memang benar, terima tetap.",
+      {
+        reason: "edc_reference_used",
+      },
+    );
   }
 }
 
-export async function balance(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
+export async function balance(
+  ctx: CounterContext,
+  target: { kind: "order" | "session"; id: string },
+) {
   if (target.kind === "order") {
     const order = await ctx.db
       .selectFrom("orders")
-      .select(["id", "status", "payment_status", "grand_total", "table_session_id"])
+      .select([
+        "id",
+        "status",
+        "payment_status",
+        "grand_total",
+        "table_session_id",
+      ])
       .where("id", "=", target.id)
       .where("store_id", "=", ctx.device.storeId)
       .where("merchant_id", "=", ctx.device.merchantId)
@@ -234,11 +391,19 @@ export async function balance(ctx: CounterContext, target: { kind: "order" | "se
       .forUpdate()
       .executeTakeFirst();
     if (!order) throw notFound("Pesanan");
-    if (order.table_session_id) throw new CounterError("unprocessable", "Pesanan ini masuk bill meja; bayar lewat bill meja.");
-    if (order.status === "cancelled" || order.status === "expired") throw new CounterError("invalid_state", "Pesanan ini sudah dibatalkan.");
+    if (order.table_session_id)
+      throw new CounterError(
+        "unprocessable",
+        "Pesanan ini masuk bill meja; bayar lewat bill meja.",
+      );
+    if (order.status === "cancelled" || order.status === "expired")
+      throw new CounterError("invalid_state", "Pesanan ini sudah dibatalkan.");
     // Under the order's row lock, which opening an online payment takes too, so the two cannot cross.
     await refuseWhilePayingOnline(ctx, order.id);
-    return { grandTotal: Number(order.grand_total), paid: await paidAmount(ctx, "order_id", order.id) };
+    return {
+      grandTotal: Number(order.grand_total),
+      paid: await paidAmount(ctx, "order_id", order.id),
+    };
   }
   const session = await ctx.db
     .selectFrom("table_sessions")
@@ -251,24 +416,44 @@ export async function balance(ctx: CounterContext, target: { kind: "order" | "se
     .executeTakeFirst();
   if (!session) throw notFound("Bill meja");
   if (session.status !== "open" && session.status !== "bill_requested") {
-    throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
+    throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", {
+      status: session.status,
+    });
   }
   // A bill holding a test order takes no money (ADR-058), as a test order on its own does: a cash,
   // card or QRIS payment through the bill is refused here, before any QRIS code is made, and the
   // payments trigger refuses the row too (0087, #512).
-  if (await billHoldsTestOrder(ctx, session.id)) throw new CounterError("invalid_state", TEST_ORDER_UNPAID, { reason: "test_order" });
+  if (await billHoldsTestOrder(ctx, session.id))
+    throw new CounterError("invalid_state", TEST_ORDER_UNPAID, {
+      reason: "test_order",
+    });
   await refuseWhileCounterQrisOpen(ctx, "table_session_id", session.id);
-  return { grandTotal: Number(session.grand_total), paid: await paidAmount(ctx, "table_session_id", session.id) };
+  return {
+    grandTotal: Number(session.grand_total),
+    paid: await paidAmount(ctx, "table_session_id", session.id),
+  };
 }
 
-export async function paidAmount(ctx: CounterContext, column: "order_id" | "table_session_id", id: string) {
+export async function paidAmount(
+  ctx: CounterContext,
+  column: "order_id" | "table_session_id",
+  id: string,
+) {
   // Net of refunds: a gateway payment flagged for a refund pays only what it keeps.
-  const rows = await ctx.db.selectFrom("payments").select(keptAmount("payments").as("kept")).where(column, "=", id).where("status", "=", "paid").execute();
+  const rows = await ctx.db
+    .selectFrom("payments")
+    .select(keptAmount("payments").as("kept"))
+    .where(column, "=", id)
+    .where("status", "=", "paid")
+    .execute();
   return rows.reduce((sum, row) => sum + Number(row.kept), 0);
 }
 
 /** Fully paid: the order (or every order on the bill) becomes paid, completes if everything was served, and may go to the POS. */
-export async function settle(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
+export async function settle(
+  ctx: CounterContext,
+  target: { kind: "order" | "session"; id: string },
+) {
   if (target.kind === "session") {
     // The bill's number goes on its live orders with no number of their own, before they complete and earn
     // (#611, ADR-081), with its origin: a number the cashier gave the bill stays the cashier's, so a QR
@@ -283,7 +468,9 @@ export async function settle(ctx: CounterContext, target: { kind: "order" | "ses
       .where("customer_phone", "is", null)
       .where("is_test", "=", false)
       .where("status", "not in", ["cancelled", "expired"])
-      .where(sql<boolean>`EXISTS (SELECT 1 FROM table_sessions WHERE id = ${target.id} AND customer_phone IS NOT NULL)`)
+      .where(
+        sql<boolean>`EXISTS (SELECT 1 FROM table_sessions WHERE id = ${target.id} AND customer_phone IS NOT NULL)`,
+      )
       .execute();
   }
   const orders = await ctx.db
@@ -293,7 +480,11 @@ export async function settle(ctx: CounterContext, target: { kind: "order" | "ses
     .where("status", "not in", ["cancelled", "expired"])
     .execute();
   for (const order of orders) {
-    await ctx.db.updateTable("orders").set({ payment_status: "paid", paid_at: ctx.at }).where("id", "=", order.id).execute();
+    await ctx.db
+      .updateTable("orders")
+      .set({ payment_status: "paid", paid_at: ctx.at })
+      .where("id", "=", order.id)
+      .execute();
     // Paid: a voucher or points held at checkout become final here, in the payment's transaction
     // (ADR-035). This includes a pay-first order whose online payment the counter ended.
     await commitOrderLoyalty(ctx.db, ctx.device.merchantId, order.id, ctx.at);
@@ -311,10 +502,21 @@ export async function settle(ctx: CounterContext, target: { kind: "order" | "ses
       await printKitchenTickets(ctx, { orderId: order.id });
       status = "placed";
     }
-    if (await allServed(ctx, order.id)) await setOrderStatus(ctx, order.id, status, "completed", "Lunas dan sudah diantar");
+    if (await allServed(ctx, order.id))
+      await setOrderStatus(
+        ctx,
+        order.id,
+        status,
+        "completed",
+        "Lunas dan sudah diantar",
+      );
   }
   if (target.kind === "session") {
-    await ctx.db.updateTable("table_sessions").set({ status: "paid" }).where("id", "=", target.id).execute();
+    await ctx.db
+      .updateTable("table_sessions")
+      .set({ status: "paid" })
+      .where("id", "=", target.id)
+      .execute();
   }
 }
 
@@ -330,7 +532,10 @@ export async function settle(ctx: CounterContext, target: { kind: "order" | "ses
  * correction window runs from it (#301, voids.ts). A scheduled order whose release time is still ahead
  * keeps waiting for the tick (ADR-043), which stamps it then.
  */
-export async function releaseAwaitingKitchen(ctx: CounterContext, orderId: string): Promise<boolean> {
+export async function releaseAwaitingKitchen(
+  ctx: CounterContext,
+  orderId: string,
+): Promise<boolean> {
   const claimed = await ctx.db
     .updateTable("orders")
     .set({
@@ -347,7 +552,10 @@ export async function releaseAwaitingKitchen(ctx: CounterContext, orderId: strin
   return true;
 }
 
-async function allServed(ctx: CounterContext, orderId: string): Promise<boolean> {
+async function allServed(
+  ctx: CounterContext,
+  orderId: string,
+): Promise<boolean> {
   const pending = await ctx.db
     .selectFrom("order_items")
     .select("id")
@@ -358,28 +566,51 @@ async function allServed(ctx: CounterContext, orderId: string): Promise<boolean>
   return !pending;
 }
 
-export async function paymentResult(ctx: CounterContext, target: { kind: "order" | "session"; id: string }, paymentId: string) {
+export async function paymentResult(
+  ctx: CounterContext,
+  target: { kind: "order" | "session"; id: string },
+  paymentId: string,
+) {
   const payment = await ctx.db
     .selectFrom("payments")
-    .select(["id", "amount", "amount_tendered", "change_amount", "reference_no", "edc_terminal_id"])
+    .select([
+      "id",
+      "amount",
+      "amount_tendered",
+      "change_amount",
+      "reference_no",
+      "edc_terminal_id",
+    ])
     .where("id", "=", paymentId)
     .executeTakeFirstOrThrow();
   return {
     payment: {
       id: payment.id,
       amount: Number(payment.amount),
-      tendered: payment.amount_tendered === null ? null : Number(payment.amount_tendered),
-      change: payment.change_amount === null ? null : Number(payment.change_amount),
+      tendered:
+        payment.amount_tendered === null
+          ? null
+          : Number(payment.amount_tendered),
+      change:
+        payment.change_amount === null ? null : Number(payment.change_amount),
       referenceNo: payment.reference_no,
       edcTerminalId: payment.edc_terminal_id,
     },
-    order: target.kind === "order" ? await getOrder(ctx.db, ctx.device.storeId, target.id, ctx.now) : null,
-    tableSession: target.kind === "session" ? await getTableSession(ctx.db, ctx.device.storeId, target.id, ctx.now) : null,
+    order:
+      target.kind === "order"
+        ? await getOrder(ctx.db, ctx.device.storeId, target.id, ctx.now)
+        : null,
+    tableSession:
+      target.kind === "session"
+        ? await getTableSession(ctx.db, ctx.device.storeId, target.id, ctx.now)
+        : null,
   };
 }
 
 /** Counter payment methods the store takes, for the pay screen. */
-export async function listCounterPaymentMethods(ctx: Pick<CounterContext, "db" | "device">) {
+export async function listCounterPaymentMethods(
+  ctx: Pick<CounterContext, "db" | "device">,
+) {
   const [methods, storeRows] = await Promise.all([
     ctx.db
       .selectFrom("merchant_payment_methods as m")
@@ -396,14 +627,28 @@ export async function listCounterPaymentMethods(ctx: Pick<CounterContext, "db" |
       .execute(),
     ctx.db
       .selectFrom("store_payment_methods")
-      .select(["merchant_payment_method_id", "is_enabled", "sources", "sort_order", "min_amount", "max_amount"])
+      .select([
+        "merchant_payment_method_id",
+        "is_enabled",
+        "sources",
+        "sort_order",
+        "min_amount",
+        "max_amount",
+      ])
       .where("store_id", "=", ctx.device.storeId)
       .execute(),
   ]);
-  const withRows = methods.map((m) => ({ m, row: storeRows.find((r) => r.merchant_payment_method_id === m.id) }));
+  const withRows = methods.map((m) => ({
+    m,
+    row: storeRows.find((r) => r.merchant_payment_method_id === m.id),
+  }));
   const usable = storeRows.length
     ? withRows
-        .filter(({ row }) => row?.is_enabled && (!row.sources || row.sources.includes("console")))
+        .filter(
+          ({ row }) =>
+            row?.is_enabled &&
+            (!row.sources || row.sources.includes("console")),
+        )
         .sort((a, b) => (a.row?.sort_order ?? 0) - (b.row?.sort_order ?? 0))
     : withRows;
   // The range lets the pay screen warn before the cashier tries; the last payment of a bill may go below the minimum.
@@ -424,11 +669,28 @@ const rupiah = (amount: number) => `Rp${amount.toLocaleString("id-ID")}`;
  * The maximum always applies; the minimum once the outstanding amount is known, and never to a payment
  * that clears the bill, or the last part of a split could not be paid with this method at all.
  */
-export function checkMethodRange(range: { min: number | null; max: number | null }, amount: number, outstanding?: number) {
+export function checkMethodRange(
+  range: { min: number | null; max: number | null },
+  amount: number,
+  outstanding?: number,
+) {
   if (range.max !== null && amount > range.max) {
-    throw new CounterError("unprocessable", `Pembayaran dengan metode ini maksimal ${rupiah(range.max)}.`, { max: range.max });
+    throw new CounterError(
+      "unprocessable",
+      `Pembayaran dengan metode ini maksimal ${rupiah(range.max)}.`,
+      { max: range.max },
+    );
   }
-  if (outstanding !== undefined && range.min !== null && amount < range.min && amount !== outstanding) {
-    throw new CounterError("unprocessable", `Pembayaran dengan metode ini minimal ${rupiah(range.min)}.`, { min: range.min, outstanding });
+  if (
+    outstanding !== undefined &&
+    range.min !== null &&
+    amount < range.min &&
+    amount !== outstanding
+  ) {
+    throw new CounterError(
+      "unprocessable",
+      `Pembayaran dengan metode ini minimal ${rupiah(range.min)}.`,
+      { min: range.min, outstanding },
+    );
   }
 }
