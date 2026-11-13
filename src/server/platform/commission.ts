@@ -34,18 +34,33 @@ export function parseProposal(input: { rate: string; effectiveFrom: string; note
   return { rateBps: Math.round(Number(rate) * 100), effectiveFrom, note: input.note.trim().slice(0, 500) || null };
 }
 
-/** The rate that applies to a merchant on a Jakarta date: the latest approved agreement from that date back, else the default. */
-export async function effectiveRateBps(db: Kysely<DB>, merchantId: string, date: string): Promise<{ rateBps: number; agreed: boolean }> {
-  const row = await db
+export interface AgreementRate {
+  rateBps: number;
+  effectiveFrom: string;
+  decidedAt: Date;
+}
+
+/** The one rule for which agreement applies on a date: the latest approved one from that date back, else the default. */
+export function rateOn(agreements: readonly AgreementRate[], date: string, defaultBps: number): { rateBps: number; agreed: boolean } {
+  const applicable = agreements
+    .filter((agreement) => agreement.effectiveFrom <= date)
+    .sort((x, y) => (x.effectiveFrom === y.effectiveFrom ? y.decidedAt.getTime() - x.decidedAt.getTime() : x.effectiveFrom < y.effectiveFrom ? 1 : -1));
+  return applicable[0] ? { rateBps: applicable[0].rateBps, agreed: true } : { rateBps: defaultBps, agreed: false };
+}
+
+/** Approved agreements of one merchant, or of all merchants when `merchantId` is null. */
+export async function approvedAgreements(db: Kysely<DB>, merchantId: string | null) {
+  let query = db
     .selectFrom("commission_agreements")
-    .select("rate_bps")
-    .where("merchant_id", "=", merchantId)
-    .where("status", "=", "approved")
-    .where("effective_from", "<=", sql<Date>`${date}::date`)
-    .orderBy("effective_from", "desc")
-    .orderBy("decided_at", "desc")
-    .executeTakeFirst();
-  return row ? { rateBps: row.rate_bps, agreed: true } : { rateBps: await getSetting(db, "commission_default_bps"), agreed: false };
+    .select(["merchant_id", "rate_bps", "decided_at", sql<string>`effective_from::text`.as("effective_from")])
+    .where("status", "=", "approved");
+  if (merchantId) query = query.where("merchant_id", "=", merchantId);
+  const rows = await query.execute();
+  return rows.map((row) => ({ merchantId: row.merchant_id, rateBps: row.rate_bps, effectiveFrom: row.effective_from, decidedAt: row.decided_at ?? new Date(0) }));
+}
+
+export async function effectiveRateBps(db: Kysely<DB>, merchantId: string, date: string): Promise<{ rateBps: number; agreed: boolean }> {
+  return rateOn(await approvedAgreements(db, merchantId), date, await getSetting(db, "commission_default_bps"));
 }
 
 export async function proposeCommission(db: Kysely<DB>, adminId: string, merchantId: string, input: CommissionProposalInput, now = new Date()): Promise<void> {
@@ -97,7 +112,7 @@ export async function cancelCommission(db: Kysely<DB>, adminId: string, agreemen
 export async function listCommission(db: Kysely<DB>, merchantId: string) {
   return db
     .selectFrom("commission_agreements as c")
-    .innerJoin("users as p", "p.id", "c.proposed_by")
+    .leftJoin("users as p", "p.id", "c.proposed_by")
     .leftJoin("users as d", "d.id", "c.decided_by")
     .select(["c.id", "c.rate_bps", "c.status", "c.note", "c.decision_note", "c.proposed_at", "c.decided_at", sql<string>`c.effective_from::text`.as("effective_from"), "c.proposed_by", "p.full_name as proposed_name", "d.full_name as decided_name"])
     .where("c.merchant_id", "=", merchantId)

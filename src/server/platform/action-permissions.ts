@@ -29,6 +29,10 @@ export const ACTION_PERMISSION: Record<PlatformAction, PlatformPermission> = {
   commission_approved: "platform.finance.approve",
   commission_rejected: "platform.finance.approve",
   commission_cancelled: "platform.finance.manage",
+  invoice_drafted: "platform.finance.manage",
+  invoice_issued: "platform.finance.manage",
+  invoice_paid: "platform.finance.manage",
+  invoice_voided: "platform.finance.manage",
   platform_setting_changed: "platform.settings.manage",
   web_ai_quota_adjusted: "platform.settings.manage",
 };

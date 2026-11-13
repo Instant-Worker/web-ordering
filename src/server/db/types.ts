@@ -1971,6 +1971,22 @@ export interface PlatformAuditLog {
   target_user_id: string | null;
 }
 
+export interface PlatformInvoices {
+  base: Int8;
+  commission: Int8;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  gross: Int8;
+  id: Generated<string>;
+  issued_at: Timestamp | null;
+  merchant_id: string;
+  paid_at: Timestamp | null;
+  period: Timestamp;
+  refunds: Int8;
+  status: Generated<string>;
+  voided_at: Timestamp | null;
+}
+
 export interface PlatformSettings {
   key: string;
   updated_at: Generated<Timestamp>;
@@ -3024,6 +3040,7 @@ export interface DB {
   permissions: Permissions;
   platform_admin_invites: PlatformAdminInvites;
   platform_audit_log: PlatformAuditLog;
+  platform_invoices: PlatformInvoices;
   platform_settings: PlatformSettings;
   platform_settings_history: PlatformSettingsHistory;
   pos_followups: PosFollowups;
