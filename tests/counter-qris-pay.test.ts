@@ -671,6 +671,43 @@ describe.skipIf(!testDatabaseUrl)(
         expect(await record(id)).toMatchObject({ pay_refunded: "10000" });
       });
 
+      it("sends nothing more when a refund Pay was told about fails at the till", async () => {
+        const id = await payCash();
+        await send(new Date(Date.now() + 60_000));
+        const orderId = (
+          await db
+            .selectFrom("payments")
+            .select("order_id")
+            .where("id", "=", id)
+            .executeTakeFirstOrThrow()
+        ).order_id;
+        const refund = await db
+          .insertInto("refunds")
+          .values({
+            payment_id: id,
+            order_id: orderId,
+            amount: 20_000,
+            reason: "Batal",
+            status: "pending",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        await send(new Date(Date.now() + 2 * 60_000));
+        const told = pay.refunds.length;
+        expect(await record(id)).toMatchObject({ pay_refunded: "20000" });
+        await db
+          .updateTable("refunds")
+          .set({ status: "failed" })
+          .where("id", "=", refund.id)
+          .execute();
+        // The payment keeps its money again; Pay is not asked for a negative refund, and the total is not moved back.
+        expect(await send(new Date(Date.now() + 3 * 60_000))).toMatchObject({
+          refunded: 0,
+        });
+        expect(pay.refunds).toHaveLength(told);
+        expect(await record(id)).toMatchObject({ pay_refunded: "20000" });
+      });
+
       it("leaves rows untouched on a server that cannot reach Pay", async () => {
         const id = await payCash();
         const before = await record(id);
