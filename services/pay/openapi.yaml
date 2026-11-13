@@ -71,6 +71,26 @@ paths:
       responses:
         "200": { description: Cancelled or cancelling, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /payments/{id}/confirm-cashier:
+    post:
+      operationId: confirmCashier
+      summary: The cashier took the money at the counter (cash, EDC, card tap) for a payment with method cashier. The amount must equal the payment's amount (422 amount_mismatch otherwise). Confirming a paid payment again returns it unchanged. Read `status` in the answer, not the HTTP status alone.
+      parameters:
+        - { $ref: "#/components/parameters/PaymentId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount: { type: integer, minimum: 1, description: Integer rupiah, equal to the payment amount. }
+                confirmed_by: { type: [string, "null"], maxLength: 120, description: Who confirmed, for the audit log. }
+      responses:
+        "200": { description: The payment, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /payments/{id}/refunds:
     post:
       operationId: createRefund

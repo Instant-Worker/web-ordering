@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Selectable, Transaction } from "kysely";
 import { sql } from "kysely";
 import { ProviderError } from "./adapter.ts";
+import { CASHIER_PROVIDER } from "./adapters/cashier.ts";
 import { assertMerchant, type AuthClaims } from "./auth.ts";
 import type { DB, Payments } from "./db-types.ts";
 import { adapterFor, configOf, type Deps } from "./deps.ts";
@@ -15,6 +16,12 @@ import { eventData, paymentView, reasonOf } from "./view.ts";
 
 type PaymentRow = Selectable<Payments>;
 const DEFAULT_EXPIRES_IN = 900;
+/** The cashier needs no gateway setup: every store can take it. It is live when the merchant has a live gateway. */
+async function cashierTarget(trx: Transaction<DB>, merchantId: string) {
+  const live = await trx.selectFrom("provider_configs").select("provider_config_id").where("merchant_id", "=", merchantId).where("environment", "=", "live").where("status", "=", "active").executeTakeFirst();
+  return { store_id: null, priority: 0, min_amount: null, max_amount: null, provider_config_id: null, provider: CASHIER_PROVIDER, environment: live ? "live" : "sandbox", config: {} };
+}
+
 const OPEN: PaymentStatus[] = ["created", "pending", "failed"];
 
 /** Moves a payment along the state machine, bumps its version, and returns the new row. */
@@ -56,7 +63,7 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
     if (input.storeId && !(await trx.selectFrom("stores").select("store_id").where("store_id", "=", input.storeId).where("merchant_id", "=", input.merchantId).executeTakeFirst())) throw new ApiError(422, "store_not_found", "No such store for this merchant", "store_id");
 
     // The method must be on for this store (a store row beats the merchant-wide row), at a gateway that is set up.
-    const candidates = await trx
+    const candidates = input.method === CASHIER_PROVIDER ? [await cashierTarget(trx, input.merchantId)] : await trx
       .selectFrom("enabled_methods as em")
       .innerJoin("provider_configs as pc", (join) => join.onRef("pc.provider_config_id", "=", "em.provider_config_id").onRef("pc.merchant_id", "=", "em.merchant_id"))
       .select(["em.store_id", "em.priority", "em.min_amount", "em.max_amount", "pc.provider_config_id", "pc.provider", "pc.environment", "pc.config"])
@@ -208,7 +215,7 @@ export interface PaidNotice {
   paidAmount: number;
   /** The gateway's own payment time, when trusted. */
   paidAt: Date | null;
-  source: "webhook" | "status_check" | "fake";
+  source: "webhook" | "status_check" | "fake" | "manual";
 }
 
 export type ConfirmOutcome = { kind: "unknown_attempt" } | { kind: "already_processed" } | { kind: "accepted" | "auto_cancelled" | "duplicate_refunded"; paymentId: string };
@@ -219,8 +226,14 @@ export type ConfirmOutcome = { kind: "unknown_attempt" } | { kind: "already_proc
  * the ledger entry, the refund and the event in one transaction. Repeating a notice changes nothing.
  */
 export async function confirmPaid(deps: Deps, notice: PaidNotice): Promise<ConfirmOutcome> {
+  const { outcome, refundId } = await deps.db.transaction().execute((trx) => applyPaid(deps, trx, notice));
+  if (refundId) await executeRefund(deps, refundId).catch((error: unknown) => console.error("auto refund failed", error instanceof Error ? error.message : "unknown"));
+  return outcome;
+}
+
+async function applyPaid(deps: Deps, trx: Transaction<DB>, notice: PaidNotice): Promise<{ outcome: ConfirmOutcome; refundId: string | null }> {
   let refundId: string | null = null;
-  const outcome = await deps.db.transaction().execute(async (trx): Promise<ConfirmOutcome> => {
+  const outcome = await (async (): Promise<ConfirmOutcome> => {
     const found = await trx.selectFrom("attempts").select("payment_id").where("provider", "=", notice.provider).where("provider_ref", "=", notice.providerRef).executeTakeFirst();
     if (!found) return { kind: "unknown_attempt" };
     const payment = await trx.selectFrom("payments").selectAll().where("payment_id", "=", found.payment_id).forUpdate().executeTakeFirstOrThrow();
@@ -263,9 +276,33 @@ export async function confirmPaid(deps: Deps, notice: PaidNotice): Promise<Confi
     const reason = reasonOf(cancelled)!;
     await emit(deps, trx, cancelled, "payment.auto_cancelled", { reason: reason.reason, reason_text: reason.reason_text, paid_at: detail.paid_at, paid_amount: notice.paidAmount, refund_id: refund.refund_id, refund_status: refund.status });
     return { kind: "auto_cancelled", paymentId: payment.payment_id };
+  })();
+  return { outcome, refundId };
+}
+
+/**
+ * The cashier says the money was taken at the counter (cash, EDC, card tap). Only a `cashier` payment can be
+ * confirmed this way, and only for exactly its amount: a mistyped sum is refused, nothing is recorded.
+ * The same payment confirmed twice (two cashiers, a retry) is recorded once. Who may confirm is the caller's
+ * job (Counter permissions); Pay records who the caller says it was.
+ */
+export async function confirmCashier(deps: Deps, claims: AuthClaims, key: string, paymentId: string, input: { amount: number; confirmedBy: string | null }) {
+  await load(deps, claims, paymentId); // 404 unless granted
+  let refundId: string | null = null;
+  const answer = await idempotent<{ ok: true }>(deps, claims.sub, key, { route: `confirm-cashier:${paymentId}`, body: input }, async (trx) => {
+    const payment = await trx.selectFrom("payments").selectAll().where("payment_id", "=", paymentId).forUpdate().executeTakeFirstOrThrow();
+    if (payment.method !== CASHIER_PROVIDER) throw new ApiError(409, "not_cashier_payment", "Only a cashier payment can be confirmed by the cashier");
+    if (input.amount !== payment.amount) throw new ApiError(422, "amount_mismatch", `The amount must be ${payment.amount}`, "amount");
+    if (!["created", "pending", "failed", "paid"].includes(payment.status)) throw new ApiError(409, "payment_not_confirmable", `A ${payment.status} payment cannot be confirmed`);
+    const attempt = await trx.selectFrom("attempts").selectAll().where("payment_id", "=", paymentId).where("provider", "=", CASHIER_PROVIDER).orderBy("attempt_id", "desc").executeTakeFirstOrThrow();
+    const done = await applyPaid(deps, trx, { provider: CASHIER_PROVIDER, providerRef: attempt.provider_ref, paidAmount: input.amount, paidAt: deps.now(), source: "manual" });
+    refundId = done.refundId;
+    if (done.outcome.kind === "accepted") await trx.insertInto("audit_log").values({ audit_id: uuidv7(deps.now()), merchant_id: payment.merchant_id, actor: `client:${claims.sub}`, action: "payment.cashier_confirmed", object_type: "payment", object_id: paymentId, detail: JSON.stringify({ amount: input.amount, confirmed_by: input.confirmedBy }), created_at: deps.now() }).execute();
+    return { status: 200, body: { ok: true } };
   });
+  void answer;
   if (refundId) await executeRefund(deps, refundId).catch((error: unknown) => console.error("auto refund failed", error instanceof Error ? error.message : "unknown"));
-  return outcome;
+  return getPayment(deps, claims, paymentId);
 }
 
 /** Asks the gateway about an open attempt and applies the answer through the same path as a webhook. */
@@ -298,6 +335,7 @@ export async function pollOpenAttempts(deps: Deps, limit = 50): Promise<number> 
     .innerJoin("payments as p", "p.payment_id", "a.payment_id")
     .select(["a.attempt_id", "a.created_at"])
     .where("a.status", "in", ["pending", "requires_action"])
+    .where("a.provider", "<>", CASHIER_PROVIDER)
     .where("p.status", "in", OPEN)
     .where("p.accept_until", ">", deps.now())
     .orderBy("a.created_at")
