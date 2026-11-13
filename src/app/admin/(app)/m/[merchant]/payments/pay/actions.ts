@@ -90,9 +90,9 @@ export async function setPayMethodAction(slug: string, provider: string, method:
  * "Bayar di kasir" is not here: it is never a gateway method and stays on.
  */
 export async function setPayStoreMethodAction(slug: string, storeId: string, provider: string, method: string, limits: { min: number | null; max: number | null }, mode: StoreMethodMode): Promise<ActionState> {
-  return run("pay_method_saved", slug, "payment.config", async (pay, merchantId, membershipId) => {
+  return run("pay_store_method_saved", slug, "payment.config", async (pay, merchantId, membershipId) => {
     if (!PROVIDER.test(provider) || !METHOD.test(method) || !["inherit", "on", "off"].includes(mode)) throw new PaymentProviderError("Metode tidak dikenal.", false, { status: 422, code: "method_not_supported", message: "Metode tidak dikenal." });
-    if (!(await listStores(getDb(), merchantId, membershipId)).some((s) => s.id === storeId && s.isActive)) throw new PaymentProviderError("Toko tidak ditemukan.", false, { status: 404, code: "store_not_found", message: "Toko tidak ditemukan." });
+    if (!(await listStores(getDb(), merchantId, membershipId)).some((s) => s.id === storeId)) throw new PaymentProviderError("Toko tidak ditemukan.", false, { status: 404, code: "store_not_found", message: "Toko tidak ditemukan." });
     if (mode === "inherit") await pay.clearMethod(provider, method, storeId);
     else await pay.putMethod(provider, method, { enabled: mode === "on", minAmount: limits.min, maxAmount: limits.max, storeId });
   });

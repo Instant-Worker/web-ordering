@@ -45,7 +45,12 @@ paths:
         - { name: merchant_id, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: reference, in: query, schema: { type: string } }
         - { name: status, in: query, schema: { $ref: "#/components/schemas/PaymentStatus" } }
+        - { name: store_id, in: query, schema: { type: string, format: uuid } }
+        - { name: method, in: query, schema: { type: string } }
+        - { name: created_from, in: query, schema: { type: string, format: date-time }, description: Created at or after. }
+        - { name: created_to, in: query, schema: { type: string, format: date-time }, description: Created before. }
         - { name: updated_since, in: query, schema: { type: string, format: date-time } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc }, description: "By last update. asc is for clients that sync; desc is for a history screen (newest first). A cursor belongs to the order it came from." }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
@@ -90,6 +95,41 @@ paths:
                 confirmed_by: { type: [string, "null"], maxLength: 120, description: Who confirmed, for the audit log. }
       responses:
         "200": { description: The payment, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /refunds:
+    get:
+      operationId: listMerchantRefunds
+      summary: Refunds of one merchant, oldest first, each with its payment (reference, method, store, amount). status=pending_manual is the queue staff work through.
+      parameters:
+        - { name: merchant_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string, enum: [pending, succeeded, failed, pending_manual] } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200":
+          description: A page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/Refund" }
+                        - type: object
+                          properties:
+                            created_at: { type: string, format: date-time }
+                            payment:
+                              type: object
+                              properties:
+                                reference: { type: string }
+                                method: { type: string }
+                                store_id: { type: [string, "null"], format: uuid }
+                                amount: { $ref: "#/components/schemas/Rupiah" }
+                  next_cursor: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Error" }
   /payments/{id}/refunds:
     post:
