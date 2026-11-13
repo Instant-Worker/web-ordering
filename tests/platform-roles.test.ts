@@ -196,4 +196,17 @@ describe.skipIf(!testDatabaseUrl)("platform roles against PostgreSQL", () => {
     expect(supportSigned.actor.permissions.has("payment.take")).toBe(false);
     await expect(sign("keuangan2@servana.test")).rejects.toThrow(/tidak punya akses kasir/);
   });
+
+  it("keeps a reset link or sign-out for a platform admin's account to the owner, so support cannot become the owner", async () => {
+    const owner = await addAdmin("owner5@servana.test", "owner");
+    const support = await addAdmin("dukungan2@servana.test", "support");
+    const admin = await addAdmin("admin3@servana.test", "admin");
+    await expect(people.createPasswordResetLink(db, support, owner)).rejects.toThrow(/Hanya owner/);
+    await expect(people.createPasswordResetLink(db, admin, owner)).rejects.toThrow(/Hanya owner/);
+    await expect(people.revokeUserSessions(db, support, owner)).rejects.toThrow(/Hanya owner/);
+    expect((await people.createPasswordResetLink(db, owner, support)).email).toBe("dukungan2@servana.test");
+    // Staff accounts stay open to support.
+    const staff = (await db.insertInto("users").values({ email: "staf9@x.test", full_name: "Staf", password_hash: "x" }).returning("id").executeTakeFirstOrThrow()).id;
+    expect((await people.createPasswordResetLink(db, support, staff)).email).toBe("staf9@x.test");
+  });
 });
