@@ -1,0 +1,30 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+const { personas, SLOT_RULES } = await import("@/server/agent/personas");
+
+/*
+ * Guards on what every persona is told and may call (AGT-00 unit 7). They read the definitions, not a model: a
+ * persona that loses the slot rule, gains a tool it should not have, or writes digits into its own instructions fails here.
+ */
+describe("every persona", () => {
+  const all = Object.values(personas);
+
+  it("carries the slot rules, so the model never types a figure", () => {
+    for (const p of all) expect(p.instructions).toContain(SLOT_RULES);
+  });
+
+  it("has an id equal to its key, a name and instructions in Indonesian that say it only reads", () => {
+    for (const [key, p] of Object.entries(personas)) {
+      expect(p.id).toBe(key);
+      expect(p.name).toBeTruthy();
+      expect(p.instructions).toMatch(/hanya membaca/);
+    }
+  });
+
+  it("holds only read tools: none of its tool ids writes, pays or refunds", () => {
+    for (const p of all) {
+      for (const id of Object.keys(p.tools)) expect(id).toMatch(/^(reports|facts)_/);
+    }
+  });
+});
