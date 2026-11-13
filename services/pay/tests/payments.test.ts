@@ -316,6 +316,40 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
     });
   });
 
+  describe("per-store method setting", () => {
+    const path = "/v1/merchants/" + MERCHANT + "/gateways/fake/methods/qris";
+    const tryCreate = (store_id: string | null) => w.call("POST", "/v1/payments", { body: paymentBody({ store_id }), key: key() });
+
+    it("a store setting decides for that store, on or off, and clearing it returns to the merchant-wide setting", async () => {
+      w.clock.now = at(0);
+      expect((await tryCreate(STORE)).status).toBe(201);
+      // Off for the store: that store is refused, a payment with no store still follows the merchant-wide row.
+      expect((await w.call("PUT", path, { body: { enabled: false, store_id: STORE } })).status).toBe(200);
+      expect((await tryCreate(STORE)).body.error.code).toBe("method_not_enabled");
+      expect((await tryCreate(null)).status).toBe(201);
+      // Clearing brings the store back to the merchant-wide setting; clearing twice is harmless.
+      expect((await w.call("DELETE", `${path}?store_id=${STORE}`)).body).toMatchObject({ cleared: true });
+      expect((await w.call("DELETE", `${path}?store_id=${STORE}`)).status).toBe(200);
+      expect((await tryCreate(STORE)).status).toBe(201);
+      expect(await w.db.selectFrom("audit_log").select("action").where("merchant_id", "=", MERCHANT).where("action", "=", "method.cleared").execute()).toHaveLength(1);
+    });
+
+    it("a store can turn a method on that the merchant-wide setting has off", async () => {
+      expect((await w.call("PUT", path, { body: { enabled: false } })).status).toBe(200);
+      expect((await tryCreate(STORE)).body.error.code).toBe("method_not_enabled");
+      expect((await w.call("PUT", path, { body: { enabled: true, store_id: STORE } })).status).toBe(200);
+      expect((await tryCreate(STORE)).status).toBe(201);
+      expect((await w.call("DELETE", `${path}?store_id=${STORE}`)).status).toBe(200);
+      expect((await w.call("PUT", path, { body: { enabled: true } })).status).toBe(200);
+    });
+
+    it("needs a store of the merchant to clear, and refuses another merchant", async () => {
+      expect((await w.call("DELETE", path)).status).toBe(422);
+      expect((await w.call("DELETE", `${path}?store_id=not-a-uuid`)).status).toBe(422);
+      expect((await w.call("DELETE", `/v1/merchants/${OTHER_MERCHANT}/gateways/fake/methods/qris?store_id=${OTHER_STORE}`)).status).toBe(403);
+    });
+  });
+
   describe("store", () => {
     it("rejects a store the merchant does not have, including another merchant's store", async () => {
       for (const store_id of ["00000000-0000-7000-8000-0000000000bf", OTHER_STORE]) {

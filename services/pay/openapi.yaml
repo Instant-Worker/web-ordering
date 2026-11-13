@@ -278,7 +278,7 @@ paths:
               type: object
               required: [account_id]
               properties:
-                account_id: { type: [string, "null"], pattern: "^[A-Za-z0-9_-]{1,64}$" }
+                account_id: { type: [string, "null"], pattern: "^[A-Za-z0-9_-]{1,64}$", description: Surrounding spaces are trimmed before the pattern is checked. }
       responses:
         "200": { description: The gateway as the merchant has it, content: { application/json: { schema: { $ref: "#/components/schemas/GatewaySetup" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -295,6 +295,17 @@ paths:
         content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean }, store_id: { type: [string, "null"], format: uuid }, min_amount: { type: [integer, "null"], minimum: 0 }, max_amount: { type: [integer, "null"], minimum: 1 } } } } }
       responses:
         "200": { description: The method as set, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: clearMethod
+      summary: Remove the setting of one store for a method, so the store follows the merchant-wide setting again. A store setting, on or off, decides for that store; without one the merchant-wide setting applies.
+      parameters:
+        - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: provider, in: path, required: true, schema: { type: string } }
+        - { name: method, in: path, required: true, schema: { type: string } }
+        - { name: store_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Cleared (also when the store had no setting), content: { application/json: { schema: { type: object } } } }
         default: { $ref: "#/components/responses/Error" }
   /merchants/{merchant_id}/gateways/{provider}/tests:
     post:

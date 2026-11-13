@@ -19,7 +19,7 @@ type PaymentRow = Selectable<Payments>;
 const DEFAULT_EXPIRES_IN = 900;
 /** The cashier needs no gateway setup: every store can take it. It is live exactly when the deployment is live. */
 function cashierTarget(deps: Deps) {
-  return { store_id: null, priority: 0, min_amount: null, max_amount: null, provider_config_id: null, provider: CASHIER_PROVIDER, environment: deps.mode ?? "sandbox", config: {} };
+  return { store_id: null, enabled: true, priority: 0, min_amount: null, max_amount: null, provider_config_id: null, provider: CASHIER_PROVIDER, environment: deps.mode ?? "sandbox", config: {} };
 }
 
 const OPEN: PaymentStatus[] = ["created", "pending", "failed"];
@@ -81,15 +81,16 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
     const candidates = input.method === CASHIER_PROVIDER ? [cashierTarget(deps)] : await trx
       .selectFrom("enabled_methods as em")
       .innerJoin("provider_configs as pc", (join) => join.onRef("pc.provider_config_id", "=", "em.provider_config_id").onRef("pc.merchant_id", "=", "em.merchant_id"))
-      .select(["em.store_id", "em.priority", "em.min_amount", "em.max_amount", "pc.provider_config_id", "pc.provider", "pc.environment", "pc.config"])
+      .select(["em.store_id", "em.enabled", "em.priority", "em.min_amount", "em.max_amount", "pc.provider_config_id", "pc.provider", "pc.environment", "pc.config"])
       .where("em.merchant_id", "=", input.merchantId)
       .where("em.method", "=", input.method)
-      .where("em.enabled", "=", true)
       .where("pc.environment", "=", deps.mode ?? "sandbox")
       .where("pc.status", "in", ["sandbox_ok", "active"])
       .where((eb) => (input.storeId ? eb.or([eb("em.store_id", "is", null), eb("em.store_id", "=", input.storeId)]) : eb("em.store_id", "is", null)))
       .execute();
-    const chosen = candidates.sort((a, b) => Number(b.store_id !== null) - Number(a.store_id !== null) || a.priority - b.priority)[0];
+    // A row of the store itself decides for that store, on or off; the merchant-wide rows only speak when the store has none.
+    const own = candidates.filter((c) => c.store_id !== null);
+    const chosen = (own.length ? own : candidates).filter((c) => c.enabled).sort((a, b) => a.priority - b.priority)[0];
     if (!chosen) throw new ApiError(422, "method_not_enabled", `${input.method} is not enabled for this merchant`, "method");
     const cfg = configOf(chosen);
     const adapter = adapterFor(deps, chosen.provider);

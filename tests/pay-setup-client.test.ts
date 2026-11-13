@@ -31,7 +31,9 @@ describe("Pay merchant setup client", () => {
     await pay.connectGateway("singapay");
     await pay.putMethod("singapay", "qris", { enabled: true, minAmount: 1000, maxAmount: null });
     await pay.putAccount("singapay", "1234");
-    const [, store, gateway, method, account] = calls;
+    await pay.putMethod("singapay", "qris", { enabled: false, minAmount: null, maxAmount: null, storeId: "00000000-0000-7000-8000-0000000000b1" });
+    await pay.clearMethod("singapay", "qris", "00000000-0000-7000-8000-0000000000b1");
+    const [, store, gateway, method, account, storeMethod, cleared] = calls;
     expect(store).toMatchObject({ method: "PUT", url: `https://pay.test/v1/merchants/${MERCHANT}/stores/00000000-0000-7000-8000-0000000000b1` });
     expect(body(store!)).toEqual({ name: "Cabang A" });
     expect(gateway).toMatchObject({ method: "PUT", url: `https://pay.test/v1/merchants/${MERCHANT}/gateways/singapay` });
@@ -39,6 +41,8 @@ describe("Pay merchant setup client", () => {
     expect(body(method!)).toEqual({ enabled: true, store_id: null, min_amount: 1000, max_amount: null });
     expect(account).toMatchObject({ method: "PUT", url: `https://pay.test/v1/merchants/${MERCHANT}/gateways/singapay/account` });
     expect(body(account!)).toEqual({ account_id: "1234" });
+    expect(body(storeMethod!)).toEqual({ enabled: false, store_id: "00000000-0000-7000-8000-0000000000b1", min_amount: null, max_amount: null });
+    expect(cleared).toMatchObject({ method: "DELETE", url: `https://pay.test/v1/merchants/${MERCHANT}/gateways/singapay/methods/qris?store_id=00000000-0000-7000-8000-0000000000b1` });
   });
 
   it("starts a test (201) and reads its state", async () => {
