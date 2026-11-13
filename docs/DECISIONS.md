@@ -1371,3 +1371,14 @@ Extends ADR-033 and ADR-113. Plan: `docs/prd/servana-admin.md`.
 - **Why.** The owner does not want any WhatsApp provider other than OpenWA. This is the same choice as 21 Oct 2026 (Qontak and Meta removed), now stated again after the official-API plan came up.
 - **The ban risk stays and is reduced above OpenWA, not by changing the provider:** the promo limit of 200 a day, warm-up and an automatic pause when sends fail, promos only to numbers that wrote first (#1250), the Poin saya code falling back to a confirmed email (ADR-115, #1247), replies to inbound messages that carry the web chat link (#1246), and a number of the merchant's own (ORD2-08).
 - **Not needed any more:** the choice of a BSP and the company documents for Meta verification.
+
+### ADR-118: Default palette Laut Hijau; a store can wear its own colours (owner, 13 Nov 2026)
+
+**Status:** accepted. Migration `0179`. Extends ADR-023 and ADR-049.
+
+- **Default.** A merchant with no saved brand wears Laut Hijau: primary `#0b6477`, dark `#213a57`, accent `#45dfb1`, page background `#f1f8f8` (`DEFAULT_BRAND_COLORS`, `defaultTheme`). White text on the primary reads at 6.8:1. The mint accent is for fills, never for text. The merchant's own colours still replace all three.
+- **Order of precedence.** The store's own colour, then its brand's, then the default (`getStoreBrand`, `withStoreColors`). Each of the three colours is chosen on its own; an empty one follows the brand.
+- **Storage.** `stores.brand_primary_color`, `brand_secondary_color`, `brand_accent_color`, nullable, `#rrggbb` only. NULL for every existing store, so nothing changes until a store sets one. The same migration moves the column defaults of `merchant_brand` and `brands` to Laut Hijau; saved brands keep their colours.
+- **Who reads it.** Every service that reads `getStoreBrand`: Servana Order, Counter (`GET me`, sync, printed headers), KDS, the WhatsApp menu book. The merchant link before a store is picked, Studio's merchant pages and CRM email keep the brand.
+- **Studio.** "Warna cabang" on the store's info tab, with `store.write`. Changes go to `settings_audit_log`.
+- **Not done.** The live phone preview on the store page still shows the brand, not the store's colours.
