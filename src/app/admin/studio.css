@@ -5927,12 +5927,6 @@ details[open] > :not(summary) {
   animation: studio-pop var(--studio-medium) var(--studio-ease);
 }
 
-.studio-banner-slide > span {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-}
-
 .studio-banner-dots {
   display: flex;
   justify-content: center;

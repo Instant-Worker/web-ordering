@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { CalendarRange, ImageUp, Link2, Search, Store, ToggleRight } from "lucide-react";
 import { BANNER_MIN_SIDE, bannerSizeProblem, describeSchedule, zoneLabel } from "@/lib/banners/schedule";
+import { DefaultCover } from "@/components/ordering/DefaultCover";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 
@@ -267,10 +268,7 @@ export function BannerForm({ action, cancelHref, initial, stores, categories, re
               // eslint-disable-next-line @next/next/no-img-element -- a local preview of the chosen file or the stored banner.
               <img key={imageUrl} src={imageUrl} alt="" />
             ) : (
-              <span>
-                <ImageUp size={22} />
-                Gambar banner
-              </span>
+              <DefaultCover kind="banner" />
             )}
           </div>
           <span className="studio-banner-dots">

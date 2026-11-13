@@ -2925,8 +2925,7 @@ html[data-route-transition="entering"] .app-shell { animation: route-in var(--mo
   transform: scale(0.985);
 }
 
-.store-card__cover,
-.store-card__pin {
+.store-card__cover {
   width: 56px;
   height: 56px;
   border-radius: 12px;
@@ -2934,13 +2933,6 @@ html[data-route-transition="entering"] .app-shell { animation: route-in var(--mo
 
 .store-card__cover {
   object-fit: cover;
-}
-
-.store-card__pin {
-  display: grid;
-  place-items: center;
-  color: var(--brand-primary-text, var(--tenant-primary-strong));
-  background: color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 12%, var(--tenant-surface));
 }
 
 .store-card__body {
