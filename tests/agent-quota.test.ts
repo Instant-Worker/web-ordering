@@ -43,6 +43,7 @@ describe.skipIf(!testDatabaseUrl)("agent quota and two merchants against Postgre
   });
 
   it("keeps merchants and personas apart", async () => {
+    await setPool(a.merchantId, 1);
     await chargeAgentQuestion(db, a.merchantId, "pajak", NOV);
     await chargeAgentQuestion(db, b.merchantId, "keuangan", NOV);
     expect((await row(a.merchantId)).used).toBe(1);

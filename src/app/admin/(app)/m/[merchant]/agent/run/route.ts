@@ -25,9 +25,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const persona = typeof body?.persona === "string" && body.persona in personas ? (body.persona as PersonaId) : "keuangan";
   const question = typeof body?.question === "string" ? body.question.trim() : "";
   if (!question) return Response.json({ error: "Pertanyaan kosong." }, { status: 400 });
-  if (!(await consumeRate(db, "agent_merchant", access.merchantId))) return Response.json({ error: "Batas pertanyaan hari ini sudah habis." }, { status: 429 });
+  // The monthly pool first: a merchant with nothing left must not also burn a unit of its daily cap on every refusal.
   const period = await chargeAgentQuestion(db, access.merchantId, persona);
   if (!period) return Response.json({ error: "Kuota pertanyaan bulan ini sudah habis." }, { status: 429 });
+  if (!(await consumeRate(db, "agent_merchant", access.merchantId))) {
+    await refundAgentQuestion(db, access.merchantId, persona, period).catch(() => undefined);
+    return Response.json({ error: "Batas pertanyaan hari ini sudah habis." }, { status: 429 });
+  }
   try {
     const answer = await runAgent({ persona, question, context: { merchantId: access.merchantId, merchantSlug: slug, storeIds: scope.storeIds ? [...scope.storeIds] : null, membershipId: access.membershipId } });
     return Response.json(answer, { headers: { "cache-control": "no-store" } });

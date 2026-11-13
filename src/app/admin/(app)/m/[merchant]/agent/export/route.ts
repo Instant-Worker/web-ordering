@@ -21,7 +21,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   // The switch first: a merchant without the agent costs no query.
   if (!agentEnabled(slug)) return new Response(null, { status: 404 });
   const { db, scope, stores, access } = await requireReportAccess(slug);
-  if (!(await consumeRate(db, "agent_export", access.merchantId))) return new Response("Terlalu banyak unduhan. Coba lagi nanti.", { status: 429 });
+  if (!(await consumeRate(db, "agent_export", access.merchantId))) return Response.json({ error: "Terlalu banyak unduhan. Coba lagi nanti." }, { status: 429 });
   const query = request.nextUrl.searchParams;
   const table = query.get("table");
   if (table === "sales") {
