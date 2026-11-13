@@ -16,6 +16,7 @@ const PLATFORM_ACTIONS = {
   platform_admin_invite_revoked: "Membatalkan undangan admin platform",
   platform_admin_granted: "Menjadi admin platform",
   platform_admin_revoked: "Mencabut admin platform",
+  platform_role_changed: "Mengubah peran admin platform",
   user_disabled: "Menonaktifkan akun",
   user_enabled: "Mengaktifkan akun",
   user_sessions_revoked: "Mengeluarkan akun dari semua perangkat",

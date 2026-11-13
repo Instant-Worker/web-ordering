@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink, History, MessageCircle, MonitorSmartphone, Plus, Store, UserPlus, Users } from "lucide-react";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { InviteLinkForm } from "@/components/admin/InviteLink";
-import { requirePlatformAdmin } from "@/server/auth/session";
+import { hasPlatformPermission } from "@/server/auth/platform-roles";
+import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { getQuotaStatus } from "@/server/order/wa/quota-status";
 import { getWebQuotaStatus } from "@/server/robot/web-quota";
@@ -31,7 +32,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 export default async function PlatformMerchantPage({ params }: { params: Promise<{ slug: string }> }) {
-  await requirePlatformAdmin();
+  const admin = await requirePlatformPermission("platform.merchants.read");
+  // Support reads this page; the buttons that change things show only to roles whose server check would pass.
+  const canManage = hasPlatformPermission(admin.platformRole, "platform.merchants.manage");
+  const canSettings = hasPlatformPermission(admin.platformRole, "platform.settings.manage");
   const { slug } = await params;
   const db = getDb();
   const merchant = await getPlatformMerchant(db, slug);
@@ -149,6 +153,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
                     Pesan bawa pulang
                   </a>
                 )}
+{canManage && (
                 <ActionForm
                   action={storeActiveAction.bind(null, merchant.id, store.id, !store.isActive)}
                   confirm={store.isActive ? `Nonaktifkan ${store.name}? Tamu dan Counter di toko ini berhenti menerima pesanan.` : undefined}
@@ -157,11 +162,13 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
                 >
                   <SubmitButton variant={store.isActive ? "danger" : "primary"}>{store.isActive ? "Nonaktifkan" : "Aktifkan"}</SubmitButton>
                 </ActionForm>
-              </div>
+
+)}              </div>
             </li>
           ))}
         </ul>
 
+{canManage && (
         <details className="studio-add-sheet platform-add">
           <summary className="admin-button admin-button-quiet">
             <Plus size={16} aria-hidden="true" /> Tambah toko
@@ -190,7 +197,8 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
             </div>
           </ActionForm>
         </details>
-      </section>
+
+)}      </section>
 
       <section className="studio-section" aria-labelledby="people-title">
         <header>
@@ -243,6 +251,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
             </ul>
           </>
         )}
+{canManage && (
         <InviteLinkForm
           action={inviteOwnerAction.bind(null, merchant.id)}
           submitLabel="Buat link pemilik"
@@ -263,8 +272,11 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
             </label>
           </div>
         </InviteLinkForm>
-      </section>
 
+)}      </section>
+
+      {canSettings && (
+        <>
       <section className="studio-section" aria-labelledby="quota-title">
         <header>
           <div>
@@ -319,7 +331,10 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
           <SubmitButton variant="danger">Simpan kuota web</SubmitButton>
         </ActionForm>
       </section>
+        </>
+      )}
 
+      {canManage && (
       <section className="studio-section" aria-labelledby="status-title">
         <header>
           <div>
@@ -366,6 +381,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
           </ActionForm>
         </div>
       </section>
+      )}
 
       <section className="studio-section" aria-labelledby="activity-title">
         <header>

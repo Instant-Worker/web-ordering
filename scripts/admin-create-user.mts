@@ -2,6 +2,7 @@
 //
 //   ADMIN_PASSWORD='...' npm run admin:create-user -- --email a@b.id --name "Nama" --merchant nostro-cafe --role Owner
 //   npm run admin:create-user -- --email ops@b.id --name "Ops" --platform-admin
+//   npm run admin:create-user -- --email me@b.id --name "Nama" --platform-role owner   (owner | admin | finance | support; implies --platform-admin)
 //
 // Resetting a disabled user keeps them disabled; add --enable to let them sign in again.
 //
@@ -19,6 +20,7 @@ const { values } = parseArgs({
     merchant: { type: "string" },
     role: { type: "string", default: "Owner" },
     "platform-admin": { type: "boolean", default: false },
+    "platform-role": { type: "string" },
     enable: { type: "boolean", default: false },
   },
 });
@@ -28,7 +30,13 @@ if (!connectionString) {
   console.error("DATABASE_URL is not set.");
   process.exit(1);
 }
-if (!values.email || !values.name || (!values.merchant && !values["platform-admin"])) {
+const platformRole = values["platform-role"];
+if (platformRole && !["owner", "admin", "finance", "support"].includes(platformRole)) {
+  console.error("--platform-role must be owner, admin, finance or support.");
+  process.exit(1);
+}
+const platformAdmin = values["platform-admin"] || Boolean(platformRole);
+if (!values.email || !values.name || (!values.merchant && !platformAdmin)) {
   console.error("Required: --email, --name, and --merchant <slug> or --platform-admin.");
   process.exit(1);
 }
@@ -57,15 +65,18 @@ try {
            disabled_at = CASE WHEN $5 THEN NULL ELSE users.disabled_at END,
            updated_at = now()
      RETURNING id`,
-    [email, values.name, await hashPassword(password), values["platform-admin"], values.enable],
+    [email, values.name, await hashPassword(password), platformAdmin, values.enable],
   );
   const userId = rows[0].id;
-  if (values["platform-admin"]) {
+  if (platformRole) {
+    await client.query("UPDATE users SET platform_role = $2 WHERE id = $1", [userId, platformRole]);
+  }
+  if (platformAdmin) {
     // The platform console lists who became an admin and how; a script has no signed-in actor (ADR-033).
     await client.query(
       `INSERT INTO platform_audit_log (actor_user_id, action, target_user_id, detail)
-       VALUES (NULL, 'platform_admin_granted', $1, '{"via":"admin:create-user"}')`,
-      [userId],
+       VALUES (NULL, 'platform_admin_granted', $1, $2)`,
+      [userId, JSON.stringify({ via: "admin:create-user", role: platformRole ?? null })],
     );
   }
 

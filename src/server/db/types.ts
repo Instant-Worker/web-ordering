@@ -1941,6 +1941,7 @@ export interface PlatformAdminInvites {
   full_name: string | null;
   id: Generated<string>;
   invited_by: string;
+  platform_role: Generated<string>;
   revoked_at: Timestamp | null;
   token_hash: string;
 }
@@ -2690,6 +2691,7 @@ export interface Users {
   is_platform_admin: Generated<boolean>;
   password_changed_at: Timestamp | null;
   password_hash: string | null;
+  platform_role: string | null;
   updated_at: Generated<Timestamp>;
 }
 

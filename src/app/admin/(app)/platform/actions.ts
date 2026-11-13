@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/admin/action-state";
 import type { InviteLinkState } from "@/components/admin/InviteLink";
+import { hasPlatformPermission } from "@/server/auth/platform-roles";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { ACTION_PERMISSION } from "@/server/platform/action-permissions";
 import type { PlatformAction } from "@/server/platform/audit";
 import {
   PlatformError,
@@ -22,9 +24,11 @@ import {
   createPasswordResetLink,
   invitePlatformAdmin,
   parsePlatformInvite,
+  parsePlatformRole,
   revokePlatformAdmin,
   revokePlatformAdminInvite,
   revokeUserSessions,
+  setPlatformRole,
   setUserDisabled,
 } from "@/server/platform/people";
 import { QuotaResetError, parseQuota, resetAiQuota } from "@/server/order/wa/quota-status";
@@ -43,6 +47,11 @@ type Change<T> = (adminId: string) => Promise<T>;
 /** Runs one platform change and turns a refusal into a message on the form. */
 async function platformChange<T>(action: PlatformAction, change: Change<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
   const admin = await requirePlatformAdmin();
+  // The role decides, on the server, whatever the page showed (ADR-114).
+  if (!hasPlatformPermission(admin.platformRole, ACTION_PERMISSION[action])) {
+    trackServer("studio.platform_action_rejected", { action }, { distinctId: admin.userId });
+    return { ok: false, error: "Peran Anda tidak boleh melakukan ini." };
+  }
   try {
     const value = await change(admin.userId);
     trackServer("studio.platform_action", { action }, { distinctId: admin.userId });
@@ -140,7 +149,7 @@ export async function storeActiveAction(merchantId: string, storeId: string, act
 export async function invitePlatformAdminAction(_state: InviteLinkState, formData: FormData): Promise<InviteLinkState> {
   return linkState(
     await platformChange("platform_admin_invited", async (adminId) => {
-      const input = parsePlatformInvite({ email: field(formData, "email"), fullName: field(formData, "fullName") });
+      const input = parsePlatformInvite({ email: field(formData, "email"), fullName: field(formData, "fullName"), role: field(formData, "role") });
       const link = await invitePlatformAdmin(getDb(), adminId, input);
       return { path: `/admin/platform-invite/${link.token}`, email: input.email, expiresAt: link.expiresAt };
     }),
@@ -149,6 +158,10 @@ export async function invitePlatformAdminAction(_state: InviteLinkState, formDat
 
 export async function revokePlatformInviteAction(inviteId: string): Promise<ActionState> {
   return platformForm("platform_admin_invite_revoked", (adminId) => revokePlatformAdminInvite(getDb(), adminId, inviteId));
+}
+
+export async function setPlatformRoleAction(userId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  return platformForm("platform_role_changed", async (adminId) => setPlatformRole(getDb(), adminId, userId, parsePlatformRole(field(formData, "role"))));
 }
 
 export async function revokePlatformAdminAction(userId: string): Promise<ActionState> {

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requirePlatformAdmin } from "@/server/auth/session";
+import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { ACTIVITY_PAGE_SIZE, listPlatformActivity } from "@/server/platform/audit";
 import { formatDateTime } from "../format";
@@ -21,7 +21,7 @@ function describe(detail: Record<string, unknown> | null): string | null {
 }
 
 export default async function PlatformActivityPage({ searchParams }: { searchParams: Promise<{ merchant?: string; before?: string }> }) {
-  await requirePlatformAdmin();
+  await requirePlatformPermission("platform.activity.read");
   const params = await searchParams;
   const db = getDb();
   const merchant = params.merchant

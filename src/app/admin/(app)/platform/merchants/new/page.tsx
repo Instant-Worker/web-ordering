@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { InviteLinkForm } from "@/components/admin/InviteLink";
-import { requirePlatformAdmin } from "@/server/auth/session";
+import { requirePlatformPermission } from "@/server/auth/session";
 import { createMerchantAction } from "../../actions";
 
 export const metadata = { title: "Tambah merchant · Konsol platform" };
 
 export default async function NewMerchantPage() {
-  await requirePlatformAdmin();
+  await requirePlatformPermission("platform.merchants.manage");
   return (
     <>
       <Link href="/admin/platform" className="platform-back">
