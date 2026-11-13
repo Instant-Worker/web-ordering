@@ -22,7 +22,7 @@ import type { OrderEntry } from "@/types/ordering";
 
 /*
  * #444 follow-up (#377): the demo payment sheet and the loyalty sheet are aria-modal too, so they use
- * the same `trapTab` as the item sheet. Tab wraps inside them, focus that slipped out comes back in,
+ * the shared Dialog (Radix). Tab wraps inside them, focus that slipped out comes back in,
  * and closing gives focus back to the control that opened them.
  */
 
