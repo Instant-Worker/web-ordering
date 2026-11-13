@@ -86,11 +86,20 @@ Yang ditunda ke akuntan: apakah PT ini dikenai PPN atas komisi, bentuk faktur pa
 | ADM-05         | Keuangan platform: pernyataan dan tagihan                                                                     | PAY-11                                                                                                                                                                      |
 | ADM-08         | Aktivitas keuangan                                                                                            | ADM-02, ADM-05                                                                                                                                                              |
 
-Urutan: ADM-07 dan ADM-01 bisa jalan lebih dulu (tidak menunggu Pay), lalu ADM-02 dan ADM-06, lalu yang bergantung pada Pay. Setiap PR kecil, ke `main`, "Closes #N", ditugaskan ke `jamalbaharun-umk`.
+Urutan: ADM-07 dan ADM-01 bisa jalan lebih dulu (tidak menunggu Pay), lalu ADM-02 dan ADM-06, lalu yang bergantung pada Pay. Setiap PR kecil, ke `development` (P4, `docs/principles/git.md`), "Closes #N", ditugaskan ke `jamalbaharun-umk`.
 
 ## 9. Keputusan owner dan pertanyaan terbuka
 
 Owner 11 Nov 2026: migrasi kolom peran (ADM-07) **disetujui**, dan rekomendasi untuk pertanyaan 1, 2, dan 5 diikuti: alamat tetap `/admin/platform`, owner menjalankan peran `finance` sendiri dengan catatan sampai ada staf keuangan, dukungan hanya melihat hitungan order (bukan nilai komisi). Pertanyaan 3 dan 4 tetap terbuka.
+
+Owner 13 Nov 2026 (dibahas layar demi layar di thread Admin), semua berlaku:
+
+- **Dasbor (ADM-01):** kartu merchant, toko, order berjalan, order dan penjualan hari ini dan 7 hari. Penjualan ditampilkan untuk semua order dibayar, dan satu angka terpisah khusus pembayaran online (dasar komisi). Fase 1 tanpa data Pay.
+- **Peran (ADM-07):** empat peran tetap cukup. Hanya akun owner yang `owner`, admin platform lain menjadi `admin`. Satu orang satu peran; `owner` otomatis mencakup `finance`.
+- **Komisi (ADM-02):** bawaan 2%, bisa diubah per merchant lewat usul dan persetujuan. Dasar hitung (menutup pertanyaan 3): bruto pembayaran online yang sukses, tanpa refund, tanpa tunai atau kasir, biaya gateway tidak dikurangi, ditagih bulanan. Tarif hanya terlihat `owner` dan `finance`; `admin` dan `support` tidak. Batas atas 10% sebagai pengaman salah ketik, bisa diatur di pengaturan platform.
+- **Pengaturan platform (ADM-06):** keuangan (komisi bawaan, batas atas, masa tenggang), kuota Kak Servi (bawaan per toko, dan bisa diubah per merchant oleh admin), batas promo WhatsApp harian, masa simpan log event Pay. Setiap pengaturan bisa disetel ulang ke nilai bawaan dan setiap perubahan tercatat. Bagian keuangan hanya `owner` dan `finance`.
+- **Pembayaran dan kesehatan gateway (ADM-03, ADM-04):** hanya baca, untuk `owner`, `finance`, `admin`; `support` tidak. Gateway bermasalah memunculkan banner merah di dasbor dan email ke `owner` dan `finance`.
+- **Keuangan (ADM-05):** tagihan terbit sebagai draf lebih dulu, `owner` atau `finance` yang menerbitkannya. Terkirim lewat email dengan tautan dan diarsipkan di Studio merchant. Pajak tetap menunggu akuntan (bagian 6).
 
 1. ~~Alamat konsol~~: diputuskan tetap `/admin/platform`, isinya diganti (owner, 11 Nov 2026).
 2. Siapa staf keuangan pertama dan kapan masuk? Sampai ada, owner menjalankan peran `finance` sendiri dengan catatan.
@@ -102,4 +111,4 @@ Owner 11 Nov 2026: migrasi kolom peran (ADM-07) **disetujui**, dan rekomendasi u
 
 Perbarui kartu ADM-xx di sini, `docs/ROADMAP.md`, dan `docs/prd/README.md` bersama setiap PR dibuka, digabung, atau keputusan berubah.
 
-Riwayat: 11 Nov 2026, rencana pertama (ADM-00), dari permintaan owner dan pembacaan konsol platform yang ada.
+Riwayat: 11 Nov 2026, rencana pertama (ADM-00), dari permintaan owner dan pembacaan konsol platform yang ada. 13 Nov 2026, keputusan tiap layar dari owner (bagian 9).
