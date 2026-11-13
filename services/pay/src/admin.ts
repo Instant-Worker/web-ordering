@@ -3,7 +3,7 @@ import { ProviderError, type ProviderAdapter } from "./adapter.ts";
 import { assertMerchant, type AuthClaims } from "./auth.ts";
 import type { ProviderConfigs } from "./db-types.ts";
 import { adapterFor, configOf, type Deps } from "./deps.ts";
-import { gatewayHealth } from "./health.ts";
+import { gatewayHealth, noteGatewayRecovered } from "./health.ts";
 import { ApiError } from "./errors.ts";
 import { uuidv7 } from "./ids.ts";
 
@@ -62,6 +62,8 @@ export async function getSetup(deps: Deps, claims: AuthClaims, merchantId: strin
     Object.entries(deps.adapters).map(async ([provider, adapter]) => {
       const config = configs.find((c) => c.provider === provider && c.environment === modeOf(deps));
       const health = config ? await gatewayHealth(deps, merchantId, config.provider_config_id) : { state: "ok" as const, since: null };
+      // An episode can also end by time alone (the errors age out), with no charge accepted; reading it says so once.
+      if (config && health.state === "ok") await noteGatewayRecovered(deps, merchantId, config.provider_config_id, provider).catch((e: unknown) => console.error("health", e instanceof Error ? e.message : "unknown"));
       return {
         provider,
         environment: modeOf(deps),

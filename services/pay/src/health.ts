@@ -45,15 +45,14 @@ export async function recordGatewayError(deps: Deps, merchantId: string, provide
 }
 
 /**
- * After a charge was accepted: if the last health event of this gateway config says degraded and it is healthy
+ * After a charge was accepted, or when the setup is read and the gateway is healthy again (errors aged out): if the last health event of this gateway config says degraded and it is healthy
  * now, say `provider.recovered` once. The last event decides, under the same lock as the errors, so two accepted
  * charges at once still say it once.
  */
 export async function noteGatewayRecovered(deps: Deps, merchantId: string, providerConfigId: string, provider: string): Promise<void> {
   const now = deps.now();
-  await deps.db.transaction().execute(async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`gateway-health:${providerConfigId}`}, 0))`.execute(trx);
-    const last = await trx
+  const lastHealthEvent = (db: Kysely<DB>) =>
+    db
       .selectFrom("events")
       .select("type")
       .where("merchant_id", "=", merchantId)
@@ -62,7 +61,11 @@ export async function noteGatewayRecovered(deps: Deps, merchantId: string, provi
       .orderBy("seq", "desc")
       .limit(1)
       .executeTakeFirst();
-    if (last?.type !== "provider.degraded") return;
+  // Most calls find nothing to recover from; that look needs no lock.
+  if ((await lastHealthEvent(deps.db))?.type !== "provider.degraded") return;
+  await deps.db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`gateway-health:${providerConfigId}`}, 0))`.execute(trx);
+    if ((await lastHealthEvent(trx))?.type !== "provider.degraded") return;
     if ((await recentErrors(deps, trx, merchantId, providerConfigId)).length >= HEALTH_THRESHOLD) return;
     await appendEvent(trx, { merchantId, paymentId: null, type: "provider.recovered", paymentVersion: null, livemode: deps.mode === "live", data: { provider, provider_config_id: providerConfigId }, now });
   });

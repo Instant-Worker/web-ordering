@@ -4,7 +4,7 @@ import { hasPlatformPermission } from "@/server/auth/platform-roles";
 import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { servanaDashboard, type SalesWindow } from "@/server/platform/dashboard";
-import { gatewayProblems, type GatewayProblem } from "@/server/platform/gateway-alerts";
+import { gatewayProblemsCached, type GatewayProblem } from "@/server/platform/gateway-alerts";
 import { formatAgo } from "./format";
 
 export const metadata = { title: "Dasbor · Servana Admin" };
@@ -70,7 +70,7 @@ export default async function PlatformDashboardPage() {
   const admin = await requirePlatformPermission("platform.dashboard.read");
   // Support sees order counts, never sales values (ADR-114).
   const showSales = hasPlatformPermission(admin.platformRole, "platform.sales.read");
-  const [data, problems] = await Promise.all([servanaDashboard(getDb()), gatewayProblems(getDb())]);
+  const [data, problems] = await Promise.all([servanaDashboard(getDb()), gatewayProblemsCached(getDb())]);
 
   return (
     <>
