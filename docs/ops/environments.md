@@ -4,6 +4,16 @@ Servana runs twice from the same code: **`servana.id`** for customers and **`dev
 trying a change before it reaches them. Since 2026-11-12 every merge to `development` lands on dev, and
 `main` is production (issue #1264, #1265).
 
+## Opening a pull request
+
+```bash
+gh pr create --base development   # product work: lands on dev.servana.id
+gh pr create --base main          # the release PR: development -> main, lands on production
+```
+
+`PR hygiene` accepts those two bases and nothing else. A PR into `main` from a branch other than
+`development` is allowed (hotfix) and gets a notice saying so.
+
 ## What runs where
 
 | | production | development |
