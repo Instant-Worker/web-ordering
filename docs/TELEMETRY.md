@@ -167,7 +167,7 @@ Studio form actions, each sent as `studio.<action>`:
 - order forms and order modes: `form_template_saved`, `form_template_deleted`, `order_mode_saved`, `order_mode_deleted`
 - devices: `device_enabled_changed`, `device_channels_saved`, `queue_screen_created`, `queue_screen_rotated`, `queue_screen_revoked`, `print_station_saved` (station cetak dibuat atau diganti namanya, KSR-02), `print_station_removed`, `print_station_routes_saved`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
-- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`, `store_edc_terminal_saved`, `pay_gateway_connected`, `pay_method_saved`, `pay_test_started`, `store_pay_channels_saved`, `store_pay_channels_copied`
+- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`, `store_edc_terminal_saved`, `pay_gateway_connected`, `pay_account_saved`, `pay_method_saved`, `pay_store_method_saved`, `pay_test_started`, `store_pay_channels_saved`, `store_pay_channels_copied`
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`, `brand_theme_changed`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
