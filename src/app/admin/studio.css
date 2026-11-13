@@ -7702,6 +7702,42 @@ fieldset.studio-dish-tags {
 .studio-pay-preview small { display: block; color: var(--studio-muted, #5c554e); }
 @media (max-width: 640px) { .studio-pay-channel-row { grid-template-columns: auto auto minmax(0, 1fr); } .studio-pay-channel-row .studio-order-buttons, .studio-pay-channel-row .studio-pay-channel-switch { grid-column: 2 / -1; } }
 
+/* Pembayaran > Riwayat (PAY-07 D2, designer's board 13 Nov 2026): filters, Radix Select, modal, refund queue. */
+.studio-pay-filters { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 16px; }
+.studio-pay-filters .studio-select { min-width: 160px; }
+.studio-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--studio-line, #e4ddd2); border-radius: 12px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.studio-select:hover:not(:disabled) { border-color: var(--studio-primary); }
+.studio-select:focus-visible { outline: 3px solid color-mix(in srgb, var(--studio-primary) 40%, transparent); outline-offset: 2px; }
+.studio-select[data-placeholder] { color: var(--studio-muted, #5c554e); }
+.studio-select[aria-invalid="true"] { border-color: var(--danger); }
+.studio-select:disabled { border-style: dashed; background: #f3f0ea; cursor: not-allowed; }
+.studio-select-list { z-index: 80; width: var(--radix-select-trigger-width); min-width: 160px; max-height: min(var(--radix-select-content-available-height), 320px); overflow: auto; padding: 6px; border: 1.5px solid var(--studio-line, #e4ddd2); border-radius: 16px; background: #fff; box-shadow: 0 16px 40px rgb(20 16 12 / 18%); }
+.studio-select-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 8px; cursor: pointer; outline: none; }
+.studio-select-item[data-highlighted] { background: color-mix(in srgb, var(--studio-primary) 12%, white); }
+.studio-select-item[data-disabled] { opacity: 0.6; cursor: not-allowed; }
+.studio-select-item[data-state="checked"] { font-weight: 700; color: var(--studio-primary); }
+.studio-link-button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--studio-primary); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.studio-link-button:focus-visible { outline: 3px solid color-mix(in srgb, var(--studio-primary) 40%, transparent); outline-offset: 2px; }
+.studio-modal-scrim { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, #213a57 60%, transparent); }
+.studio-modal { display: flex; flex-direction: column; width: min(420px, 100%); max-height: 90dvh; overflow: auto; border-radius: 16px; background: #fff; box-shadow: 0 24px 60px rgb(20 16 12 / 28%); }
+.studio-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 8px 20px; }
+.studio-modal-head h2 { margin: 0; font-size: 1.15rem; }
+.studio-modal-close { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 12px; background: none; color: inherit; cursor: pointer; }
+.studio-modal-close:focus-visible { outline: 3px solid color-mix(in srgb, var(--studio-primary) 40%, transparent); outline-offset: 2px; }
+.studio-modal-facts { display: grid; margin: 0; padding: 0 20px; }
+.studio-modal-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--studio-line, #e4ddd2); }
+.studio-modal-facts dt { color: var(--studio-muted, #5c554e); }
+.studio-modal-facts dd { margin: 0; text-align: right; }
+.studio-modal-form { display: grid; gap: 8px; padding: 16px 20px 0; }
+.studio-modal-form input:not([type="hidden"]) { min-height: 44px; padding: 0 14px; border: 1.5px solid var(--studio-line, #e4ddd2); border-radius: 12px; font: inherit; }
+.studio-modal-form input:focus-visible { outline: 3px solid color-mix(in srgb, var(--studio-primary) 40%, transparent); outline-offset: 2px; }
+.studio-modal-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 20px; }
+@media (max-width: 640px) {
+  .studio-modal-scrim { align-items: end; padding: 0; }
+  .studio-modal { width: 100%; border-radius: 20px 20px 0 0; }
+  .studio-modal-foot .admin-button { flex: 1 1 auto; }
+}
+
 /* Store colours (ADR-119): per-field reset, error text and the sample strip. */
 .studio-color-field { flex-wrap: wrap; }
 .studio-color-field > .admin-button { min-height: 44px; margin-left: auto; }

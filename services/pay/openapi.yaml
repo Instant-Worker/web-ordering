@@ -44,13 +44,13 @@ paths:
       parameters:
         - { name: merchant_id, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: reference, in: query, schema: { type: string } }
-        - { name: status, in: query, schema: { $ref: "#/components/schemas/PaymentStatus" } }
+        - { name: status, in: query, schema: { type: string }, description: "One PaymentStatus, or several separated by commas (created,pending)." }
         - { name: store_id, in: query, schema: { type: string, format: uuid } }
         - { name: method, in: query, schema: { type: string } }
         - { name: created_from, in: query, schema: { type: string, format: date-time }, description: Created at or after. }
         - { name: created_to, in: query, schema: { type: string, format: date-time }, description: Created before. }
         - { name: updated_since, in: query, schema: { type: string, format: date-time } }
-        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc }, description: "By last update. asc is for clients that sync; desc is for a history screen (newest first). A cursor belongs to the order it came from." }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc }, description: "asc is for clients that sync (by last update, oldest first); desc is for a history screen (by creation time, newest first). A cursor belongs to the order it came from; the other kind is refused with 400." }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
@@ -103,6 +103,8 @@ paths:
       parameters:
         - { name: merchant_id, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: status, in: query, schema: { type: string, enum: [pending, succeeded, failed, pending_manual] } }
+        - { name: mode, in: query, schema: { type: string, enum: [provider, manual] } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc }, description: "By creation time. A cursor belongs to the order it came from." }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
@@ -128,7 +130,15 @@ paths:
                                 reference: { type: string }
                                 method: { type: string }
                                 store_id: { type: [string, "null"], format: uuid }
-                                amount: { $ref: "#/components/schemas/Rupiah" }
+                                amount: { $ref: "#/components/schemas/Rupiah", description: Billed. }
+                                paid_amount: { $ref: "#/components/schemas/Rupiah", description: What the gateway took, the cap of a refund. }
+                            completed:
+                              type: [object, "null"]
+                              description: Set once a manual refund was completed by staff.
+                              properties:
+                                at: { type: string, format: date-time }
+                                by: { type: [string, "null"] }
+                                note: { type: [string, "null"] }
                   next_cursor: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Error" }
   /payments/{id}/refunds:
@@ -167,9 +177,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [note]
               properties:
-                note: { type: string, minLength: 1, maxLength: 500, description: Who returned the money and how. Kept in the audit log. }
+                note: { type: string, maxLength: 500, description: "Optional reference of the transfer (never a full account number). Kept in the audit log." }
+                actor_name: { type: string, maxLength: 120, description: Who of the merchant's staff did it, for the audit log and the queue. }
       responses:
         "200": { description: The refund, now succeeded, content: { application/json: { schema: { $ref: "#/components/schemas/Refund" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -472,6 +482,8 @@ components:
         substatus: { type: [string, "null"], enum: [grace, review, null] }
         version: { type: integer }
         livemode: { type: boolean }
+        paid_amount: { oneOf: [{ $ref: "#/components/schemas/Rupiah" }, { type: "null" }], description: What the gateway took; null until paid. The cap of a refund. }
+        created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         accept_until: { type: string, format: date-time }
         paid_at: { type: [string, "null"], format: date-time }

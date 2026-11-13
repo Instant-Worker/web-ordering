@@ -129,6 +129,36 @@ export interface PaySetup {
   stores: { store_id: string; name: string }[];
   gateways: PayGateway[];
 }
+/** One payment as the history lists it (openapi.yaml, Payment). `reference` is Order's own payment id. */
+export interface PayPaymentRow {
+  payment_id: string;
+  store_id: string | null;
+  reference: string;
+  amount: number;
+  /** What the gateway took, once paid. */
+  paid_amount: number | null;
+  method: string;
+  status: string;
+  created_at: string;
+  paid_at: string | null;
+  cancel_reason_text: string | null;
+  refunds: { refund_id: string; amount: number; status: string; mode: string; reason: string }[];
+}
+export interface PayRefundRow {
+  refund_id: string;
+  payment_id: string;
+  amount: number;
+  status: string;
+  mode: string;
+  reason: string;
+  created_at: string;
+  payment: { reference: string; method: string; store_id: string | null; amount: number; paid_amount: number };
+  completed: { at: string; by: string | null; note: string | null } | null;
+}
+export interface PayPage<T> {
+  data: T[];
+  next_cursor: string | null;
+}
 export interface PayTest {
   test_id: string;
   provider: string;
@@ -146,6 +176,12 @@ export type PayTestState =
   | "cancelled"
   | "not_found";
 
+function page<T>(body: unknown): PayPage<T> {
+  const data = obj(body);
+  if (!Array.isArray(data.data)) throw unknownShape();
+  return { data: data.data as T[], next_cursor: text(data.next_cursor) };
+}
+
 const unknownShape = () =>
   new PaymentProviderError(
     "Servana Pay answered in a shape Studio does not know",
@@ -154,10 +190,10 @@ const unknownShape = () =>
   );
 
 /** The Pay client of one merchant, for the Studio screens; null when this server is not set up to reach Pay. */
-export function payClientFor(merchantId: string): PayPaymentProvider | null {
+export function payClientFor(merchantId: string, timeoutMs?: number): PayPaymentProvider | null {
   const config = payConfigFromEnv();
   return config
-    ? new PayPaymentProvider(config, merchantId, fetchPayTransport())
+    ? new PayPaymentProvider(config, merchantId, fetchPayTransport(timeoutMs))
     : null;
 }
 
@@ -560,6 +596,43 @@ export class PayPaymentProvider implements PaymentProvider {
       `${this.base}/gateways/${encodeURIComponent(provider)}/methods/${encodeURIComponent(method)}?store_id=${encodeURIComponent(storeId)}`,
     );
     if (response.status !== 200) throw failure(response, "method setting");
+  }
+
+  /** The merchant's payments, newest first, for the history screen. `from` and `to` are instants. */
+  async listPayments(q: { from?: Date; to?: Date; status?: string; cursor?: string; limit: number }): Promise<PayPage<PayPaymentRow>> {
+    const params = new URLSearchParams({ merchant_id: this.merchantId, order: "desc", limit: String(q.limit) });
+    if (q.from) params.set("created_from", q.from.toISOString());
+    if (q.to) params.set("created_to", q.to.toISOString());
+    if (q.status) params.set("status", q.status);
+    if (q.cursor) params.set("cursor", q.cursor);
+    const response = await this.call("GET", `/payments?${params}`);
+    if (response.status !== 200) throw failure(response, "payment list");
+    return page<PayPaymentRow>(response.body);
+  }
+
+  /** The merchant's refunds, oldest first; `pending_manual` is the queue staff work through. */
+  async listRefunds(q: { status?: string; mode?: "provider" | "manual"; order?: "asc" | "desc"; cursor?: string; limit: number }): Promise<PayPage<PayRefundRow>> {
+    const params = new URLSearchParams({ merchant_id: this.merchantId, limit: String(q.limit) });
+    if (q.status) params.set("status", q.status);
+    if (q.mode) params.set("mode", q.mode);
+    if (q.order) params.set("order", q.order);
+    if (q.cursor) params.set("cursor", q.cursor);
+    const response = await this.call("GET", `/refunds?${params}`);
+    if (response.status !== 200) throw failure(response, "refund list");
+    return page<PayRefundRow>(response.body);
+  }
+
+  /** Asks Pay to refund (part of) a paid payment. The key makes a double click one refund. */
+  async requestRefund(paymentId: string, input: { amount: number; reason: string }, key: string): Promise<void> {
+    assertRupiah(input.amount, "Refund amount");
+    const response = await this.call("POST", `/payments/${encodeURIComponent(paymentId)}/refunds`, { amount: input.amount, reason: input.reason.slice(0, 200) }, `studio-refund:${key}`);
+    if (response.status !== 200 && response.status !== 201) throw failure(response, "refund");
+  }
+
+  /** Staff returned a manual refund outside Servana. The note holds a reference, never an account number. */
+  async completeRefund(refundId: string, input: { note: string; actorName: string }, key: string): Promise<void> {
+    const response = await this.call("POST", `/refunds/${encodeURIComponent(refundId)}/complete`, { note: input.note, actor_name: input.actorName }, `studio-refund-done:${key}`);
+    if (response.status !== 200) throw failure(response, "refund completion");
   }
 
   /** A Rp 10.000 sandbox charge outside any payment, to prove the gateway works. */
