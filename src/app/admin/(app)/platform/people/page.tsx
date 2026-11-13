@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { InviteLinkForm } from "@/components/admin/InviteLink";
-import { requirePlatformAdmin } from "@/server/auth/session";
+import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { USER_SEARCH_LIMIT, searchUsers } from "@/server/platform/people";
 import { passwordResetAction, revokeSessionsAction, userDisabledAction } from "../actions";
@@ -13,7 +13,7 @@ export const metadata = { title: "Akun staf · Konsol platform" };
 const MEMBER_STATUS: Record<string, string> = { active: "aktif", invited: "diundang", disabled: "nonaktif" };
 
 export default async function PlatformPeoplePage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const me = await requirePlatformAdmin();
+  const me = await requirePlatformPermission("platform.people.read");
   const q = ((await searchParams).q ?? "").slice(0, 120);
   const users = await searchUsers(getDb(), q);
 

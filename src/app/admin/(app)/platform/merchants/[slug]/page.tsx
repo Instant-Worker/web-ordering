@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink, History, MessageCircle, MonitorSmartphone, Plus, Store, UserPlus, Users } from "lucide-react";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { InviteLinkForm } from "@/components/admin/InviteLink";
-import { requirePlatformAdmin } from "@/server/auth/session";
+import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { getQuotaStatus } from "@/server/order/wa/quota-status";
 import { getWebQuotaStatus } from "@/server/robot/web-quota";
@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 export default async function PlatformMerchantPage({ params }: { params: Promise<{ slug: string }> }) {
-  await requirePlatformAdmin();
+  await requirePlatformPermission("platform.merchants.read");
   const { slug } = await params;
   const db = getDb();
   const merchant = await getPlatformMerchant(db, slug);

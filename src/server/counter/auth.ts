@@ -1,6 +1,6 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
-import { LOCKOUT_MESSAGE } from "@/server/auth/policy";
+import { LOCKOUT_MESSAGE, isFinancePermission } from "@/server/auth/policy";
 import { authenticate, type RequestMeta } from "@/server/auth/service";
 import { hashSessionToken, newSessionToken } from "@/server/auth/tokens";
 import { ensureSupportMembership } from "@/server/platform/support";
@@ -133,7 +133,7 @@ export async function loadActor(
       fullName: membership.full_name,
       email: membership.email,
       roleName: "Admin platform",
-      permissions: new Set(all.map((row) => row.code)),
+      permissions: new Set(all.map((row) => row.code).filter((code) => !isFinancePermission(code))),
     };
   }
 

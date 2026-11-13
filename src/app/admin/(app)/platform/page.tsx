@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { Building2, ExternalLink, Plus, Search, Settings2 } from "lucide-react";
 import { formatIdr } from "@/lib/ordering/cart";
-import { requirePlatformAdmin } from "@/server/auth/session";
+import { hasPlatformPermission } from "@/server/auth/platform-roles";
+import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { MERCHANT_STATUSES, listPlatformMerchants, platformOverview, type MerchantStatus } from "@/server/platform/merchants";
 import { MERCHANT_STATUS_LABEL, MERCHANT_STATUS_TONE, formatAgo } from "./format";
 
 export default async function PlatformHomePage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
-  await requirePlatformAdmin();
+  const admin = await requirePlatformPermission("platform.merchants.read");
+  // Support sees order counts, never sales values (ADR-114).
+  const showSales = hasPlatformPermission(admin.platformRole, "platform.sales.read");
   const params = await searchParams;
   const q = (params.q ?? "").slice(0, 100);
   const status = MERCHANT_STATUSES.includes(params.status as MerchantStatus) ? (params.status as MerchantStatus) : "all";
@@ -39,7 +42,7 @@ export default async function PlatformHomePage({ searchParams }: { searchParams:
         <div>
           <dt>Pesanan 24 jam terakhir</dt>
           <dd>{overview.ordersToday}</dd>
-          <small>{formatIdr(overview.salesToday)}</small>
+          {showSales && <small>{formatIdr(overview.salesToday)}</small>}
         </div>
         <div>
           <dt>Akun staf aktif</dt>
@@ -120,10 +123,12 @@ export default async function PlatformHomePage({ searchParams }: { searchParams:
                   <dt>Pesanan 7 hari</dt>
                   <dd>{m.orders7d}</dd>
                 </div>
-                <div>
-                  <dt>Penjualan 7 hari</dt>
-                  <dd>{formatIdr(m.sales7d)}</dd>
-                </div>
+                {showSales && (
+                  <div>
+                    <dt>Penjualan 7 hari</dt>
+                    <dd>{formatIdr(m.sales7d)}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>Pesanan terakhir</dt>
                   <dd>{formatAgo(m.lastOrderAt)}</dd>

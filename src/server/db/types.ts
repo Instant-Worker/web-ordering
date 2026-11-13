@@ -1922,6 +1922,7 @@ export interface PlatformAdminInvites {
   full_name: string | null;
   id: Generated<string>;
   invited_by: string;
+  platform_role: Generated<string>;
   revoked_at: Timestamp | null;
   token_hash: string;
 }
@@ -2671,6 +2672,7 @@ export interface Users {
   is_platform_admin: Generated<boolean>;
   password_changed_at: Timestamp | null;
   password_hash: string | null;
+  platform_role: string | null;
   updated_at: Generated<Timestamp>;
 }
 
@@ -2894,8 +2896,8 @@ export interface DB {
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
   crm_wa_redeem_codes: CrmWaRedeemCodes;
-  crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_contacts: CrmWhatsappContacts;
+  crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;
   crm_win_draws: CrmWinDraws;

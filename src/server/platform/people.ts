@@ -1,6 +1,7 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { hashPassword, passwordProblem } from "@/server/auth/password";
+import { PLATFORM_ROLES, effectivePlatformRole, type PlatformRole } from "@/server/auth/platform-roles";
 import { normalizeEmail } from "@/server/auth/policy";
 import { hashSessionToken, newSessionToken } from "@/server/auth/tokens";
 import { isUuid } from "@/server/menu/validation";
@@ -27,6 +28,7 @@ export interface PlatformAdmin {
   userId: string;
   fullName: string;
   email: string;
+  role: PlatformRole;
   disabled: boolean;
   lastSeenAt: Date | null;
 }
@@ -35,6 +37,7 @@ export interface PlatformAdminInvite {
   id: string;
   email: string;
   fullName: string | null;
+  role: PlatformRole;
   invitedBy: string;
   expiresAt: Date;
   expired: boolean;
@@ -48,6 +51,7 @@ export async function listPlatformAdmins(db: Db, now = new Date()): Promise<{ ad
         "u.id",
         "u.full_name",
         "u.email",
+        "u.platform_role",
         "u.disabled_at",
         eb.selectFrom("user_sessions as s").select((e) => e.fn.max("s.last_seen_at").as("n")).whereRef("s.user_id", "=", "u.id").as("last_seen_at"),
       ])
@@ -57,7 +61,7 @@ export async function listPlatformAdmins(db: Db, now = new Date()): Promise<{ ad
     db
       .selectFrom("platform_admin_invites as i")
       .innerJoin("users as u", "u.id", "i.invited_by")
-      .select(["i.id", "i.email", "i.full_name", "i.expires_at", "u.full_name as invited_by"])
+      .select(["i.id", "i.email", "i.full_name", "i.platform_role", "i.expires_at", "u.full_name as invited_by"])
       .where("i.accepted_at", "is", null)
       .where("i.revoked_at", "is", null)
       .orderBy("i.created_at", "desc")
@@ -68,6 +72,7 @@ export async function listPlatformAdmins(db: Db, now = new Date()): Promise<{ ad
       userId: a.id,
       fullName: a.full_name,
       email: a.email,
+      role: effectivePlatformRole(a.platform_role),
       disabled: Boolean(a.disabled_at),
       lastSeenAt: a.last_seen_at ? new Date(a.last_seen_at as string | Date) : null,
     })),
@@ -75,6 +80,7 @@ export async function listPlatformAdmins(db: Db, now = new Date()): Promise<{ ad
       id: i.id,
       email: i.email,
       fullName: i.full_name,
+      role: effectivePlatformRole(i.platform_role),
       invitedBy: i.invited_by,
       expiresAt: new Date(i.expires_at),
       expired: new Date(i.expires_at) <= now,
@@ -82,12 +88,17 @@ export async function listPlatformAdmins(db: Db, now = new Date()): Promise<{ ad
   };
 }
 
-export function parsePlatformInvite(form: { email?: string; fullName?: string }): { email: string; fullName: string | null } {
+export function parsePlatformRole(value: unknown): PlatformRole {
+  if (typeof value === "string" && (PLATFORM_ROLES as readonly string[]).includes(value)) return value as PlatformRole;
+  throw new PlatformError("Pilih peran: owner, admin, keuangan, atau dukungan.");
+}
+
+export function parsePlatformInvite(form: { email?: string; fullName?: string; role?: string }): { email: string; fullName: string | null; role: PlatformRole } {
   const email = normalizeEmail(form.email ?? "");
   if (!email || email.length > 320 || !EMAIL.test(email)) throw new PlatformError("Format email belum benar.");
   const fullName = (form.fullName ?? "").trim().replace(/\s+/g, " ") || null;
   if (fullName && fullName.length > 120) throw new PlatformError("Nama paling panjang 120 karakter.");
-  return { email, fullName };
+  return { email, fullName, role: parsePlatformRole(form.role ?? "admin") };
 }
 
 /**
@@ -106,7 +117,7 @@ function rethrowOpenClash(constraint: string, message: string) {
 export async function invitePlatformAdmin(
   db: Kysely<DB>,
   adminId: string,
-  input: { email: string; fullName: string | null },
+  input: { email: string; fullName: string | null; role: PlatformRole },
   now = new Date(),
 ): Promise<{ token: string; expiresAt: Date }> {
   return db.transaction().execute(async (trx) => {
@@ -126,6 +137,7 @@ export async function invitePlatformAdmin(
       .values({
         email: input.email,
         full_name: input.fullName,
+        platform_role: input.role,
         token_hash: hashSessionToken(token),
         invited_by: adminId,
         created_at: now,
@@ -133,7 +145,7 @@ export async function invitePlatformAdmin(
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    await platformAudit(trx, adminId, { action: "platform_admin_invited", targetUserId: user?.id ?? null, detail: { email: input.email, invite_id: invite.id } }, now);
+    await platformAudit(trx, adminId, { action: "platform_admin_invited", targetUserId: user?.id ?? null, detail: { email: input.email, role: input.role, invite_id: invite.id } }, now);
     return { token, expiresAt };
   }).catch(rethrowOpenClash("platform_admin_invites_open_email", "Undangan untuk email ini baru saja dibuat. Coba lagi untuk membuat link baru."));
 }
@@ -203,7 +215,7 @@ export async function acceptPlatformAdminInvite(
   return db.transaction().execute(async (trx) => {
     const invite = await trx
       .selectFrom("platform_admin_invites")
-      .select(["id", "email", "invited_by", "expires_at", "accepted_at", "revoked_at"])
+      .select(["id", "email", "invited_by", "platform_role", "expires_at", "accepted_at", "revoked_at"])
       .where("token_hash", "=", hashSessionToken(token))
       .forUpdate()
       .executeTakeFirst();
@@ -225,20 +237,47 @@ export async function acceptPlatformAdminInvite(
       if (!user || user.disabled_at) throw new PlatformError("Akun tidak ditemukan.");
       if (user.email !== invite.email) throw new PlatformError(`Undangan ini untuk ${invite.email}. Keluar lalu masuk dengan email itu.`);
       userId = user.id;
-      await trx.updateTable("users").set({ is_platform_admin: true, updated_at: now }).where("id", "=", userId).execute();
+      await trx.updateTable("users").set({ is_platform_admin: true, platform_role: invite.platform_role, updated_at: now }).where("id", "=", userId).execute();
     } else {
       const existing = await trx.selectFrom("users").select("id").where("email", "=", invite.email).executeTakeFirst();
       if (existing) throw new PlatformError("Email ini sudah punya akun Servana. Masuk dulu untuk menerima undangan.");
       const user = await trx
         .insertInto("users")
-        .values({ email: invite.email, full_name: fullName!, password_hash: passwordHash, password_changed_at: now, is_platform_admin: true })
+        .values({ email: invite.email, full_name: fullName!, password_hash: passwordHash, password_changed_at: now, is_platform_admin: true, platform_role: invite.platform_role })
         .returning("id")
         .executeTakeFirstOrThrow();
       userId = user.id;
     }
     await trx.updateTable("platform_admin_invites").set({ accepted_at: now, accepted_by: userId }).where("id", "=", invite.id).execute();
-    await platformAudit(trx, userId, { action: "platform_admin_granted", targetUserId: userId, detail: { invite_id: invite.id, invited_by: invite.invited_by } }, now);
+    await platformAudit(trx, userId, { action: "platform_admin_granted", targetUserId: userId, detail: { invite_id: invite.id, invited_by: invite.invited_by, role: invite.platform_role } }, now);
     return { userId };
+  });
+}
+
+/**
+ * Changes a platform admin's role. Never your own, and the last active owner cannot be demoted, so the
+ * platform always has someone who can approve rates and change roles.
+ */
+export async function setPlatformRole(db: Kysely<DB>, adminId: string, userId: string, role: PlatformRole, now = new Date()): Promise<void> {
+  if (!isUuid(userId)) throw new PlatformError("Akun tidak ditemukan.");
+  if (userId === adminId) throw new PlatformError("Anda tidak bisa mengubah peran Anda sendiri. Minta owner lain.");
+  await db.transaction().execute(async (trx) => {
+    const admins = await trx
+      .selectFrom("users")
+      .select(["id", "disabled_at", "platform_role"])
+      .where("is_platform_admin", "=", true)
+      .orderBy("id")
+      .forUpdate()
+      .execute();
+    const target = admins.find((a) => a.id === userId);
+    if (!target) throw new PlatformError("Akun ini bukan admin platform.");
+    const before = effectivePlatformRole(target.platform_role);
+    if (before === role) return;
+    if (before === "owner" && !admins.some((a) => a.id !== userId && !a.disabled_at && a.platform_role === "owner")) {
+      throw new PlatformError("Harus ada minimal satu owner aktif. Jadikan admin lain owner dulu.");
+    }
+    await trx.updateTable("users").set({ platform_role: role, updated_at: now }).where("id", "=", userId).execute();
+    await platformAudit(trx, adminId, { action: "platform_role_changed", targetUserId: userId, detail: { from: before, to: role } }, now);
   });
 }
 
@@ -253,7 +292,7 @@ export async function revokePlatformAdmin(db: Kysely<DB>, adminId: string, userI
     // Lock every admin row so two admins removing each other cannot both succeed.
     const admins = await trx
       .selectFrom("users")
-      .select(["id", "disabled_at"])
+      .select(["id", "disabled_at", "platform_role"])
       .where("is_platform_admin", "=", true)
       .orderBy("id")
       .forUpdate()
@@ -262,7 +301,10 @@ export async function revokePlatformAdmin(db: Kysely<DB>, adminId: string, userI
     if (!target) throw new PlatformError("Akun ini bukan admin platform.");
     const remaining = admins.filter((a) => a.id !== userId && !a.disabled_at);
     if (!remaining.length) throw new PlatformError("Harus ada minimal satu admin platform aktif.");
-    await trx.updateTable("users").set({ is_platform_admin: false, updated_at: now }).where("id", "=", userId).execute();
+    if (target.platform_role === "owner" && !remaining.some((a) => a.platform_role === "owner")) {
+      throw new PlatformError("Harus ada minimal satu owner aktif. Jadikan admin lain owner dulu.");
+    }
+    await trx.updateTable("users").set({ is_platform_admin: false, platform_role: null, updated_at: now }).where("id", "=", userId).execute();
     await disableSupportMemberships(trx, userId, now);
     await platformAudit(trx, adminId, { action: "platform_admin_revoked", targetUserId: userId }, now);
   });
