@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { LAST_CHANNEL_MESSAGE, PAY_CHANNELS, guestPayChannels, mergePayChannels, payChannelProblem, type PayChannel, type PayChannelSetting } from "@/lib/payments/pay-channels";
+
+const BOTH = new Set<PayChannel>(["qris", "pay_at_counter"]);
+const list = (on: PayChannel[], order: PayChannel[] = [...PAY_CHANNELS]): PayChannelSetting[] => order.map((channel) => ({ channel, enabled: on.includes(channel) }));
+
+describe("pay channel rules (PAY-10a)", () => {
+  it("accepts a full list with an available channel on", () => {
+    expect(payChannelProblem(list(["qris"]), BOTH)).toBeNull();
+  });
+
+  it("refuses to switch off the last active channel", () => {
+    expect(payChannelProblem(list([]), BOTH)).toBe(LAST_CHANNEL_MESSAGE);
+  });
+
+  it("refuses to switch on a channel that is not available", () => {
+    expect(payChannelProblem(list(["card"]), BOTH)).toBe("Kartu belum tersedia.");
+    expect(payChannelProblem(list(["qris"]), new Set<PayChannel>(["pay_at_counter"]))).toBe("QRIS belum tersedia.");
+  });
+
+  it("refuses an incomplete, repeated or unknown list", () => {
+    expect(payChannelProblem(list(["qris"]).slice(1), BOTH)).toBe("Daftar cara bayar tidak lengkap. Muat ulang halaman.");
+    expect(payChannelProblem([...list(["qris"]), { channel: "qris", enabled: true }], BOTH)).toBe("Cara bayar tidak dikenal.");
+    expect(payChannelProblem([{ channel: "gopay" as PayChannel, enabled: true }], BOTH)).toBe("Cara bayar tidak dikenal.");
+  });
+
+  it("turns every available channel on for a store with nothing saved", () => {
+    const merged = mergePayChannels([], BOTH);
+    expect(merged.map((c) => c.channel)).toEqual([...PAY_CHANNELS]);
+    expect(merged.filter((c) => c.enabled).map((c) => c.channel)).toEqual(["qris", "pay_at_counter"]);
+  });
+
+  it("keeps the saved order and puts the guest's first choice on top", () => {
+    const saved = list(["qris", "pay_at_counter"], ["pay_at_counter", "qris", "virtual_account", "ewallet", "card"]).map((c, i) => ({ ...c, sortOrder: i }));
+    const merged = mergePayChannels(saved, BOTH);
+    expect(guestPayChannels(merged, BOTH)).toEqual(["pay_at_counter", "qris"]);
+  });
+
+  it("leaves a channel off for guests once it stops being available", () => {
+    const saved = list(["qris", "pay_at_counter"]).map((c, i) => ({ ...c, sortOrder: i }));
+    expect(guestPayChannels(mergePayChannels(saved, new Set<PayChannel>(["pay_at_counter"])), new Set<PayChannel>(["pay_at_counter"]))).toEqual(["pay_at_counter"]);
+  });
+});
