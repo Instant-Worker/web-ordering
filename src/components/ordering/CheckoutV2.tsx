@@ -17,20 +17,20 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy }: {
   const { copy } = useOrder();
   const guide = copy.checkoutV2.howToPay;
   return (
-    <div className="pay-v2" role="radiogroup" aria-labelledby={labelledBy}>
+    <div className="pay-v2" role="group" aria-labelledby={labelledBy}>
       {methodRows(channels).map(({ channel, kind }) => {
         const Icon = kindIcons[kind];
         return (
           <div className="pay-v2__item" key={channel}>
-          <label className="pay-v2__row">
-            <span className="pay-v2__icon" aria-hidden="true"><Icon size={20} /></span>
-            <span className="pay-v2__text"><strong>{copy.channelTitle[channel]}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
-            <input type="radio" name="payment-channel" checked={selected === channel} onChange={() => onSelect(channel)} />
-          </label>
-          <details className="pay-v2__guide">
-            <summary>{guide.summary}</summary>
-            <ol>{guide.steps[channel].map((step) => <li key={step}>{step}</li>)}</ol>
-          </details>
+            <label className="pay-v2__row">
+              <span className="pay-v2__icon" aria-hidden="true"><Icon size={20} /></span>
+              <span className="pay-v2__text"><strong>{copy.channelTitle[channel]}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
+              <input type="radio" name="payment-channel" checked={selected === channel} onChange={() => onSelect(channel)} />
+            </label>
+            <details className="pay-v2__guide">
+              <summary>{guide.summary}</summary>
+              <ol>{guide.steps[channel].map((step) => <li key={step}>{step}</li>)}</ol>
+            </details>
           </div>
         );
       })}

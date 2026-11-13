@@ -114,7 +114,7 @@ describe("the v2 payment picker", () => {
     const guides = [...host.querySelectorAll<HTMLDetailsElement>(".pay-v2__guide")];
     expect(guides).toHaveLength(2);
     expect(guides.every((g) => !g.open && g.querySelector("summary")!.textContent === "Cara bayar")).toBe(true);
-    expect(guides[0]!.querySelectorAll("li")).toHaveLength(copy.checkoutV2.howToPay.steps.QRIS.length);
+    expect(guides[0]!.querySelectorAll("li")).toHaveLength(3);
   });
 
   it("picks the first method on, and a tap on another only changes which channel is sent", async () => {
