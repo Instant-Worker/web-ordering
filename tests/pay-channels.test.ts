@@ -65,9 +65,14 @@ describe("pay channel rules (PAY-10a)", () => {
       expect(orderGuestChannels(["QRIS"], settings(["qris", "pay_at_counter", "virtual_account", "ewallet", "card"]), true)).toEqual(["QRIS", "CASHAC"]);
     });
 
-    it("leaves it out while the cashier cannot take the money, and changes nothing for a store with no saved list", () => {
+    it("leaves it out while the cashier cannot take the money", () => {
       expect(orderGuestChannels(["QRIS"], settings(["pay_at_counter", "qris", "virtual_account", "ewallet", "card"]), false)).toEqual(["QRIS"]);
-      expect(orderGuestChannels(["QRIS"], null, true)).toEqual(["QRIS"]);
+      expect(orderGuestChannels(["QRIS"], null, false)).toEqual(["QRIS"]);
+    });
+
+    it("adds it last for a store that never saved a list, so the first card stays the default", () => {
+      expect(orderGuestChannels(["VIRTUAL_ACCOUNT", "QRIS"], null, true)).toEqual(["VIRTUAL_ACCOUNT", "QRIS", "CASHAC"]);
+      expect(orderGuestChannels([], null, true)).toEqual(["CASHAC"]);
     });
 
     it("offers only Bayar di kasir when no online channel is on (R-PCH-09)", () => {

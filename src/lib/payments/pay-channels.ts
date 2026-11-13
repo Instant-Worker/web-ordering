@@ -93,7 +93,7 @@ export function applyPayChannelSettings<T extends { code: string }>(offers: read
     .map(({ offer }) => offer);
 }
 
-const OF_GUEST: Record<PaymentChannel, PayChannel> = {
+export const OF_GUEST: Record<PaymentChannel, PayChannel> = {
   QRIS: "qris",
   VIRTUAL_ACCOUNT: "virtual_account",
   GOPAY: "ewallet",
@@ -104,12 +104,15 @@ const OF_GUEST: Record<PaymentChannel, PayChannel> = {
 };
 
 /**
- * The cards a guest sees, in Studio's order. "Bayar di kasir" (CASHAC, Cash At Counter) joins the online channels
- * only when the store's saved list has it on and `counterOn` says it can really be taken (gateway on, till takes money).
+ * The cards a guest sees, in Studio's order. "Bayar di kasir" (CASHAC, Cash At Counter) is always on as the fallback
+ * (owner, 13 Nov 2026). It joins the online channels when `counterOn` says it can really be taken (gateway on, till takes
+ * money): at its place in the store's saved list, or last for a store that never saved one, so the first card (the
+ * default choice) stays what it was.
  */
 export function orderGuestChannels(online: readonly PaymentChannel[], settings: readonly PayChannelSetting[] | null, counterOn: boolean): PaymentChannel[] {
-  if (!settings?.length) return [...online];
-  const all: PaymentChannel[] = counterOn && settings.some((item) => item.channel === "pay_at_counter" && item.enabled) ? [...online, "CASHAC"] : [...online];
+  if (!counterOn) return [...online];
+  if (!settings?.length) return [...online, "CASHAC"];
+  const all: PaymentChannel[] = [...online, "CASHAC"];
   const rank = (channel: PaymentChannel) => settings.findIndex((item) => item.channel === OF_GUEST[channel]);
   return all
     .map((channel, index) => ({ channel, index }))

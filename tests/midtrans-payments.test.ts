@@ -404,13 +404,14 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", key).execute()).toEqual([]);
   });
 
-  it("offers Bayar di kasir (CASHAC) beside QRIS only while the store's channel list has it, and takes the order at the counter (PAY-10c)", async () => {
+  it("offers Bayar di kasir (CASHAC) beside QRIS, last for a store with no saved list and where Studio put it otherwise, and takes the order at the counter (PAY-10c)", async () => {
     const saved = (order: ["qris" | "pay_at_counter", ...("qris" | "pay_at_counter")[]]) =>
       db.insertInto("store_pay_channels").values([...order, ...(["virtual_account", "ewallet", "card"] as const)].map((channel, sort_order) => ({ store_id: STORE, channel, is_enabled: channel === "qris" || channel === "pay_at_counter", sort_order }))).execute();
     try {
-      // Nothing saved: guests get what they got before.
-      expect((await loadOrderPage(db, "nostro-cafe", TAKEAWAY))?.tenant.paymentChannels).not.toContain("CASHAC");
-      expect(await place({ paymentChannel: "CASHAC" }).catch((e) => e)).toMatchObject({ code: "payment_method_unavailable" });
+      // Nothing saved: guests get what they got before, and Bayar di kasir (always on) comes last, so the first card stays the default.
+      const before = (await loadOrderPage(db, "nostro-cafe", TAKEAWAY))!.tenant.paymentChannels;
+      expect(before.at(-1)).toBe("CASHAC");
+      expect(before.slice(0, -1)).not.toContain("CASHAC");
 
       await saved(["pay_at_counter", "qris"]);
       const channels = (await loadOrderPage(db, "nostro-cafe", TAKEAWAY))!.tenant.paymentChannels;
@@ -902,7 +903,11 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     // On: every channel the page offers can be placed; DANA is neither offered nor placed.
     const page = await loadOrderPage(db, "nostro-cafe", TAKEAWAY);
     expect(page?.tenant.onlinePayment).toBeDefined();
-    for (const channel of page!.tenant.paymentChannels) expect((await place({ paymentChannel: channel })).result.order.payment?.status).toBe("pending");
+    for (const channel of page!.tenant.paymentChannels) {
+      // Bayar di kasir opens no online payment: the order waits at the cashier.
+      if (channel === "CASHAC") expect((await place({ paymentChannel: channel })).result.order.payment).toBeNull();
+      else expect((await place({ paymentChannel: channel })).result.order.payment?.status).toBe("pending");
+    }
     expect(page!.tenant.paymentChannels).not.toContain("DANA");
     expect(await place({ paymentChannel: "DANA" }).catch((e) => e.code)).toBe("payment_method_unavailable");
 

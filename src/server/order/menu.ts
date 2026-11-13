@@ -458,10 +458,10 @@ async function loadPaymentChannels(
   for (const [channel, list] of ranges) {
     if (!list.some((r) => r.min === null && r.max === null)) limits[channel] = list;
   }
-  // "Bayar di kasir" beside the online channels, only while the store's list has it on, an online gateway is on
+  // "Bayar di kasir" (CASHAC) beside the online channels, always on as the fallback (owner, 13 Nov 2026), while an online gateway is on
   // and the till can take the money (otherwise the channel is already paid at the counter, or refused).
   const saved = await savedPayChannelSettings(db, merchantId, storeId);
-  const counterOn = Boolean(gatewayOn) && saved.some((c) => c.channel === "pay_at_counter" && c.enabled) && (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
+  const counterOn = Boolean(gatewayOn) && (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
   return { channels: orderGuestChannels(result, saved, counterOn), limits };
 }
 

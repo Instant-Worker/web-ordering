@@ -11,7 +11,8 @@ vi.mock("server-only", () => ({}));
 // No gateway is wired in this test: QRIS is not available, so only Bayar di kasir can be switched on.
 vi.mock("@/server/payments/providers", () => ({ isGatewayOn: async () => null, gatewayCanTake: () => false }));
 
-const { loadMethodOffers } = await import("@/server/order/menu");
+const { loadMethodOffers, paymentChannelOf } = await import("@/server/order/menu");
+const { OF_GUEST, payChannelOfMethod } = await import("@/lib/payments/pay-channels");
 const { copyStorePayChannels, listGuestPayChannels, listStorePayChannels, saveStorePayChannels } = await import("@/server/payments/pay-channels");
 
 /** PAY-10a (#1274). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
@@ -46,6 +47,10 @@ describe.skipIf(!testDatabaseUrl)("store pay channels (PAY-10a)", () => {
     await saveStorePayChannels(db, actor, STORE, only(["pay_at_counter"], ["card", "pay_at_counter", "qris", "ewallet", "virtual_account"]));
     expect((await listStorePayChannels(db, MERCHANT, STORE)).map((c) => c.channel)[1]).toBe("pay_at_counter");
     expect(await listGuestPayChannels(db, MERCHANT, STORE)).toEqual(["pay_at_counter"]);
+  });
+
+  it("maps every method the guest page can show to the same pay channel as its guest channel", () => {
+    for (const [code, channel] of Object.entries(paymentChannelOf)) expect(payChannelOfMethod(code)).toBe(OF_GUEST[channel]);
   });
 
   it("reads back the saved order through the guest list (sort_order round trip)", async () => {

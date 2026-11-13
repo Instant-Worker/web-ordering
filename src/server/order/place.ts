@@ -26,7 +26,6 @@ import { stampRewardOnSale } from "@/server/crm-bridge";
 import { linkAcceptedOffers, stampOrderArm } from "./offer-link";
 import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, VOUCHER_HELD_MESSAGE, type VoucherContext } from "@/server/crm/vouchers";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
-import { savedPayChannelSettings } from "@/server/payments/pay-channels";
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
 import { voucherHoldUntil } from "@/server/payments/settlement";
 import { takeOrderIngredients } from "@/server/costing/deduction";
@@ -855,11 +854,10 @@ async function prepareGuestOrder(
   const guest = guestTiming(channel.paymentTiming, gatewayOn, tillOn);
   if (!test && guest === null) throw new GuestOrderError("no_payment", NO_PAYMENT_MESSAGE);
   let timing: PaymentTiming = test ? "pay_at_counter" : (guest ?? effectiveTiming(channel.paymentTiming, gatewayOn));
-  // The guest chose "Bayar di kasir" (CASHAC) on a channel paid online first: allowed only while the store's list has it
-  // on and the till can take the money, checked again here whatever the page showed (R-PCG-05, R-PCH-09).
+  // The guest chose "Bayar di kasir" (CASHAC) on a channel paid online first: always on as the fallback (owner, 13 Nov 2026),
+  // allowed while the till can take the money, checked again here whatever the page showed (R-PCG-05, R-PCH-09).
   if (chosenChannel === "CASHAC" && timing === "pay_per_order") {
-    const saved = await savedPayChannelSettings(db, merchantId, storeId);
-    if (!tillOn || !saved.some((c) => c.channel === "pay_at_counter" && c.enabled)) {
+    if (!tillOn) {
       throw new GuestOrderError("payment_method_unavailable", "Cara bayar ini baru saja tidak tersedia. Pilih yang lain.", { paymentChannel: chosenChannel });
     }
     timing = "pay_at_counter";
