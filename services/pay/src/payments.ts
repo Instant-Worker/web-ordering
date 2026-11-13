@@ -70,6 +70,7 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
       .where("em.merchant_id", "=", input.merchantId)
       .where("em.method", "=", input.method)
       .where("em.enabled", "=", true)
+      .where("pc.environment", "=", deps.mode ?? "sandbox")
       .where("pc.status", "in", ["sandbox_ok", "active"])
       .where((eb) => (input.storeId ? eb.or([eb("em.store_id", "is", null), eb("em.store_id", "=", input.storeId)]) : eb("em.store_id", "is", null)))
       .execute();

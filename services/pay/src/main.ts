@@ -1,5 +1,6 @@
 import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
+import type { AdapterRegistry } from "./adapter.ts";
 import { createApp } from "./app.ts";
 import { createStreamGuard } from "./stream-guard.ts";
 import { attachWebSocket } from "./ws.ts";
@@ -10,19 +11,20 @@ import { createSingapayAdapter, singapayCredentialsFromEnv } from "./adapters/si
 import { fetchTransport } from "./adapters/singapay/transport.ts";
 import { deliverDue } from "./deliveries.ts";
 import { httpsPost } from "./outbound.ts";
+import { payMode } from "./mode.ts";
 import { parseSecretsKey } from "./secrets.ts";
 import { expireDue, pollOpenAttempts } from "./payments.ts";
 import { retryPendingRefunds } from "./refunds.ts";
 
 const url = process.env.PAY_DATABASE_URL;
 if (!url) throw new Error("PAY_DATABASE_URL is not set");
-// No gateway is approved for production (ADR-112): the fake and the Singapay sandbox adapters exist, and only outside production.
-if (process.env.NODE_ENV === "production") throw new Error("Servana Pay has no approved gateway yet; do not run it in production");
-
-// Singapay is on only when its sandbox credentials are in the environment.
+// Sandbox unless PAY_ENVIRONMENT=live (ADR-112). Live serves real money: only a gateway with credentials, never the fake.
+const mode = payMode();
 const singapayCredentials = singapayCredentialsFromEnv();
-const adapters = { fake: createFakeAdapter().adapter, ...(singapayCredentials ? { singapay: createSingapayAdapter({ credentials: singapayCredentials, transport: fetchTransport() }) } : {}) };
-const deps = { db: createDb(url), adapters, now: () => new Date(), deliver: httpsPost, secretsKey: parseSecretsKey(process.env.PAY_SECRETS_KEY) };
+if (mode === "live" && !singapayCredentials) throw new Error("PAY_ENVIRONMENT=live needs the SINGAPAY_* credentials; live has no other gateway");
+const singapay: AdapterRegistry = singapayCredentials ? { singapay: createSingapayAdapter({ credentials: singapayCredentials, transport: fetchTransport(), environment: mode }) } : {};
+const adapters: AdapterRegistry = mode === "live" ? singapay : { fake: createFakeAdapter().adapter, ...singapay };
+const deps = { db: createDb(url), adapters, mode, now: () => new Date(), deliver: httpsPost, secretsKey: parseSecretsKey(process.env.PAY_SECRETS_KEY) };
 const webhooks = singapayCredentials ? { singapay: { keys: [singapayCredentials.clientSecret, ...(singapayCredentials.hmacKey ? [singapayCredentials.hmacKey] : [])], endpoint: "/v1/webhooks/singapay" } } : {};
 const port = Number(process.env.PORT ?? 8080);
 const keys = loadKeys(process.env.PAY_JWT_PRIVATE_KEY);

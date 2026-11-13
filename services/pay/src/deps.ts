@@ -13,6 +13,8 @@ export interface Deps {
   deliver: (req: DeliveryRequest) => Promise<{ status: number }>;
   /** Encrypts signing secrets at rest; without it subscriptions cannot be created. */
   secretsKey?: Buffer;
+  /** Which gateway environment this deployment serves; sandbox unless started with PAY_ENVIRONMENT=live. */
+  mode?: "sandbox" | "live";
 }
 
 export function adapterFor(deps: Deps, provider: string): ProviderAdapter {
