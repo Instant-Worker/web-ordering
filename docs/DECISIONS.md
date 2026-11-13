@@ -1347,3 +1347,19 @@ Extends ADR-033 and ADR-113. Plan: `docs/prd/servana-admin.md`.
 - **Receipts.** No change. The email struk already goes 2 minutes behind the WhatsApp one to a confirmed address when `EMAIL_RECEIPTS=on` and the merchant's switch is on, so a failed WhatsApp struk is covered by it; the order's status page shows the struk as well. Not covered: an order with no WhatsApp struk due (WhatsApp off, or no number on the order) still gets no struk email, because the email is built from the WhatsApp struk's due record.
 - **Not covered.** Sending a code to an email when WhatsApp is switched off for the whole platform: the Poin saya form is hidden then (`otpSendingAvailable`).
 - **Tests.** `tests/guest-loyalty.test.ts` ("a code by email when WhatsApp cannot take it"), `tests/crm-providers.test.ts`.
+
+### ADR-116: Servana Agentic uses Mastra and A2UI, with specialist personas, a locked component catalog, and no model-typed numbers (owner decision 13 Nov 2026, issue #1380)
+
+**Status:** accepted for Phase 0. Plan: `docs/plans/2026-11-13-1380-servana-agentic.md`. PRD: `docs/prd/agentic.md`. Replaces the plan in issue #1194.
+
+- **Frameworks.** Mastra for agents, typed tools, workflows, memory, evals and traces. A2UI (v1.0) for agent-built UI: the agent sends declarative JSON, never code, and may use only components from Servana's registered catalog. "Free components" means a rich locked catalog; a free canvas (model-written HTML in a sandbox) is not built.
+- **Personas by expertise.** Keuangan first, then Pajak (recap, report, and a tax projection labelled as an estimate), then Onboarding, Owner, Operasional, CRM, Kasir/POS reports, and reconciliation after Servana Pay is stable. Each persona has its own tools, instructions, voice, memory and quota. Kak Servi (guests) is unchanged.
+- **Inside Next first.** The agent module lives in `src/server/agent/` and its tools call Server functions in-process with the session's `Actor`. It moves to its own container only if Phase 0 shows a real problem (broken streams on deploy, timeouts, or Next 16 incompatibility). This replaces the `/api/internal/*` design in #1194.
+- **Tenant from the session.** No tool takes `merchantId`, `storeId` or `actorId` as input; they come from `requestContext`, filled by middleware from the verified session, and tools fail closed without it.
+- **The model never types money.** Tools return typed tables (`ReportTable`, integer rupiah); the server renders every figure through `formatRupiah`, and the model's text uses `{{fact:id}}` slots.
+- **Read-only by default; writes go through a human.** Every `write: true` tool has a human approval. Money never moves because of an agent (ADR-034): no tool calls a gateway, marks a refund done, or changes a payment status. `manager_approvals` (ADR-057) is a read-only PIN log tied to orders and devices and is not reused.
+- **Tax.** Rates and bases come from merchant configuration (PB1 from the existing charge rules); other taxes are projected only after the merchant's accountant supplies the rules. Output states it is an estimate, not tax advice or filing. Servana's own invoice tax stays deferred (ADR-114).
+- **Plan gating.** Agent is part of the Emas plan. Until a plan model exists in code, a per-merchant switch controlled by platform admins.
+- **Telemetry.** Traces carry metadata only (persona, tool, tokens, cost, status), no conversation text, until the PostHog region is decided and legally reviewed.
+- **Open.** Mastra on Next 16.3.5; tool-approval API and Postgres storage of snapshots; the persona router; whether A2UI's React renderer works without CopilotKit; `agent_*` migration (owner approval needed).
+
