@@ -389,7 +389,7 @@ export async function searchUsers(db: Db, rawQuery: string, now = new Date()): P
   }));
 }
 
-/** `guardAdmin: false` only for setUserDisabled, which has its own, clearer refusal for a platform admin's account. */
+/** `guardAdmin: false` only when disabling, where setUserDisabled has its own, clearer refusal for a platform admin's account. */
 async function lockUser(trx: Transaction<DB>, adminId: string, userId: string, guardAdmin = true) {
   if (!isUuid(userId)) throw new PlatformError("Akun tidak ditemukan.");
   if (userId === adminId) throw new PlatformError("Untuk akun Anda sendiri, pakai menu akun biasa.");
@@ -432,7 +432,7 @@ async function signOutEverywhere(trx: Transaction<DB>, userId: string, now: Date
  */
 export async function setUserDisabled(db: Kysely<DB>, adminId: string, userId: string, disabled: boolean, now = new Date()): Promise<void> {
   await db.transaction().execute(async (trx) => {
-    const user = await lockUser(trx, adminId, userId, false);
+    const user = await lockUser(trx, adminId, userId, !disabled);
     if (Boolean(user.disabled_at) === disabled) return;
     if (disabled && user.is_platform_admin) throw new PlatformError("Cabut dulu akses admin platform akun ini, lalu nonaktifkan.");
     await trx.updateTable("users").set({ disabled_at: disabled ? now : null, updated_at: now }).where("id", "=", userId).execute();
