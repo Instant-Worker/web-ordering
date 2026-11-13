@@ -158,7 +158,7 @@ export function PayChannelEditor({ saveAction, copyAction, storeId, storeName, c
 
       <aside className="studio-pay-preview" aria-label="Pratinjau layar tamu">
         <h3>Pratinjau layar tamu</h3>
-        <p className="admin-muted">Hanya cara bayar yang aktif. Teratas jadi pilihan awal.</p>
+        <p className="admin-muted">Hanya cara bayar yang aktif, dengan urutan ini.</p>
         <ul>
           {preview.map((row, index) => {
             const Icon = ICONS[row.channel];
