@@ -2595,7 +2595,10 @@ export interface StoreReservationSettings {
 
 export interface Stores {
   address: string | null;
+  brand_accent_color: string | null;
   brand_id: string | null;
+  brand_primary_color: string | null;
+  brand_secondary_color: string | null;
   code: string;
   cover_key: string | null;
   cover_url: string | null;

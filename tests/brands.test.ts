@@ -21,6 +21,7 @@ const { printDocument } = await import("@/server/counter/printing");
 const { registerCounterDevice } = await import("./counter-device");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
+const { saveStoreColors } = await import("@/server/stores/colors");
 const { listGuestStores } = await import("@/server/order/stores");
 const { guestBrandChoice, loadGuestBrands } = await import("@/server/order/brand-choice");
 const { receiptPreviewTarget, receiptSample } = await import("@/server/receipts/sample");
@@ -67,6 +68,7 @@ describe("the brand choice on the merchant's link", () => {
       mapsUrl: null,
       version: 1,
       stored: true,
+      storeColors: null,
     };
   };
   const store = (code: string, brandId: string | null, state: GuestStore["state"]): GuestStore => ({
@@ -573,6 +575,32 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
       await db.updateTable("merchant_brand").set({ brand_name: "Kopi Balap Utama" }).where("merchant_id", "=", racer).execute();
       await merchants.renameMerchant(db, cashier.userId, racer, "Kopi Tikungan");
       expect((await db.selectFrom("merchants").select("name").where("id", "=", racer).executeTakeFirstOrThrow()).name).toBe("Kopi Tikungan");
+    });
+  });
+
+  describe("a store's own colours (ADR-119)", () => {
+    it("win over the brand colour by colour, and clearing them gives the brand back", async () => {
+      const brand = await getStoreBrand(db, NOSTRO, bintaro);
+      expect(brand?.storeColors).toBeNull();
+      await saveStoreColors(db, owner, bintaro, { primary: "#123456", secondary: null, accent: null });
+      const own = await getStoreBrand(db, NOSTRO, bintaro);
+      expect(own?.colors).toEqual({ primary: "#123456", secondary: brand!.colors.secondary, accent: brand!.colors.accent });
+      expect(own?.palette.primary).toBe("#123456");
+      expect(own?.storeColors).toEqual({ primary: "#123456" });
+      // Another store of the same brand keeps the brand's colours.
+      expect((await getStoreBrand(db, NOSTRO, TEBET))?.colors).toEqual(brand!.colors);
+      const page = await loadOrderPage(db, "nostro-cafe", { kind: "chosen", storeCode: "BTR" });
+      expect(page!.tenant?.brand?.cssVars?.["--brand-primary"]).toBe("#123456");
+      await saveStoreColors(db, owner, bintaro, { primary: null, secondary: null, accent: null });
+      expect((await getStoreBrand(db, NOSTRO, bintaro))?.colors).toEqual(brand!.colors);
+    });
+
+    it("cannot be saved for another merchant's store", async () => {
+      await expect(saveStoreColors(db, owner, otherStore, { primary: "#123456", secondary: null, accent: null })).rejects.toThrow(/Toko tidak ditemukan/);
+    });
+
+    it("refuses a value that is not a hex colour", async () => {
+      await expect(db.updateTable("stores").set({ brand_primary_color: "teal" }).where("id", "=", bintaro).execute()).rejects.toThrow();
     });
   });
 });

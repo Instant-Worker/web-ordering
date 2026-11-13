@@ -78,7 +78,11 @@ function focusables(dialog: Element) {
   return [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
 }
 
-function expectTrapped(dialog: Element) {
+/**
+ * `radix`: the sheet is the shared Radix Dialog (ADR-118). It does not move focus on a Tab pressed with focus on
+ * the page body; the browser does, onto the page behind, and Radix pulls it back. The test plays that browser step.
+ */
+function expectTrapped(dialog: Element, { radix = false }: { radix?: boolean } = {}) {
   const items = focusables(dialog);
   expect(items.length).toBeGreaterThan(0);
   const first = items[0];
@@ -90,6 +94,7 @@ function expectTrapped(dialog: Element) {
   expect(document.activeElement).toBe(last);
   (document.activeElement as HTMLElement).blur();
   key("Tab");
+  if (radix) host.querySelector<HTMLElement>("#opener")!.focus();
   expect(dialog.contains(document.activeElement)).toBe(true);
 }
 
@@ -159,7 +164,7 @@ describe("guest sheets keep focus inside and give it back (#377)", () => {
     await click(opener);
     const dialog = host.querySelector('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
-    expectTrapped(dialog);
+    expectTrapped(dialog, { radix: true });
     opener.focus();
     key("Tab");
     expect(dialog.contains(document.activeElement)).toBe(true);

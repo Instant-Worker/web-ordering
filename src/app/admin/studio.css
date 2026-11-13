@@ -3090,7 +3090,7 @@ details[open] > :not(summary) {
 }
 
 .studio-theme-sample__head[data-tone="terang"] {
-  background: #fffdf8;
+  background: #ffffff;
   color: #1f1d1a;
   border-bottom: 3px solid var(--sample-primary);
 }
@@ -3105,7 +3105,7 @@ details[open] > :not(summary) {
   gap: 4px;
   padding: 6px;
   border-radius: var(--sample-radius);
-  background: #fffdf8;
+  background: #ffffff;
   font-size: 12px;
 }
 
@@ -3300,7 +3300,7 @@ details[open] > :not(summary) {
   padding: 16px;
   border: 8px solid #1d1c1a;
   border-radius: 28px;
-  background: #fffdf8;
+  background: #ffffff;
   box-shadow: var(--studio-shadow-lg);
 }
 
@@ -7737,3 +7737,11 @@ fieldset.studio-dish-tags {
   .studio-modal { width: 100%; border-radius: 20px 20px 0 0; }
   .studio-modal-foot .admin-button { flex: 1 1 auto; }
 }
+
+/* Store colours (ADR-119): per-field reset, error text and the sample strip. */
+.studio-color-field { flex-wrap: wrap; }
+.studio-color-field > .admin-button { min-height: 44px; margin-left: auto; }
+.studio-field-error { display: block; margin-top: 4px; color: var(--danger); font-weight: 600; }
+.studio-color-sample { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--studio-border); border-radius: var(--studio-radius-sm); background: #ffffff; }
+.studio-color-sample > span { padding: 10px 16px; border-radius: 12px; font-weight: 700; font-size: .9rem; }
+.studio-color-sample__tag { border-radius: 999px !important; padding: 4px 12px !important; font-size: .78rem !important; }
