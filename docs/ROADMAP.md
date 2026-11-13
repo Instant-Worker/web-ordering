@@ -745,3 +745,5 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 - Setiap jawaban AI menyebut angka sumbernya.
 - Data merchant tidak dipakai untuk merchant lain.
 - Biaya model AI dihitung per merchant.
+
+**Warna default Laut Hijau (13 Nov 2026, #1354, ADR-119):** owner memilih palet A sebagai default Servana (PR #1355). Warna per cabang menimpa warna brand di Studio (tab Info cabang, «Warna cabang»); migrasi `0179` (kolom warna di `stores`, default warna brand baru) masuk daftar migrasi rilis.

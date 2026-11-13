@@ -176,7 +176,7 @@ export const STUDIO_ACTIONS = [
   // operating costs (ADR-052)
   "operating_cost_saved", "operating_cost_deleted",
   // stores, channels, tables
-  "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
+  "store_created", "store_updated", "store_colors_saved", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
   "tables_added", "table_qr_rotated", "table_qr_restored", "store_setup_copied", "store_copy_undone",
   // reservations

@@ -11,6 +11,7 @@ import { isUuid } from "@/server/menu/validation";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { lockedSettingKeys, readSettingsForm } from "@/server/settings/fields";
 import { StoreAccessError } from "@/server/stores/access";
+import { StoreColorsError, parseStoreColor, saveStoreColors } from "@/server/stores/colors";
 import { createBranch, parseBranchInput } from "@/server/stores/create-branch";
 import { StoreCopyError, type Can } from "@/server/stores/duplicate";
 import {
@@ -130,6 +131,22 @@ export async function createBranchAction(slug: string, _prev: ActionState, formD
     // without a copy open on Meja & QR, ready to print.
     const { storeId } = await createBranch(getDb(), actor, can, access.merchantName, input);
     return `/admin/m/${slug}/stores/${storeId}${input.tableCount > 0 && !input.sourceStoreId ? "/meja" : ""}`;
+  });
+}
+
+/** The store's own colours over its brand's (ADR-119); an empty field follows the brand. */
+export async function saveStoreColorsAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("store_colors_saved", slug, "store.write", async (actor) => {
+    try {
+      await saveStoreColors(getDb(), actor, storeId(formData), {
+        primary: parseStoreColor(field(formData, "primaryColor"), "Warna utama"),
+        secondary: parseStoreColor(field(formData, "secondaryColor"), "Warna kedua"),
+        accent: parseStoreColor(field(formData, "accentColor"), "Warna aksen"),
+      });
+    } catch (error) {
+      if (error instanceof StoreColorsError) throw new InputError(error.message);
+      throw error;
+    }
   });
 }
 
