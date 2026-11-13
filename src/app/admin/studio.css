@@ -7687,3 +7687,22 @@ fieldset.studio-dish-tags {
 .studio-pay-test-tick { display: inline-flex; width: 40px; height: 40px; border-radius: 50%; align-items: center; justify-content: center; background: var(--studio-success); color: #fff; }
 .studio-pay-test-fail { padding: 14px; border-radius: 12px; border: 1px solid var(--danger); background: var(--studio-danger-soft); color: var(--danger); }
 .studio-pay-test-fail p { margin: 4px 0 12px; }
+
+/* PAY-10b: payment channels of one store, with a guest preview beside the list. */
+.studio-pay-channels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 960px) { .studio-pay-channels { grid-template-columns: minmax(0, 1fr) 320px; } .studio-pay-copy { grid-column: 1 / -1; } }
+.studio-pay-channel-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.studio-pay-channel-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 8px 12px; min-height: 56px; border: 1px solid var(--studio-border); border-radius: var(--studio-radius-sm); background: var(--studio-surface); }
+.studio-pay-channel-row[data-unavailable] { grid-template-columns: auto minmax(0, 1fr) auto; opacity: 0.7; }
+.studio-pay-channel-row[data-dragging] { box-shadow: 0 6px 18px rgb(0 0 0 / 0.16); }
+.studio-pay-channel-icon { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--studio-primary-soft, #e6efe9); color: var(--studio-primary); }
+.studio-pay-channel-text { display: grid; gap: 2px; min-width: 0; }
+.studio-pay-channel-text small { color: var(--studio-muted, #5c554e); }
+.studio-pay-channel-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.studio-pay-preview { padding: 14px; border: 1px solid var(--studio-border); border-radius: var(--studio-radius-sm); background: var(--studio-surface); }
+.studio-pay-preview h3 { margin: 0 0 4px; font-size: 1rem; }
+.studio-pay-preview ul { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.studio-pay-preview li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; min-height: 48px; padding: 8px; border: 1px solid var(--studio-border); border-radius: 10px; }
+.studio-pay-preview li[data-selected] { border-color: var(--studio-primary); border-width: 2px; }
+.studio-pay-preview small { display: block; color: var(--studio-muted, #5c554e); }
+@media (max-width: 640px) { .studio-pay-channel-row { grid-template-columns: auto auto minmax(0, 1fr); } .studio-pay-channel-row .studio-order-buttons, .studio-pay-channel-row .studio-pay-channel-switch { grid-column: 2 / -1; } }
