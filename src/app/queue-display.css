@@ -60,6 +60,9 @@
 }
 
 .queue-screen__foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--queue-muted); font-size: 1rem; }
+.queue-screen__sound { min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.queue-screen__sound:focus-visible { outline: 3px solid var(--queue-flash); outline-offset: 2px; }
+.queue-screen__sound[aria-pressed="true"] { font-weight: 700; }
 .queue-screen__foot[data-offline] { color: var(--queue-flash); font-weight: 700; }
 
 .queue-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

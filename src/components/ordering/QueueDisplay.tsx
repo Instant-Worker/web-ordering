@@ -19,6 +19,22 @@ function fitCount(list: HTMLElement): number {
   return columns * Math.max(1, Math.floor((list.clientHeight + gap) / (first.offsetHeight + gap)));
 }
 
+/** Two soft notes through the audio context made on the staff's tap (browsers block sound before a tap). */
+function chime(audio: AudioContext) {
+  [660, 880].forEach((hz, i) => {
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    const start = audio.currentTime + i * 0.22;
+    osc.frequency.value = hz;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.25, start + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.4);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(start);
+    osc.stop(start + 0.45);
+  });
+}
+
 /** What an address without a valid screen token shows (ADR-104): how to pair, and no data. */
 export function QueueUnpaired() {
   return (
@@ -47,6 +63,23 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
   const [capacity, setCapacity] = useState<Record<string, number>>({});
   const [turn, setTurn] = useState(0);
   const [unpaired, setUnpaired] = useState(false);
+  // Off by default (R-BZ-12): staff turn the sound on with one tap, which also lets the browser play it.
+  const audio = useRef<AudioContext | null>(null);
+  const [sound, setSound] = useState(false);
+  const soundOn = useRef(false);
+  function toggleSound() {
+    const next = !sound;
+    if (next) {
+      const Context = window.AudioContext;
+      if (Context) {
+        audio.current ??= new Context();
+        void audio.current.resume();
+        chime(audio.current);
+      }
+    }
+    soundOn.current = next;
+    setSound(next);
+  }
 
   useEffect(() => {
     let live = true;
@@ -68,6 +101,7 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
             setEntries(body.entries);
             setAt(new Date(body.at).getTime());
             if (added.length) {
+              if (soundOn.current && audio.current) chime(audio.current);
               const keys = added.map(queueKey);
               setFresh((current) => [...current, ...keys]);
               setAnnounce(`${added.map((e) => (e.kind === "buzzer" ? `Buzzer ${e.label}` : `Kode ${e.label}`)).join(", ")} siap diambil`);
@@ -147,6 +181,9 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
       </div>
       <footer className="queue-screen__foot" data-offline={offline ? "" : undefined}>
         <span>{offline ? "Menyambung ulang" : "Diperbarui otomatis"}</span>
+        <button type="button" className="queue-screen__sound" aria-pressed={sound} onClick={toggleSound}>
+          {sound ? "Bunyi menyala" : "Nyalakan bunyi"}
+        </button>
         <span>Data terakhir pukul {clock}</span>
       </footer>
       <p className="queue-sr" role="status" aria-live="polite">
