@@ -15,14 +15,14 @@ Dibaca 13 November 2026, `origin/main` `60a5140`:
 - `src/server/robot/web-quota.ts`: pola kuota yang dipakai ulang (pool bulanan per merchant, transaksi bersyarat, `adjust` hanya oleh admin platform).
 - `package.json`: tidak ada `zod`, `@mastra/*`, atau `ai`. `engines.node >= 24`; mesin ini Node 22, jadi `npm run check` dijalankan di CI atau di Node 24. Belum ada `node_modules`.
 - Tidak ada model paket di kode: kata "Emas" hanya di `src/lib/marketing/*`. Pembatas awal: saklar per merchant oleh admin platform.
-- `src/server/ai/*` sudah menjadi sambungan AI repo ini (jalur berisiko). Modul baru `src/server/agent/` bersebelahan dengannya dan masuk `.github/CODEOWNERS` yang sama.
+- `src/server/ai/*` sudah menjadi sambungan AI repo ini (jalur berisiko). Hari ini `.github/CODEOWNERS` hanya memuat `/src/server/ai/`; modul baru `src/server/agent/` ditambahkan ke CODEOWNERS di unit 2 sebagai jalur berisiko yang sama.
 - Dokumentasi Mastra dan A2UI dibaca; daftar yang belum terverifikasi ada di PRD bagian 15.
 
 Klaim #1194 yang tidak bertahan: `listLevel1` dikira read-only; `approvals.ts` dikira bisa dipakai ulang; `/api/internal/*` dikira sudah ada (tidak diperiksa, dan tidak diperlukan bila tool memanggil fungsi Server langsung).
 
 ## Principles that apply
 
-`CLAUDE.md`: IDR integer rupiah (D-money), semua query merchant-owned scoped `merchant_id` dan `store_id`, validasi di setiap batas, tidak ada Server Key di browser, TypeScript strict, Server Component default. `docs/principles/data-security.md` (scoping, audit), `testing.md` (uji dua merchant, uji penjaga), `code.md`, `frontend.md` (UI hanya setelah gerbang kesiapan), `ponytail.md` (tanpa pustaka grafik baru, tanpa vector DB). Aturan owner 13 November: desain di Figcraft dan audit `no-ai-slop` untuk setiap teks pengguna.
+`CLAUDE.md`: IDR integer rupiah (D-money), semua query merchant-owned scoped `merchant_id` dan `store_id`, validasi di setiap batas, tidak ada Server Key di browser, TypeScript strict, Server Component default. `docs/principles/data-security.md` (scoping, audit), `testing.md` (uji dua merchant, uji penjaga), `code.md`, `frontend.md`, `ponytail.md` (perubahan terkecil yang lengkap, tanpa pustaka baru untuk beberapa baris kode), dan gerbang kesiapan UI di `docs/prd/README.md` (bagian "Gerbang kesiapan sebelum UI ditulis"). Tanpa pustaka grafik dan tanpa vector DB adalah keputusan rencana ini, bukan aturan ponytail. Aturan owner 13 November: desain di Figcraft dan audit `no-ai-slop` untuk setiap teks pengguna.
 
 ## Desain (Figcraft)
 
