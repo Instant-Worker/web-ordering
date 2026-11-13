@@ -3,6 +3,7 @@ import { ProviderError, type ProviderAdapter } from "./adapter.ts";
 import { assertMerchant, type AuthClaims } from "./auth.ts";
 import type { ProviderConfigs } from "./db-types.ts";
 import { adapterFor, configOf, type Deps } from "./deps.ts";
+import { gatewayHealth } from "./health.ts";
 import { ApiError } from "./errors.ts";
 import { uuidv7 } from "./ids.ts";
 
@@ -57,22 +58,25 @@ export async function getSetup(deps: Deps, claims: AuthClaims, merchantId: strin
     deps.db.selectFrom("provider_configs").selectAll().where("merchant_id", "=", merchantId).execute(),
     deps.db.selectFrom("enabled_methods").selectAll().where("merchant_id", "=", merchantId).execute(),
   ]);
-  return {
-    stores,
-    gateways: Object.entries(deps.adapters).map(([provider, adapter]) => {
+  const gateways = await Promise.all(
+    Object.entries(deps.adapters).map(async ([provider, adapter]) => {
       const config = configs.find((c) => c.provider === provider && c.environment === modeOf(deps));
+      const health = config ? await gatewayHealth(deps, merchantId, config.provider_config_id) : { state: "ok" as const, since: null };
       return {
         provider,
         environment: modeOf(deps),
         status: config?.status ?? null,
         verified_at: config?.verified_at?.toISOString() ?? null,
+        health: health.state,
+        degraded_since: health.since,
         supported_methods: gatewayMethods(deps, adapter).map((m) => ({ method: m.method, min_amount: m.minAmount ?? null, max_amount: m.maxAmount ?? null })),
         methods: methods
           .filter((m) => m.provider_config_id === config?.provider_config_id)
           .map((m) => ({ method: m.method, store_id: m.store_id, enabled: m.enabled, min_amount: m.min_amount, max_amount: m.max_amount })),
       };
     }),
-  };
+  );
+  return { stores, gateways };
 }
 
 /** Registers a store under its merchant, or renames it. Registering the same store twice changes nothing else. */

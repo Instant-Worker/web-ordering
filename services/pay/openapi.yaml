@@ -320,6 +320,8 @@ components:
         environment: { type: string, enum: [sandbox] }
         status: { type: [string, "null"], enum: [draft, sandbox_ok, active, degraded, disabled, null], description: null until the gateway is connected. }
         verified_at: { type: [string, "null"], format: date-time }
+        health: { type: string, enum: [ok, degraded], description: "degraded after 3 charges refused by the gateway in 5 minutes with none accepted since; it clears by itself." }
+        degraded_since: { type: [string, "null"], format: date-time }
         supported_methods: { type: array, items: { type: object, properties: { method: { type: string }, min_amount: { type: [integer, "null"] }, max_amount: { type: [integer, "null"] } } } }
         methods: { type: array, items: { type: object, properties: { method: { type: string }, store_id: { type: [string, "null"], format: uuid }, enabled: { type: boolean }, min_amount: { type: [integer, "null"] }, max_amount: { type: [integer, "null"] } } } }
     Error:
@@ -437,7 +439,7 @@ components:
         type:
           type: string
           enum:
-            [payment.created, payment.pending, payment.paid, payment.expired, payment.cancelled, payment.auto_cancelled, refund.created, refund.succeeded, refund.failed]
+            [payment.created, payment.pending, payment.paid, payment.expired, payment.cancelled, payment.auto_cancelled, refund.created, refund.succeeded, refund.failed, provider.degraded]
         created_at: { type: string, format: date-time }
         merchant_id: { type: string, format: uuid }
         livemode: { type: boolean }

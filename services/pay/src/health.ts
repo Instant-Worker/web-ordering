@@ -1,0 +1,35 @@
+import type { Deps } from "./deps.ts";
+import { appendEvent } from "./events.ts";
+import { uuidv7 } from "./ids.ts";
+
+/*
+ * Gateway health (PRD section 12, step 6). A charge the gateway did not accept leaves no attempt behind (the
+ * transaction rolls back), so each one is written down as an audit row outside the transaction. A gateway is
+ * degraded for a merchant after THRESHOLD such errors in WINDOW with no charge accepted since the last one;
+ * it clears by itself when a charge goes through or the errors age out. No extra state is kept: it is read
+ * from `audit_log` and `attempts`, so every Pay instance agrees.
+ */
+export const HEALTH_THRESHOLD = 3;
+export const HEALTH_WINDOW_MS = 5 * 60_000;
+
+/** Errors of this gateway config inside the window and after its last accepted charge, oldest first. */
+async function recentErrors(deps: Deps, merchantId: string, providerConfigId: string): Promise<Date[]> {
+  const since = new Date(deps.now().getTime() - HEALTH_WINDOW_MS);
+  const lastCharge = await deps.db.selectFrom("attempts").select("created_at").where("merchant_id", "=", merchantId).where("provider_config_id", "=", providerConfigId).orderBy("created_at", "desc").limit(1).executeTakeFirst();
+  const from = lastCharge && lastCharge.created_at > since ? lastCharge.created_at : since;
+  const rows = await deps.db.selectFrom("audit_log").select("created_at").where("merchant_id", "=", merchantId).where("action", "=", "gateway.error").where("object_id", "=", providerConfigId).where("created_at", ">", from).orderBy("created_at").execute();
+  return rows.map((r) => r.created_at);
+}
+
+export async function gatewayHealth(deps: Deps, merchantId: string, providerConfigId: string): Promise<{ state: "ok" | "degraded"; since: string | null }> {
+  const errors = await recentErrors(deps, merchantId, providerConfigId);
+  return errors.length >= HEALTH_THRESHOLD ? { state: "degraded", since: errors[HEALTH_THRESHOLD - 1]!.toISOString() } : { state: "ok", since: null };
+}
+
+/** Writes one gateway error down; the one that makes the gateway degraded also emits `provider.degraded`, once. */
+export async function recordGatewayError(deps: Deps, merchantId: string, providerConfigId: string, provider: string): Promise<void> {
+  const now = deps.now();
+  await deps.db.insertInto("audit_log").values({ audit_id: uuidv7(now), merchant_id: merchantId, actor: "system", action: "gateway.error", object_type: "provider_config", object_id: providerConfigId, detail: JSON.stringify({ provider }), created_at: now }).execute();
+  if ((await recentErrors(deps, merchantId, providerConfigId)).length !== HEALTH_THRESHOLD) return;
+  await deps.db.transaction().execute((trx) => appendEvent(trx, { merchantId, paymentId: null, type: "provider.degraded", paymentVersion: null, livemode: deps.mode === "live", data: { provider, provider_config_id: providerConfigId, errors: HEALTH_THRESHOLD, window_seconds: HEALTH_WINDOW_MS / 1000 }, now }));
+}
