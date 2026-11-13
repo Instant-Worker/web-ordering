@@ -16,6 +16,9 @@ const CRM_JOB = systemActor("crm");
 // which draws pictures and writes to storage, runs after the answer. One menu-book pass runs at a time.
 const CRM_STEP_MS = 25_000;
 const WA_QUEUE_STEP_MS = 15_000;
+// A pass that stalls (storage sending headers, then nothing) must not keep the flag set: after this the next tick may start another.
+const MENU_BOOK_PASS_MS = 120_000;
+// Per process, not a global lock: a pass is idempotent (keyed by the menu's hash), so two instances drawing at once is harmless.
 let menuBooksRunning = false;
 
 // Runs CRM background work (ADR-019): the order relay, point holds and expiry, campaigns,
@@ -62,7 +65,7 @@ export async function POST(request: NextRequest) {
   // Its failures go to Sentry and to the menu_books row (Studio shows it), not to this tick's `errors`.
   if (!menuBooksRunning) {
     menuBooksRunning = true;
-    void withServerSpan("crm.menu_book_refresh", () => refreshDueMenuBooks(db, getObjectStorage(), new Date()))
+    void withServerSpan("crm.menu_book_refresh", () => withDeadline("menu book pass", MENU_BOOK_PASS_MS, () => refreshDueMenuBooks(db, getObjectStorage(), new Date())))
       .catch((error) => captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "menu_book" } }))
       .finally(() => {
         menuBooksRunning = false;

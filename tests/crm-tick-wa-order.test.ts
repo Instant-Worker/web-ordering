@@ -88,4 +88,18 @@ describe("POST /api/internal/crm/tick when a step hangs", () => {
     expect(response.status).toBe(200);
     expect(menuBooks).toHaveBeenCalledTimes(1);
   });
+
+  it("lets the next tick start a menu-book pass after one that stalled", async () => {
+    m.runCrmTick.mockResolvedValue({ errors: [], relay: { applied: 0, failed: 0 }, ownerSummary: { built: 0, sent: 0, failed: 0, waiting: 0 } });
+    menuBooks.mockReturnValue(new Promise(() => undefined));
+    vi.resetModules();
+    const { POST: tick } = await import("@/app/api/internal/crm/tick/route");
+    const run = () => tick(new Request("https://servana.test/api/internal/crm/tick", { method: "POST" }) as unknown as NextRequest);
+    await run();
+    await run();
+    expect(menuBooks).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(121_000);
+    await run();
+    expect(menuBooks).toHaveBeenCalledTimes(2);
+  });
 });
