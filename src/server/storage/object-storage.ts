@@ -31,6 +31,7 @@ export interface S3StorageConfig {
   publicBaseUrl: string;
 }
 
+const STORAGE_TIMEOUT_MS = 30_000;
 const trimSlash = (value: string) => value.replace(/\/+$/, "");
 const encodeKey = (key: string) => key.split("/").map(encodeURIComponent).join("/");
 
@@ -54,7 +55,8 @@ export class S3ObjectStorage implements ObjectStorage {
   /** Signs and sends one request; an unreachable server is a StorageError like a refused request. */
   private async send(key: string, init: RequestInit): Promise<Response> {
     try {
-      return await this.client.fetch(`${this.bucketUrl}/${encodeKey(key)}`, init);
+      // A storage server that never answers must not hold a request (or a tick) for ever.
+      return await this.client.fetch(`${this.bucketUrl}/${encodeKey(key)}`, { signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS), ...init });
     } catch (error) {
       throw new StorageError(`Storage unreachable: ${error instanceof Error ? error.message : String(error)}`);
     }
