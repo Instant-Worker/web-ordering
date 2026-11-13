@@ -301,11 +301,11 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
               <li key={agreement.id}>
                 <span>
                   <strong>
-                    {formatRate(agreement.rate_bps)} · mulai {agreement.effective_from}
+                    {formatRate(agreement.rate_bps)} · mulai {formatDate(new Date(`${agreement.effective_from}T00:00:00+07:00`))}
                   </strong>
                   <span className="admin-muted">
                     Diusulkan {agreement.proposed_name} {formatDateTime(agreement.proposed_at)}
-                    {agreement.decided_name ? ` · diputuskan ${agreement.decided_name}` : ""}
+                    {agreement.decided_name && agreement.status !== "cancelled" ? ` · diputuskan ${agreement.decided_name}` : ""}
                     {agreement.note ? ` · ${agreement.note}` : ""}
                     {agreement.decision_note ? ` · ${agreement.decision_note}` : ""}
                   </span>

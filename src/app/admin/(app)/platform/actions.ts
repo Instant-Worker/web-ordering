@@ -32,6 +32,7 @@ import {
   setUserDisabled,
 } from "@/server/platform/people";
 import { cancelCommission, decideCommission, parseProposal, proposeCommission } from "@/server/platform/commission";
+import { draftInvoice, moveInvoice, parseMonth } from "@/server/platform/statements";
 import { SettingError, changeSetting, isSettingKey, parseSettingValue } from "@/server/platform/settings";
 import { QuotaResetError, parseQuota, resetAiQuota } from "@/server/order/wa/quota-status";
 import { adjustWebQuota, parseReason } from "@/server/robot/web-quota";
@@ -196,6 +197,20 @@ export async function decideCommissionAction(agreementId: string, _state: Action
 
 export async function cancelCommissionAction(agreementId: string): Promise<ActionState> {
   return platformForm("commission_cancelled", (adminId) => cancelCommission(getDb(), adminId, agreementId));
+}
+
+// ---------------------------------------------------------------- finance (ADM-05)
+
+export async function draftInvoiceAction(merchantId: string, month: string): Promise<ActionState> {
+  const valid = parseMonth(month);
+  if (!valid) return { error: "Bulan tidak valid." };
+  return platformForm("invoice_drafted", (adminId) => draftInvoice(getDb(), adminId, merchantId, valid));
+}
+
+export async function invoiceStepAction(invoiceId: string, step: "issue" | "pay" | "void"): Promise<ActionState> {
+  const action = { issue: "invoice_issued", pay: "invoice_paid", void: "invoice_voided" } as const;
+  if (!(step in action)) return { error: "Langkah tidak dikenal." };
+  return platformForm(action[step], (adminId) => moveInvoice(getDb(), adminId, invoiceId, step));
 }
 
 export async function revokePlatformAdminAction(userId: string): Promise<ActionState> {

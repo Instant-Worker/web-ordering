@@ -28,6 +28,10 @@ const PLATFORM_ACTIONS = {
   commission_approved: "Menyetujui tarif komisi",
   commission_rejected: "Menolak usulan tarif komisi",
   commission_cancelled: "Menarik usulan tarif komisi",
+  invoice_drafted: "Membuat draf tagihan layanan",
+  invoice_issued: "Menerbitkan tagihan layanan",
+  invoice_paid: "Menandai tagihan layanan dibayar",
+  invoice_voided: "Membatalkan tagihan layanan",
   platform_setting_changed: "Mengubah pengaturan platform",
   web_ai_quota_adjusted: "Menaikkan atau mereset kuota balasan AI chat web",
 } as const;
