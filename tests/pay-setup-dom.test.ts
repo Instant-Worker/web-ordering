@@ -8,6 +8,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("qrcode", () => ({ default: { toDataURL: async () => "data:image/png;base64,AAAA" } }));
 const { PayMethodSwitch } = await import("@/components/admin/PayMethodSwitch");
 const { PayGatewayTest } = await import("@/components/admin/PayGatewayTest");
+const { PayStoreMethodSelect } = await import("@/components/admin/PayStoreMethodSelect");
 
 /* PAY-07: the method switch undoes itself when Pay refuses, and the sandbox test follows the charge to its end. */
 
@@ -45,6 +46,33 @@ describe("PayMethodSwitch", () => {
     await act(async () => host.querySelector("input")!.click());
     expect(host.querySelector("input")!.checked).toBe(false);
     expect(host.querySelector("[role=alert]")?.textContent).toBe("Sambungkan gateway dulu.");
+  });
+});
+
+describe("PayStoreMethodSelect", () => {
+  const choose = async (mode: string) => {
+    const select = host.querySelector("select")!;
+    await act(async () => {
+      select.value = mode;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+
+  it("says what following the merchant-wide switch means and saves the store's own choice", async () => {
+    const save = vi.fn(async () => ({ saved: 1 }));
+    act(() => root.render(createElement(PayStoreMethodSelect, { label: "QRIS di Cabang A", initial: "inherit", merchantWide: true, disabled: false, save })));
+    expect(host.querySelector("option")?.textContent).toBe("Ikuti semua toko (aktif)");
+    await choose("off");
+    expect(save).toHaveBeenCalledWith("off");
+    expect(host.querySelector("select")!.value).toBe("off");
+  });
+
+  it("goes back and says why when Pay refuses", async () => {
+    const save = vi.fn(async () => ({ error: "Toko tidak ditemukan." }));
+    act(() => root.render(createElement(PayStoreMethodSelect, { label: "QRIS di Cabang A", initial: "on", merchantWide: false, disabled: false, save })));
+    await choose("inherit");
+    expect(host.querySelector("select")!.value).toBe("on");
+    expect(host.querySelector("[role=alert]")?.textContent).toBe("Toko tidak ditemukan.");
   });
 });
 

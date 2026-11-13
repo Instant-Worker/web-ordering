@@ -3,13 +3,14 @@ import { notFound } from "next/navigation";
 import { CopyText } from "@/components/admin/CopyText";
 import { PayGatewayTest } from "@/components/admin/PayGatewayTest";
 import { PayMethodSwitch } from "@/components/admin/PayMethodSwitch";
+import { PayStoreMethodSelect } from "@/components/admin/PayStoreMethodSelect";
 import { PayTabs } from "@/components/admin/PayTabs";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { listStores } from "@/server/stores/config";
-import { checkPayTestAction, setPayMethodAction, startPayTestAction } from "../actions";
+import { checkPayTestAction, setPayMethodAction, setPayStoreMethodAction, startPayTestAction } from "../actions";
 import { loadPaySetup, NOT_READY_TEXT, NOT_READY_TITLE, PAY_PROVIDER } from "../setup";
 
 export const metadata = { title: "Servana Pay · Servana Studio" };
@@ -60,6 +61,8 @@ export default async function PayStorePage({ params }: { params: Promise<{ merch
             <span className="studio-chip" data-tone={passed ? "success" : undefined}>{passed ? "Uji berhasil" : "Draft"}</span>
           </div>
 
+          {!passed ? <p className="admin-muted">Uji bayar belum lulus (atau ID akun baru diubah), jadi pembayaran online belum jalan di toko mana pun sampai uji berhasil.</p> : null}
+
           <div>
             <h4>URL webhook</h4>
             <CopyText value={`${data.config.baseUrl}/webhooks/${gateway.provider}`} label="URL webhook Singapay" />
@@ -71,6 +74,7 @@ export default async function PayStorePage({ params }: { params: Promise<{ merch
             <ul className="studio-pay-methods">
               {gateway.supported_methods.map((m) => {
                 const current = gateway.methods.find((x) => x.method === m.method && x.store_id === null);
+                const own = gateway.methods.find((x) => x.method === m.method && x.store_id === storeId);
                 const text = METHODS[m.method] ?? { name: m.method, hint: "" };
                 return (
                   <li key={m.method}>
@@ -84,11 +88,18 @@ export default async function PayStorePage({ params }: { params: Promise<{ merch
                       disabled={!canManage}
                       save={setPayMethodAction.bind(null, slug, PAY_PROVIDER, m.method, { min: current?.min_amount ?? null, max: current?.max_amount ?? null })}
                     />
+                    <PayStoreMethodSelect
+                      label={`${text.name} di ${store.name}`}
+                      initial={own ? (own.enabled ? "on" : "off") : "inherit"}
+                      merchantWide={current?.enabled ?? false}
+                      disabled={!canManage}
+                      save={setPayStoreMethodAction.bind(null, slug, storeId, PAY_PROVIDER, m.method, { min: own?.min_amount ?? current?.min_amount ?? null, max: own?.max_amount ?? current?.max_amount ?? null })}
+                    />
                   </li>
                 );
               })}
             </ul>
-            <p className="admin-muted">Daftar metode mengikuti yang tersedia di Singapay. Pengaturan ini berlaku untuk semua toko.</p>
+            <p className="admin-muted">Daftar metode mengikuti yang tersedia di Singapay. Sakelar ini berlaku untuk semua toko; pilihan di bawahnya hanya untuk {store.name}. Bayar di kasir selalu aktif.</p>
           </div>
 
           <PayGatewayTest passedAt={passed ? gateway.verified_at : null} disabled={!canManage} start={startPayTestAction.bind(null, slug, PAY_PROVIDER)} check={checkPayTestAction.bind(null, slug, PAY_PROVIDER)} />
