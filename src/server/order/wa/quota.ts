@@ -1,4 +1,5 @@
 import { sql, type Kysely } from "kysely";
+import { settingValueSql } from "@/server/platform/settings";
 import type { DB } from "@/server/db/types";
 
 type Db = Kysely<DB>;
@@ -8,8 +9,6 @@ type Db = Kysely<DB>;
  * notice at 80 percent used, leftover not carried over. One reply is one inbound message the model read. Every
  * change is one conditional SQL statement, so twenty messages at the same time on the last unit give one success.
  */
-
-export const DEFAULT_WA_AI_QUOTA = 5000;
 
 export type ChargeResult = "charged" | "already" | "exhausted";
 
@@ -46,8 +45,8 @@ async function charge(db: Db, merchantId: string, storeId: string, messageId: st
     // The first use of a month makes the row, or starts the new month on the old one (used and the notice reset).
     const month = monthOf(now);
     const upsert = await sql<{ inserted: boolean; period_start: string; quota: number; reset_seq: number }>`
-      INSERT INTO wa_ai_quota (merchant_id, period_start, updated_at)
-      VALUES (${merchantId}, ${month}, ${now})
+      INSERT INTO wa_ai_quota (merchant_id, period_start, quota, updated_at)
+      VALUES (${merchantId}, ${month}, ${settingValueSql("wa_ai_quota_default")}, ${now})
       ON CONFLICT (merchant_id) DO UPDATE SET period_start = EXCLUDED.period_start, used = 0, warned_at = NULL, updated_at = ${now}
         WHERE wa_ai_quota.period_start < EXCLUDED.period_start
       RETURNING (xmax = 0) AS inserted, period_start::text, quota, reset_seq`.execute(trx);

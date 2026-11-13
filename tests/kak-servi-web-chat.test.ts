@@ -7,7 +7,7 @@ import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-f
 
 vi.mock("server-only", () => ({}));
 const { answerWebChat } = await import("@/server/robot/web-chat");
-const { chargeWebReply, refundWebReply, DEFAULT_WEB_AI_QUOTA } = await import("@/server/robot/web-quota");
+const { chargeWebReply, refundWebReply } = await import("@/server/robot/web-quota");
 const { saveWebSwitches } = await import("@/server/robot/settings");
 const { createModelInterpreter } = await import("@/server/ai/order-agent");
 
@@ -272,7 +272,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi web chat against PostgreSQL", () =>
   it("counts on the web pool and the branch only: the WhatsApp pool is untouched", async () => {
     expect(await db.selectFrom("wa_ai_quota").select("merchant_id").where("merchant_id", "=", a.merchantId).execute()).toEqual([]);
     const pool = await db.selectFrom("robot_web_quota").select(["quota", "used"]).where("merchant_id", "=", a.merchantId).executeTakeFirstOrThrow();
-    expect(pool.quota).toBe(DEFAULT_WEB_AI_QUOTA);
+    expect(pool.quota).toBe(5000);
     expect(pool.used).toBeGreaterThan(0);
   });
 

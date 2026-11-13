@@ -1,0 +1,73 @@
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { createMerchantAccount } from "@/server/onboarding/service";
+
+vi.mock("server-only", () => ({}));
+
+const { PLATFORM_SETTINGS, SettingError, changeSetting, getSetting, parseSettingValue } = await import("@/server/platform/settings");
+const { getWebQuotaStatus, chargeWebReply } = await import("@/server/robot/web-quota");
+
+describe("parseSettingValue", () => {
+  it("takes a whole number in range and refuses the rest", () => {
+    expect(parseSettingValue("web_ai_quota_default", " 7000 ")).toBe(7000);
+    for (const bad of ["", "1.5", "-1", "abc", "2000000"]) expect(() => parseSettingValue("web_ai_quota_default", bad)).toThrow(SettingError);
+    expect(() => parseSettingValue("commission_default_bps", "1001")).toThrow(SettingError);
+  });
+});
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!testDatabaseUrl)("platform settings against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let adminId: string;
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+    const made = await createMerchantAccount(db, { businessName: "Kopi Satu", fullName: "A", email: "a@satu.test", password: "pemilik-rahasia-1" });
+    adminId = made.userId;
+  });
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("uses the default until changed, keeps history, and resets to the default", async () => {
+    expect(await getSetting(db, "web_ai_quota_default")).toBe(PLATFORM_SETTINGS.web_ai_quota_default.default);
+    await changeSetting(db, adminId, "web_ai_quota_default", 7000);
+    expect(await getSetting(db, "web_ai_quota_default")).toBe(7000);
+    await changeSetting(db, adminId, "web_ai_quota_default", null);
+    expect(await getSetting(db, "web_ai_quota_default")).toBe(5000);
+    const history = await db.selectFrom("platform_settings_history").select(["old_value", "new_value"]).where("key", "=", "web_ai_quota_default").orderBy("id").execute();
+    expect(history).toEqual([
+      { old_value: null, new_value: 7000 },
+      { old_value: 7000, new_value: null },
+    ]);
+    const audit = await db.selectFrom("platform_audit_log").select("id").where("action", "=", "platform_setting_changed").execute();
+    expect(audit).toHaveLength(2);
+  });
+
+  it("keeps the commission default under the cap", async () => {
+    await expect(changeSetting(db, adminId, "commission_default_bps", 1500)).rejects.toThrow(SettingError);
+    await changeSetting(db, adminId, "commission_cap_bps", 500);
+    await expect(changeSetting(db, adminId, "commission_default_bps", 600)).rejects.toThrow(SettingError);
+    await expect(changeSetting(db, adminId, "commission_cap_bps", 100)).rejects.toThrow(SettingError);
+  });
+
+  it("gives a merchant without a quota the current default, and leaves existing quotas alone", async () => {
+    const merchant = await db.selectFrom("merchants").select("id").executeTakeFirstOrThrow();
+    const store = await db.selectFrom("stores").select("id").where("merchant_id", "=", merchant.id).executeTakeFirstOrThrow();
+    await changeSetting(db, adminId, "web_ai_quota_default", 123);
+    expect((await getWebQuotaStatus(db, merchant.id)).quota).toBe(123);
+    await chargeWebReply(db, merchant.id, store.id, new Date());
+    await changeSetting(db, adminId, "web_ai_quota_default", 9000);
+    expect((await getWebQuotaStatus(db, merchant.id)).quota).toBe(123);
+  });
+});

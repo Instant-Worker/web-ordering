@@ -24,6 +24,7 @@ const PLATFORM_ACTIONS = {
   password_reset_used: "Mengganti password lewat link",
   whatsapp_template_set: "Mengatur template WhatsApp",
   wa_ai_quota_reset: "Mereset kuota balasan AI order WhatsApp",
+  platform_setting_changed: "Mengubah pengaturan platform",
   web_ai_quota_adjusted: "Menaikkan atau mereset kuota balasan AI chat web",
 } as const;
 

@@ -31,6 +31,7 @@ import {
   setPlatformRole,
   setUserDisabled,
 } from "@/server/platform/people";
+import { SettingError, changeSetting, isSettingKey, parseSettingValue } from "@/server/platform/settings";
 import { QuotaResetError, parseQuota, resetAiQuota } from "@/server/order/wa/quota-status";
 import { adjustWebQuota, parseReason } from "@/server/robot/web-quota";
 import { trackServer } from "@/server/telemetry/posthog";
@@ -58,7 +59,7 @@ async function platformChange<T>(action: PlatformAction, change: Change<T>): Pro
     revalidatePath("/admin", "layout");
     return { ok: true, value };
   } catch (error) {
-    if (error instanceof PlatformError) {
+    if (error instanceof PlatformError || error instanceof SettingError) {
       trackServer("studio.platform_action_rejected", { action }, { distinctId: admin.userId });
       return { ok: false, error: error.message };
     }
@@ -162,6 +163,19 @@ export async function revokePlatformInviteAction(inviteId: string): Promise<Acti
 
 export async function setPlatformRoleAction(userId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
   return platformForm("platform_role_changed", async (adminId) => setPlatformRole(getDb(), adminId, userId, parsePlatformRole(field(formData, "role"))));
+}
+
+/** Sets one platform setting; an empty value, or the reset button, puts the default back. Commission needs the right to approve rates. */
+export async function platformSettingAction(key: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  if (!isSettingKey(key)) return { error: "Pengaturan tidak dikenal." };
+  const reset = field(formData, "intent") === "reset";
+  return platformForm("platform_setting_changed", async (adminId) => {
+    if (key.startsWith("commission_")) {
+      const admin = await requirePlatformAdmin();
+      if (!hasPlatformPermission(admin.platformRole, "platform.finance.approve")) throw new SettingError("Komisi hanya bisa diubah oleh owner.");
+    }
+    await changeSetting(getDb(), adminId, key, reset ? null : parseSettingValue(key, field(formData, "value")));
+  });
 }
 
 export async function revokePlatformAdminAction(userId: string): Promise<ActionState> {
