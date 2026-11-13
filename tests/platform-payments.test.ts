@@ -76,6 +76,8 @@ describe.skipIf(!testDatabaseUrl)("platform payments list against PostgreSQL", (
     expect((await listOnlinePayments(db, { status: "paid" })).map((row) => row.order_no)).toEqual(["P-1"]);
     expect(await listOnlinePayments(db, { merchantId: "00000000-0000-0000-0000-000000000000" })).toEqual([]);
     expect(await countActivePayments(db)).toBe(1);
+    expect(await countActivePayments(db, merchantId)).toBe(1);
+    expect(await countActivePayments(db, "00000000-0000-0000-0000-000000000000")).toBe(0);
   });
 
   it("filters the activity list to finance actions", async () => {

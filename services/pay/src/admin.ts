@@ -1,7 +1,7 @@
-import type { Selectable } from "kysely";
+import type { Kysely, Selectable } from "kysely";
 import { ProviderError, type ProviderAdapter } from "./adapter.ts";
 import { assertMerchant, type AuthClaims } from "./auth.ts";
-import type { ProviderConfigs } from "./db-types.ts";
+import type { DB, ProviderConfigs } from "./db-types.ts";
 import { adapterFor, configOf, type Deps } from "./deps.ts";
 import { gatewayHealth, noteGatewayRecovered } from "./health.ts";
 import { ApiError } from "./errors.ts";
@@ -19,8 +19,8 @@ const TEST_EXPIRES_SECONDS = 600;
 /** Each test is a real charge at the gateway (real money when live), so a merchant can start one only this often. */
 const TEST_COOLDOWN_SECONDS = 30;
 
-async function audit(deps: Deps, claims: AuthClaims, merchantId: string, action: string, objectType: string, objectId: string, detail: Record<string, unknown>, id = uuidv7(deps.now())) {
-  await deps.db.insertInto("audit_log").values({ audit_id: id, merchant_id: merchantId, actor: `client:${claims.sub}`, action, object_type: objectType, object_id: objectId, detail: JSON.stringify(detail), created_at: deps.now() }).execute();
+async function audit(deps: Deps, claims: AuthClaims, merchantId: string, action: string, objectType: string, objectId: string, detail: Record<string, unknown>, id = uuidv7(deps.now()), db: Kysely<DB> = deps.db) {
+  await db.insertInto("audit_log").values({ audit_id: id, merchant_id: merchantId, actor: `client:${claims.sub}`, action, object_type: objectType, object_id: objectId, detail: JSON.stringify(detail), created_at: deps.now() }).execute();
 }
 
 async function requireMerchant(deps: Deps, claims: AuthClaims, merchantId: string) {
@@ -71,6 +71,7 @@ export async function getSetup(deps: Deps, claims: AuthClaims, merchantId: strin
         verified_at: config?.verified_at?.toISOString() ?? null,
         health: health.state,
         degraded_since: health.since,
+        account_id: typeof (config?.config as { accountId?: unknown } | undefined)?.accountId === "string" ? (config!.config as { accountId: string }).accountId : null,
         supported_methods: gatewayMethods(deps, adapter).map((m) => ({ method: m.method, min_amount: m.minAmount ?? null, max_amount: m.maxAmount ?? null })),
         methods: methods
           .filter((m) => m.provider_config_id === config?.provider_config_id)
@@ -105,6 +106,28 @@ export async function connectGateway(deps: Deps, claims: AuthClaims, merchantId:
   return (await getSetup(deps, claims, merchantId)).gateways.find((g) => g.provider === provider)!;
 }
 
+/**
+ * Sets the gateway account of this merchant (Singapay: the account that receives the money), or clears it so the
+ * deployment's own account is used. The account is not a secret. A tested gateway is only tested for the account it
+ * was tested with, so a changed account puts it back to `draft` until the test passes again.
+ */
+export async function putGatewayAccount(deps: Deps, claims: AuthClaims, merchantId: string, provider: string, accountId: string | null) {
+  await requireMerchant(deps, claims, merchantId);
+  adapterOrThrow(deps, provider);
+  const config = await configRow(deps, merchantId, provider);
+  if (!config) throw new ApiError(409, "gateway_not_connected", `Connect ${provider} first`);
+  const current = (config.config as { accountId?: unknown } | null)?.accountId;
+  if ((typeof current === "string" ? current : null) !== accountId) {
+    const { accountId: _old, ...rest } = (config.config ?? {}) as Record<string, unknown>;
+    const next = accountId === null ? rest : { ...rest, accountId };
+    await deps.db.transaction().execute(async (trx) => {
+      await trx.updateTable("provider_configs").set({ config: JSON.stringify(next), status: "draft", verified_at: null }).where("provider_config_id", "=", config.provider_config_id).execute();
+      await audit(deps, claims, merchantId, "gateway.account_changed", "provider_config", provider, { environment: modeOf(deps), set: accountId !== null }, uuidv7(deps.now()), trx);
+    });
+  }
+  return (await getSetup(deps, claims, merchantId)).gateways.find((g) => g.provider === provider)!;
+}
+
 export interface MethodInput {
   enabled: boolean;
   storeId: string | null;
@@ -133,6 +156,19 @@ export async function putMethod(deps: Deps, claims: AuthClaims, merchantId: stri
   else await deps.db.insertInto("enabled_methods").values({ enabled_method_id: uuidv7(deps.now()), merchant_id: merchantId, store_id: input.storeId, provider_config_id: config.provider_config_id, method, ...values }).execute();
   await audit(deps, claims, merchantId, "method.set", "enabled_method", `${provider}:${method}`, { store_id: input.storeId, ...values });
   return { provider, method, store_id: input.storeId, ...values };
+}
+
+/** Removes the setting of one store for a method, so the store follows the merchant-wide setting again. */
+export async function clearMethod(deps: Deps, claims: AuthClaims, merchantId: string, provider: string, method: string, storeId: string) {
+  await requireMerchant(deps, claims, merchantId);
+  adapterOrThrow(deps, provider);
+  const config = await configRow(deps, merchantId, provider);
+  if (!config) throw new ApiError(409, "gateway_not_connected", `Connect ${provider} first`);
+  await deps.db.transaction().execute(async (trx) => {
+    const removed = await trx.deleteFrom("enabled_methods").where("merchant_id", "=", merchantId).where("provider_config_id", "=", config.provider_config_id).where("method", "=", method).where("store_id", "=", storeId).executeTakeFirst();
+    if (removed.numDeletedRows > 0n) await audit(deps, claims, merchantId, "method.cleared", "enabled_method", `${provider}:${method}`, { store_id: storeId }, uuidv7(deps.now()), trx);
+  });
+  return { provider, method, store_id: storeId, cleared: true };
 }
 
 /** Rp 10.000 charge at the gateway, outside any payment: it proves the keys and the webhook path work. */

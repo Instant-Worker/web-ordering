@@ -20,3 +20,6 @@ Enforced by: the PR template's Verification section.
 
 **F6. Never invent food facts.** No taste claims, ingredients, allergens, availability or prices that the merchant did not supply.
 Enforced by: review only.
+
+**F7. A new modal or select uses the shared primitive.** Use `src/components/ui/Dialog.tsx` (Radix, ADR-118) for a modal; a hand-written focus loop is not added. Style it with your own classes, `--brand-*` and the motion tokens. Existing modals move over when their screen is touched.
+Enforced by: review only.

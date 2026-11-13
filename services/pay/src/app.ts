@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { checkGatewayTest, connectGateway, getSetup, putMethod, putStore, startGatewayTest } from "./admin.ts";
+import { checkGatewayTest, clearMethod, connectGateway, getSetup, putGatewayAccount, putMethod, putStore, startGatewayTest } from "./admin.ts";
 import { assertMerchant, signTicket, signToken, verifySecret, verifyTicket, verifyToken, type AuthClaims, type TokenKeys } from "./auth.ts";
 import type { Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
@@ -39,6 +39,7 @@ const createRefundBody = z.object({ amount: rupiah.optional(), reason: z.string(
 const completeRefundBody = z.object({ note: z.string().trim().min(1).max(500) });
 const createSubscriptionBody = z.object({ url: z.string().max(2000), event_types: z.array(z.enum(EVENT_TYPES)).max(EVENT_TYPES.length).default([]) });
 const storeBody = z.object({ name: z.string().trim().min(1).max(200) });
+const accountBody = z.object({ account_id: z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/, "account_id may hold letters, digits, _ and -").nullable() });
 const methodBody = z
   .object({ enabled: z.boolean(), store_id: uuid.nullish(), min_amount: z.number().int().safe().min(0).nullish(), max_amount: rupiah.nullish() })
   .refine((b) => b.min_amount == null || b.max_amount == null || b.min_amount <= b.max_amount, { message: "min_amount must not be above max_amount", path: ["min_amount"] });
@@ -261,10 +262,20 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
     return c.json(await putStore(deps, c.get("claims"), merchantId, storeId, (await parse(c, storeBody)).name));
   });
   app.put("/v1/merchants/:merchant_id/gateways/:provider", async (c) => c.json(await connectGateway(deps, c.get("claims"), merchantParam(c), c.req.param("provider"))));
+  app.put("/v1/merchants/:merchant_id/gateways/:provider/account", async (c) => {
+    const merchantId = merchantParam(c);
+    return c.json(await putGatewayAccount(deps, c.get("claims"), merchantId, c.req.param("provider"), (await parse(c, accountBody)).account_id));
+  });
   app.put("/v1/merchants/:merchant_id/gateways/:provider/methods/:method", async (c) => {
     const merchantId = merchantParam(c);
     const b = await parse(c, methodBody);
     return c.json(await putMethod(deps, c.get("claims"), merchantId, c.req.param("provider"), c.req.param("method"), { enabled: b.enabled, storeId: b.store_id ?? null, minAmount: b.min_amount ?? null, maxAmount: b.max_amount ?? null }));
+  });
+  app.delete("/v1/merchants/:merchant_id/gateways/:provider/methods/:method", async (c) => {
+    const merchantId = merchantParam(c);
+    const storeId = c.req.query("store_id");
+    if (!storeId || !uuid.safeParse(storeId).success) throw new ApiError(422, "store_not_found", "store_id (a store uuid) is required", "store_id");
+    return c.json(await clearMethod(deps, c.get("claims"), merchantId, c.req.param("provider"), c.req.param("method"), storeId));
   });
   app.post("/v1/merchants/:merchant_id/gateways/:provider/tests", async (c) => c.json(await startGatewayTest(deps, c.get("claims"), merchantParam(c), c.req.param("provider")), 201));
   app.get("/v1/merchants/:merchant_id/gateways/:provider/tests/:test_id", async (c) => {

@@ -31,16 +31,16 @@ export async function listOnlinePayments(db: Kysely<DB>, filter: { status?: Paym
   return rows.map((row) => ({ ...row, amount: Number(row.amount) }));
 }
 
-/** Payments waiting for the guest or the gateway right now, across merchants. */
-export async function countActivePayments(db: Kysely<DB>): Promise<number> {
-  const row = await db
+/** Payments waiting for the guest or the gateway right now, across merchants or for one. */
+export async function countActivePayments(db: Kysely<DB>, merchantId?: string): Promise<number> {
+  let query = db
     .selectFrom("payments as p")
     .innerJoin("orders as o", "o.id", "p.order_id")
     .select(sql<string>`count(*)`.as("n"))
     .where("p.integration_id", "is not", null)
     .where("p.status", "=", "pending")
     .where(sql<boolean>`p.expires_at IS NULL OR p.expires_at > now()`)
-    .where(realOrder("o"))
-    .executeTakeFirstOrThrow();
-  return Number(row.n);
+    .where(realOrder("o"));
+  if (merchantId) query = query.where("o.merchant_id", "=", merchantId);
+  return Number((await query.executeTakeFirstOrThrow()).n);
 }
