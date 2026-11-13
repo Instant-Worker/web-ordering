@@ -37,7 +37,7 @@ describe("default palette: Laut Hijau", () => {
   it("keeps a merchant with no saved brand on its own theme colours and its old dark colour", () => {
     // Older merchants (Nostro) have no merchant_brand row: primary and accent come from their settings,
     // and the dark surfaces must not turn teal under them.
-    const unsaved = { colors: DEFAULT_BRAND_COLORS, palette: brandPalette(DEFAULT_BRAND_COLORS), stored: false, colorsFromStore: false } as Brand;
+    const unsaved = { colors: DEFAULT_BRAND_COLORS, palette: brandPalette(DEFAULT_BRAND_COLORS), stored: false, colorsFromStore: false } as unknown as Brand;
     const base = { ...readTheme(undefined), primary: "#b44e2b", accent: "#d89245" };
     const { palette } = guestColors(unsaved, base);
     expect(palette.primary).toBe("#b44e2b");
