@@ -295,6 +295,18 @@ describe.skipIf(!testDatabaseUrl)(
       ).not.toContain(r.refundId);
     });
 
+    it("refuses a refund that failed: it is not waiting to be handed back", async () => {
+      const r = await pendingRefund(STORE, 9_000, "Gagal");
+      await db
+        .updateTable("refunds")
+        .set({ status: "failed" })
+        .where("id", "=", r.refundId)
+        .execute();
+      const refused = await call("POST", `refunds/${r.refundId}/done`, "budi");
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.code).toBe("invalid_state");
+    });
+
     it("does not show or mark a refund of another store, nor an unknown one", async () => {
       const other = await db
         .selectFrom("stores")
