@@ -1,4 +1,4 @@
-import type { Selectable, Transaction } from "kysely";
+import { sql, type Selectable, type Transaction } from "kysely";
 import { ProviderError, type ProviderCapabilities } from "./adapter.ts";
 import type { DB, Payments, Refunds } from "./db-types.ts";
 import { adapterFor, configOf, type Deps } from "./deps.ts";
@@ -93,6 +93,42 @@ export async function listRefunds(deps: Deps, claims: AuthClaims, paymentId: str
   assertMerchant(claims, payment.merchant_id);
   const rows = await deps.db.selectFrom("refunds").selectAll().where("payment_id", "=", paymentId).orderBy("refund_id").execute();
   return { data: rows.map(refundView) };
+}
+
+/**
+ * The refunds of one merchant, oldest first, for a staff screen (the manual refund queue is `status=pending_manual`).
+ * Each carries the payment it belongs to, so the screen needs no second call.
+ */
+export async function listMerchantRefunds(deps: Deps, claims: AuthClaims, q: { merchantId: string; status?: string; cursor?: string; limit: number }) {
+  assertMerchant(claims, q.merchantId);
+  let query = deps.db
+    .selectFrom("refunds as r")
+    .innerJoin("payments as p", "p.payment_id", "r.payment_id")
+    .select(["r.refund_id", "r.payment_id", "r.amount", "r.status", "r.automatic", "r.reason", "r.mode", "r.created_at", "p.reference", "p.method", "p.store_id", "p.amount as payment_amount"])
+    .where("r.merchant_id", "=", q.merchantId);
+  if (q.status) query = query.where("r.status", "=", q.status);
+  if (q.cursor) {
+    const [at, id] = Buffer.from(q.cursor, "base64url").toString().split("|");
+    if (!at || !id || Number.isNaN(Date.parse(at))) throw new ApiError(400, "invalid_cursor", "Bad cursor", "cursor");
+    query = query.where(sql<boolean>`(r.created_at, r.refund_id) > (${new Date(at)}, ${id})`);
+  }
+  const rows = await query.orderBy("r.created_at").orderBy("r.refund_id").limit(q.limit + 1).execute();
+  const page = rows.slice(0, q.limit);
+  const last = page.at(-1);
+  return {
+    data: page.map((r) => ({
+      refund_id: r.refund_id,
+      payment_id: r.payment_id,
+      amount: r.amount,
+      status: r.status,
+      automatic: r.automatic,
+      reason: r.reason,
+      mode: r.mode,
+      created_at: r.created_at.toISOString(),
+      payment: { reference: r.reference, method: r.method, store_id: r.store_id, amount: r.payment_amount },
+    })),
+    next_cursor: rows.length > q.limit && last ? Buffer.from(`${last.created_at.toISOString()}|${last.refund_id}`).toString("base64url") : null,
+  };
 }
 
 type RefundRow = Selectable<Refunds>;

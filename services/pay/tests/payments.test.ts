@@ -365,6 +365,50 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
     });
   });
 
+  describe("history and refund queue", () => {
+    const list = (query: string, as?: "other") => w.call("GET", `/v1/payments?merchant_id=${as ? OTHER_MERCHANT : MERCHANT}&${query}`, { as });
+
+    it("lists newest first for a history screen, by store, method and creation time, and pages with a cursor of its own order", async () => {
+      w.clock.now = at(200);
+      const a = await create({ method: "qris", store_id: STORE });
+      w.clock.now = at(201);
+      const b = await create({ method: "va_bca", store_id: null });
+      w.clock.now = at(202);
+      const c = await create({ method: "qris", store_id: null });
+      const ids = (res: { body: { data: { payment_id: string }[] } }) => res.body.data.map((x) => x.payment_id);
+
+      expect(ids(await list("order=desc&limit=3"))).toEqual([c.id, b.id, a.id]);
+      expect(ids(await list("limit=100")).slice(-3)).toEqual([a.id, b.id, c.id]); // default stays oldest first for sync clients
+      expect(ids(await list(`order=desc&store_id=${STORE}&created_from=${at(200).toISOString()}`))).toEqual([a.id]);
+      expect(ids(await list(`order=desc&method=va_bca&created_from=${at(200).toISOString()}`))).toEqual([b.id]);
+      expect(ids(await list(`order=desc&created_from=${at(201).toISOString()}&created_to=${at(202).toISOString()}`))).toEqual([b.id]);
+
+      const first = await list("order=desc&limit=2");
+      expect(ids(first)).toEqual([c.id, b.id]);
+      const second = await list(`order=desc&limit=2&cursor=${first.body.next_cursor}`);
+      expect(ids(second)[0]).toBe(a.id);
+      expect((await list("order=sideways")).status).toBe(400);
+      expect((await list(`store_id=${STORE}`, "other")).body.data).toEqual([]);
+    });
+
+    it("lists the manual refund queue with the payment of each, scoped to the merchant", async () => {
+      w.clock.now = at(300);
+      const p = await create({ method: "va_bca", amount: 50_000, reference: "queue-1" });
+      w.clock.now = at(305);
+      await confirm(p.ref, 50_000);
+      const r = await w.call("POST", `/v1/payments/${p.id}/refunds`, { body: { reason: "guest asked" }, key: key() });
+      const queue = await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&status=pending_manual`);
+      expect(queue.status).toBe(200);
+      const row = queue.body.data.find((x: { refund_id: string }) => x.refund_id === r.body.refund_id);
+      expect(row).toMatchObject({ amount: 50_000, status: "pending_manual", mode: "manual", reason: "guest asked", payment: { reference: "queue-1", method: "va_bca", store_id: null, amount: 50_000 } });
+      expect(queue.body.next_cursor).toBeNull();
+      expect((await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&status=pending_manual&limit=1`)).body.data).toHaveLength(1);
+      expect((await w.call("GET", `/v1/refunds?merchant_id=${OTHER_MERCHANT}`)).status).toBe(403);
+      expect((await w.call("GET", `/v1/refunds?merchant_id=${OTHER_MERCHANT}`, { as: "other" })).body.data).toEqual([]);
+      expect((await w.call("GET", `/v1/refunds?merchant_id=${MERCHANT}&status=nope`)).status).toBe(400);
+    });
+  });
+
   describe("listing", () => {
     it("accepts updated_since with a time zone offset", async () => {
       const res = await w.call("GET", `/v1/payments?merchant_id=${MERCHANT}&updated_since=${encodeURIComponent("2026-11-10T19:00:00+07:00")}`);

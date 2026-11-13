@@ -29,7 +29,9 @@ import { PaySheet, type PayTarget } from "./PaySheet";
 import { Sheet } from "./Sheet";
 import { useWide } from "./useWide";
 import { IconSearch, IconSell } from "./icons";
+import { Select } from "@/components/ui/Select";
 import { CHANNEL_LABEL, rupiah } from "./format";
+import { SELECT_CLASSES } from "./select-classes";
 import { formatPercent } from "@/lib/counter/percent";
 
 /*
@@ -374,16 +376,19 @@ export function PosScreen() {
             {channel === "dine_in" && tables.length ? (
               <label className="c-field c-field-compact">
                 <span>Meja</span>
-                <select className="c-input" value={tableId} onChange={(e) => setTableId(e.target.value)}>
-                  <option value="">Tanpa meja (bayar sekarang)</option>
-                  {tables.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.code}
-                      {t.area ? ` · ${t.area}` : ""}
-                      {t.session ? (t.session.status === "paid" ? " · bill lunas" : ` · bill ${rupiah(t.session.grandTotal)}`) : ""}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  {...SELECT_CLASSES}
+                  aria-label="Meja"
+                  value={tableId}
+                  onValueChange={setTableId}
+                  options={[
+                    { value: "", label: "Tanpa meja (bayar sekarang)" },
+                    ...tables.map((t) => ({
+                      value: t.id,
+                      label: `${t.code}${t.area ? ` · ${t.area}` : ""}${t.session ? (t.session.status === "paid" ? " · bill lunas" : ` · bill ${rupiah(t.session.grandTotal)}`) : ""}`,
+                    })),
+                  ]}
+                />
               </label>
             ) : null}
             {!wide ? (
