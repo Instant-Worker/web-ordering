@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ProviderError } from "../src/adapter.ts";
+import { pollOpenAttempts } from "../src/payments.ts";
 import { recordGatewayError } from "../src/health.ts";
 import { BASE_URL, MERCHANT, makeWorld, paymentBody, type World } from "./helpers.ts";
 
@@ -69,5 +71,31 @@ describe.skipIf(!BASE_URL)("gateway health", () => {
     for (let i = 0; i < 3; i++) await attempt();
     expect(await degradedEvents()).toHaveLength(3);
     w.fake.state.failCreate = false;
+  });
+  it("counts a gateway that cannot answer status checks, but not one that refuses the question", async () => {
+    w.clock.now = new Date(w.clock.now.getTime() + 10 * 60_000);
+    expect((await attempt()).status).toBe(201);
+    expect((await health()).health).toBe("ok");
+    const original = w.deps.adapters.fake!.getCharge;
+    try {
+      w.deps.adapters.fake!.getCharge = async () => {
+        throw new ProviderError("fake gateway is down", false);
+      };
+      for (let i = 1; i <= 4; i++) {
+        w.clock.now = new Date(w.clock.now.getTime() + 11_000);
+        await pollOpenAttempts(w.deps);
+      }
+      expect((await health()).health).toBe("ok");
+      w.deps.adapters.fake!.getCharge = async () => {
+        throw new ProviderError("fake gateway is down", true);
+      };
+      for (let i = 1; i <= 3; i++) {
+        w.clock.now = new Date(w.clock.now.getTime() + 11_000);
+        await pollOpenAttempts(w.deps);
+      }
+      expect((await health()).health).toBe("degraded");
+    } finally {
+      w.deps.adapters.fake!.getCharge = original;
+    }
   });
 });
