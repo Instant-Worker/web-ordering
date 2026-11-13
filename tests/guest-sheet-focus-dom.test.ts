@@ -122,6 +122,8 @@ describe("the item sheet (#377)", () => {
       document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(host.querySelector('[role="dialog"]')).toBeNull();
+    // Radix hands focus back on the next tick after the dialog unmounts.
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
     expect(document.activeElement).toBe(opener);
   });
 });

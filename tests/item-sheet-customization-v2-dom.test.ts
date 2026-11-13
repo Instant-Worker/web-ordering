@@ -211,7 +211,7 @@ describe("customization sheet", () => {
     for (const name of ["A", "B", "C", "Ayam", "Paha", "Matah"]) await tap(input(name));
     await tap(host.querySelector('button[aria-label="Atur pilihan untuk Matah"]')!);
     expect(host.querySelector(".v2-step")).not.toBeNull();
-    const escape = () => act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    const escape = () => act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
     await escape();
     expect(host.querySelector(".v2-step")).toBeNull();
     expect(host.querySelector(".item-sheet--closing")).toBeNull();
