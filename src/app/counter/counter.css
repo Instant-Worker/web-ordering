@@ -204,12 +204,29 @@
   cursor: pointer;
 }
 
+/* Designer's board "Select, Dialog dan Studio Pay" (13 Nov 2026): control radius 12, list radius 16, 56 px rows,
+   focus ring 3 px in the brand at 40%, a disabled field with a dashed border. */
+.c-select {
+  border-radius: 12px;
+}
+
+.c-select:hover:not(:disabled) {
+  border-color: var(--c-brand);
+}
+
+.counter .c-select:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--c-brand) 40%, transparent);
+  outline-offset: 2px;
+}
+
 .c-select[data-placeholder] {
-  color: var(--c-muted, var(--c-ink));
+  color: var(--c-ink-2);
 }
 
 .c-select:disabled {
-  opacity: 0.55;
+  border-style: dashed;
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
   cursor: not-allowed;
 }
 
@@ -219,7 +236,7 @@
   max-height: min(var(--radix-select-content-available-height), 360px);
   overflow: auto;
   padding: 6px;
-  border-radius: var(--radius-sm);
+  border-radius: 16px;
   border: 1.5px solid var(--c-line);
   background: var(--c-surface);
   color: var(--c-ink);
@@ -242,6 +259,12 @@
 
 .c-select-item[data-highlighted] {
   background: color-mix(in srgb, var(--c-brand) 12%, white);
+}
+
+.c-select-item[data-disabled] {
+  color: var(--c-ink-2);
+  opacity: 0.7;
+  cursor: not-allowed;
 }
 
 .c-select-item[data-state="checked"] {
@@ -1123,7 +1146,7 @@
   max-height: min(92vh, 900px);
   display: flex;
   flex-direction: column;
-  border-radius: 20px;
+  border-radius: 16px;
   background: var(--c-surface);
   box-shadow: 0 30px 80px rgb(20 16 12 / 30%);
   overflow: hidden;

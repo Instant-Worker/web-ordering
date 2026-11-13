@@ -4,7 +4,8 @@ import * as RadixSelect from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
 import { useState } from "react";
 
-export type SelectOption = { value: string; label: string };
+/** `disabled` greys the item out; put the reason in the label, in brackets: "Antar (belum aktif)". */
+export type SelectOption = { value: string; label: string; disabled?: boolean };
 
 // Radix refuses an empty item value, so "no choice" travels as this and is mapped back for the caller.
 const NONE = "\u0000none";
@@ -25,6 +26,8 @@ export function Select({
   id,
   name,
   disabled,
+  placeholder,
+  invalid,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
 }: {
@@ -37,6 +40,9 @@ export function Select({
   id?: string;
   name?: string;
   disabled?: boolean;
+  /** Shown while `value` matches no option. */
+  placeholder?: string;
+  invalid?: boolean;
   "aria-label"?: string;
   "aria-labelledby"?: string;
 }) {
@@ -48,13 +54,14 @@ export function Select({
         id={id}
         className={className}
         aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
         aria-labelledby={ariaLabelledBy}
         ref={(node) => {
           const found = node?.closest<HTMLElement>("[data-ui-scope]") ?? null;
           if (found !== scope) setScope(found);
         }}
       >
-        <RadixSelect.Value />
+        <RadixSelect.Value placeholder={placeholder} />
         <RadixSelect.Icon asChild>
           <ChevronDown size={18} aria-hidden="true" />
         </RadixSelect.Icon>
@@ -63,7 +70,7 @@ export function Select({
         <RadixSelect.Content className={contentClassName} position="popper" sideOffset={6}>
           <RadixSelect.Viewport>
             {options.map((option) => (
-              <RadixSelect.Item key={option.value} value={toRadix(option.value)} className={itemClassName}>
+              <RadixSelect.Item key={option.value} value={toRadix(option.value)} disabled={option.disabled} className={itemClassName}>
                 <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
                 <RadixSelect.ItemIndicator>
                   <Check size={18} aria-hidden="true" />

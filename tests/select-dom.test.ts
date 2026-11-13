@@ -21,6 +21,7 @@ afterEach(async () => {
 const OPTIONS = [
   { value: "", label: "Tanpa meja" },
   { value: "t1", label: "Meja 1" },
+  { value: "t2", label: "Meja 2 (dipakai)", disabled: true },
 ];
 
 function Demo({ seen }: { seen: string[] }) {
@@ -57,7 +58,9 @@ describe("Select", () => {
       trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     const options = Array.from(host.querySelectorAll<HTMLElement>('[role="option"]'));
-    expect(options.map((o) => o.textContent)).toEqual(["Tanpa meja", "Meja 1"]);
+    expect(options.map((o) => o.textContent)).toEqual(["Tanpa meja", "Meja 1", "Meja 2 (dipakai)"]);
+
+    expect(options[2].getAttribute("aria-disabled")).toBe("true");
 
     await act(async () => {
       options[1].dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "mouse" }));
