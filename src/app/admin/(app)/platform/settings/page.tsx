@@ -1,5 +1,5 @@
 import { SlidersHorizontal } from "lucide-react";
-import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { listSettings } from "@/server/platform/settings";
@@ -17,7 +17,7 @@ export default async function PlatformSettingsPage() {
       <header className="studio-page-head">
         <p className="studio-eyebrow">Konsol platform</p>
         <h1>Pengaturan</h1>
-        <p>Angka dasar untuk semua merchant. Kuota awal hanya berlaku untuk merchant yang belum punya kuota bulan ini; kuota merchant tertentu diatur dari halaman merchant itu. Setiap perubahan tercatat di Aktivitas.</p>
+        <p>Angka dasar untuk semua merchant. Kuota awal hanya dipakai merchant yang belum punya kuota bulan ini; kuota satu merchant diatur di halaman merchant itu. Perubahan tercatat di Aktivitas.</p>
       </header>
 
       <section className="studio-section" aria-labelledby="settings-title">
@@ -27,27 +27,29 @@ export default async function PlatformSettingsPage() {
           </span>
           <div>
             <h2 id="settings-title">Angka dasar</h2>
-            <p>Kosongkan lewat tombol Kembalikan untuk memakai angka bawaan. Komisi hanya bisa diubah oleh owner.</p>
+            <p>Tombol Kembalikan memakai lagi angka bawaan. Komisi hanya bisa diubah oleh owner.</p>
           </div>
         </header>
         <ul className="platform-people">
           {settings.map((setting) => (
             <li key={setting.key}>
-              <ActionForm action={platformSettingAction.bind(null, setting.key)} className="platform-inline-form">
-                <label>
-                  <span>{setting.label}</span>
-                  <input name="value" inputMode="numeric" defaultValue={setting.value} aria-describedby={`${setting.key}-hint`} />
-                </label>
-                <span id={`${setting.key}-hint`} className="admin-muted">
-                  Bawaan {setting.default.toLocaleString("id-ID")}
-                  {setting.changed && setting.updatedAt ? ` · diubah ${formatDateTime(setting.updatedAt)}` : ""}
+              <ActionForm action={platformSettingAction.bind(null, setting.key)} className="admin-form platform-stack">
+                <ActionField
+                  name="value"
+                  label={setting.label}
+                  hint={`Bawaan ${setting.percent ? `${setting.defaultShown}%` : setting.default.toLocaleString("id-ID")}${setting.changed && setting.updatedAt ? ` · diubah ${formatDateTime(setting.updatedAt)}` : ""}`}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  defaultValue={setting.shown}
+                />
+                <span className="platform-actions">
+                  <SubmitButton variant="quiet">Simpan</SubmitButton>
+                  {setting.changed && (
+                    <SubmitButton variant="quiet" name="intent" value="reset">
+                      Kembalikan ke bawaan
+                    </SubmitButton>
+                  )}
                 </span>
-                <SubmitButton variant="quiet">Simpan</SubmitButton>
-                {setting.changed && (
-                  <SubmitButton variant="quiet" name="intent" value="reset">
-                    Kembalikan
-                  </SubmitButton>
-                )}
               </ActionForm>
             </li>
           ))}

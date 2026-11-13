@@ -40,12 +40,14 @@ export default async function PlatformFinancePage({ searchParams }: { searchPara
             <h2 id="finance-title">
               {month}: {rupiah(total)} dari {statements.length} merchant
             </h2>
-            <form method="get" className="platform-inline-form">
+            <form method="get" className="admin-form platform-stack">
               <label>
                 <span>Bulan</span>
                 <input type="month" name="month" defaultValue={month} />
               </label>
-              <button type="submit" className="admin-button admin-button-quiet">Tampilkan</button>
+              <span className="platform-actions">
+                <button type="submit" className="admin-button admin-button-quiet">Tampilkan</button>
+              </span>
             </form>
           </div>
         </header>
@@ -60,7 +62,7 @@ export default async function PlatformFinancePage({ searchParams }: { searchPara
                   <span>
                     <strong>{row.merchantName}</strong>
                     <span className="admin-muted">
-                      Bruto {rupiah(row.gross)} · refund {rupiah(row.refunds)} · dasar {rupiah(row.base)}{invoice ? " (angka tagihan terkunci di kanan)" : ""}
+                      Bruto {rupiah(row.gross)} · refund {rupiah(row.refunds)} · dasar {rupiah(row.base)}
                     </span>
                   </span>
                   <strong>{rupiah(invoice ? Number(invoice.commission) : row.commission)}</strong>

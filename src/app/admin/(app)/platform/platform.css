@@ -435,3 +435,9 @@
   font-weight: 650;
   text-decoration: underline;
 }
+
+.platform-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

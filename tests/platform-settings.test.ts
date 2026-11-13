@@ -15,7 +15,9 @@ describe("parseSettingValue", () => {
   it("takes a whole number in range and refuses the rest", () => {
     expect(parseSettingValue("web_ai_quota_default", " 7000 ")).toBe(7000);
     for (const bad of ["", "1.5", "-1", "abc", "2000000"]) expect(() => parseSettingValue("web_ai_quota_default", bad)).toThrow(SettingError);
-    expect(() => parseSettingValue("commission_default_bps", "1001")).toThrow(SettingError);
+    expect(() => parseSettingValue("commission_default_bps", "11")).toThrow(SettingError);
+    expect(parseSettingValue("commission_default_bps", "1,5")).toBe(150);
+    expect(parseSettingValue("commission_default_bps", "2")).toBe(200);
   });
 });
 
