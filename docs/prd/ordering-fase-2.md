@@ -447,7 +447,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Sebagian | e1 (nomor per merchant) merged lewat #875; daftar siap-pakai (R-WA-18) merged lewat #876 (`a2f51824`); e2 (sesi OpenWA nyata dan QR) belum |
+| Status keseluruhan | Sebagian | e1 (nomor per merchant) merged lewat #875; daftar siap-pakai (R-WA-18) merged lewat #876 (`a2f51824`); e2 (sesi OpenWA nyata dan QR di Studio, #1327) ada di PR |
 | Progres kode | Sebagian | e1 (#875, `ee8ccab2`): migrasi 0136 `merchant_wa_numbers` (mode `shared`/`own`, tujuh status, nomor unik lintas merchant), `src/server/whatsapp/number-status.ts` (mesin status dan kalimat Studio), `merchant-number.ts` (minta, batalkan, pindah status bersyarat), `session-provider.ts` (antarmuka sesi OpenWA dan stub, tidak memanggil OpenWA), `chooseSender` dan `ownNumberUp` membaca status (nomor merchant hanya bila `active`), kartu Nomor pengirim di `/admin/m/<slug>/order-wa` dengan label "Sementara dikirim lewat nomor Servana". Daftar siap-pakai (PR #876): `src/server/order/wa/readiness.ts` menghitung empat butir dari data merchant (nomor WA: saklar order menyala dan nomor merchant `active` dengan kanal hidup, cadangannya awalan kode terisi dengan nomor Servana tersambung; metode pembayaran menyala; cabang aktif dengan kode dan cara pesan yang bisa dipakai tamu lewat `guestLinkChannels`; menu aktif di kategori), kartu "Siap menerima pesanan" di `/admin/m/<slug>/order-wa`. e2 (membuat sesi OpenWA dari server dengan kunci OPERATOR milik Servana, QR, penyegaran status, pemberitahuan owner saat terputus) belum dibangun. |
 | Unit test | Sebagian | `tests/wa-merchant-number.test.ts` (mesin status, satu nomor satu merchant, `chooseSender` per status, isolasi merchant, guard rahasia sesi) |
 | Automation / E2E | Belum | - |
@@ -466,7 +466,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 **Risiko**
 
 - Beberapa sesi OpenWA menambah beban RAM server.
-- Status nomor harus disegarkan dari OpenWA (belum ada).
+- Status nomor disegarkan dari OpenWA setiap kali panel QR bertanya (tiap 3 detik) dan saat halaman dibuka; tidak ada pekerjaan latar.
+- Rute API sesi OpenWA (0.30.0) belum dijalankan di instans owner: ASUMSI sampai uji pertama.
 
 **Pertanyaan terbuka**
 
@@ -474,7 +475,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- e1 dengan tiruan sesi; e2 (OpenWA nyata) menunggu hasil tes API sesi dari Hermes (#168). Status "diblokir" jatuh ke nomor Servana seperti "terputus" (keputusan PM ordering, 5 Nov 2026).
+- e2 selesai di kode (#1327): tombol Buat kode QR, panel QR, sesi dan webhook masuk dibuat lewat API sesi OpenWA; uji pertama di instans owner oleh Hermes (#168). Teks status "Diminta" berubah dari menunggu tim Servana menjadi tombol Buat kode QR: perlu dicek desainer di Figcraft. Status "diblokir" jatuh ke nomor Servana seperti "terputus" (keputusan PM ordering, 5 Nov 2026).
 
 **Pemilik.** Engineering; INTEGRASI/Hermes untuk OpenWA.
 

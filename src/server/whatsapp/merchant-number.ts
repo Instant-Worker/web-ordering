@@ -3,6 +3,7 @@ import type { Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import type { DB } from "@/server/db/types";
 import { canMove, isNumberStatus, movesInto, type NumberMode, type NumberStatus } from "./number-status";
+import type { WaSessionProvider } from "./session-provider";
 
 /**
  * A merchant's own WhatsApp number (ADR-090 part e1, R-WA-16). Every query is scoped by `merchant_id`; the
@@ -41,14 +42,15 @@ export async function getMerchantNumber(db: Kysely<DB>, merchantId: string): Pro
 }
 
 /** Whether a number is in use by anyone else: another merchant's request, or any channel of ours (including the shared one). */
-async function takenElsewhere(db: Kysely<DB>, merchantId: string, phone: string): Promise<boolean> {
+export async function takenElsewhere(db: Kysely<DB>, merchantId: string, phone: string): Promise<boolean> {
   const [request, channel] = await Promise.all([
     db.selectFrom("merchant_wa_numbers").select("merchant_id").where("phone", "=", phone).where("merchant_id", "<>", merchantId).executeTakeFirst(),
     db
       .selectFrom("whatsapp_channels")
       .select("id")
       .where("phone", "=", phone)
-      .where((eb) => eb.or([eb("merchant_id", "is", null), eb("merchant_id", "<>", merchantId)]))
+      // The shared number always counts; another merchant's channel counts only while it is live, like the `whatsapp_channels_live_phone` index.
+      .where((eb) => eb.or([eb("merchant_id", "is", null), eb.and([eb("merchant_id", "<>", merchantId), eb("state", "in", ["pending", "connected"])])]))
       .executeTakeFirst(),
   ]);
   return Boolean(request || channel);
@@ -120,10 +122,24 @@ export async function moveNumber(db: Kysely<DB>, merchantId: string, to: NumberS
   return Number(result.numUpdatedRows) > 0;
 }
 
-/** The merchant gives up its request, or a number that dropped or was blocked, and goes back to the shared number. */
-export async function cancelOwnNumber(db: Kysely<DB>, merchantId: string, now = new Date()): Promise<void> {
+/**
+ * The merchant gives up its request, or a number that dropped or was blocked, and goes back to the shared number.
+ * With a session provider the session behind it is dropped too, so it stops using the server's memory.
+ */
+export async function cancelOwnNumber(db: Kysely<DB>, merchantId: string, now = new Date(), provider?: WaSessionProvider): Promise<void> {
   const current = await getMerchantNumber(db, merchantId);
   if (current.status === "not_requested") return;
   if (!canMove(current.status, "not_requested")) throw new WaNumberError("Nomor yang sedang aktif tidak bisa dibatalkan dari sini. Hubungi tim Servana.");
-  await moveNumber(db, merchantId, "not_requested", now);
+  const channel = await db
+    .selectFrom("merchant_wa_numbers as n")
+    .innerJoin("whatsapp_channels as c", "c.id", "n.channel_id")
+    .select(["c.id", "c.session_id"])
+    .where("n.merchant_id", "=", merchantId)
+    .executeTakeFirst();
+  if (!(await moveNumber(db, merchantId, "not_requested", now))) return;
+  if (!channel) return;
+  // The channel row stays: conversations and chat states of guests who wrote to this number point at it. A closed row frees the phone
+  // (the live-phone index and `takenElsewhere` count only pending and connected channels), and a later request makes a new session.
+  await db.updateTable("whatsapp_channels").set({ state: "disconnected", state_changed_at: now }).where("id", "=", channel.id).where("merchant_id", "=", merchantId).execute();
+  await provider?.deleteSession(channel.session_id).catch(() => undefined);
 }
