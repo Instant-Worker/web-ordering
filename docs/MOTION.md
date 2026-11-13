@@ -39,6 +39,21 @@ When to animate, and which states every interactive component must have (loading
 
 `linear` is allowed for spinners and scroll-driven animation.
 
+## Add to cart (ORD2-12, issue #1283)
+
+The photo of the dish flies to the cart icon. Owner, 13 Nov 2026, values from `gerak-keranjang/prototipe.html`. All numbers live in `cartFly` in `src/lib/motion.ts` (scripted only, no CSS twin); tune them there.
+
+| Step | Code | Value |
+| --- | --- | --- |
+| Lift: photo rises, scale 1.18, shadow | `cartFly.lift` | 280 ms, `enter` |
+| Flight: shrinks, turns -3 to 4 degrees, two trail copies at 0.25 and 0.5 opacity, 70 ms apart | `cartFly.fly`, `easeInOutCubic` | 1100 ms |
+| Arc: how far the path bows to the side | `cartFly.bulge` | 90 px |
+| Impact: icon scale 1.3, two rings | `cartFly.impact` | 400 ms, `pop` |
+| Rupiah count | `cartFly.count` | 300 ms |
+| Pause: the screen reader note stays | `cartFly.settle` | 400 ms |
+
+The cart bar holds its count and amount until the photo lands (`useCartLanding`). The photo is the cover, held still (first frame for a GIF). At most 3 photos fly at once; a further tap lands without a photo and no tap is blocked. When the cart icon is not on screen the photo fades where it is. Reduced motion: no flight; the icon and amount fade back in over `fast` (160 ms) and a screen reader hears "Ditambahkan ke keranjang". The design README says the lift scale is 1.05, the impact scale 1.22 and the count 240 ms; the prototype the owner approved uses 1.18, 1.3 and 300 ms, so the code follows the prototype.
+
 ## Servana Order v2 tokens
 
 Servana Order v2 (ORD2-12, ADR-101; the only guest UI since 6 Nov 2026, no flag) has its own set from Figcraft board 12a. A guest screen of Servana Order uses these; the base tokens above stay for Studio and the screens not yet moved. Code names follow the table above, with a `v2` prefix in CSS (`--motion-v2-*`, `--distance-v2-*`) and `motionV2`, `distanceV2`, `gallerySpring` in `src/lib/motion.ts`.

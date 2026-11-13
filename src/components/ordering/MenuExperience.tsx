@@ -5,7 +5,7 @@ import { Search, ShoppingBag, X } from "lucide-react";
 import { channelOf } from "@/lib/ordering/guest-order";
 import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
 import { offerKey, readOffers, writeOffers } from "@/lib/ordering/offer-memory";
-import { motionDuration, prefersReducedMotion } from "@/lib/motion";
+import { cartFly, motionDuration, prefersReducedMotion } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import { filterByTag, tagName } from "@/lib/ordering/tags";
 import { track } from "@/lib/telemetry/browser";
@@ -17,7 +17,7 @@ import { ItemSheet } from "./ItemSheet";
 import { DEFAULT_PERSONA, type KakServiPersona } from "@/lib/ordering/kak-servi-persona";
 import { KakServiButton } from "./KakServiChat";
 import { DishTagList, TagFilter } from "./DishTags";
-import { AnimatedRupiah, useExit } from "./motion";
+import { AnimatedRupiah, useCartLanding, useExit } from "./motion";
 import { BrandFooter, MenuHeader } from "./BrandHeader";
 import { DishAddControl, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
@@ -108,6 +108,10 @@ export function MenuExperience({
     );
   }, []);
 
+  const cartQuantity = getCartQuantity(cart.lines);
+  const cartTotal = getCartTotal(cart.lines);
+  const cartLanding = useCartLanding(cartQuantity, cartTotal, copy.cartAdded);
+
   // A search counts once the guest stops typing; only its length and result count are sent.
   const resultCount = searchResults.length;
   useEffect(() => {
@@ -130,9 +134,6 @@ export function MenuExperience({
       </div>
     );
   }
-
-  const cartQuantity = getCartQuantity(cart.lines);
-  const cartTotal = getCartTotal(cart.lines);
 
   return (
     <div className="menu-screen">
@@ -228,16 +229,19 @@ export function MenuExperience({
         </>
       )}
 
+      <span className="sr-only" role="status">{cartLanding.announcement}</span>
       {cartQuantity > 0 && !orderingBlock ? (
         <div className="cart-bar-wrap">
           {lastAddedMenuItemId ? <PairingNudge key={lastAddedMenuItemId} menu={menu} onOpen={openPairing} /> : null}
           <button className="cart-bar" type="button" onClick={() => router.push(`/order/${tenant.slug}/cart`)}>
-            <span className="cart-bar__quantity" key={cartQuantity}>
-              <ShoppingBag size={18} aria-hidden="true" />
-              {copy.cartItems(cartQuantity)}
+            <span className="cart-bar__quantity">
+              <span className="cart-bar__icon" data-cart-icon>
+                <ShoppingBag size={18} aria-hidden="true" />
+              </span>
+              <span className="cart-bar__count" key={cartLanding.quantity}>{copy.cartItems(cartLanding.quantity)}</span>
             </span>
             <strong>{copy.viewCart}</strong>
-            <span className="cart-bar__total"><AnimatedRupiah value={cartTotal} /></span>
+            <span className="cart-bar__total"><AnimatedRupiah value={cartLanding.total} duration={cartFly.count} /></span>
           </button>
         </div>
       ) : null}
