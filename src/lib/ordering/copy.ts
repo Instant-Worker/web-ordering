@@ -309,6 +309,7 @@ const id = {
     DANA: "Simulasi cek pembayaran",
     OVO: "Simulasi cek pembayaran",
     VIRTUAL_ACCOUNT: "Tampilkan nomor VA demo",
+    CASHAC: "Bayar tunai atau kartu di kasir",
   } satisfies Record<PaymentChannel, string>,
   channelTitle: {
     QRIS: "QRIS",
@@ -317,6 +318,7 @@ const id = {
     DANA: "DANA",
     OVO: "OVO",
     VIRTUAL_ACCOUNT: "Virtual account",
+    CASHAC: "Bayar di kasir",
   } satisfies Record<PaymentChannel, string>,
   demoQrLabel: "QR demo, tidak bisa dipindai.",
   demoQrNote: "QR ini hanya hiasan demo dan tidak bisa menerima pembayaran.",
@@ -349,12 +351,13 @@ const id = {
   payOnlineTitle: "Pilih cara bayar",
   payOnlineBody: "Kamu membayar secara online setelah memesan. Pesanan diteruskan ke dapur setelah pembayaranmu kami terima.",
   onlineChannelSubtitle: {
-    QRIS: "Scan pakai aplikasi bank atau e-wallet",
+    QRIS: "Bayar dari aplikasi bank atau e-wallet",
     GOPAY: "Bayar di aplikasi Gojek atau GoPay",
     SHOPEEPAY: "Bayar di aplikasi Shopee",
     DANA: "Bayar di aplikasi DANA",
     OVO: "Bayar di aplikasi OVO",
     VIRTUAL_ACCOUNT: "Transfer dari m-banking atau ATM",
+    CASHAC: "Bayar tunai atau kartu di kasir",
   } satisfies Record<PaymentChannel, string>,
   // Checkout, order error and status of Servana Order v2 (ORD2-12 part d, ORD2-14).
   checkoutV2: {
@@ -1078,6 +1081,7 @@ const en: OrderingCopy = {
     DANA: "Simulate a payment check",
     OVO: "Simulate a payment check",
     VIRTUAL_ACCOUNT: "Show a demo VA number",
+    CASHAC: "Pay cash or card at the cashier",
   },
   channelTitle: id.channelTitle,
   demoQrLabel: "Demo QR code. Not scannable.",
@@ -1111,12 +1115,13 @@ const en: OrderingCopy = {
   payOnlineTitle: "Choose how to pay",
   payOnlineBody: "You pay online after ordering. Your order goes to the kitchen once we have received your payment.",
   onlineChannelSubtitle: {
-    QRIS: "Scan with a banking or e-wallet app",
+    QRIS: "Pay from a banking or e-wallet app",
     GOPAY: "Pay in the Gojek or GoPay app",
     SHOPEEPAY: "Pay in the Shopee app",
     DANA: "Pay in the DANA app",
     OVO: "Pay in the OVO app",
     VIRTUAL_ACCOUNT: "Transfer from mobile banking or an ATM",
+    CASHAC: "Pay cash or card at the cashier",
   },
   checkoutV2: {
     methodGroups: { tap: "At the cashier", qris: "QRIS", va: "Virtual account", wallet: "Digital wallets", card: "Card" },

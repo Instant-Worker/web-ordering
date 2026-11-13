@@ -404,6 +404,38 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", key).execute()).toEqual([]);
   });
 
+  it("offers Bayar di kasir (CASHAC) beside QRIS only while the store's channel list has it, and takes the order at the counter (PAY-10c)", async () => {
+    const saved = (order: ["qris" | "pay_at_counter", ...("qris" | "pay_at_counter")[]]) =>
+      db.insertInto("store_pay_channels").values([...order, ...(["virtual_account", "ewallet", "card"] as const)].map((channel, sort_order) => ({ store_id: STORE, channel, is_enabled: channel === "qris" || channel === "pay_at_counter", sort_order }))).execute();
+    try {
+      // Nothing saved: guests get what they got before.
+      expect((await loadOrderPage(db, "nostro-cafe", TAKEAWAY))?.tenant.paymentChannels).not.toContain("CASHAC");
+      expect(await place({ paymentChannel: "CASHAC" }).catch((e) => e)).toMatchObject({ code: "payment_method_unavailable" });
+
+      await saved(["pay_at_counter", "qris"]);
+      const channels = (await loadOrderPage(db, "nostro-cafe", TAKEAWAY))!.tenant.paymentChannels;
+      expect(channels.slice(0, 2)).toEqual(["CASHAC", "QRIS"]);
+
+      const { result } = await place({ paymentChannel: "CASHAC" });
+      const order = await orderRow(result.order.id);
+      expect(order.status).toBe("placed");
+      expect(order.payment_status).toBe("pay_at_counter");
+      expect(await paymentsOf(order.id)).toEqual([]);
+    } finally {
+      await db.deleteFrom("store_pay_channels").where("store_id", "=", STORE).execute();
+    }
+  });
+
+  it("hides a channel Studio switched off and refuses it at checkout (R-PCG-05)", async () => {
+    await db.insertInto("store_pay_channels").values([["pay_at_counter", true], ["qris", false], ["virtual_account", false], ["ewallet", false], ["card", false]].map(([channel, is_enabled], sort_order) => ({ store_id: STORE, channel: channel as string, is_enabled: is_enabled as boolean, sort_order }))).execute();
+    try {
+      expect((await loadOrderPage(db, "nostro-cafe", TAKEAWAY))?.tenant.paymentChannels).toEqual(["CASHAC"]);
+      expect(await place({ paymentChannel: "QRIS" }).catch((e) => e)).toMatchObject({ code: "payment_method_unavailable" });
+    } finally {
+      await db.deleteFrom("store_pay_channels").where("store_id", "=", STORE).execute();
+    }
+  });
+
   it("marks the order paid only after a signed notification is confirmed by the status API, then queues the kitchen once", async () => {
     const stockBefore = await stockOnHand();
     const beansBefore = await beansOnHand();

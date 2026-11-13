@@ -69,8 +69,8 @@ describe.skipIf(!testDatabaseUrl)("store pay channels (PAY-10a)", () => {
     await db.deleteFrom("store_pay_channels").where("store_id", "=", STORE).execute();
   });
 
-  it("refuses no active channel and a channel that is not available, and keeps the old list", async () => {
-    await expect(saveStorePayChannels(db, actor, STORE, only([]))).rejects.toThrow("Sisakan minimal satu cara bayar yang aktif.");
+  it("refuses to switch off Bayar di kasir and a channel that is not available, and keeps the old list", async () => {
+    await expect(saveStorePayChannels(db, actor, STORE, only([]))).rejects.toThrow("Bayar di kasir harus selalu aktif sebagai cadangan.");
     await expect(saveStorePayChannels(db, actor, STORE, only(["qris", "pay_at_counter"]))).rejects.toThrow("QRIS belum tersedia.");
     expect((await listStorePayChannels(db, MERCHANT, STORE)).find((c) => c.enabled)?.channel).toBe("pay_at_counter");
   });

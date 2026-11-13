@@ -83,6 +83,9 @@ describe.skipIf(!testDatabaseUrl)("sign-up against PostgreSQL", () => {
     expect(await db.selectFrom("stores").select(["name", "code"]).where("merchant_id", "=", access.merchantId).execute()).toEqual([
       { name: "Kopi Senja", code: "UTAMA" },
     ]);
+    // A new store starts with Bayar di kasir (CASHAC) on, the one channel that can never be switched off (PAY-10).
+    const payChannels = await db.selectFrom("store_pay_channels").select(["channel", "is_enabled"]).where("store_id", "in", db.selectFrom("stores").select("id").where("merchant_id", "=", access.merchantId)).orderBy("sort_order").execute();
+    expect(payChannels[0]).toEqual({ channel: "pay_at_counter", is_enabled: true });
     const methods = await db
       .selectFrom("merchant_payment_methods")
       .select(["payment_method_code", "is_enabled"])

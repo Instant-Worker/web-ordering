@@ -34,6 +34,12 @@ async function savedChannels(db: Db, merchantId: string, storeId: string) {
   return rows.map((row) => ({ channel: row.channel as PayChannel, enabled: row.is_enabled, sortOrder: row.sort_order }));
 }
 
+/** The list a store saved in Studio, in order; empty when it never saved one (then guests get what they got before PAY-10). */
+export async function savedPayChannelSettings(db: Db, merchantId: string, storeId: string): Promise<PayChannelSetting[]> {
+  const rows = await savedChannels(db, merchantId, storeId);
+  return rows.sort((a, b) => a.sortOrder - b.sortOrder).map(({ channel, enabled }) => ({ channel, enabled }));
+}
+
 /** A store's channels in the order Studio shows them (all five, on or off). */
 export async function listStorePayChannels(db: Db, merchantId: string, storeId: string): Promise<PayChannelSetting[]> {
   const [saved, available] = await Promise.all([savedChannels(db, merchantId, storeId), availablePayChannels(db, merchantId)]);

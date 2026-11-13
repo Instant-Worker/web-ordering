@@ -26,6 +26,7 @@ import { stampRewardOnSale } from "@/server/crm-bridge";
 import { linkAcceptedOffers, stampOrderArm } from "./offer-link";
 import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, VOUCHER_HELD_MESSAGE, type VoucherContext } from "@/server/crm/vouchers";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
+import { savedPayChannelSettings } from "@/server/payments/pay-channels";
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
 import { voucherHoldUntil } from "@/server/payments/settlement";
 import { takeOrderIngredients } from "@/server/costing/deduction";
@@ -354,7 +355,7 @@ function optionalInstant(value: unknown): Date | null {
   return at;
 }
 
-const PAYMENT_CHANNELS: readonly PaymentChannel[] = ["QRIS", "GOPAY", "SHOPEEPAY", "DANA", "OVO", "VIRTUAL_ACCOUNT"];
+const PAYMENT_CHANNELS: readonly PaymentChannel[] = ["QRIS", "GOPAY", "SHOPEEPAY", "DANA", "OVO", "VIRTUAL_ACCOUNT", "CASHAC"];
 
 function optionalPaymentChannel(value: unknown): PaymentChannel | null {
   if (value === undefined || value === null) return null;
@@ -808,6 +809,8 @@ async function prepareGuestOrder(
   test = false,
   /** An order from WhatsApp: paid at the counter whatever the channel's timing, as no payment link is made yet (ADR-090). */
   counterOnly = false,
+  /** The way to pay the guest picked; "CASHAC" (Bayar di kasir) turns a channel paid online first into one paid at the cashier. */
+  chosenChannel: PaymentChannel | null = null,
 ) {
   const storeId = entry.storeId;
   if (!entry.channels.includes(cart.channel)) {
@@ -851,7 +854,16 @@ async function prepareGuestOrder(
   const tillOn = gatewayOn || (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
   const guest = guestTiming(channel.paymentTiming, gatewayOn, tillOn);
   if (!test && guest === null) throw new GuestOrderError("no_payment", NO_PAYMENT_MESSAGE);
-  const timing: PaymentTiming = test ? "pay_at_counter" : (guest ?? effectiveTiming(channel.paymentTiming, gatewayOn));
+  let timing: PaymentTiming = test ? "pay_at_counter" : (guest ?? effectiveTiming(channel.paymentTiming, gatewayOn));
+  // The guest chose "Bayar di kasir" (CASHAC) on a channel paid online first: allowed only while the store's list has it
+  // on and the till can take the money, checked again here whatever the page showed (R-PCG-05, R-PCH-09).
+  if (chosenChannel === "CASHAC" && timing === "pay_per_order") {
+    const saved = await savedPayChannelSettings(db, merchantId, storeId);
+    if (!tillOn || !saved.some((c) => c.channel === "pay_at_counter" && c.enabled)) {
+      throw new GuestOrderError("payment_method_unavailable", "Cara bayar ini baru saja tidak tersedia. Pilih yang lain.", { paymentChannel: chosenChannel });
+    }
+    timing = "pay_at_counter";
+  }
   const paidOnline = timing === "pay_per_order";
   // An open bill belongs to a table; without one the guest pays at the counter.
   const onBill = timing === "open_bill" && entry.table !== null;
@@ -1526,6 +1538,7 @@ async function placeNewGuestOrder(
     input.scheduledFor,
     test,
     Boolean(options.whatsapp),
+    input.paymentChannel,
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
   // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough. So is

@@ -4,7 +4,7 @@ import type { FormField } from "@/lib/ordering/forms";
 
 export type ServiceMode = "DINE_IN" | "TAKEAWAY";
 
-export type PaymentChannel = "QRIS" | "GOPAY" | "SHOPEEPAY" | "DANA" | "OVO" | "VIRTUAL_ACCOUNT";
+export type PaymentChannel = "QRIS" | "GOPAY" | "SHOPEEPAY" | "DANA" | "OVO" | "VIRTUAL_ACCOUNT" | "CASHAC";
 
 export interface TenantTheme {
   primary: string;
