@@ -18,6 +18,8 @@ import { buildModifierTree } from "./menu-tree";
 import { loadModifierRows, NO_MODIFIERS } from "./modifier-rows";
 import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
+import { payOnlineMethodsFor } from "@/server/payments/pay/offers";
+import { SERVANA_PAY, isGatewayOn } from "@/server/payments/providers";
 import { payFirstRule } from "@/server/payments/methods";
 import { dishBadges } from "@/server/promotions/engine";
 import { loadLivePromotions, type LivePromotions } from "@/server/promotions/runtime";
@@ -427,7 +429,12 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
       const row = storeRows.find((r) => r.code === code);
       return { code, range: { min: row?.min_amount == null ? null : Number(row.min_amount), max: row?.max_amount == null ? null : Number(row.max_amount) } };
     });
-  return applyPayChannelSettings(offers, saved.length ? saved : null);
+  const offered = applyPayChannelSettings(offers, saved.length ? saved : null);
+  // A merchant on Servana Pay switches online methods per store in Studio, and Pay is where those switches live.
+  // Online methods follow them; cash and card at the till do not come from the gateway and stay.
+  if ((await isGatewayOn(db, merchantId))?.providerCode !== SERVANA_PAY) return offered;
+  const online = await payOnlineMethodsFor(merchantId, storeId);
+  return offered.filter((offer) => !paymentChannelOf[offer.code] || online.has(offer.code));
 }
 
 /**
