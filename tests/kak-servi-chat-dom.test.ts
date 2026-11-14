@@ -178,6 +178,40 @@ describe("Kak Servi chat", () => {
     expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("belum saya temukan");
   });
 
+  // The model's answer, as the server sends it (#1408): the chat applies it to the cart.
+  const answerWith = (actions: unknown[], overLimit: unknown[] = []) =>
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ kind: "reply", reply: "order", actions, unmatched: [], unavailable: [], overLimit }), { status: 200 })));
+  const lastKak = () => host.querySelector(".kak-servi__message--kak:last-child")?.textContent ?? "";
+  const plainAction = (type: "add" | "set", qty: number) => ({ type, dishId: "plain", name: "Es Teh Manis", qty, unitPriceRupiah: 8000 });
+
+  it("asks the guest to confirm a big number, in one sentence, and adds nothing itself (#1408)", async () => {
+    answerWith([plainAction("add", 13)]);
+    await render(true);
+    await click(fab());
+    await type("es teh 13");
+    expect(lastKak()).toContain("13 Es Teh Manis cukup banyak");
+    expect(lastKak()).not.toContain("perlu pilihan dulu");
+    expect(host.querySelector(".kak-servi__cart")?.textContent).toContain("Keranjang masih kosong");
+  });
+
+  it("refuses a number over the store's maximum and does not say the cart changed (#1408)", async () => {
+    answerWith([plainAction("set", 21)]);
+    await render(true, { entry: { ...entry, maxQtyPerItem: 20 } as OrderEntry });
+    await click(fab());
+    await type("21 es teh");
+    expect(lastKak()).toContain("Maksimal 20 untuk Es Teh Manis, jumlahnya belum saya ubah");
+    expect(lastKak()).not.toContain("jadi 21");
+    expect(host.querySelector(".kak-servi__cart")?.textContent).toContain("Keranjang masih kosong");
+  });
+
+  it("says the store's maximum, not the order's 50, when the server refuses a huge number (#1408)", async () => {
+    answerWith([], [{ name: "Es Teh Manis", max: 50 }]);
+    await render(true, { entry: { ...entry, maxQtyPerItem: 20 } as OrderEntry });
+    await click(fab());
+    await type("999 es teh");
+    expect(lastKak()).toContain("Maksimal 20 untuk Es Teh Manis");
+  });
+
   it("opens the item sheet for a dish with required choices and adds nothing yet", async () => {
     await render(true);
     await click(fab());
