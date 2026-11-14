@@ -41,9 +41,9 @@ export function parseLines(buffer: string): { events: Event[]; rest: string } {
   return { events, rest };
 }
 
-function cellText(column: Column, value: string | number | null | undefined): string {
+export function cellText(column: Column, value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
-  if (column.type === "rupiah") return `Rp${formatRupiah(Number(value))}`;
+  if (column.type === "rupiah") return Number(value) < 0 ? `-Rp${formatRupiah(-Number(value))}` : `Rp${formatRupiah(Number(value))}`;
   if (column.type === "integer") return Number(value).toLocaleString("id-ID");
   if (column.type === "percent") return `${value}%`;
   if (column.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(String(value))) return new Date(`${value}T00:00:00Z`).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });

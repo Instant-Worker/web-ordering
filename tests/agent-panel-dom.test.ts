@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentPanel, csvHref, parseLines } from "@/components/admin/AgentPanel";
+import { AgentPanel, cellText, csvHref, parseLines } from "@/components/admin/AgentPanel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -39,6 +39,14 @@ describe("parseLines", () => {
     const second = parseLines(`${first.rest}xt","text":"Halo."}\nnot json\n`);
     expect(second.events).toEqual([{ type: "text", text: "Halo." }]);
     expect(second.rest).toBe("");
+  });
+});
+
+describe("cellText", () => {
+  it("writes a negative amount as -Rp2.000, a count with dots and a date in words", () => {
+    expect(cellText({ key: "a", label: "A", type: "rupiah" }, -2000)).toBe("-Rp2.000");
+    expect(cellText({ key: "a", label: "A", type: "rupiah" }, 1250000)).toBe("Rp1.250.000");
+    expect(cellText({ key: "a", label: "A", type: "date" }, "2026-11-05")).toMatch(/5 Nov/);
   });
 });
 
