@@ -18,7 +18,7 @@ const action = async (_state: ActionState, data: FormData): Promise<ActionState>
   return { saved: 1 };
 };
 
-async function render() {
+async function render(confirm: string | ((data: FormData) => string | null) = "Ubah kuota?") {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -26,7 +26,7 @@ async function render() {
     root!.render(
       createElement(
         ActionForm,
-        { action, confirm: "Ubah kuota?" },
+        { action, confirm },
         createElement("input", { key: "i", name: "quota", defaultValue: "6000" }),
         createElement(SubmitButton, { key: "b" }, "Simpan"),
       ),
@@ -67,5 +67,19 @@ describe("ActionForm confirm", () => {
     await press(button(host, "Batal"));
     expect(host.textContent).not.toContain("Ubah kuota?");
     expect(sent).toEqual([]);
+  });
+
+  it("asks only for the values a question function names", async () => {
+    const host = await render((data) => (data.get("quota") === "0" ? "Nol berarti tanpa kuota. Lanjutkan?" : null));
+    await press(button(host, "Simpan"));
+    expect(sent).toEqual(["6000"]);
+    expect(host.textContent).not.toContain("Nol berarti");
+    const input = host.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "0");
+    });
+    await press(button(host, "Simpan"));
+    expect(host.textContent).toContain("Nol berarti tanpa kuota");
+    expect(sent).toEqual(["6000"]);
   });
 });

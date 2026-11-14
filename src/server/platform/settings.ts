@@ -52,6 +52,16 @@ export function settingsVisibleTo<T extends { key: PlatformSettingKey }>(setting
   return settings.filter((setting) => canSeeRate || !isCommissionSetting(setting.key));
 }
 
+/**
+ * What the settings screen shows a role (ADR-114). Owner sees everything; admin the quotas only; finance only the commission
+ * terms, to read. Commission is editable only with the right to approve rates, the rest with the right to manage settings.
+ */
+export function settingsFor<T extends { key: PlatformSettingKey }>(settings: readonly T[], can: { manage: boolean; seeRate: boolean; approve: boolean }): (T & { editable: boolean })[] {
+  return settings
+    .filter((setting) => (isCommissionSetting(setting.key) ? can.seeRate : can.manage))
+    .map((setting) => ({ ...setting, editable: isCommissionSetting(setting.key) ? can.approve && can.manage : can.manage }));
+}
+
 /** How a stored value reads on screen: a rate in basis points shows as a percent ("1,5"), the rest as the number. */
 export function displaySetting(key: PlatformSettingKey, value: number): string {
   return PLATFORM_SETTINGS[key].percent ? (value / 100).toLocaleString("id-ID", { maximumFractionDigits: 2 }) : String(value);

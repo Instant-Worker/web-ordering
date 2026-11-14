@@ -306,7 +306,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
               <h2 id="commission-title">Komisi</h2>
               <p>
                 Berlaku sekarang: <strong>{formatRate(rate.rateBps)}</strong> {rate.agreed ? "(perjanjian)" : "(tarif standar platform)"}. Dihitung dari pembayaran online yang berhasil dan hanya ditagih ke toko; tamu tidak
-                melihatnya. Satu orang mengusulkan, orang lain menyetujui; tarif baru berlaku mulai tanggal yang dipilih, tidak mundur.
+                melihatnya. Satu orang mengusulkan, orang lain menyetujui (owner boleh menyetujui usulannya sendiri, dan itu dicatat); tarif baru berlaku mulai tanggal yang dipilih, tidak mundur.
               </p>
             </div>
           </header>
@@ -327,11 +327,11 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
                 <span className="studio-chip" data-tone={agreement.status === "proposed" ? "warning" : undefined}>
                   {{ proposed: "Menunggu persetujuan", approved: "Disetujui", rejected: "Ditolak", cancelled: "Ditarik" }[agreement.status]}
                 </span>
-                {agreement.status === "proposed" && canDecide && agreement.proposed_by !== admin.userId && (
+                {agreement.status === "proposed" && canDecide && (agreement.proposed_by !== admin.userId || admin.platformRole === "owner") && (
                   <ActionForm action={decideCommissionAction.bind(null, agreement.id)} className="platform-inline-form">
                     <label>
                       <span className="admin-visually-hidden">Catatan keputusan</span>
-                      <input name="decisionNote" placeholder="Catatan (opsional)" maxLength={500} />
+                      <input name="decisionNote" placeholder={agreement.proposed_by === admin.userId ? "Catatan (opsional). Keputusan ini dicatat «satu orang»." : "Catatan (opsional)"} maxLength={500} />
                     </label>
                     <SubmitButton name="intent" value="approve">Setujui</SubmitButton>
                     <SubmitButton name="intent" value="reject" variant="quiet">Tolak</SubmitButton>
@@ -346,7 +346,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
             ))}
           </ul>
           {canPropose && (
-            <ActionForm action={proposeCommissionAction.bind(null, merchant.id)} className="admin-form platform-stack">
+            <ActionForm action={proposeCommissionAction.bind(null, merchant.id)} className="admin-form platform-stack" confirm={(data) => (/^0+([.,]0*)?$/.test(String(data.get("rate") ?? "").trim()) ? "Tarif 0% berarti merchant ini tidak ditagih komisi sama sekali. Tetap usulkan?" : null)}>
               <ActionField name="rate" label="Tarif usulan (%)" hint="Misalnya 2 atau 1,5. Tidak boleh melebihi batas atas di Pengaturan." inputMode="decimal" autoComplete="off" required />
               <ActionField name="effectiveFrom" label="Berlaku mulai" hint="Hari ini atau sesudahnya." type="date" min={today} defaultValue={today} required />
               <ActionField name="note" label="Catatan perjanjian (opsional)" hint="Misalnya kesepakatan atau nomor dokumen." maxLength={500} autoComplete="off" />

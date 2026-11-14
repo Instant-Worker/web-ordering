@@ -83,7 +83,7 @@ describe("platform console guards", () => {
   it("opens every platform page with a role permission, not only the platform-admin check", () => {
     const found = pages(root);
     expect(found.length).toBeGreaterThan(0);
-    for (const file of found) expect(readFileSync(file, "utf8"), file).toMatch(/requirePlatformPermission\("platform\./);
+    for (const file of found) expect(readFileSync(file, "utf8"), file).toMatch(/require(Any)?PlatformPermission\(\[?"platform\./);
   });
 
   it("checks the role inside every platform action, not only on the page", () => {

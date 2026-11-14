@@ -15,7 +15,7 @@ interface ActionFormProps {
   children: ReactNode;
   className?: string;
   /** Asks before submitting, for deletes. The question shows in the page, not in a browser dialog that a phone, a webview or a test runner may swallow (#1467). */
-  confirm?: string;
+  confirm?: string | ((data: FormData) => string | null);
   /** Clears the fields after a successful save, for "add" forms. */
   resetOnSave?: boolean;
   /** Shows "Tersimpan" after a successful save. Off for small buttons such as move up/down. */
@@ -43,6 +43,8 @@ export function ActionForm({
   // What was typed when staff pressed the button, held while the question is on screen.
   const [asking, setAsking] = useState<FormData | null>(null);
   const yesRef = useRef<HTMLButtonElement>(null);
+  // `confirm` may be a function of what was typed, for a question that only some values need.
+  const question = (data: FormData) => (typeof confirm === "function" ? confirm(data) : (confirm ?? null));
 
   useEffect(() => {
     if (asking) yesRef.current?.focus();
@@ -64,7 +66,7 @@ export function ActionForm({
         if (pending) return;
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
         const formData = new FormData(event.currentTarget, submitter);
-        if (confirm) {
+        if (question(formData)) {
           setAsking(formData);
           return;
         }
@@ -74,9 +76,9 @@ export function ActionForm({
       <PendingContext.Provider value={pending}>
         <ActionStateContext.Provider value={state}>{children}</ActionStateContext.Provider>
       </PendingContext.Provider>
-      {confirm && asking ? (
+      {asking && question(asking) ? (
         <div role="group" aria-label="Konfirmasi" className="admin-confirm" onKeyDown={(event) => event.key === "Escape" && setAsking(null)}>
-          <p>{confirm}</p>
+          <p>{question(asking)}</p>
           <span className="studio-form-actions">
             <button
               ref={yesRef}
