@@ -80,6 +80,7 @@ describe.skipIf(!testDatabaseUrl)("checkout's WhatsApp struk line, from the page
         lines: [{ id: "line-1", tenantId: page.tenant.id, menuSnapshotId: "menu", menuItemId: "dish", menuItemName: "Kopi", basePriceRupiah: 20_000, quantity: 1, selectedModifierOptions: [], note: "" }],
       },
       copy: getOrderingCopy("id"),
+      menu: page.menu,
       locale: "id",
       orderingBlock: null,
       loyalty: null,
