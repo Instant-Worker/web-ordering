@@ -21,6 +21,7 @@ export async function availablePayChannels(db: Db, merchantId: string): Promise<
   const gateway = await isGatewayOn(db, merchantId);
   if (gateway && gatewayCanTake(gateway.providerCode, "qris")) available.add("qris");
   // Servana Pay (Singapay): a virtual account and the wallets are real channels now (PAY-13). Card stays off until it is built.
+  // Midtrans Snap takes a virtual account and the wallets too (its own method list), so these follow the gateway, not only Servana Pay.
   if (gateway && gatewayCanTake(gateway.providerCode, "va_bca")) available.add("virtual_account");
   if (gateway && gatewayCanTake(gateway.providerCode, "dana")) available.add("ewallet");
   return available;

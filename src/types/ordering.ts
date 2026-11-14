@@ -47,6 +47,8 @@ export interface TenantConfig {
   paymentChannels: PaymentChannel[];
   /** Order totals each payment channel accepts, from the store's settings in Studio; absent means no limit. */
   paymentLimits?: Partial<Record<PaymentChannel, AmountRange[]>>;
+  /** The banks (`bca`, `bni`) the store makes a virtual account at, in the order Studio set; empty when it offers none. */
+  paymentBanks?: string[];
   preview: boolean;
   /** Absent for the static fixture tenant. */
   brand?: TenantBrand;
@@ -411,6 +413,8 @@ interface OrderPayment {
   token: string | null;
   redirectUrl: string | null;
   expiresAt: string | null;
+  /** What the guest chose: `qris`, `va_bca`, `ovo`; null for an older payment. */
+  method?: string | null;
 }
 
 /** The server's price for the cart, shown at checkout before the order is sent. */

@@ -41,6 +41,8 @@ export interface GuestPaymentSession {
   token: string | null;
   redirectUrl: string | null;
   expiresAt: Date | null;
+  /** The method code the guest chose (`qris`, `va_bca`, `ovo`), so the page knows what to draw. */
+  method: string | null;
 }
 
 export class OnlinePaymentError extends Error {
@@ -62,7 +64,8 @@ export async function latestPaymentSession(db: Db, merchantId: string, orderId: 
   const row = await db
     .selectFrom("payments as p")
     .innerJoin("orders as o", "o.id", "p.order_id")
-    .select(["p.id", "p.status", "p.provider_token", "p.checkout_url", "p.expires_at"])
+    .leftJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
+    .select(["p.id", "p.status", "p.provider_token", "p.checkout_url", "p.expires_at", "mpm.payment_method_code as method"])
     .where("o.id", "=", orderId)
     .where("o.merchant_id", "=", merchantId)
     .where("p.integration_id", "is not", null)
@@ -82,6 +85,7 @@ export async function latestPaymentSession(db: Db, merchantId: string, orderId: 
     token: pending ? row.provider_token : null,
     redirectUrl: pending ? row.checkout_url : null,
     expiresAt: row.expires_at,
+    method: row.method,
   };
 }
 
