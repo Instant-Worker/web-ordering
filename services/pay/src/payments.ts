@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Selectable, Transaction } from "kysely";
 import { sql } from "kysely";
-import { ProviderError } from "./adapter.ts";
+import { ProviderError, type CardInput } from "./adapter.ts";
 import { CASHIER_PROVIDER } from "./adapters/cashier.ts";
 import { assertMerchant, type AuthClaims } from "./auth.ts";
 import type { DB, Payments } from "./db-types.ts";
@@ -52,12 +52,13 @@ export interface CreatePaymentInput {
   metadata: Record<string, string>;
 }
 
-export async function createPayment(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput) {
+/** `card` is passed apart from `input` on purpose: `input` is hashed for the idempotency key and stored, the card must be neither. */
+export async function createPayment(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput, card?: CardInput | false) {
   assertMerchant(claims, input.merchantId);
   const refused: { configId?: string; provider?: string } = {};
   const accepted: { configId?: string; provider?: string } = {};
   try {
-    const result = await createPaymentOnce(deps, claims, key, input, (configId, provider) => Object.assign(refused, { configId, provider }), (configId, provider) => Object.assign(accepted, { configId, provider }));
+    const result = await createPaymentOnce(deps, claims, key, input, card || undefined, (configId, provider) => Object.assign(refused, { configId, provider }), (configId, provider) => Object.assign(accepted, { configId, provider }));
     // A charge the gateway took ends a degraded episode; the health event is written once the payment is committed.
     if (accepted.configId && accepted.provider) await noteGatewayRecovered(deps, input.merchantId, accepted.configId, accepted.provider).catch((e: unknown) => console.error("health", e instanceof Error ? e.message : "unknown"));
     return result;
@@ -68,7 +69,7 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
   }
 }
 
-async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput, onRefused: (configId: string, provider: string) => void, onAccepted: (configId: string, provider: string) => void) {
+async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput, card: CardInput | undefined, onRefused: (configId: string, provider: string) => void, onAccepted: (configId: string, provider: string) => void) {
   return idempotent(deps, claims.sub, key, { route: "createPayment", body: input }, async (trx) => {
     const now = deps.now();
     const merchant = await trx.selectFrom("merchants").selectAll().where("merchant_id", "=", input.merchantId).executeTakeFirst();
@@ -96,6 +97,7 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
     const adapter = adapterFor(deps, chosen.provider);
     const cap = adapter.capabilities(cfg).methods.find((m) => m.method === input.method);
     if (!cap) throw new ApiError(422, "method_not_enabled", `${chosen.provider} cannot do ${input.method}`, "method");
+    if (input.method === "card" && !card) throw new ApiError(400, "invalid_request", "method card needs card", "card");
     const min = Math.max(chosen.min_amount ?? 0, cap.minAmount ?? 0);
     const max = Math.min(chosen.max_amount ?? Infinity, cap.maxAmount ?? Infinity);
     if (input.amount < min || input.amount > max) throw new ApiError(422, "amount_out_of_range", `Amount must be between ${min} and ${max === Infinity ? "no limit" : max}`, "amount");
@@ -125,7 +127,7 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
     // The gateway is asked inside the transaction: if it fails, nothing is written and the same key can be retried.
     let charge;
     try {
-      charge = await adapter.createCharge(cfg, { providerRef, method: input.method, amount: input.amount, expireAt: acceptUntil, description: input.description, metadata: input.metadata, idempotencyKey: attemptId });
+      charge = await adapter.createCharge(cfg, { providerRef, method: input.method, amount: input.amount, expireAt: acceptUntil, description: input.description, metadata: input.metadata, idempotencyKey: attemptId, ...(card ? { card } : {}) });
     } catch (error) {
       if (error instanceof ProviderError) {
         if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);

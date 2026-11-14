@@ -4,7 +4,7 @@
  */
 
 export interface SingapayHttpRequest {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PATCH";
   url: string;
   headers: Record<string, string>;
   body?: string;

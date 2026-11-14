@@ -1,4 +1,4 @@
-import { ProviderError, type ChargeInput, type ChargeResult, type ChargeSnapshot, type ChargeState, type ProviderAdapter, type ProviderConfig } from "../../adapter.ts";
+import { ProviderError, type CardInput, type ChargeInput, type ChargeResult, type ChargeSnapshot, type ChargeState, type ProviderAdapter, type ProviderConfig } from "../../adapter.ts";
 import { dateStamp, tokenSignature } from "./signature.ts";
 import type { SingapayHttpResponse, SingapayTransport } from "./transport.ts";
 
@@ -19,9 +19,14 @@ import type { SingapayHttpResponse, SingapayTransport } from "./transport.ts";
  *   GET /api/v1.0/va-transactions/{account}?merchant_reff_no=, and the VA itself tells when it expired. NOT idempotent;
  * - e-wallet (PAY-12): POST /api/v2.0/ewallet-native/create-order answers `checkout_url` and `checkout_url_app`; the status
  *   is GET /api/v1.0/ewallet-native/{account}/inquiry-status/{id}. Singapay does OVO, ShopeePay and DANA, not GoPay;
- * - card: not done. Singapay takes the card number, expiry and CVV from the merchant's own server, which would bring
- *   card data into Servana (PCI DSS); its payment link does not offer cards. Waiting for an owner decision (#1426).
- * Not done: cancel, refund (a refund goes to the manual queue; Singapay has no VA or e-wallet refund API).
+ * - card (PAY-14, owner decision 14 Nov 2026): POST /api/v2.0/card/{account}/payment takes the card number, expiry and
+ *   CVV from this server, so Pay handles raw card data (PCI DSS SAQ D, docs/security/card-payments.md). The card lives in
+ *   memory for that one call: it is never stored, logged, hashed or put in an error message (the failure text of a card
+ *   call is a fixed sentence). The answer is `action` redirect (3-D Secure: `payment_url`) or complete; the status is
+ *   GET .../card/{account}/inquiry-status/{id}; PATCH .../card/{account}/cancel/{id} voids or refunds the whole payment.
+ *   Assumptions to check in the sandbox: the inquiry and cancel paths, `merchant_reff_no` on the card payment, and that a
+ *   `payment_url` is always given when `requires_3ds` is true.
+ * Not done: cancel before payment, refund of QRIS, VA and e-wallet (a refund goes to the manual queue; Singapay has no API for them).
  */
 
 export const SINGAPAY_HOSTS = { sandbox: "https://sandbox-payment-b2b.singapay.id", production: "https://payment-b2b.singapay.id" } as const;
@@ -244,6 +249,57 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
     return { instruction: { kind: "redirect_url", url: url ?? appUrl!, ...(appUrl && url ? { app_url: appUrl } : {}), expires_at: input.expireAt.toISOString() }, providerFee: null, providerTxnId: String(id) };
   }
 
+  /** The card call's own failure: a fixed sentence plus the status, never Singapay's message, which could repeat card data. */
+  const cardFailure = (response: SingapayHttpResponse, what: string) =>
+    new ProviderError(`Singapay card ${what} answered ${response.status}`, response.status >= 500 || response.status === 408 || response.status === 429);
+
+  async function createCard(cfg: ProviderConfig, input: ChargeInput, card: CardInput): Promise<ChargeResult> {
+    const response = await call(cfg, "POST", `/api/v2.0/card/${account(cfg.config)}/payment`, "card payment", {
+      amount: input.amount,
+      merchant_reff_no: input.providerRef,
+      card_number: card.number,
+      card_expiry: card.expiry,
+      card_cvv: card.cvv,
+      card_holder_name: card.holderName,
+      card_holder_email: card.holderEmail,
+      customer_name: card.billing.name,
+      customer_email: card.billing.email,
+      customer_phone: card.billing.phone,
+      customer_address: card.billing.address,
+      customer_city: card.billing.city,
+      customer_state: card.billing.state,
+      customer_postal_code: card.billing.postalCode,
+      customer_country: card.billing.country,
+    });
+    if (response.status !== 200 && response.status !== 201) throw cardFailure(response, "payment");
+    const data = dataOf(response);
+    const rawId = data?.id;
+    const id = typeof rawId === "number" ? String(rawId) : str(rawId);
+    // The card may have been charged but the answer is unusable: not retryable, a retry would charge it twice.
+    if (!id) throw new ProviderError("Singapay card payment answered without an id", false);
+    if (data?.status === "failed") throw new ProviderError("Singapay card payment was declined", false);
+    const url = str(data?.payment_url);
+    if (data?.action === "redirect" || data?.requires_3ds === true) {
+      if (!url) throw new ProviderError("Singapay card payment needs 3-D Secure but gave no page", false);
+      return { instruction: { kind: "redirect_url", url, expires_at: input.expireAt.toISOString() }, providerFee: null, providerTxnId: id };
+    }
+    return { instruction: { kind: "card_processing" }, providerFee: null, providerTxnId: id };
+  }
+
+  async function cardStatus(cfg: ProviderConfig, providerRef: string, txn: string | null | undefined): Promise<ChargeSnapshot> {
+    if (!txn || !/^\d{1,18}$/.test(txn)) throw new ProviderError("Singapay status needs the transaction id returned when the card was charged", false);
+    const response = await call(cfg, "GET", `/api/v2.0/card/${account(cfg.config)}/inquiry-status/${txn}`, "card status");
+    if (response.status === 404) return { ...empty(providerRef), state: "not_found" };
+    if (response.status !== 200) throw cardFailure(response, "status");
+    const data = dataOf(response);
+    if (!data || String(data.id) !== txn) throw new ProviderError("Singapay card status answered for another transaction", false);
+    if (str(data.merchant_reff_no) !== providerRef) throw new ProviderError("Singapay card status answered for another payment", false);
+    const status = str(data.status_computed) ?? str(data.status);
+    // Refunded and cancelled card payments are no longer a payment that stands.
+    const state = status === "cancelled" || status === "refunded" ? "cancelled" : singapayState(status);
+    return { ...empty(providerRef), state, paidAmount: state === "paid" ? rupiahOf(data.total_amount ?? data.amount) : null };
+  }
+
   async function qrisStatus(cfg: ProviderConfig, providerRef: string, txn: string | null | undefined): Promise<ChargeSnapshot> {
     if (!txn || !/^\d{1,18}$/.test(txn)) throw new ProviderError("Singapay status needs the transaction id returned when the QR was made", false);
     const response = await call(cfg, "GET", `/api/v1.0/qris-dynamic/${account(cfg.config)}/inquiry-status/${txn}`, "status");
@@ -305,9 +361,10 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
         { method: "qris", minAmount: 1 },
         ...Object.entries(SINGAPAY_VA_BANKS).map(([bank, max]) => ({ method: `va_${bank.toLowerCase()}`, minAmount: 10_000, maxAmount: max })),
         ...Object.keys(SINGAPAY_EWALLETS).map((method) => ({ method, minAmount: 1_000, maxAmount: 20_000_000 })),
+        { method: "card", minAmount: 10_000 },
       ],
       cancel: "none",
-      refund: { full: false, partial: false, unsupportedMethods: ["qris", ...Object.keys(SINGAPAY_VA_BANKS).map((b) => `va_${b.toLowerCase()}`), ...Object.keys(SINGAPAY_EWALLETS)] },
+      refund: { full: true, partial: false, unsupportedMethods: ["qris", ...Object.keys(SINGAPAY_VA_BANKS).map((b) => `va_${b.toLowerCase()}`), ...Object.keys(SINGAPAY_EWALLETS)] },
       webhookAuth: "hmac",
       lateSettlement: true,
     }),
@@ -315,6 +372,10 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
     async createCharge(cfg, input) {
       if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new ProviderError("amount must be whole rupiah", false);
       if (input.method === "qris") return createQris(cfg, input);
+      if (input.method === "card") {
+        if (!input.card) throw new ProviderError("A card payment needs the card", false);
+        return createCard(cfg, input, input.card);
+      }
       const bank = vaBankOf(input.method);
       if (bank) return createVa(cfg, input, bank);
       const vendor = SINGAPAY_EWALLETS[input.method];
@@ -325,9 +386,24 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
     async getCharge(cfg, providerRef, hint): Promise<ChargeSnapshot> {
       const txn = hint?.providerTxnId;
       if (hint?.method === "qris") return qrisStatus(cfg, providerRef, txn);
+      if (hint?.method === "card") return cardStatus(cfg, providerRef, txn);
       if (hint?.method && vaBankOf(hint.method)) return vaStatus(cfg, providerRef, txn);
       if (hint?.method && SINGAPAY_EWALLETS[hint.method]) return ewalletStatus(cfg, providerRef, txn);
       return qrisStatus(cfg, providerRef, txn);
+    },
+
+    /** Only a card payment is refunded by Singapay (the rest are `unsupportedMethods`, so Pay never asks). It voids or refunds the whole payment. */
+    async refund(cfg, input) {
+      const txn = input.providerTxnId;
+      if (!txn || !/^\d{1,18}$/.test(txn)) throw new ProviderError("A card refund needs the transaction id of the charge", false);
+      const host = hostFor(cfg);
+      const request = async () => send({ method: "PATCH", url: `${host}/api/v2.0/card/${account(cfg.config)}/cancel/${txn}`, headers: { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${await accessToken(host)}`, "x-partner-id": credentials.apiKey } }, "card cancel");
+      const response = await request();
+      if (response.status !== 200) {
+        if (response.status >= 500 || response.status === 429) throw cardFailure(response, "cancel");
+        return { outcome: "refused", providerRefundRef: null, message: `Singapay refused the card refund (${response.status})` };
+      }
+      return { outcome: "succeeded", providerRefundRef: txn, message: null };
     },
   };
 }
