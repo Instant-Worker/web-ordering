@@ -13,6 +13,8 @@ export type PaymentInstruction =
   | { kind: "deeplink"; url: string }
   /** The gateway sent the payment request to the payer's wallet app (OVO): nothing to open, the payer approves it there. */
   | { kind: "app_push"; wallet: string; expires_at?: string }
+  /** A card payment the gateway is settling (no 3-D Secure step): nothing to open, the payer waits for the result. */
+  | { kind: "card_processing" }
   | { kind: "payment_code"; code: string; outlet: string; expires_at: string }
   | { kind: "cashier" };
 
@@ -40,6 +42,20 @@ export interface ProviderConfig {
   config: Record<string, unknown>;
 }
 
+/**
+ * A card, held in memory for the one gateway call and then dropped. It is never written to the database, an event,
+ * a log or the idempotency hash; Pay's API takes it only on `POST /v1/payments` with method `card`.
+ */
+export interface CardInput {
+  number: string;
+  /** MMYY. */
+  expiry: string;
+  cvv: string;
+  holderName: string;
+  holderEmail: string;
+  billing: { name: string; email: string; phone: string; address: string; city: string; state: string; postalCode: string; /** Two letters. */ country: string };
+}
+
 export interface ChargeInput {
   /** Made by Pay, unique, never reused for another charge. */
   providerRef: string;
@@ -51,6 +67,8 @@ export interface ChargeInput {
   /** What the client sent with the payment. An adapter reads only the keys it needs (e-wallet: `customer_phone`). */
   metadata: Record<string, string>;
   idempotencyKey: string;
+  /** Only for method `card`; see CardInput. */
+  card?: CardInput;
 }
 
 export interface ChargeResult {
@@ -74,6 +92,8 @@ export interface ChargeSnapshot {
 
 export interface RefundInput {
   providerRef: string;
+  /** The gateway's own id of the charge, for gateways that refund by it. */
+  providerTxnId?: string | null;
   amount: number;
   reason: string;
   /** Our refund id: the same key on a retry asks for the same refund. */
@@ -91,6 +111,8 @@ export class ProviderError extends Error {
   constructor(
     message: string,
     readonly retryable: boolean,
+    /** The gateway may have taken the money although no usable answer came back (a card charge that timed out). Never retried; Pay records the attempt for reconciliation instead of rolling it back. */
+    readonly outcomeUnknown = false,
   ) {
     super(message);
     this.name = "ProviderError";

@@ -211,6 +211,6 @@ describe.skipIf(!BASE_URL)("Singapay sandbox adapter and webhook", () => {
   it("takes QRIS in either environment and refuses a method it does not do", async () => {
     const adapter = createSingapayAdapter({ credentials: CREDENTIALS, transport: sg.transport });
     expect(adapter.capabilities({ environment: "live", config: {} }).methods[0].method).toBe("qris");
-    await expect(adapter.createCharge({ environment: "sandbox", config: { accountId: "A" } }, { providerRef: "r", method: "card", amount: 10_000, expireAt: new Date(), description: null, metadata: {}, idempotencyKey: "i" })).rejects.toThrow(/cannot do card/);
+    await expect(adapter.createCharge({ environment: "sandbox", config: { accountId: "A" } }, { providerRef: "r", method: "ewallet_gopay", amount: 10_000, expireAt: new Date(), description: null, metadata: {}, idempotencyKey: "i" })).rejects.toThrow(/cannot do ewallet_gopay/);
   });
 });

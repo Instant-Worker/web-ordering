@@ -96,13 +96,13 @@ describe("Singapay capabilities", () => {
   const adapter = createSingapayAdapter({ credentials: CREDENTIALS, transport: async () => ({ status: 404, body: null }) });
   const caps = adapter.capabilities({ environment: "sandbox", config: {} });
 
-  it("offers QRIS, a virtual account for each of the 12 banks, and OVO, ShopeePay and DANA, but no GoPay and no card", () => {
+  it("offers QRIS, a virtual account for each of the 12 banks, and OVO, ShopeePay and DANA, and card, but no GoPay", () => {
     const methods = caps.methods.map((m) => m.method);
     expect(methods).toContain("qris");
     expect(methods.filter((m) => m.startsWith("va_"))).toHaveLength(12);
     expect(methods).toEqual(expect.arrayContaining(["va_bca", "va_mandiri", "va_bsi", "ewallet_ovo", "ewallet_shopeepay", "ewallet_dana"]));
     expect(methods).not.toContain("ewallet_gopay");
-    expect(methods).not.toContain("card");
+    expect(methods).toContain("card");
   });
 
   it("keeps Singapay's limits and refuses a refund through the API", () => {
@@ -275,10 +275,8 @@ describe.skipIf(!BASE_URL)("Singapay e-wallet", () => {
     expect(withPhone.res.body.instruction).toMatchObject({ kind: "app_push", wallet: "ovo" });
   });
 
-  it("refuses a method Singapay does not do (GoPay, card)", async () => {
+  it("refuses a method Singapay does not do (GoPay)", async () => {
     const adapter = createSingapayAdapter({ credentials: CREDENTIALS, transport: sg.transport });
-    for (const method of ["ewallet_gopay", "card"]) {
-      await expect(adapter.createCharge({ environment: "sandbox", config: { accountId: "A" } }, { providerRef: "r", method, amount: 10_000, expireAt: new Date(), description: null, metadata: {}, idempotencyKey: "i" })).rejects.toThrow(/cannot do/);
-    }
+    await expect(adapter.createCharge({ environment: "sandbox", config: { accountId: "A" } }, { providerRef: "r", method: "ewallet_gopay", amount: 10_000, expireAt: new Date(), description: null, metadata: {}, idempotencyKey: "i" })).rejects.toThrow(/cannot do/);
   });
 });
