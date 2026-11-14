@@ -12,7 +12,8 @@ export const ActionStateContext = createContext<ActionState>({});
 
 interface ActionFormProps {
   action: Action;
-  children: ReactNode;
+  /** Passed as a createElement argument, not as a prop (react/no-children-prop). */
+  children?: ReactNode;
   className?: string;
   /** Asks before submitting, for deletes. The question shows in the page, not in a browser dialog that a phone, a webview or a test runner may swallow (#1467). */
   confirm?: string;
@@ -134,7 +135,7 @@ export function ActionField({ name, label, hint, ...input }: ActionFieldProps) {
 }
 
 interface SubmitButtonProps {
-  children: ReactNode;
+  children?: ReactNode;
   variant?: "primary" | "quiet" | "danger";
   name?: string;
   value?: string;
