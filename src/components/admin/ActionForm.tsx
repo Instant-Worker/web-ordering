@@ -17,6 +17,11 @@ interface ActionFormProps {
   className?: string;
   /** Asks before submitting, for deletes. The question shows in the page, not in a browser dialog that a phone, a webview or a test runner may swallow (#1467). */
   confirm?: string;
+  /**
+   * Asks only when a field matches, for a question that some values need and others do not. It is data, not a function,
+   * because a server page cannot pass a function to this client component.
+   */
+  confirmIf?: { field: string; pattern: string; message: string };
   /** Clears the fields after a successful save, for "add" forms. */
   resetOnSave?: boolean;
   /** Shows "Tersimpan" after a successful save. Off for small buttons such as move up/down. */
@@ -34,6 +39,7 @@ export function ActionForm({
   children,
   className,
   confirm,
+  confirmIf,
   resetOnSave = false,
   announceSaved = true,
   ...rest
@@ -44,6 +50,7 @@ export function ActionForm({
   // What was typed when staff pressed the button, held while the question is on screen.
   const [asking, setAsking] = useState<FormData | null>(null);
   const yesRef = useRef<HTMLButtonElement>(null);
+  const question = (data: FormData) => confirm ?? (confirmIf && new RegExp(confirmIf.pattern).test(String(data.get(confirmIf.field) ?? "").trim()) ? confirmIf.message : null);
 
   useEffect(() => {
     if (asking) yesRef.current?.focus();
@@ -65,7 +72,7 @@ export function ActionForm({
         if (pending) return;
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
         const formData = new FormData(event.currentTarget, submitter);
-        if (confirm) {
+        if (question(formData)) {
           setAsking(formData);
           return;
         }
@@ -75,9 +82,9 @@ export function ActionForm({
       <PendingContext.Provider value={pending}>
         <ActionStateContext.Provider value={state}>{children}</ActionStateContext.Provider>
       </PendingContext.Provider>
-      {confirm && asking ? (
+      {asking && question(asking) ? (
         <div role="group" aria-label="Konfirmasi" className="admin-confirm" onKeyDown={(event) => event.key === "Escape" && setAsking(null)}>
-          <p>{confirm}</p>
+          <p>{question(asking)}</p>
           <span className="studio-form-actions">
             <button
               ref={yesRef}

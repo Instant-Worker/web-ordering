@@ -8,7 +8,7 @@ import { createMerchantAccount } from "@/server/onboarding/service";
 
 vi.mock("server-only", () => ({}));
 
-const { PLATFORM_SETTINGS, SettingError, changeSetting, displaySetting, getSetting, parseSettingValue, settingsVisibleTo } = await import("@/server/platform/settings");
+const { PLATFORM_SETTINGS, SettingError, changeSetting, displaySetting, getSetting, parseSettingValue, settingsFor, settingsVisibleTo } = await import("@/server/platform/settings");
 const { getWebQuotaStatus, chargeWebReply } = await import("@/server/robot/web-quota");
 
 describe("displaySetting", () => {
@@ -29,6 +29,28 @@ describe("settingsVisibleTo", () => {
 
   it("shows every setting to a role that may", () => {
     expect(settingsVisibleTo(all, true)).toHaveLength(all.length);
+  });
+});
+
+describe("settingsFor", () => {
+  const all = (Object.keys(PLATFORM_SETTINGS) as (keyof typeof PLATFORM_SETTINGS)[]).map((key) => ({ key }));
+  const keys = (rows: { key: string }[]) => rows.map((r) => r.key);
+
+  it("gives finance the commission terms to read and nothing else", () => {
+    const rows = settingsFor(all, { manage: false, seeRate: true, approve: false });
+    expect(keys(rows)).toEqual(["commission_default_bps", "commission_cap_bps"]);
+    expect(rows.every((r) => !r.editable)).toBe(true);
+  });
+
+  it("lets the owner edit everything and the admin edit the quotas only", () => {
+    expect(settingsFor(all, { manage: true, seeRate: true, approve: true }).every((r) => r.editable)).toBe(true);
+    const admin = settingsFor(all, { manage: true, seeRate: false, approve: false });
+    expect(keys(admin)).toEqual(["wa_ai_quota_default", "web_ai_quota_default"]);
+    expect(admin.every((r) => r.editable)).toBe(true);
+  });
+
+  it("shows support nothing", () => {
+    expect(settingsFor(all, { manage: false, seeRate: false, approve: false })).toEqual([]);
   });
 });
 

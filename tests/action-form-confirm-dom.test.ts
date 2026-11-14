@@ -18,20 +18,13 @@ const action = async (_state: ActionState, data: FormData): Promise<ActionState>
   return { saved: 1 };
 };
 
-async function render() {
+async function render(props: { confirm?: string; confirmIf?: { field: string; pattern: string; message: string } } = { confirm: "Ubah kuota?" }) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      // The components type `children` as a required prop, which createElement's rest arguments do not satisfy.
-      /* eslint-disable react/no-children-prop */
-      createElement(ActionForm, {
-        action,
-        confirm: "Ubah kuota?",
-        children: [createElement("input", { key: "i", name: "quota", defaultValue: "6000" }), createElement(SubmitButton, { key: "b", children: "Simpan" })],
-      }),
-      /* eslint-enable react/no-children-prop */
+      createElement(ActionForm, { action, ...props }, createElement("input", { key: "i", name: "quota", defaultValue: "6000" }), createElement(SubmitButton, { key: "b" }, "Simpan")),
     );
   });
   return host;
@@ -69,5 +62,19 @@ describe("ActionForm confirm", () => {
     await press(button(host, "Batal"));
     expect(host.textContent).not.toContain("Ubah kuota?");
     expect(sent).toEqual([]);
+  });
+
+  it("asks only when the field matches the pattern", async () => {
+    const host = await render({ confirmIf: { field: "quota", pattern: "^0+$", message: "Nol berarti tanpa kuota. Lanjutkan?" } });
+    await press(button(host, "Simpan"));
+    expect(sent).toEqual(["6000"]);
+    expect(host.textContent).not.toContain("Nol berarti");
+    const input = host.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "0");
+    });
+    await press(button(host, "Simpan"));
+    expect(host.textContent).toContain("Nol berarti tanpa kuota");
+    expect(sent).toEqual(["6000"]);
   });
 });
