@@ -636,3 +636,89 @@
   color: var(--tenant-primary-strong);
   font-weight: 700;
 }
+
+/* The page of an order whose payment ended (PAY-13): a coloured head, a card, the way on. */
+.tenant-canvas .pay-result {
+  min-height: 100dvh;
+  padding: 0 16px 32px;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.tenant-canvas .pay-result__head {
+  margin: 0 -16px;
+  padding: 40px 24px 56px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  color: white;
+  background: linear-gradient(180deg, var(--pay-result-top), var(--pay-result-bottom));
+  border-radius: 0 0 28px 28px;
+}
+
+.tenant-canvas .pay-result--failed {
+  --pay-result-top: #7a2e2e;
+  --pay-result-bottom: #8f3b3b;
+}
+
+.tenant-canvas .pay-result--expired {
+  --pay-result-top: var(--tenant-ink, #213a57);
+  --pay-result-bottom: color-mix(in srgb, var(--tenant-ink, #213a57) 82%, white);
+}
+
+.tenant-canvas .pay-result__badge {
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 15%);
+  box-shadow: 0 0 0 10px rgb(255 255 255 / 8%);
+}
+
+.tenant-canvas .pay-result__head h1 {
+  margin: 12px 0 0;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.tenant-canvas .pay-result__head p {
+  margin: 0;
+  max-width: 300px;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  opacity: 0.9;
+}
+
+.tenant-canvas .pay-result__card {
+  margin-top: -32px;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: white;
+  box-shadow: 0 6px 24px rgb(33 58 87 / 9%);
+}
+
+.tenant-canvas .pay-result__card div {
+  padding: 10px 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px dashed var(--border);
+  font-size: 0.9375rem;
+}
+
+.tenant-canvas .pay-result__card div:last-child {
+  border-bottom: 0;
+}
+
+.tenant-canvas .pay-result__card span {
+  color: var(--tenant-muted-ink);
+}
+
+.tenant-canvas .pay-result__actions {
+  display: grid;
+  gap: 10px;
+}
