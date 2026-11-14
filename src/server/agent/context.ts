@@ -4,7 +4,7 @@ import { z } from "zod";
 /*
  * Who an agent run is for. The values come from the verified Studio session and are put in Mastra's
  * request context by our own code; a tool reads them from there and never from what the model sends, so
- * the model cannot name another merchant or store (ADR-116).
+ * the model cannot name another merchant or store (ADR-120).
  */
 
 export const agentContextSchema = z.object({

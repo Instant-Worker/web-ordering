@@ -24,7 +24,7 @@ import { flyToCart, useExit } from "./motion";
 import { DishGallery } from "./DishGallery";
 import { DishTagList } from "./DishTags";
 import { NoteField } from "./NoteField";
-import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
+import { Dialog } from "@/components/ui/Dialog";
 import { useOrder } from "./OrderProvider";
 
 export function ItemSheet({
@@ -75,7 +75,6 @@ export function ItemSheet({
   const scrollRef = useRef<HTMLDivElement>(null);
   const mainScroll = useRef(0);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const sheetRef = useRef<HTMLElement>(null);
   // Set once the dish is in the cart: a second tap while the sheet slides away adds nothing (#376).
   const addedRef = useRef(false);
 
@@ -88,34 +87,7 @@ export function ItemSheet({
   const promoSaving = item.available && item.promo?.priceRupiah != null ? item.priceRupiah - item.promo.priceRupiah : 0;
 
   const { closing, close } = useExit(onClose, motionDuration.base);
-  const closeRef = useRef(close);
   const stepBackRef = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    closeRef.current = close;
-  });
-
-  useEffect(() => {
-    if (inline) return;
-    // The "Lihat …" button that opened the sheet gets focus back when it closes (#377).
-    const opener = currentFocus();
-    closeButtonRef.current?.focus();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    function onKey(event: KeyboardEvent) {
-      // Escape closes the top layer only: a step goes back to the sheet, the sheet closes to what opened it.
-      if (event.key === "Escape") (stepBackRef.current ?? closeRef.current)();
-      // aria-modal: Tab stays inside the sheet while it is open (#377).
-      else trapTab(event, sheetRef.current);
-    }
-
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKey);
-      restoreFocus(opener);
-    };
-  }, [inline]);
 
   function selectOption(path: readonly string[], group: ModifierGroup, optionId: string) {
     const key = groupKey(path, group.id);
@@ -246,14 +218,8 @@ export function ItemSheet({
     stepBackRef.current = step.length ? stepBack : null;
   });
 
-  const sheet = (
-      <section
-        ref={sheetRef}
-        className={closing ? "item-sheet item-sheet--closing" : inline ? "item-sheet item-sheet--inline" : "item-sheet"}
-        role={inline ? undefined : "dialog"}
-        aria-modal={inline ? undefined : true}
-        aria-labelledby={stepRoot ? "item-sheet-title item-step-title" : "item-sheet-title"}
-      >
+  const body = (
+      <>
         <div className="item-sheet__scroll" ref={scrollRef}>
           {inline ? null : (
             <button ref={closeButtonRef} className="icon-button item-sheet__close" type="button" onClick={close} aria-label={copy.closeDish}>
@@ -356,12 +322,33 @@ export function ItemSheet({
           </button>
         </footer>
         )}
-      </section>
+      </>
   );
-  if (inline) return sheet;
+  const labelledBy = stepRoot ? "item-sheet-title item-step-title" : "item-sheet-title";
+  // Studio's preview draws the sheet in place, not as a dialog.
+  if (inline) {
+    return (
+      <section className="item-sheet item-sheet--inline" aria-labelledby={labelledBy}>
+        {body}
+      </section>
+    );
+  }
   return (
-    <div className={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"} onMouseDown={(event) => event.target === event.currentTarget && close()}>
-      {sheet}
-    </div>
+    <Dialog
+      onClose={close}
+      labelledBy={labelledBy}
+      initialFocus={closeButtonRef}
+      // Escape closes the top layer only: a step goes back to the sheet, the sheet closes to what opened it.
+      onEscapeKeyDown={(event) => {
+        if (stepBackRef.current) {
+          event.preventDefault();
+          stepBackRef.current();
+        }
+      }}
+      scrimClassName={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"}
+      className={closing ? "item-sheet item-sheet--closing" : "item-sheet"}
+    >
+      {body}
+    </Dialog>
   );
 }

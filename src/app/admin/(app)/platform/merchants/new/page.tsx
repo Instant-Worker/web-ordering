@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { InviteLinkForm } from "@/components/admin/InviteLink";
-import { requirePlatformAdmin } from "@/server/auth/session";
+import { requirePlatformPermission } from "@/server/auth/session";
 import { createMerchantAction } from "../../actions";
 
 export const metadata = { title: "Tambah merchant · Konsol platform" };
 
 export default async function NewMerchantPage() {
-  await requirePlatformAdmin();
+  await requirePlatformPermission("platform.merchants.manage");
   return (
     <>
-      <Link href="/admin/platform" className="platform-back">
+      <Link href="/admin/platform/merchants" className="platform-back">
         <ArrowLeft size={16} aria-hidden="true" /> Semua merchant
       </Link>
       <header className="studio-page-head">

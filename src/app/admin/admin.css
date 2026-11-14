@@ -612,7 +612,7 @@ form > .admin-saved:empty {
   padding: 0 4px;
   border: 0;
   background: none;
-  color: var(--studio-primary, #1f5c4b);
+  color: var(--studio-primary, #0b6477);
   font: inherit;
   font-weight: 650;
   text-decoration: underline;

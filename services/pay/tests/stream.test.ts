@@ -28,22 +28,31 @@ async function token(as: "main" | "other" = "main") {
   return ((await res.json()) as { access_token: string }).access_token;
 }
 
-/** Opens the stream and reads until `done(text)` is true, then aborts it. */
-async function read(query: string, done: (text: string) => boolean, headers: Record<string, string> = {}, as: "main" | "other" = "main") {
+/**
+ * Opens the stream and reads until `done(text)` is true, then aborts it. `afterOpen` runs once the server has answered, which is after it
+ * took its start cursor, so an event emitted there is never lost to a slow start. The deadline is checked on every read: a stream that
+ * keeps sending keepalives but never the event fails after 3 s instead of reading until the test timeout.
+ */
+async function read(query: string, done: (text: string) => boolean, headers: Record<string, string> = {}, as: "main" | "other" = "main", afterOpen?: () => Promise<void>) {
   const ac = new AbortController();
   const res = await app.request(`/v1/stream?${query}`, { headers: { authorization: `Bearer ${await token(as)}`, ...headers }, signal: ac.signal });
   if (res.status !== 200) return { res, text: await res.text() };
   const reader = res.body!.getReader();
   let text = "";
-  const timeout = setTimeout(() => ac.abort(), 3_000);
+  const deadline = Date.now() + 3_000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    await afterOpen?.();
     while (!done(text)) {
-      const { value, done: finished } = await reader.read();
-      if (finished) break;
-      text += new TextDecoder().decode(value);
+      const left = deadline - Date.now();
+      if (left <= 0) throw new Error(`Stream gave no expected event within 3 s. Got: ${JSON.stringify(text)}`);
+      const next = await Promise.race([reader.read(), new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`Stream gave no expected event within 3 s. Got: ${JSON.stringify(text)}`)), left)))]);
+      clearTimeout(timer);
+      if (next.done) break;
+      text += new TextDecoder().decode(next.value);
     }
   } finally {
-    clearTimeout(timeout);
+    clearTimeout(timer);
     ac.abort();
     await reader.cancel().catch(() => undefined);
   }
@@ -57,10 +66,7 @@ describe("GET /v1/stream", () => {
     await emit(MERCHANT, "payment.created", P1);
     await emit(MERCHANT, "payment.paid", P1);
     const head = (await w.db.selectFrom("merchant_event_cursors").select("last_seq").where("merchant_id", "=", MERCHANT).executeTakeFirstOrThrow()).last_seq;
-    const pending = read(`merchant_id=${MERCHANT}`, (t) => ids(t).length >= 3, { "last-event-id": String(head - 2) });
-    const late = new Promise<void>((r) => setTimeout(() => void emit(MERCHANT, "refund.created", P1).then(r), 60));
-    const { res, text } = await pending;
-    await late;
+    const { res, text } = await read(`merchant_id=${MERCHANT}`, (t) => ids(t).length >= 3, { "last-event-id": String(head - 2) }, "main", () => emit(MERCHANT, "refund.created", P1));
     expect(res.headers.get("content-type")).toBe("text/event-stream");
     expect(ids(text)).toEqual([head - 1, head, head + 1]);
     expect(text).toContain("event: payment.created\n");
@@ -69,10 +75,7 @@ describe("GET /v1/stream", () => {
 
   it("with no cursor follows from now and does not replay history", async () => {
     const head = (await w.db.selectFrom("merchant_event_cursors").select("last_seq").where("merchant_id", "=", MERCHANT).executeTakeFirstOrThrow()).last_seq;
-    const pending = read(`merchant_id=${MERCHANT}`, (t) => ids(t).length >= 1);
-    const late = new Promise<void>((r) => setTimeout(() => void emit(MERCHANT, "payment.paid", P2).then(r), 60));
-    const { text } = await pending;
-    await late;
+    const { text } = await read(`merchant_id=${MERCHANT}`, (t) => ids(t).length >= 1, {}, "main", () => emit(MERCHANT, "payment.paid", P2));
     expect(ids(text)).toEqual([head + 1]);
   });
 

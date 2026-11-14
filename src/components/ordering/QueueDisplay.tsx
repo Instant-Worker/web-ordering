@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createChime, type AudioContextLike } from "@/lib/kds/chime";
 import { motionDuration } from "@/lib/motion";
 import { QUEUE_PAGE_MS, QUEUE_POLL_MS, QUEUE_STALE_MS, newlyReady, queuePage, queueCardKey, queueKey, type QueueColumn, type QueueEntry } from "@/lib/ordering/queue";
 
@@ -47,6 +48,24 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
   const [capacity, setCapacity] = useState<Record<string, number>>({});
   const [turn, setTurn] = useState(0);
   const [unpaired, setUnpaired] = useState(false);
+  // Off by default (R-BZ-12): staff turn the sound on with one tap, which also lets the browser play it. Same chime as the kitchen screen.
+  const chime = useRef<ReturnType<typeof createChime> | null>(null);
+  const [sound, setSound] = useState(false);
+  const soundOn = useRef(false);
+  useEffect(() => {
+    const Ctor = (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) as (new () => AudioContextLike) | undefined;
+    chime.current = createChime(Ctor ? () => new Ctor() : null);
+    return () => {
+      chime.current?.close();
+      chime.current = null;
+    };
+  }, []);
+  async function toggleSound() {
+    const next = !sound && (await (chime.current?.unlock() ?? Promise.resolve(false)));
+    if (next) chime.current?.play();
+    soundOn.current = next;
+    setSound(next);
+  }
 
   useEffect(() => {
     let live = true;
@@ -68,6 +87,7 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
             setEntries(body.entries);
             setAt(new Date(body.at).getTime());
             if (added.length) {
+              if (soundOn.current) chime.current?.play();
               const keys = added.map(queueKey);
               setFresh((current) => [...current, ...keys]);
               setAnnounce(`${added.map((e) => (e.kind === "buzzer" ? `Buzzer ${e.label}` : `Kode ${e.label}`)).join(", ")} siap diambil`);
@@ -147,6 +167,9 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
       </div>
       <footer className="queue-screen__foot" data-offline={offline ? "" : undefined}>
         <span>{offline ? "Menyambung ulang" : "Diperbarui otomatis"}</span>
+        <button type="button" className="queue-screen__sound" aria-pressed={sound} onClick={toggleSound}>
+          {sound ? "Bunyi menyala" : "Nyalakan bunyi"}
+        </button>
         <span>Data terakhir pukul {clock}</span>
       </footer>
       <p className="queue-sr" role="status" aria-live="polite">

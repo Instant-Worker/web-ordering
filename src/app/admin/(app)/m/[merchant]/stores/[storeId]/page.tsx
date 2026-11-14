@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BedDouble, CalendarX, Clock, CopyPlus, PauseCircle, Settings2, ShoppingBag, Store } from "lucide-react";
+import { BedDouble, CalendarX, Clock, CopyPlus, Palette, PauseCircle, Settings2, ShoppingBag, Store } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
 import { ChannelCard, type TemplateOption } from "@/components/admin/ChannelCard";
@@ -37,6 +37,7 @@ import {
   saveChannelAction,
   saveHoursAction,
   saveOrderModeAction,
+  saveStoreColorsAction,
   saveStoreSettingsAction,
   updateStoreAction,
 } from "../actions";
@@ -44,6 +45,8 @@ import { CHANNEL_NAMES } from "../labels";
 import { StorePreviewLayout } from "@/components/admin/StorePreview";
 import { initialStatus, savedDraft } from "@/lib/stores/guest-preview";
 import { getGuestLook } from "@/server/brand/guest-look";
+import { getBrand } from "@/server/brand/read";
+import { StoreColorsForm } from "@/components/admin/StoreColorsForm";
 import "@/app/admin/cabang.css";
 
 export const metadata = { title: "Cabang · Servana Studio" };
@@ -205,7 +208,8 @@ export default async function StorePage({
     : openState(hours, new Set(closures.map((c) => c.date)), store.timezone, now, Number(settings.effective.last_order_before_close_min ?? 0));
   const base = `/admin/m/${slug}/stores`;
   // The phone preview of Servana Order beside the forms; it follows the forms as staff edit them.
-  const look = await getGuestLook(db, access.merchantId);
+  const look = await getGuestLook(db, access.merchantId, storeId);
+  const brandOfStore = (await getBrand(db, access.merchantId, store.brand_id))?.colors ?? null;
   const preview = look && {
     merchantId: access.merchantId,
     merchantSlug: slug,
@@ -556,6 +560,25 @@ export default async function StorePage({
             </div>
           )}
         </ActionForm>
+      </section>
+      )}
+
+      {tab === "info" && brandOfStore && (
+      <section id="warna" className="studio-section" aria-labelledby="judul-warna">
+        <header>
+          <span className="studio-icon-tile" aria-hidden="true"><Palette size={20} /></span>
+          <div>
+            <h2 id="judul-warna">Warna cabang</h2>
+            <p>Kosongkan untuk ikut warna brand. Isian menggantikannya di cabang ini saja.</p>
+          </div>
+        </header>
+        <StoreColorsForm
+          action={saveStoreColorsAction.bind(null, slug)}
+          storeId={storeId}
+          brandColors={{ primaryColor: brandOfStore.primary, secondaryColor: brandOfStore.secondary, accentColor: brandOfStore.accent }}
+          initial={{ primaryColor: store.brand_primary_color ?? "", secondaryColor: store.brand_secondary_color ?? "", accentColor: store.brand_accent_color ?? "" }}
+          disabled={!canWrite}
+        />
       </section>
       )}
       </StorePreviewLayout>

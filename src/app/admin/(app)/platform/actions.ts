@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/admin/action-state";
 import type { InviteLinkState } from "@/components/admin/InviteLink";
+import { hasPlatformPermission } from "@/server/auth/platform-roles";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { ACTION_PERMISSION } from "@/server/platform/action-permissions";
 import type { PlatformAction } from "@/server/platform/audit";
 import {
   PlatformError,
@@ -22,11 +24,16 @@ import {
   createPasswordResetLink,
   invitePlatformAdmin,
   parsePlatformInvite,
+  parsePlatformRole,
   revokePlatformAdmin,
   revokePlatformAdminInvite,
   revokeUserSessions,
+  setPlatformRole,
   setUserDisabled,
 } from "@/server/platform/people";
+import { cancelCommission, decideCommission, parseProposal, proposeCommission } from "@/server/platform/commission";
+import { draftInvoice, moveInvoice, parseMonth } from "@/server/platform/statements";
+import { SettingError, changeSetting, isSettingKey, parseSettingValue } from "@/server/platform/settings";
 import { QuotaResetError, parseQuota, resetAiQuota } from "@/server/order/wa/quota-status";
 import { adjustWebQuota, parseReason } from "@/server/robot/web-quota";
 import { trackServer } from "@/server/telemetry/posthog";
@@ -43,13 +50,18 @@ type Change<T> = (adminId: string) => Promise<T>;
 /** Runs one platform change and turns a refusal into a message on the form. */
 async function platformChange<T>(action: PlatformAction, change: Change<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
   const admin = await requirePlatformAdmin();
+  // The role decides, on the server, whatever the page showed (ADR-114).
+  if (!hasPlatformPermission(admin.platformRole, ACTION_PERMISSION[action])) {
+    trackServer("studio.platform_action_rejected", { action }, { distinctId: admin.userId });
+    return { ok: false, error: "Peran Anda tidak boleh melakukan ini." };
+  }
   try {
     const value = await change(admin.userId);
     trackServer("studio.platform_action", { action }, { distinctId: admin.userId });
     revalidatePath("/admin", "layout");
     return { ok: true, value };
   } catch (error) {
-    if (error instanceof PlatformError) {
+    if (error instanceof PlatformError || error instanceof SettingError) {
       trackServer("studio.platform_action_rejected", { action }, { distinctId: admin.userId });
       return { ok: false, error: error.message };
     }
@@ -140,7 +152,7 @@ export async function storeActiveAction(merchantId: string, storeId: string, act
 export async function invitePlatformAdminAction(_state: InviteLinkState, formData: FormData): Promise<InviteLinkState> {
   return linkState(
     await platformChange("platform_admin_invited", async (adminId) => {
-      const input = parsePlatformInvite({ email: field(formData, "email"), fullName: field(formData, "fullName") });
+      const input = parsePlatformInvite({ email: field(formData, "email"), fullName: field(formData, "fullName"), role: field(formData, "role") });
       const link = await invitePlatformAdmin(getDb(), adminId, input);
       return { path: `/admin/platform-invite/${link.token}`, email: input.email, expiresAt: link.expiresAt };
     }),
@@ -149,6 +161,56 @@ export async function invitePlatformAdminAction(_state: InviteLinkState, formDat
 
 export async function revokePlatformInviteAction(inviteId: string): Promise<ActionState> {
   return platformForm("platform_admin_invite_revoked", (adminId) => revokePlatformAdminInvite(getDb(), adminId, inviteId));
+}
+
+export async function setPlatformRoleAction(userId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  return platformForm("platform_role_changed", async (adminId) => setPlatformRole(getDb(), adminId, userId, parsePlatformRole(field(formData, "role"))));
+}
+
+/** Sets one platform setting; an empty value, or the reset button, puts the default back. Commission needs the right to approve rates. */
+export async function platformSettingAction(key: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  if (!isSettingKey(key)) return { error: "Pengaturan tidak dikenal." };
+  const reset = field(formData, "intent") === "reset";
+  return platformForm("platform_setting_changed", async (adminId) => {
+    if (key.startsWith("commission_")) {
+      const admin = await requirePlatformAdmin();
+      if (!hasPlatformPermission(admin.platformRole, "platform.finance.approve")) throw new SettingError("Komisi hanya bisa diubah oleh owner.");
+    }
+    await changeSetting(getDb(), adminId, key, reset ? null : parseSettingValue(key, field(formData, "value")));
+  });
+}
+
+// ---------------------------------------------------------------- commission (ADM-02)
+
+export async function proposeCommissionAction(merchantId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  return platformForm("commission_proposed", (adminId) =>
+    proposeCommission(getDb(), adminId, merchantId, parseProposal({ rate: field(formData, "rate"), effectiveFrom: field(formData, "effectiveFrom"), note: field(formData, "note") })),
+  );
+}
+
+export async function decideCommissionAction(agreementId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  const approve = field(formData, "intent") === "approve";
+  return platformForm(approve ? "commission_approved" : "commission_rejected", (adminId) =>
+    decideCommission(getDb(), adminId, agreementId, approve ? "approved" : "rejected", field(formData, "decisionNote").trim().slice(0, 500) || null),
+  );
+}
+
+export async function cancelCommissionAction(agreementId: string): Promise<ActionState> {
+  return platformForm("commission_cancelled", (adminId) => cancelCommission(getDb(), adminId, agreementId));
+}
+
+// ---------------------------------------------------------------- finance (ADM-05)
+
+export async function draftInvoiceAction(merchantId: string, month: string): Promise<ActionState> {
+  const valid = parseMonth(month);
+  if (!valid) return { error: "Bulan tidak valid." };
+  return platformForm("invoice_drafted", (adminId) => draftInvoice(getDb(), adminId, merchantId, valid));
+}
+
+export async function invoiceStepAction(invoiceId: string, step: "issue" | "pay" | "void"): Promise<ActionState> {
+  const action = { issue: "invoice_issued", pay: "invoice_paid", void: "invoice_voided" } as const;
+  if (!(step in action)) return { error: "Langkah tidak dikenal." };
+  return platformForm(action[step], (adminId) => moveInvoice(getDb(), adminId, invoiceId, step));
 }
 
 export async function revokePlatformAdminAction(userId: string): Promise<ActionState> {

@@ -1,7 +1,8 @@
 "use client";
 
+import { buildCartState, readDisplayEnabled, startDisplaySender, thanksState } from "@/lib/counter/customer-display";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeMobilePhone } from "@/lib/contact";
 import { nationalPhone } from "@/lib/counter/receipt";
 import { CounterApiError, staleCartMessage } from "@/lib/counter/api";
@@ -28,7 +29,9 @@ import { PaySheet, type PayTarget } from "./PaySheet";
 import { Sheet } from "./Sheet";
 import { useWide } from "./useWide";
 import { IconSearch, IconSell } from "./icons";
+import { Select } from "@/components/ui/Select";
 import { CHANNEL_LABEL, rupiah } from "./format";
+import { SELECT_CLASSES } from "./select-classes";
 import { formatPercent } from "@/lib/counter/percent";
 
 /*
@@ -85,6 +88,29 @@ export function PosScreen() {
     () => (snapshot && menu ? cartTotals(snapshot, menu, lines, channel, discount) : null),
     [snapshot, menu, lines, channel, discount],
   );
+
+  // The guest-facing second screen (KSR-08), when this device has it on: the cart as it grows, then a thank-you.
+  const [thanks, setThanks] = useState<number | null>(null);
+  const display = useRef<ReturnType<typeof startDisplaySender> | null>(null);
+  useEffect(() => {
+    if (!readDisplayEnabled()) return;
+    display.current = startDisplaySender();
+    return () => {
+      display.current?.stop();
+      display.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (!display.current || !snapshot || !menu) return;
+    display.current.send(
+      lines.length === 0 && thanks !== null ? thanksState(snapshot, thanks) : buildCartState(snapshot, menu, lines, channel, discount),
+    );
+  }, [snapshot, menu, lines, channel, discount, thanks]);
+  useEffect(() => {
+    if (thanks === null) return;
+    const timer = window.setTimeout(() => setThanks(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [thanks]);
 
   const dishes = useMemo(() => {
     if (!snapshot || !menu) return [];
@@ -350,16 +376,19 @@ export function PosScreen() {
             {channel === "dine_in" && tables.length ? (
               <label className="c-field c-field-compact">
                 <span>Meja</span>
-                <select className="c-input" value={tableId} onChange={(e) => setTableId(e.target.value)}>
-                  <option value="">Tanpa meja (bayar sekarang)</option>
-                  {tables.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.code}
-                      {t.area ? ` · ${t.area}` : ""}
-                      {t.session ? (t.session.status === "paid" ? " · bill lunas" : ` · bill ${rupiah(t.session.grandTotal)}`) : ""}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  {...SELECT_CLASSES}
+                  aria-label="Meja"
+                  value={tableId}
+                  onValueChange={setTableId}
+                  options={[
+                    { value: "", label: "Tanpa meja (bayar sekarang)" },
+                    ...tables.map((t) => ({
+                      value: t.id,
+                      label: `${t.code}${t.area ? ` · ${t.area}` : ""}${t.session ? (t.session.status === "paid" ? " · bill lunas" : ` · bill ${rupiah(t.session.grandTotal)}`) : ""}`,
+                    })),
+                  ]}
+                />
               </label>
             ) : null}
             {!wide ? (
@@ -565,6 +594,7 @@ export function PosScreen() {
             setPaying(false);
             if (target) {
               if (!paid) notify("info", "Pesanan tersimpan dan belum lunas. Lanjutkan pembayaran di menu Pesanan.");
+              else if (totals) setThanks(totals.grandTotal);
               clearCart();
               void refresh().catch(() => undefined);
             }

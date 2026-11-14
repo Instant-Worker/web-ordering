@@ -27,6 +27,15 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AgentQuota {
+  merchant_id: string;
+  period_start: Timestamp;
+  persona: string;
+  quota: Generated<number>;
+  updated_at: Generated<Timestamp>;
+  used: Generated<number>;
+}
+
 export interface Brands {
   accent_color: Generated<string>;
   brand_name: string;
@@ -129,6 +138,20 @@ export interface ChargeRules {
   sequence: number;
   store_id: string | null;
   type: string;
+}
+
+export interface CommissionAgreements {
+  decided_at: Timestamp | null;
+  decided_by: string | null;
+  decision_note: string | null;
+  effective_from: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  note: string | null;
+  proposed_at: Generated<Timestamp>;
+  proposed_by: string;
+  rate_bps: number;
+  status: Generated<string>;
 }
 
 export interface CounterCommands {
@@ -1865,6 +1888,25 @@ export interface PasswordResetLinks {
   user_id: string;
 }
 
+export interface PayCashierRecords {
+  amount: Int8;
+  attempts: Generated<number>;
+  confirmed_by: string | null;
+  created_at: Generated<Timestamp>;
+  done_at: Timestamp | null;
+  last_error: string | null;
+  merchant_id: string;
+  next_attempt_at: Generated<Timestamp>;
+  pay_refunded: Generated<Int8>;
+  payment_id: string;
+  refund_attempts: Generated<number>;
+  refund_error: string | null;
+  refund_next_attempt_at: Generated<Timestamp>;
+  sent_amount: Int8 | null;
+  status: Generated<string>;
+  store_id: string;
+}
+
 export interface PaymentMethods {
   code: string;
   display_name: string;
@@ -1922,6 +1964,7 @@ export interface PlatformAdminInvites {
   full_name: string | null;
   id: Generated<string>;
   invited_by: string;
+  platform_role: Generated<string>;
   revoked_at: Timestamp | null;
   token_hash: string;
 }
@@ -1935,6 +1978,38 @@ export interface PlatformAuditLog {
   merchant_id: string | null;
   store_id: string | null;
   target_user_id: string | null;
+}
+
+export interface PlatformInvoices {
+  base: Int8;
+  commission: Int8;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  gross: Int8;
+  id: Generated<string>;
+  issued_at: Timestamp | null;
+  merchant_id: string;
+  paid_at: Timestamp | null;
+  period: Timestamp;
+  refunds: Int8;
+  status: Generated<string>;
+  voided_at: Timestamp | null;
+}
+
+export interface PlatformSettings {
+  key: string;
+  updated_at: Generated<Timestamp>;
+  updated_by: string | null;
+  value: number;
+}
+
+export interface PlatformSettingsHistory {
+  changed_at: Generated<Timestamp>;
+  changed_by: string | null;
+  id: Generated<Int8>;
+  key: string;
+  new_value: number | null;
+  old_value: number | null;
 }
 
 export interface PosFollowups {
@@ -2481,6 +2556,13 @@ export interface StoreOrderModes {
   updated_at: Generated<Timestamp>;
 }
 
+export interface StorePayChannels {
+  channel: string;
+  is_enabled: Generated<boolean>;
+  sort_order: number;
+  store_id: string;
+}
+
 export interface StorePaymentMethods {
   channels: string[] | null;
   is_enabled: Generated<boolean>;
@@ -2522,7 +2604,10 @@ export interface StoreReservationSettings {
 
 export interface Stores {
   address: string | null;
+  brand_accent_color: string | null;
   brand_id: string | null;
+  brand_primary_color: string | null;
+  brand_secondary_color: string | null;
   code: string;
   cover_key: string | null;
   cover_url: string | null;
@@ -2664,6 +2749,7 @@ export interface Users {
   is_platform_admin: Generated<boolean>;
   password_changed_at: Timestamp | null;
   password_hash: string | null;
+  platform_role: string | null;
   updated_at: Generated<Timestamp>;
 }
 
@@ -2831,6 +2917,7 @@ export interface WhatsappInboundEvents {
 }
 
 export interface DB {
+  agent_quota: AgentQuota;
   brands: Brands;
   cash_movements: CashMovements;
   cashier_shifts: CashierShifts;
@@ -2838,6 +2925,7 @@ export interface DB {
   category_dishes: CategoryDishes;
   channels: Channels;
   charge_rules: ChargeRules;
+  commission_agreements: CommissionAgreements;
   counter_commands: CounterCommands;
   counter_customer_number_events: CounterCustomerNumberEvents;
   counter_enrollments: CounterEnrollments;
@@ -2887,8 +2975,8 @@ export interface DB {
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
   crm_wa_redeem_codes: CrmWaRedeemCodes;
-  crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_contacts: CrmWhatsappContacts;
+  crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;
   crm_win_draws: CrmWinDraws;
@@ -2959,11 +3047,15 @@ export interface DB {
   owner_summary_settings: OwnerSummarySettings;
   pairing_rules: PairingRules;
   password_reset_links: PasswordResetLinks;
+  pay_cashier_records: PayCashierRecords;
   payment_methods: PaymentMethods;
   payments: Payments;
   permissions: Permissions;
   platform_admin_invites: PlatformAdminInvites;
   platform_audit_log: PlatformAuditLog;
+  platform_invoices: PlatformInvoices;
+  platform_settings: PlatformSettings;
+  platform_settings_history: PlatformSettingsHistory;
   pos_followups: PosFollowups;
   print_jobs: PrintJobs;
   print_station_routes: PrintStationRoutes;
@@ -3010,6 +3102,7 @@ export interface DB {
   store_edc_terminals: StoreEdcTerminals;
   store_hours: StoreHours;
   store_order_modes: StoreOrderModes;
+  store_pay_channels: StorePayChannels;
   store_payment_methods: StorePaymentMethods;
   store_queue_counters: StoreQueueCounters;
   store_reservation_hours: StoreReservationHours;

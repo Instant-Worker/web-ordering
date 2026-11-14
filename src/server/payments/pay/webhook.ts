@@ -3,6 +3,8 @@ import type { Kysely } from "kysely";
 import { PaymentProviderError } from "@/lib/integrations/payment-provider";
 import { syncCounterQris } from "@/server/counter/qris";
 import type { DB } from "@/server/db/types";
+import type { MessageSender } from "@/server/crm/sender";
+import { sendGatewayAlert } from "@/server/platform/gateway-alerts";
 import { captureServerError } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, gatewayFrom, loadCredentials, type ProviderFactory } from "../gateway";
 import { syncPayment } from "../online";
@@ -35,8 +37,14 @@ export interface PayEventResult {
 }
 
 /** Handles one verified event body. 200 when handled or safely ignored; 500 asks Pay to send it again. */
-export async function handlePayEvent(db: Kysely<DB>, body: unknown, deps: { providerFactory?: ProviderFactory } = {}, now: Date = new Date()): Promise<PayEventResult> {
-  const event = (body && typeof body === "object" ? body : {}) as { type?: unknown; merchant_id?: unknown; data?: { reference?: unknown } };
+export async function handlePayEvent(db: Kysely<DB>, body: unknown, deps: { providerFactory?: ProviderFactory; sender?: MessageSender | null } = {}, now: Date = new Date()): Promise<PayEventResult> {
+  const event = (body && typeof body === "object" ? body : {}) as { type?: unknown; event_id?: unknown; merchant_id?: unknown; data?: { reference?: unknown; provider?: unknown } };
+  // Gateway health is about no payment: it only tells Servana's staff (ADM-03/04).
+  if (event.type === "provider.degraded" || event.type === "provider.recovered") {
+    if (typeof event.event_id !== "string" || typeof event.merchant_id !== "string" || typeof event.data?.provider !== "string" || !UUID.test(event.merchant_id)) return { status: 400, outcome: "invalid" };
+    const sent = await sendGatewayAlert(db, deps.sender ?? null, { eventId: event.event_id, kind: event.type === "provider.degraded" ? "degraded" : "recovered", merchantId: event.merchant_id.toLowerCase(), provider: event.data.provider });
+    return { status: 200, outcome: sent > 0 ? "alert_sent" : "alert_not_sent" };
+  }
   const reference = event.data?.reference;
   if (typeof event.type !== "string" || typeof event.merchant_id !== "string" || typeof reference !== "string") return { status: 400, outcome: "invalid" };
   // Our Pay reference is a payment id. Anything else (another client of Pay) is acknowledged and left alone.

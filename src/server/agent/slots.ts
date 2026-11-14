@@ -2,7 +2,7 @@ import { formatRupiah } from "@/lib/printing/layout";
 import type { ColumnType, ReportTable } from "./report-table";
 
 /*
- * The model never types a figure (ADR-116). Its text holds slots, `{{fact:totals.net}}`, and the server
+ * The model never types a figure (ADR-120). Its text holds slots, `{{fact:totals.net}}`, and the server
  * fills each one from the tool's table, so every number a person reads came from the database and went
  * through `formatRupiah`. A digit left in the free text is a number the model made up: it is refused.
  */

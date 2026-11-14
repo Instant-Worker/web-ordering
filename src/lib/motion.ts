@@ -48,6 +48,48 @@ export const motionV2 = {
   shakeCount: 2,
 } as const;
 
+/**
+ * "Tambah ke keranjang" (ORD-13, owner 13 Nov 2026, prototype gerak-keranjang/prototipe.html): the dish photo lifts, flies in an arc
+ * to the cart icon, the icon pops and the rupiah count catches up. Every number of that motion is here, so it is tuned in one place.
+ * Scripted only (no CSS twin). The flight itself uses `easeInOutCubic` (the curve of `motionEasing.travel`) and the impact `motionEasing.pop`.
+ * Tuned: lift, fly, impact, settle, bulge. Press (120 ms) is `motionDuration.press`.
+ */
+export const cartFly = {
+  /** ms: the photo rises under the finger (anticipation). */
+  lift: 280,
+  /** ms: the arc to the cart icon. */
+  fly: 1100,
+  /** ms: the cart icon pops and the rings spread. */
+  impact: 400,
+  /** ms: the pause after the landing; the screen reader note stays this long. */
+  settle: 400,
+  /** ms: the rupiah in the cart bar counts up. */
+  count: 300,
+  /** px: how far the path bows to the side of the straight line. */
+  bulge: 90,
+  /** Photos in the air at once; a tap beyond it lands without a photo. Taps are never blocked. */
+  maxInFlight: 3,
+  /** Points sampled along the arc. */
+  pathSteps: 24,
+  /** The lifted photo: scale, px up, degrees tilted; then degrees tilted on arrival (it turns a little on the way). */
+  liftScale: 1.18,
+  liftRise: 6,
+  liftTilt: -3,
+  landTilt: 4,
+  /** The two trail copies behind the photo: opacity, and ms each one lags (oldest first). */
+  trailOpacity: [0.25, 0.5],
+  trailLag: 70,
+  /** The cart icon: scale at the peak (35% in), and at the dip (70% in). */
+  impactScale: 1.3,
+  impactDip: 0.94,
+  /** The two rings: scale they start at, scale they reach, ms they take, ms they wait, opacity they start at. */
+  ringFrom: 0.5,
+  ringTo: [1.5, 2],
+  ringDuration: [600, 750],
+  ringDelay: [0, 90],
+  ringOpacity: 0.45,
+} as const;
+
 /** px: how far a step slides while it fades (1 step) and how far a rejected form shakes. */
 export const distanceV2 = { step: 24, shake: 4 } as const;
 
@@ -94,6 +136,20 @@ export const replyReveal = {
 /** True on the server and when the visitor asked for less motion, so callers skip the animation. */
 export function prefersReducedMotion() {
   return typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Ease-in-out cubic: slow at the start, fast in the middle, slow on arrival. Same curve as `motionEasing.travel`, for paths sampled in script. */
+export function easeInOutCubic(progress: number) {
+  return progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
+}
+
+/**
+ * Where the flying photo is `progress` (0 to 1) of the way, as an offset from where it was lifted. The line from `dx, dy`
+ * is bent sideways by `bulge` px (at most at the middle), and the lift's rise is let go as it goes.
+ */
+export function flightPoint(progress: number, dx: number, dy: number, bulge: number = cartFly.bulge) {
+  const e = easeInOutCubic(progress);
+  return { x: dx * e + Math.sin(Math.PI * e) * bulge, y: dy * e - cartFly.liftRise * (1 - e) };
 }
 
 /** Ease-out cubic for number tweens, matching the settle of `enter`. */

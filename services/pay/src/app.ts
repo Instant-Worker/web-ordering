@@ -1,15 +1,15 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { checkGatewayTest, connectGateway, getSetup, putMethod, putStore, startGatewayTest } from "./admin.ts";
+import { checkGatewayTest, clearMethod, connectGateway, getSetup, putGatewayAccount, putMethod, putStore, startGatewayTest } from "./admin.ts";
 import { assertMerchant, signTicket, signToken, verifySecret, verifyTicket, verifyToken, type AuthClaims, type TokenKeys } from "./auth.ts";
 import type { Deps } from "./deps.ts";
 import { ApiError } from "./errors.ts";
 import { EVENT_TYPES } from "./events.ts";
-import { cancelPayment, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
+import { cancelPayment, confirmCashier, createPayment, getPayment, listEvents, listPayments } from "./payments.ts";
 import { eventStream } from "./stream.ts";
 import { createStreamGuard, type StreamGuard } from "./stream-guard.ts";
-import { completeManualRefund, createRefund, listRefunds } from "./refunds.ts";
+import { completeManualRefund, createRefund, listMerchantRefunds, listRefunds } from "./refunds.ts";
 import { createSubscription, disableSubscription, listDeliveries, listSubscriptions, replayDelivery } from "./subscriptions.ts";
 import { handleSingapayWebhook, type SingapayWebhookConfig } from "./webhooks.ts";
 
@@ -34,10 +34,12 @@ const createPaymentBody = z.object({
   description: z.string().max(200).nullish(),
   metadata: z.record(z.string(), z.string().max(200)).refine((m) => Object.keys(m).length <= 20, "At most 20 keys").default({}),
 });
+const confirmCashierBody = z.object({ amount: rupiah, confirmed_by: z.string().trim().min(1).max(120).nullish() });
 const createRefundBody = z.object({ amount: rupiah.optional(), reason: z.string().min(1).max(200) });
-const completeRefundBody = z.object({ note: z.string().trim().min(1).max(500) });
+const completeRefundBody = z.object({ note: z.string().trim().max(500).default(""), actor_name: z.string().trim().min(1).max(120).optional() });
 const createSubscriptionBody = z.object({ url: z.string().max(2000), event_types: z.array(z.enum(EVENT_TYPES)).max(EVENT_TYPES.length).default([]) });
 const storeBody = z.object({ name: z.string().trim().min(1).max(200) });
+const accountBody = z.object({ account_id: z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/, "account_id may hold letters, digits, _ and -").nullable() });
 const methodBody = z
   .object({ enabled: z.boolean(), store_id: uuid.nullish(), min_amount: z.number().int().safe().min(0).nullish(), max_amount: rupiah.nullish() })
   .refine((b) => b.min_amount == null || b.max_amount == null || b.min_amount <= b.max_amount, { message: "min_amount must not be above max_amount", path: ["min_amount"] });
@@ -164,13 +166,20 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
   });
 
   app.get("/v1/payments", async (c) => {
-    const q = z.object({ merchant_id: uuid, reference: z.string().optional(), status: z.string().optional(), updated_since: z.string().datetime({ offset: true }).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
+    const when = z.string().datetime({ offset: true }).optional();
+    const q = z.object({ merchant_id: uuid, reference: z.string().optional(), status: z.string().optional(), store_id: uuid.optional(), method: z.string().max(40).optional(), created_from: when, created_to: when, updated_since: when, order: z.enum(["asc", "desc"]).default("asc"), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
     if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
-    return c.json(await listPayments(deps, c.get("claims"), { merchantId: q.data.merchant_id, reference: q.data.reference, status: q.data.status, updatedSince: q.data.updated_since ? new Date(q.data.updated_since) : undefined, cursor: q.data.cursor, limit: q.data.limit }));
+    const date = (v?: string) => (v ? new Date(v) : undefined);
+    return c.json(await listPayments(deps, c.get("claims"), { merchantId: q.data.merchant_id, reference: q.data.reference, status: q.data.status, storeId: q.data.store_id, method: q.data.method, createdFrom: date(q.data.created_from), createdTo: date(q.data.created_to), updatedSince: date(q.data.updated_since), order: q.data.order, cursor: q.data.cursor, limit: q.data.limit }));
   });
 
   app.get("/v1/payments/:id", async (c) => c.json(await getPayment(deps, c.get("claims"), pathId(c), c.req.query("refresh") === "true")));
   app.post("/v1/payments/:id/cancel", async (c) => c.json(await cancelPayment(deps, c.get("claims"), idempotencyKey(c), pathId(c))));
+
+  app.post("/v1/payments/:id/confirm-cashier", async (c) => {
+    const body = await parse(c, confirmCashierBody);
+    return c.json(await confirmCashier(deps, c.get("claims"), idempotencyKey(c), pathId(c), { amount: body.amount, confirmedBy: body.confirmed_by ?? null }));
+  });
 
   app.post("/v1/payments/:id/refunds", async (c) => {
     const answer = await createRefund(deps, c.get("claims"), pathId(c), idempotencyKey(c), await parse(c, createRefundBody));
@@ -178,11 +187,17 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
   });
   app.get("/v1/payments/:id/refunds", async (c) => c.json(await listRefunds(deps, c.get("claims"), pathId(c))));
 
+  app.get("/v1/refunds", async (c) => {
+    const q = z.object({ merchant_id: uuid, status: z.enum(["pending", "succeeded", "failed", "pending_manual"]).optional(), mode: z.enum(["provider", "manual"]).optional(), order: z.enum(["asc", "desc"]).default("asc"), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(c.req.query());
+    if (!q.success) throw new ApiError(400, "invalid_request", q.error.issues[0]!.message, q.error.issues[0]!.path.join("."));
+    return c.json(await listMerchantRefunds(deps, c.get("claims"), { merchantId: q.data.merchant_id, status: q.data.status, mode: q.data.mode, order: q.data.order, cursor: q.data.cursor, limit: q.data.limit }));
+  });
   app.post("/v1/refunds/:id/complete", async (c) => {
     idempotencyKey(c);
     const id = c.req.param("id");
     if (!uuid.safeParse(id).success) throw new ApiError(404, "refund_not_found", "No such refund");
-    return c.json(await completeManualRefund(deps, c.get("claims"), id, (await parse(c, completeRefundBody)).note));
+    const body = await parse(c, completeRefundBody);
+    return c.json(await completeManualRefund(deps, c.get("claims"), id, body.note, body.actor_name ?? null));
   });
 
   app.get("/v1/events", async (c) => {
@@ -255,10 +270,20 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
     return c.json(await putStore(deps, c.get("claims"), merchantId, storeId, (await parse(c, storeBody)).name));
   });
   app.put("/v1/merchants/:merchant_id/gateways/:provider", async (c) => c.json(await connectGateway(deps, c.get("claims"), merchantParam(c), c.req.param("provider"))));
+  app.put("/v1/merchants/:merchant_id/gateways/:provider/account", async (c) => {
+    const merchantId = merchantParam(c);
+    return c.json(await putGatewayAccount(deps, c.get("claims"), merchantId, c.req.param("provider"), (await parse(c, accountBody)).account_id));
+  });
   app.put("/v1/merchants/:merchant_id/gateways/:provider/methods/:method", async (c) => {
     const merchantId = merchantParam(c);
     const b = await parse(c, methodBody);
     return c.json(await putMethod(deps, c.get("claims"), merchantId, c.req.param("provider"), c.req.param("method"), { enabled: b.enabled, storeId: b.store_id ?? null, minAmount: b.min_amount ?? null, maxAmount: b.max_amount ?? null }));
+  });
+  app.delete("/v1/merchants/:merchant_id/gateways/:provider/methods/:method", async (c) => {
+    const merchantId = merchantParam(c);
+    const storeId = c.req.query("store_id");
+    if (!storeId || !uuid.safeParse(storeId).success) throw new ApiError(422, "store_not_found", "store_id (a store uuid) is required", "store_id");
+    return c.json(await clearMethod(deps, c.get("claims"), merchantId, c.req.param("provider"), c.req.param("method"), storeId));
   });
   app.post("/v1/merchants/:merchant_id/gateways/:provider/tests", async (c) => c.json(await startGatewayTest(deps, c.get("claims"), merchantParam(c), c.req.param("provider")), 201));
   app.get("/v1/merchants/:merchant_id/gateways/:provider/tests/:test_id", async (c) => {

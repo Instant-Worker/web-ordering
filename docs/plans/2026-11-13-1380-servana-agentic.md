@@ -1,6 +1,6 @@
 # Servana Agentic: fondasi dan persona Keuangan dan Pajak (#1380)
 
-PRD: `docs/prd/agentic.md` (AGT-00 sampai AGT-09). Keputusan: ADR-116. Rencana ini memecah **AGT-00** (fondasi) ke unit kecil dan menandai arah AGT-01 sampai AGT-03.
+PRD: `docs/prd/agentic.md` (AGT-00 sampai AGT-09). Keputusan: ADR-120. Rencana ini memecah **AGT-00** (fondasi) ke unit kecil dan menandai arah AGT-01 sampai AGT-03.
 
 ## Problem
 

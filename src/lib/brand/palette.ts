@@ -35,7 +35,7 @@ export interface BrandPalette {
   mutedOnDark: string;
 }
 
-export const DEFAULT_BRAND_COLORS: BrandColors = { primary: "#2f5d50", secondary: "#211c18", accent: "#d89245" };
+export const DEFAULT_BRAND_COLORS: BrandColors = { primary: "#0b6477", secondary: "#213a57", accent: "#45dfb1" };
 
 const HEX = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i;
 const WHITE = "#ffffff";

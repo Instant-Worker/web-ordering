@@ -30,7 +30,7 @@ Semua dijalankan Hermes di **dev**. Tulis hasil tiap langkah (status HTTP, id, p
 
 1. Dari server `5.223.60.108`: `curl -s https://api.ipify.org` harus sama dengan IP yang terdaftar di dashboard Singapay.
 2. Env di Coolify dev untuk service **Pay**: `SINGAPAY_CLIENT_ID`, `SINGAPAY_CLIENT_SECRET`, `SINGAPAY_API_KEY`, `SINGAPAY_HMAC_KEY` (opsional), `SINGAPAY_ACCOUNT_ID`, `PAY_SECRETS_KEY`, `PAY_DATABASE_URL` (DB **dev**), tanpa `NODE_ENV=production`. Jalankan `npm run migrate` (migrasi 0004 dan 0005 harus sudah berlaku).
-3. Ambil `SINGAPAY_ACCOUNT_ID`: `GET /api/v1.0/accounts` ke sandbox dengan token dari adapter (atau lewat dashboard). Simpan di env, bukan di chat.
+3. Ambil `SINGAPAY_ACCOUNT_ID`: di `services/pay` jalankan `npm run singapay:sandbox` (daftar akun; tambah `-- --qris` untuk satu QRIS Rp10.000 uji, butuh `SINGAPAY_ACCOUNT_ID` sudah diisi). Simpan di env, bukan di chat.
 4. Dashboard Singapay sandbox, Transaction (Money In) Notif URL: `https://<host-pay-dev>/v1/webhooks/singapay`. Kolom lain kosong. Tekan tombol tes: harus dibalas 200 `test_ping`.
 5. Dari luar: `curl -i -X POST https://<host-pay-dev>/v1/webhooks/singapay -d '{}'` harus 200 `test_ping`; dengan header palsu harus 401 `invalid_signature` (baris tercatat di `webhook_events_in` dengan `verified=false`).
 6. Buat merchant uji dan client Pay (id + secret) lewat API admin Pay; grant ke merchant itu saja. Catat `merchant_id` uji. Buat provider config `singapay` untuk merchant itu.

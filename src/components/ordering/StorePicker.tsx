@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
-import { ChevronRight, LocateFixed, MapPin } from "lucide-react";
+import { ChevronRight, LocateFixed } from "lucide-react";
 import { byDistance, formatKm } from "@/lib/ordering/distance";
 import type { GuestStore } from "@/server/order/stores";
 import { BackLink } from "./BrandHeader";
+import { DefaultCover } from "./DefaultCover";
 import { LanguageToggle } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { TenantMark } from "./TenantMark";
@@ -88,9 +89,7 @@ export function StorePicker({
                 // eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image.
                 <img className="store-card__cover" src={store.coverUrl} alt="" loading="lazy" decoding="async" />
               ) : (
-                <span className="store-card__pin" aria-hidden>
-                  <MapPin size={20} />
-                </span>
+                <DefaultCover kind="cover" className="store-card__cover default-art" />
               )}
               <span className="store-card__body">
                 <strong>{store.name}</strong>

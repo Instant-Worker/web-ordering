@@ -110,7 +110,7 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | `order.payment_notification_rejected` | `provider`, `reason`, `payment_id` (when the payment is known) | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
 | `order.payment_needs_refund` | `order_id`, `payment_id`, `reason` (`duplicate_payment`, `needs_refund`, `overpaid`), `refund_rupiah` | A gateway payment settled for more than its order could take. `duplicate_payment` / `needs_refund`: the order was already paid, cancelled by the shop, owes more than the payment, or expired and could not be revived (store closed, item unavailable or price changed, #366), so it is left as it is and the whole payment is to be refunded. `overpaid`: the order was partly paid at the counter (or its total went down), so the payment paid what was outstanding and the rest is to be refunded. Either way a pending `refunds` row waits in Studio > Pembayaran > Refund menunggu. Sent as `system:payments`, with a Sentry error. |
 | `order.payment_tick_skipped` | `reason` (`flag_off`) | The `payments-background-jobs` flag paused the payment expiry sweep. Sent as `system:payments`. |
-| `order.payment_tick_completed` | `checked`, `expired`, `paid`, `failed`, `counter_qris_checked`, `counter_qris_ended`, `counter_qris_paid`, `counter_qris_failed`, `test_orders_deleted`, `duration_ms` | Each authorized expiry tick finished, including guest payments, Counter QRIS and expired test orders. A failed payment check is also reported to Sentry. Sent as `system:payments`. |
+| `order.payment_tick_completed` | `checked`, `expired`, `paid`, `failed`, `counter_qris_checked`, `counter_qris_ended`, `counter_qris_paid`, `counter_qris_failed`, `test_orders_deleted`, `pay_cashier_sent`, `pay_cashier_retry`, `pay_cashier_failed`, `duration_ms` | Each authorized expiry tick finished, including guest payments, Counter QRIS, expired test orders and Counter cash/EDC sent to Servana Pay. A failed payment check is also reported to Sentry. Sent as `system:payments`. |
 | `order.feedback_submitted` | `order_id`, `merchant_slug`, `rating` | A guest rated a completed order from its status page (ADR-041). The comment and contact details are never sent. |
 
 ## Public site (browser)
@@ -160,14 +160,14 @@ Studio form actions, each sent as `studio.<action>`:
 - stock: `dish_stock_tracking_changed`, `stock_recorded`, `stock_settings_saved`
 - ingredients and recipes: `ingredient_saved`, `ingredient_archived`, `ingredient_stock_recorded`, `ingredient_store_price_saved`, `recipe_saved`
 - operating costs: `operating_cost_saved`, `operating_cost_deleted`
-- stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
+- stores, channels, tables: `store_created`, `store_updated`, `store_colors_saved`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
 - stores, channels, tables: `tables_added`, `table_qr_rotated`, `table_qr_restored`, `store_setup_copied` (one source to many stores), `store_copy_undone`
 - reservations: `reservation_settings_saved`, `reservation_hours_saved`
 - order forms and order modes: `form_template_saved`, `form_template_deleted`, `order_mode_saved`, `order_mode_deleted`
 - devices: `device_enabled_changed`, `device_channels_saved`, `queue_screen_created`, `queue_screen_rotated`, `queue_screen_revoked`, `print_station_saved` (station cetak dibuat atau diganti namanya, KSR-02), `print_station_removed`, `print_station_routes_saved`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
-- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`, `store_edc_terminal_saved`, `pay_gateway_connected`, `pay_method_saved`, `pay_test_started`
+- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`, `store_edc_terminal_saved`, `pay_gateway_connected`, `pay_account_saved`, `pay_method_saved`, `pay_store_method_saved`, `pay_refund_requested`, `pay_refund_completed`, `pay_test_started`, `store_pay_channels_saved`, `store_pay_channels_copied`
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`, `brand_theme_changed`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
@@ -175,7 +175,7 @@ Studio form actions, each sent as `studio.<action>`:
 - reports: `shift_anomaly_labeled`, `shift_anomalies_recomputed`, `shift_anomaly_thresholds_saved`, `shift_anomaly_thresholds_reset`
 - reconciliation: `recon_explained`, `recon_explained_undone`
 - daily summary: `owner_summary_saved`, `owner_summary_recipient_added`, `owner_summary_consent_resent`, `owner_summary_recipient_removed`, `owner_summary_sample_sent`
-- order by WhatsApp settings: `wa_order_saved`, `wa_order_staff_added`, `wa_order_staff_removed`, `wa_order_handed_back`, `wa_number_requested`, `wa_number_cancelled`
+- order by WhatsApp settings: `wa_order_saved`, `wa_order_staff_added`, `wa_order_staff_removed`, `wa_order_handed_back`, `wa_number_requested`, `wa_number_cancelled`, `wa_number_qr_started`
 - Kak Servi settings: `robot_character_saved`, `robot_avatar_saved`, `robot_offers_saved`, `robot_wa_saved`, `robot_bundle_saved`, `robot_bundle_removed`, `robot_web_saved`, `robot_quota_saved`, `robot_quota_requested`, `robot_trial_run`, `robot_menu_book_built`, `robot_menu_book_style_saved`
 
 Every form action runs through the page's `run` helper, which records saved, denied and rejected outcomes. A new action must be given a name in `STUDIO_ACTIONS`; a test checks that every name is used and every `run` call has one.
@@ -244,6 +244,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `table_session.member_reward` | `counter.bill_member_reward_redeemed` (no number; #611) |
 | `reservation.mark` | `counter.reservation_marked` |
 | `service_request.resolve` | `counter.service_request_resolved` |
+| `refund.complete` | `counter.refund_completed` |
 | `kitchen.update` | `counter.kitchen_status_changed` |
 | `stock.movement` | `counter.stock_moved` |
 | `stock.count` | `counter.stock_counted` |

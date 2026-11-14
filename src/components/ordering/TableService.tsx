@@ -1,14 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
 import { ArrowLeft, BellRing, ChevronRight, ReceiptText, X } from "lucide-react";
+import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { formatIdr } from "@/lib/ordering/cart";
 import { motionDuration } from "@/lib/motion";
 import { readTableService, sendTableRequest, withPending } from "@/lib/ordering/table-service";
 import type { GuestTableService, TableServiceType } from "@/types/ordering";
-import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { useExit } from "./motion";
 import { LanguageToggle } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
@@ -229,60 +228,40 @@ function ConfirmSheet({
 }) {
   const { copy } = useOrder();
   const confirmRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const { closing, close } = useExit(onClose, motionDuration.base);
-  const closeRef = useRef(close);
-  useEffect(() => {
-    closeRef.current = close;
-  });
   const Icon = ICONS[type];
 
-  useEffect(() => {
-    const opener = currentFocus();
-    confirmRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeRef.current();
-      // aria-modal: Tab and Shift+Tab go round "Tutup", "Batal" and "Ya, …" only (#377).
-      else trapTab(event, dialogRef.current);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      restoreFocus(opener);
-    };
-  }, []);
-
-  // Outside the panel, which animates in with a transform and would pin a fixed sheet to itself; still
-  // inside the merchant's canvas, which carries the brand colours.
-  return createPortal(
-    <div className={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"} onClick={(event) => event.target === event.currentTarget && close()}>
-      <div
-        ref={dialogRef}
-        className={closing ? "confirm-sheet confirm-sheet--closing" : "confirm-sheet"}
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="table-confirm-title"
-        aria-describedby="table-confirm-body"
-      >
-        <button className="icon-button confirm-sheet__close" type="button" onClick={close} aria-label={copy.tableService.cancel}>
-          <X size={20} aria-hidden="true" />
-        </button>
-        <span className="confirm-sheet__icon" aria-hidden="true">
-          <Icon size={26} />
-        </span>
+  // Inside the merchant's canvas, which carries the brand colours; Dialog is the shared Radix modal (ADR-118):
+  // focus stays in the panel, Escape and a tap on the backdrop close it, focus goes back to the opener.
+  return (
+    <Dialog
+      onClose={close}
+      container={document.querySelector<HTMLElement>(".tenant-canvas") ?? document.body}
+      role="alertdialog"
+      describedBy="table-confirm-body"
+      initialFocus={confirmRef}
+      scrimClassName={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"}
+      className={closing ? "confirm-sheet confirm-sheet--closing" : "confirm-sheet"}
+    >
+      <button className="icon-button confirm-sheet__close" type="button" onClick={close} aria-label={copy.tableService.cancel}>
+        <X size={20} aria-hidden="true" />
+      </button>
+      <span className="confirm-sheet__icon" aria-hidden="true">
+        <Icon size={26} />
+      </span>
+      <DialogTitle asChild>
         <h2 id="table-confirm-title">{copy.tableService.confirmTitle[type](tableCode)}</h2>
-        <p id="table-confirm-body">{copy.tableService.confirmBody[type]}</p>
-        <div className="confirm-sheet__actions">
-          <button className="secondary-button" type="button" onClick={close}>
-            {copy.tableService.cancel}
-          </button>
-          <button ref={confirmRef} className="primary-button" type="button" disabled={busy} aria-busy={busy} onClick={onConfirm}>
-            {copy.tableService.confirm[type]}
-          </button>
-        </div>
+      </DialogTitle>
+      <p id="table-confirm-body">{copy.tableService.confirmBody[type]}</p>
+      <div className="confirm-sheet__actions">
+        <button className="secondary-button" type="button" onClick={close}>
+          {copy.tableService.cancel}
+        </button>
+        <button ref={confirmRef} className="primary-button" type="button" disabled={busy} aria-busy={busy} onClick={onConfirm}>
+          {copy.tableService.confirm[type]}
+        </button>
       </div>
-    </div>,
-    document.querySelector(".tenant-canvas") ?? document.body,
+    </Dialog>
   );
 }
 

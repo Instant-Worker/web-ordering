@@ -1,9 +1,11 @@
 import { stockSoldOut } from "@/server/counter/catalog";
 import "server-only";
+import { applyPayChannelSettings, orderGuestChannels } from "@/lib/payments/pay-channels";
+import { savedPayChannelSettings } from "@/server/payments/pay-channels";
 import { topSellerDishIds } from "@/server/robot/top-sellers";
 import { webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
-import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
+import { brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
 import { getStoreBrand, type Brand } from "@/server/brand/read";
 import { brandThemeVars } from "@/server/brand/theme-vars";
 import type { Kysely } from "kysely";
@@ -16,6 +18,8 @@ import { buildModifierTree } from "./menu-tree";
 import { loadModifierRows, NO_MODIFIERS } from "./modifier-rows";
 import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
+import { payOnlineMethodsFor } from "@/server/payments/pay/offers";
+import { SERVANA_PAY, isGatewayOn } from "@/server/payments/providers";
 import { payFirstRule } from "@/server/payments/methods";
 import { dishBadges } from "@/server/promotions/engine";
 import { loadLivePromotions, type LivePromotions } from "@/server/promotions/runtime";
@@ -92,13 +96,13 @@ export const paymentChannelOf: Record<string, PaymentChannel> = {
 
 /** Neutral colours for a merchant that has not chosen its own in `merchant_settings.extra.theme`. */
 export const defaultTheme: TenantTheme = {
-  primary: "#2f5d50",
-  primaryStrong: "#1d3c33",
-  accent: "#d89245",
-  canvas: "#ebe7e1",
-  surface: "#fffdf8",
-  ink: "#211c18",
-  mutedInk: "#6b625a",
+  primary: "#0b6477",
+  primaryStrong: "#084856",
+  accent: "#45dfb1",
+  canvas: "#f1f8f8",
+  surface: "#ffffff",
+  ink: "#213a57",
+  mutedInk: "#566262",
 };
 
 const QR_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -173,14 +177,23 @@ export function tableServiceOptions(
   };
 }
 
+/** The dark colour a merchant with no saved brand already had under its own theme; it must not follow the new default (Laut Hijau). */
+const LEGACY_SECONDARY = "#211c18";
+
 /** A brand's colours on guest pages, over the merchant's theme from settings (`readTheme`). */
 export function guestColors(brand: Brand | null, baseTheme: TenantTheme): { palette: BrandPalette; theme: TenantTheme } {
-  // A main brand never saved keeps the colours the merchant set earlier in settings.
+  // A main brand never saved keeps the colours the merchant set earlier in settings. A store's own colours go
+  // over those, colour by colour, so the ones the store did not set stay what the page shows today (ADR-119).
+  const own = brand?.stored || brand?.storeColors;
   const palette = brand?.stored
     ? brand.palette
-    : brandPalette({ primary: baseTheme.primary, secondary: DEFAULT_BRAND_COLORS.secondary, accent: baseTheme.accent });
+    : brandPalette({
+        primary: brand?.storeColors?.primary ?? baseTheme.primary,
+        secondary: brand?.storeColors?.secondary ?? LEGACY_SECONDARY,
+        accent: brand?.storeColors?.accent ?? baseTheme.accent,
+      });
   // Guest buttons put white text on the primary, so they get the shade that reads at AA.
-  const theme = brand?.stored
+  const theme = own
     ? { ...baseTheme, primary: palette.primaryText, primaryStrong: palette.primaryStrong, accent: palette.accent }
     : baseTheme;
   return { palette, theme };
@@ -411,8 +424,11 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
     .where("c.channel", "=", channel)
     .executeTakeFirst();
 
+  // The store's own list of pay channels (Studio, PAY-10): off channels are left out, the rest follow its order.
+  const saved = await savedPayChannelSettings(db, merchantId, storeId);
+
   // A store with no rows of its own takes every method the merchant turned on.
-  return offeredMethodCodes({
+  const offers = offeredMethodCodes({
     storeRows: storeRows.map((row) => ({ code: row.code, isEnabled: row.is_enabled, channels: row.channels })),
     merchantCodes,
     channel,
@@ -422,6 +438,12 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
       const row = storeRows.find((r) => r.code === code);
       return { code, range: { min: row?.min_amount == null ? null : Number(row.min_amount), max: row?.max_amount == null ? null : Number(row.max_amount) } };
     });
+  const offered = applyPayChannelSettings(offers, saved.length ? saved : null);
+  // A merchant on Servana Pay switches online methods per store in Studio, and Pay is where those switches live.
+  // Online methods follow them; cash and card at the till do not come from the gateway and stay.
+  if ((await isGatewayOn(db, merchantId))?.providerCode !== SERVANA_PAY) return offered;
+  const online = await payOnlineMethodsFor(merchantId, storeId);
+  return offered.filter((offer) => !paymentChannelOf[offer.code] || online.has(offer.code));
 }
 
 /**
@@ -434,6 +456,8 @@ async function loadPaymentChannels(
   storeId: string,
   channel: GuestChannel,
   usable: (code: string) => boolean,
+  /** An online gateway is on, so a guest can choose between paying online and at the cashier. */
+  gatewayOn: boolean,
 ) {
   const result: PaymentChannel[] = [];
   const ranges = new Map<PaymentChannel, AmountRange[]>();
@@ -450,7 +474,11 @@ async function loadPaymentChannels(
   for (const [channel, list] of ranges) {
     if (!list.some((r) => r.min === null && r.max === null)) limits[channel] = list;
   }
-  return { channels: result, limits };
+  // "Bayar di kasir" (CASHAC) beside the online channels, always on as the fallback (owner, 13 Nov 2026), while an online gateway is on
+  // and the till can take the money (otherwise the channel is already paid at the counter, or refused).
+  const saved = await savedPayChannelSettings(db, merchantId, storeId);
+  const counterOn = Boolean(gatewayOn) && (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
+  return { channels: orderGuestChannels(result, saved, counterOn), limits };
 }
 
 const tones: MenuItem["artworkTone"][] = ["terracotta", "gold", "sage", "plum"];
@@ -731,7 +759,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now, promotions))),
     // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
     // placement filters); without it the guest pays at the counter and no online channel is offered.
-    loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts),
+    loadPaymentChannels(db, merchant.id, entry.storeId, priceChannel, payFirst.accepts, payFirst.gatewayName !== null),
     storeOrderingState(db, entry.storeId, now),
     // The store's brand (ADR-049); the merchant's link waiting for a store choice wears the main brand.
     getStoreBrand(db, merchant.id, needsStoreChoice ? null : entry.storeId),
@@ -779,7 +807,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   const modes = offeredModes(entry, entry.channels, orderable);
   const menu = (orderable.length ? menus[serviceModeOf[firstChannel]] : undefined) ?? menuList[0];
   const shownPayment =
-    firstChannel === priceChannel ? payment : await loadPaymentChannels(db, merchant.id, entry.storeId, firstChannel, payFirst.accepts);
+    firstChannel === priceChannel ? payment : await loadPaymentChannels(db, merchant.id, entry.storeId, firstChannel, payFirst.accepts, payFirst.gatewayName !== null);
   // No channel this link can order through: the menu is still shown, as an e-menu. When the link has
   // channels but none can take payment, it says so (the guest is told to order at the cashier).
   const ordering: OrderingState = !entry.channels.length

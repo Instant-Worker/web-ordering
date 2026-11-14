@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { ArrowDown, ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
 import { exceedsMaxQty, findPlainLine, formatIdr, getCartLineUnitPrice, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sendTableRequest } from "@/lib/ordering/table-service";
@@ -20,7 +20,7 @@ import { EasyPanel, readEasyPreference, writeEasyPreference } from "./KakServiEa
 import { useExit } from "./motion";
 import { quickChipItems } from "@/lib/ordering/quick-chips";
 import { markKakServiChat } from "@/lib/ordering/offer-memory";
-import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
+import { Dialog } from "@/components/ui/Dialog";
 import { DishAddControl } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
@@ -68,7 +68,8 @@ export function KakServiButton({ persona, onOpenInMenu, split = false }: { perso
       {open ? (
         <KakServiChat
           persona={persona}
-          onClose={() => { setOpen(false); restoreFocus(buttonRef.current); }}
+          returnFocus={buttonRef}
+          onClose={() => setOpen(false)}
           onOpenInMenu={(item) => { setOpen(false); onOpenInMenu?.(item); }}
         />
       ) : null}
@@ -80,7 +81,7 @@ export function KakServiButton({ persona, onOpenInMenu, split = false }: { perso
  * Chat sheet. It only adds, removes and sets quantities through the same cart as the menu; a dish with
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
-function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPersona; onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
+function KakServiChat({ persona, returnFocus, onClose, onOpenInMenu }: { persona: KakServiPersona; returnFocus: RefObject<HTMLElement | null>; onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
   const { tenant, menu, entry, cart, copy, locale, addCartLine, updateLineQuantity, updateLineNote, updateLineChoices, removeLine } = useOrder();
   const text = copy.kakServi;
   // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026), and only where the branch's call-waiter switch is on.
@@ -127,14 +128,11 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   const addedRef = useRef(false);
   // The chat row whose "Ubah" opened the sheet; saving replaces that row, so a cart line has one row to change.
   const editingRowRef = useRef<number | null>(null);
-  const sheetRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const closeRef = useRef(close);
   // The cart as it is when the answer arrives, not as it was when the guest sent the message.
   const cartRef = useRef({ lines: cart.lines, addCartLine, updateLineQuantity, updateLineNote, removeLine });
   useEffect(() => {
-    closeRef.current = close;
     cartRef.current = { lines: cart.lines, addCartLine, updateLineQuantity, updateLineNote, removeLine };
     offersRef.current = offers;
   });
@@ -161,25 +159,6 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
     () => menu.featuredMenuItemIds.map((id) => menu.menuItems.find((item) => item.id === id)).filter((item): item is MenuItem => Boolean(item?.available)),
     [menu],
   );
-
-  useEffect(() => {
-    const opener = currentFocus();
-    inputRef.current?.focus();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (event: KeyboardEvent) => {
-      // The item sheet on top handles its own Escape and Tab.
-      if (document.querySelector(".kak-servi ~ .sheet-backdrop")) return;
-      if (event.key === "Escape") closeRef.current();
-      trapTab(event, sheetRef.current);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = previousOverflow;
-      restoreFocus(opener);
-    };
-  }, []);
 
   // Sending disables "Kirim", adding a dish removes the card button that opened the sheet, and a one-tap «Tambah» swaps the card's button for a stepper (#1113): focus falls to BODY.
   // Give it back to the input only then (or when it is still on the form) and only with the option sheet closed, so a guest who moved on is not pulled back and no keyboard opens unasked.
@@ -537,8 +516,30 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
   }
 
   return (
-    <div className={`sheet-backdrop kak-servi-backdrop${closing ? " sheet-backdrop--closing" : ""}${easy ? " kak-servi-backdrop--easy" : ""}`}>
-      <section ref={sheetRef} className={`kak-servi${easy ? " kak-servi--easy" : ""}${closing ? " item-sheet--closing" : ""}`} role="dialog" aria-modal="true" aria-hidden={activeItem ? true : undefined} aria-labelledby="kak-servi-title">
+    <Dialog
+      onClose={close}
+      labelledBy="kak-servi-title"
+      ariaHidden={Boolean(activeItem)}
+      returnFocus={returnFocus}
+      initialFocus={inputRef}
+      scrimClassName={`sheet-backdrop kak-servi-backdrop${closing ? " sheet-backdrop--closing" : ""}${easy ? " kak-servi-backdrop--easy" : ""}`}
+      className={`kak-servi${easy ? " kak-servi--easy" : ""}${closing ? " item-sheet--closing" : ""}`}
+      // The option sheet opens on top of the chat, beside its panel; the Dialog keeps the layers in order.
+      outside={
+        activeItem ? (
+          <ItemSheet
+            key={`${activeItem.id}:${editLine?.id ?? "new"}`}
+            menu={menu}
+            item={activeItem}
+            editLine={editLine}
+            markStoreDefaults
+            start={start}
+            onAdded={({ selected, unitPriceRupiah, quantity: quantityAdded }) => added(activeItem, selected, unitPriceRupiah, quantityAdded)}
+            onClose={closeSheet}
+          />
+        ) : null
+      }
+    >
         <header className="kak-servi__header">
           <button className="icon-button" type="button" onClick={close} aria-label={text.back}>
             <ArrowLeft size={20} aria-hidden="true" />
@@ -673,20 +674,7 @@ function KakServiChat({ persona, onClose, onOpenInMenu }: { persona: KakServiPer
             {busy ? <ServingSpinner /> : <Send size={19} aria-hidden="true" />}
           </button>
         </form>
-      </section>
-      {activeItem ? (
-        <ItemSheet
-          key={`${activeItem.id}:${editLine?.id ?? "new"}`}
-          menu={menu}
-          item={activeItem}
-          editLine={editLine}
-          markStoreDefaults
-          start={start}
-          onAdded={({ selected, unitPriceRupiah, quantity: quantityAdded }) => added(activeItem, selected, unitPriceRupiah, quantityAdded)}
-          onClose={closeSheet}
-        />
-      ) : null}
-    </div>
+    </Dialog>
   );
 }
 

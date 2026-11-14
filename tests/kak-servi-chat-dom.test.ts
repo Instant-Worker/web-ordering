@@ -127,10 +127,13 @@ describe("Kak Servi chat", () => {
     expect(dialog.textContent).toContain("Asisten AI");
     expect(host.querySelector("[role=log]")?.getAttribute("aria-live")).toBe("polite");
     expect(host.querySelector(".kak-servi__form input")?.getAttribute("aria-label")).toBe("Ketik nama menu");
-    expect(document.body.style.overflow).toBe("hidden");
+    // Radix locks page scroll with a body attribute and a style rule, not an inline style.
+    expect(document.body.hasAttribute("data-scroll-locked")).toBe(true);
     await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
-    expect(document.body.style.overflow).toBe("");
+    expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
     expect(host.querySelector(".kak-servi")).toBeNull();
+    // Radix hands focus back on the next tick after the dialog unmounts.
+    await afterExit();
     expect(document.activeElement).toBe(fab());
   });
 
@@ -292,6 +295,26 @@ describe("Kak Servi chat", () => {
     await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
     await afterExit();
     expect(document.activeElement).toBe(fab());
+  });
+
+  it("stacks the item sheet on the chat: the chat is hidden from screen readers, and each Escape closes one layer", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    await click(host.querySelector(".kak-servi__dish button"));
+    const chat = host.querySelector<HTMLElement>("[role=dialog].kak-servi")!;
+    const sheet = host.querySelector<HTMLElement>(".item-sheet[role=dialog]")!;
+    expect(chat.getAttribute("aria-hidden")).toBe("true");
+    expect(sheet.getAttribute("aria-hidden")).toBeNull();
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    const escape = () => act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    await escape();
+    await afterExit();
+    expect(host.querySelector(".item-sheet[role=dialog]")).toBeNull();
+    expect(host.querySelector("[role=dialog].kak-servi")?.getAttribute("aria-hidden")).toBeNull();
+    await escape();
+    await afterExit();
+    expect(host.querySelector(".kak-servi")).toBeNull();
   });
 
   it("offers another portion with different choices, which opens a fresh sheet", async () => {

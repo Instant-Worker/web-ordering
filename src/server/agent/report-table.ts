@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /*
- * The one shape every agent report takes (AGT-00, ADR-116). A tool returns a table; the server shows the
+ * The one shape every agent report takes (AGT-00, ADR-120). A tool returns a table; the server shows the
  * figures, the model only picks the tool and the range and writes a few words around it. Rupiah and
  * counts are integers (CLAUDE.md: IDR is integer rupiah), so a column typed `rupiah` or `integer` with a
  * fraction is a bug and is refused here, not shown.

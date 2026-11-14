@@ -26,6 +26,7 @@ import {
   type Parser,
 } from "./input";
 import { updateKitchenStatus } from "./kitchen";
+import { completeManualRefund } from "./manual-refunds";
 import { applyDiscount, cancelOrder, createOrder, deleteTestOrderAtCounter, removeDiscount, voidItems, type OptionInput } from "./orders";
 import { takePayment } from "./payments";
 import { loadPrintSettings } from "@/server/printing/settings";
@@ -369,6 +370,12 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     table: "table_service_requests",
     recordId: (i) => i.requestId,
     run: resolveServiceRequest,
+  }),
+  "refund.complete": define(object({ refundId: uuid }), {
+    onlineOnly: true,
+    table: "refunds",
+    recordId: (i) => i.refundId,
+    run: completeManualRefund,
   }),
   "kitchen.update": define(object({ itemIds: array(uuid, { min: 1, max: 200 }), status: oneOf(["preparing", "ready", "served"] as const) }), {
     table: "order_items",

@@ -117,7 +117,7 @@ export type EventCatalog = {
   /** A gateway payment settled for more than its order could take (paid twice, cancelled, changed, or partly paid at the counter); a refund row waits for staff. */
   "order.payment_needs_refund": { order_id: string; payment_id: string; reason: "duplicate_payment" | "needs_refund" | "overpaid"; refund_rupiah: number };
   "order.payment_tick_skipped": { reason: "flag_off" };
-  "order.payment_tick_completed": { checked: number; expired: number; paid: number; failed: number; counter_qris_checked: number; counter_qris_ended: number; counter_qris_paid: number; counter_qris_failed: number; test_orders_deleted: number; duration_ms: number };
+  "order.payment_tick_completed": { checked: number; expired: number; paid: number; failed: number; counter_qris_checked: number; counter_qris_ended: number; counter_qris_paid: number; counter_qris_failed: number; test_orders_deleted: number; pay_cashier_sent: number; pay_cashier_retry: number; pay_cashier_failed: number; duration_ms: number };
   /** A guest rated a completed order (ADR-041). The comment and any contact stay out of the event. */
   "order.feedback_submitted": { order_id: string; merchant_slug: string; rating: number };
 
@@ -176,7 +176,7 @@ export const STUDIO_ACTIONS = [
   // operating costs (ADR-052)
   "operating_cost_saved", "operating_cost_deleted",
   // stores, channels, tables
-  "store_created", "store_updated", "channel_saved", "hours_saved", "closure_added", "closure_removed",
+  "store_created", "store_updated", "store_colors_saved", "channel_saved", "hours_saved", "closure_added", "closure_removed",
   "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
   "tables_added", "table_qr_rotated", "table_qr_restored", "store_setup_copied", "store_copy_undone",
   // reservations
@@ -191,7 +191,7 @@ export const STUDIO_ACTIONS = [
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
   "merchant_payment_methods_saved", "store_payment_methods_saved", "store_payment_order_saved", "payment_gateway_saved", "payment_refund_marked",
   "store_edc_terminal_saved",
-  "pay_gateway_connected", "pay_method_saved", "pay_test_started",
+  "pay_gateway_connected", "pay_account_saved", "pay_method_saved", "pay_store_method_saved", "pay_refund_requested", "pay_refund_completed", "pay_test_started", "store_pay_channels_saved", "store_pay_channels_copied",
   // promotions
   "promotion_created", "promotion_updated", "promotion_active_changed",
   // brand
@@ -207,7 +207,7 @@ export const STUDIO_ACTIONS = [
   // daily summary
   "owner_summary_saved", "owner_summary_recipient_added", "owner_summary_consent_resent", "owner_summary_recipient_removed", "owner_summary_sample_sent",
   // order by WhatsApp settings
-  "wa_order_saved", "wa_order_staff_added", "wa_order_staff_removed", "wa_order_handed_back", "wa_number_requested", "wa_number_cancelled",
+  "wa_order_saved", "wa_order_staff_added", "wa_order_staff_removed", "wa_order_handed_back", "wa_number_requested", "wa_number_cancelled", "wa_number_qr_started",
   // Kak Servi settings
   "robot_character_saved", "robot_avatar_saved", "robot_offers_saved", "robot_wa_saved", "robot_bundle_saved", "robot_bundle_removed", "robot_web_saved", "robot_quota_saved", "robot_quota_requested", "robot_trial_run", "robot_menu_book_built", "robot_menu_book_style_saved",
 ] as const;
@@ -256,6 +256,7 @@ export const COUNTER_COMMAND_EVENTS = {
   "table_session.member_reward": "counter.bill_member_reward_redeemed",
   "reservation.mark": "counter.reservation_marked",
   "service_request.resolve": "counter.service_request_resolved",
+  "refund.complete": "counter.refund_completed",
   "kitchen.update": "counter.kitchen_status_changed",
   "stock.movement": "counter.stock_moved",
   "stock.count": "counter.stock_counted",

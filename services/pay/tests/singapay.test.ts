@@ -9,7 +9,7 @@ import { BASE_URL, MERCHANT, makeWorld, paymentBody, type World } from "./helper
 
 const ENDPOINT = "/v1/webhooks/singapay";
 const SECRET = "singapay-test-secret";
-const CREDENTIALS = { environment: "sandbox" as const, clientId: "cid", clientSecret: SECRET, apiKey: "pk", hmacKey: null };
+const CREDENTIALS = { environment: "sandbox" as const, clientId: "cid", clientSecret: SECRET, apiKey: "key", hmacKey: null, accountId: null };
 const SG_CONFIG = "00000000-0000-7000-8000-0000000000f2";
 
 /** Singapay as the adapter sees it: it makes QRs and answers the status of a transaction the test moves. */
@@ -161,6 +161,36 @@ describe.skipIf(!BASE_URL)("Singapay sandbox adapter and webhook", () => {
     sg.pay(p.attempt.provider_ref);
     w.clock.now = new Date(w.clock.now.getTime() + 10_000);
     expect((await w.call("GET", `/v1/payments/${p.id}?refresh=true`)).body.status).toBe("paid");
+  });
+
+  it("takes the receiving account from the environment when the provider config has none, and says so when neither has one", async () => {
+    const request = { providerRef: "r", method: "qris", amount: 10_000, expireAt: new Date(), description: null, idempotencyKey: "i" };
+    const fromEnv = createSingapayAdapter({ credentials: { ...CREDENTIALS, accountId: "01ENVACCOUNT" }, transport: sg.transport });
+    await expect(fromEnv.createCharge({ environment: "sandbox", config: {} }, request)).resolves.toBeTruthy();
+    const none = createSingapayAdapter({ credentials: CREDENTIALS, transport: sg.transport });
+    await expect(none.createCharge({ environment: "sandbox", config: {} }, request)).rejects.toThrow(/SINGAPAY_ACCOUNT_ID/);
+  });
+
+  it("serves the environment its credentials belong to: a live config on sandbox credentials is refused", async () => {
+    const request = { providerRef: "r", method: "qris", amount: 10_000, expireAt: new Date(), description: null, idempotencyKey: "i" };
+    const calls = fakeSingapay();
+    const sandbox = createSingapayAdapter({ credentials: CREDENTIALS, transport: calls.transport });
+    await sandbox.createCharge({ environment: "sandbox", config: { accountId: "A" } }, request);
+    expect(calls.state.calls.every((c) => c.url.startsWith("https://sandbox-payment-b2b.singapay.id/"))).toBe(true);
+    await expect(sandbox.createCharge({ environment: "live", config: { accountId: "A" } }, request)).rejects.toThrow(/cannot charge a live merchant/);
+    const live = createSingapayAdapter({ credentials: { ...CREDENTIALS, environment: "production" }, transport: calls.transport });
+    await expect(live.createCharge({ environment: "sandbox", config: { accountId: "A" } }, request)).rejects.toThrow(/cannot charge a sandbox merchant/);
+  });
+
+  it("a live deployment never uses a sandbox gateway config", async () => {
+    w.deps.mode = "live";
+    try {
+      const res = await w.call("POST", "/v1/payments", { body: paymentBody(), key: `sg-live-${++k}` });
+      expect(res.status).toBe(422);
+      expect(res.body.error?.code ?? res.body.code).toBe("method_not_enabled");
+    } finally {
+      w.deps.mode = undefined;
+    }
   });
 
   it("takes QRIS in either environment and refuses any other method", async () => {

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { InviteLinkForm } from "@/components/admin/InviteLink";
-import { requirePlatformAdmin } from "@/server/auth/session";
+import { effectivePlatformRole } from "@/server/auth/platform-roles";
+import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { USER_SEARCH_LIMIT, searchUsers } from "@/server/platform/people";
 import { passwordResetAction, revokeSessionsAction, userDisabledAction } from "../actions";
@@ -13,7 +14,9 @@ export const metadata = { title: "Akun staf · Konsol platform" };
 const MEMBER_STATUS: Record<string, string> = { active: "aktif", invited: "diundang", disabled: "nonaktif" };
 
 export default async function PlatformPeoplePage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const me = await requirePlatformAdmin();
+  const me = await requirePlatformPermission("platform.people.read");
+  // Only an owner touches a platform admin's account (ADR-114); the server refuses anyone else.
+  const canTouchAdmins = effectivePlatformRole(me.platformRole) === "owner";
   const q = ((await searchParams).q ?? "").slice(0, 120);
   const users = await searchUsers(getDb(), q);
 
@@ -88,7 +91,7 @@ export default async function PlatformPeoplePage({ searchParams }: { searchParam
                     ))}
                   </ul>
                 )}
-                {user.userId !== me.userId && (
+                {user.userId !== me.userId && (!user.isPlatformAdmin || canTouchAdmins) && (
                   <div className="platform-actions">
                     {!user.disabled && (
                       <InviteLinkForm

@@ -159,3 +159,8 @@ Each send stores the request and the provider's answer in `crm_messages.provider
 - [Midtrans pricing](https://midtrans.com/pricing) provides public reference pricing; Nostro's signed merchant terms remain authoritative.
 - [Midtrans API idempotency](https://docs.midtrans.com/reference/api-headers) documents retry protection and its limits.
 - [Xendit Indonesia pricing](https://help.xendit.co/hc/id/articles/360039086452-Bagaimana-rincian-biaya-untuk-produk-Xendit) was reviewed as a viable future provider alternative.
+
+### Merchant's own WhatsApp number (OpenWA sessions, ORD2-08 e2)
+
+The merchant scans a QR code in Studio (Kak Servi > Nomor pengirim). Servana creates one OpenWA session per merchant number with `OPENWA_BASE_URL` and `OPENWA_API_KEY` (the key must be allowed to create sessions, not only to send from one session). For replies and BERHENTI to reach Servana on those sessions, also set `OPENWA_WEBHOOK_SECRET` (16 characters or more) and an https `SITE_URL` or `ORDER_BASE_URL`; each new session then registers `<address>/api/whatsapp/openwa/inbound`. Each session uses server memory (ORD2-08 risk). ASSUMPTION: routes as in OpenWA `openapi.json` 0.30.0, not yet run on the owner's instance.
+

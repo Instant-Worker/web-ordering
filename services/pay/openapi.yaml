@@ -44,8 +44,13 @@ paths:
       parameters:
         - { name: merchant_id, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: reference, in: query, schema: { type: string } }
-        - { name: status, in: query, schema: { $ref: "#/components/schemas/PaymentStatus" } }
+        - { name: status, in: query, schema: { type: string }, description: "One PaymentStatus, or several separated by commas (created,pending)." }
+        - { name: store_id, in: query, schema: { type: string, format: uuid } }
+        - { name: method, in: query, schema: { type: string } }
+        - { name: created_from, in: query, schema: { type: string, format: date-time }, description: Created at or after. }
+        - { name: created_to, in: query, schema: { type: string, format: date-time }, description: Created before. }
         - { name: updated_since, in: query, schema: { type: string, format: date-time } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc }, description: "asc is for clients that sync (by last update, oldest first); desc is for a history screen (by creation time, newest first). A cursor belongs to the order it came from; the other kind is refused with 400." }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
@@ -70,6 +75,71 @@ paths:
         - { $ref: "#/components/parameters/IdempotencyKey" }
       responses:
         "200": { description: Cancelled or cancelling, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /payments/{id}/confirm-cashier:
+    post:
+      operationId: confirmCashier
+      summary: The cashier took the money at the counter (cash, EDC, card tap) for a payment with method cashier. The amount must equal the payment's amount (422 amount_mismatch otherwise). Confirming a paid payment again returns it unchanged. Read `status` in the answer, not the HTTP status alone.
+      parameters:
+        - { $ref: "#/components/parameters/PaymentId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount: { type: integer, minimum: 1, description: Integer rupiah, equal to the payment amount. }
+                confirmed_by: { type: [string, "null"], maxLength: 120, description: Who confirmed, for the audit log. }
+      responses:
+        "200": { description: The payment, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /refunds:
+    get:
+      operationId: listMerchantRefunds
+      summary: Refunds of one merchant, oldest first, each with its payment (reference, method, store, amount). status=pending_manual is the queue staff work through.
+      parameters:
+        - { name: merchant_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string, enum: [pending, succeeded, failed, pending_manual] } }
+        - { name: mode, in: query, schema: { type: string, enum: [provider, manual] } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc }, description: "By creation time. A cursor belongs to the order it came from." }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200":
+          description: A page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/Refund" }
+                        - type: object
+                          properties:
+                            created_at: { type: string, format: date-time }
+                            payment:
+                              type: object
+                              properties:
+                                reference: { type: string }
+                                method: { type: string }
+                                store_id: { type: [string, "null"], format: uuid }
+                                amount: { $ref: "#/components/schemas/Rupiah", description: Billed. }
+                                paid_amount: { $ref: "#/components/schemas/Rupiah", description: What the gateway took, the cap of a refund. }
+                            completed:
+                              type: [object, "null"]
+                              description: Set once a manual refund was completed by staff.
+                              properties:
+                                at: { type: string, format: date-time }
+                                by: { type: [string, "null"] }
+                                note: { type: [string, "null"] }
+                  next_cursor: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Error" }
   /payments/{id}/refunds:
     post:
@@ -107,9 +177,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [note]
               properties:
-                note: { type: string, minLength: 1, maxLength: 500, description: Who returned the money and how. Kept in the audit log. }
+                note: { type: string, maxLength: 500, description: "Optional reference of the transfer (never a full account number). Kept in the audit log." }
+                actor_name: { type: string, maxLength: 120, description: Who of the merchant's staff did it, for the audit log and the queue. }
       responses:
         "200": { description: The refund, now succeeded, content: { application/json: { schema: { $ref: "#/components/schemas/Refund" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -243,6 +313,25 @@ paths:
       responses:
         "200": { description: The gateway as the merchant has it, content: { application/json: { schema: { $ref: "#/components/schemas/GatewaySetup" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /merchants/{merchant_id}/gateways/{provider}/account:
+    put:
+      operationId: putGatewayAccount
+      summary: Set the gateway account of the merchant (Singapay account id), or null to use the deployment's own. Not a secret. A changed account puts the gateway back to draft until the test passes again. The gateway must be connected (409 gateway_not_connected).
+      parameters:
+        - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: provider, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account_id]
+              properties:
+                account_id: { type: [string, "null"], pattern: "^[A-Za-z0-9_-]{1,64}$", description: Surrounding spaces are trimmed before the pattern is checked. }
+      responses:
+        "200": { description: The gateway as the merchant has it, content: { application/json: { schema: { $ref: "#/components/schemas/GatewaySetup" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /merchants/{merchant_id}/gateways/{provider}/methods/{method}:
     put:
       operationId: putMethod
@@ -256,6 +345,17 @@ paths:
         content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean }, store_id: { type: [string, "null"], format: uuid }, min_amount: { type: [integer, "null"], minimum: 0 }, max_amount: { type: [integer, "null"], minimum: 1 } } } } }
       responses:
         "200": { description: The method as set, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: clearMethod
+      summary: Remove the setting of one store for a method, so the store follows the merchant-wide setting again. A store setting, on or off, decides for that store; without one the merchant-wide setting applies.
+      parameters:
+        - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: provider, in: path, required: true, schema: { type: string } }
+        - { name: method, in: path, required: true, schema: { type: string } }
+        - { name: store_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Cleared (also when the store had no setting), content: { application/json: { schema: { type: object } } } }
         default: { $ref: "#/components/responses/Error" }
   /merchants/{merchant_id}/gateways/{provider}/tests:
     post:
@@ -300,6 +400,9 @@ components:
         environment: { type: string, enum: [sandbox] }
         status: { type: [string, "null"], enum: [draft, sandbox_ok, active, degraded, disabled, null], description: null until the gateway is connected. }
         verified_at: { type: [string, "null"], format: date-time }
+        health: { type: string, enum: [ok, degraded], description: "degraded after 3 charges refused by the gateway in 5 minutes with none accepted since; it clears by itself." }
+        degraded_since: { type: [string, "null"], format: date-time }
+        account_id: { type: [string, "null"], description: The merchant's own gateway account; null = the deployment's. }
         supported_methods: { type: array, items: { type: object, properties: { method: { type: string }, min_amount: { type: [integer, "null"] }, max_amount: { type: [integer, "null"] } } } }
         methods: { type: array, items: { type: object, properties: { method: { type: string }, store_id: { type: [string, "null"], format: uuid }, enabled: { type: boolean }, min_amount: { type: [integer, "null"] }, max_amount: { type: [integer, "null"] } } } }
     Error:
@@ -379,6 +482,8 @@ components:
         substatus: { type: [string, "null"], enum: [grace, review, null] }
         version: { type: integer }
         livemode: { type: boolean }
+        paid_amount: { oneOf: [{ $ref: "#/components/schemas/Rupiah" }, { type: "null" }], description: What the gateway took; null until paid. The cap of a refund. }
+        created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         accept_until: { type: string, format: date-time }
         paid_at: { type: [string, "null"], format: date-time }
@@ -417,7 +522,7 @@ components:
         type:
           type: string
           enum:
-            [payment.created, payment.pending, payment.paid, payment.expired, payment.cancelled, payment.auto_cancelled, refund.created, refund.succeeded, refund.failed]
+            [payment.created, payment.pending, payment.paid, payment.expired, payment.cancelled, payment.auto_cancelled, refund.created, refund.succeeded, refund.failed, provider.degraded, provider.recovered]
         created_at: { type: string, format: date-time }
         merchant_id: { type: string, format: uuid }
         livemode: { type: boolean }

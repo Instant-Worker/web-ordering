@@ -1,16 +1,17 @@
 import { ShieldCheck } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { InviteLinkForm } from "@/components/admin/InviteLink";
-import { requirePlatformAdmin } from "@/server/auth/session";
+import { PLATFORM_ROLES, PLATFORM_ROLE_LABEL } from "@/server/auth/platform-roles";
+import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { listPlatformAdmins } from "@/server/platform/people";
-import { invitePlatformAdminAction, revokePlatformAdminAction, revokePlatformInviteAction } from "../actions";
+import { invitePlatformAdminAction, revokePlatformAdminAction, revokePlatformInviteAction, setPlatformRoleAction } from "../actions";
 import { formatAgo, formatDateTime } from "../format";
 
 export const metadata = { title: "Admin platform · Konsol platform" };
 
 export default async function PlatformAdminsPage() {
-  const me = await requirePlatformAdmin();
+  const me = await requirePlatformPermission("platform.roles.manage");
   const { admins, invites } = await listPlatformAdmins(getDb());
 
   return (
@@ -19,7 +20,7 @@ export default async function PlatformAdminsPage() {
         <p className="studio-eyebrow">Konsol platform</p>
         <h1>Admin platform</h1>
         <p>
-          Admin platform bisa membuka semua merchant dan toko, termasuk Counter, dengan semua izin. Berikan hanya kepada tim Servana.
+          Setiap orang punya satu peran. Owner mengurus semuanya, admin mengurus merchant dan akun staf, keuangan mengurus tarif dan tagihan, dukungan membantu merchant tanpa melihat uang. Berikan hanya kepada tim Servana.
         </p>
       </header>
 
@@ -45,7 +46,23 @@ export default async function PlatformAdminsPage() {
                   {admin.email} · aktif {formatAgo(admin.lastSeenAt)}
                 </span>
               </span>
+              <span className="studio-chip">{PLATFORM_ROLE_LABEL[admin.role]}</span>
               {admin.disabled && <span className="studio-chip" data-tone="warning">Akun nonaktif</span>}
+              {admin.userId !== me.userId && (
+                <ActionForm action={setPlatformRoleAction.bind(null, admin.userId)} className="platform-inline-form">
+                  <label>
+                    <span className="admin-visually-hidden">Peran {admin.fullName}</span>
+                    <select name="role" defaultValue={admin.role}>
+                      {PLATFORM_ROLES.map((role) => (
+                        <option key={role} value={role}>
+                          {PLATFORM_ROLE_LABEL[role]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <SubmitButton variant="quiet">Ubah peran</SubmitButton>
+                </ActionForm>
+              )}
               {admin.userId !== me.userId && (
                 <ActionForm
                   action={revokePlatformAdminAction.bind(null, admin.userId)}
@@ -75,7 +92,7 @@ export default async function PlatformAdminsPage() {
                 <span>
                   <strong>{invite.email}</strong>
                   <span className="admin-muted">
-                    Diundang {invite.invitedBy} · {invite.expired ? "kedaluwarsa" : "berlaku sampai"} {formatDateTime(invite.expiresAt)}
+                    {PLATFORM_ROLE_LABEL[invite.role]} · diundang {invite.invitedBy} · {invite.expired ? "kedaluwarsa" : "berlaku sampai"} {formatDateTime(invite.expiresAt)}
                   </span>
                 </span>
                 <ActionForm action={revokePlatformInviteAction.bind(null, invite.id)} announceSaved={false} className="platform-inline-form">
@@ -90,6 +107,16 @@ export default async function PlatformAdminsPage() {
             <label>
               Email
               <input name="email" type="email" required maxLength={320} autoComplete="off" />
+            </label>
+            <label>
+              Peran
+              <select name="role" defaultValue="admin">
+                {PLATFORM_ROLES.map((role) => (
+                  <option key={role} value={role}>
+                    {PLATFORM_ROLE_LABEL[role]}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Nama (opsional)

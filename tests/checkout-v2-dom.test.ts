@@ -105,41 +105,40 @@ afterEach(async () => {
 });
 
 describe("the v2 payment picker", () => {
-  it("groups the methods, and shows cashier tap and card switched off with a reason", async () => {
+  it("draws one card per channel that is on, with no group names and no switched-off card", async () => {
     await mount();
     await settle();
-    const groups = [...host.querySelectorAll(".pay-v2__group")].map((g) => g.getAttribute("aria-label"));
-    expect(groups).toEqual(["Di kasir", "QRIS", "Virtual account", "Kartu"]);
-    const off = [...host.querySelectorAll<HTMLElement>('.pay-v2__row[data-off]')];
-    expect(off.map((row) => row.querySelector("strong")!.textContent)).toEqual(["Tap kartu di kasir", "Kartu kredit atau debit"]);
-    for (const row of off) {
-      const input = row.querySelector("input")!;
-      expect(input.disabled).toBe(true);
-      // The reason is the control's description, so a screen reader reads it with the name.
-      expect(document.getElementById(input.getAttribute("aria-describedby")!)!.textContent).toBe(copy.checkoutV2.methodOff);
-    }
+    expect(host.querySelectorAll(".pay-v2__group, .pay-v2__row[data-off]")).toHaveLength(0);
+    expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["QRIS", "Virtual account"]);
+    // Every card carries its own "Cara bayar" guide, closed until the guest opens it.
+    const guides = [...host.querySelectorAll<HTMLDetailsElement>(".pay-v2__guide")];
+    expect(guides).toHaveLength(2);
+    expect(guides.every((g) => !g.open && g.querySelector("summary")!.textContent === "Cara bayar")).toBe(true);
+    expect(guides[0]!.querySelectorAll("li")).toHaveLength(3);
   });
 
   it("picks the first method on, and a tap on another only changes which channel is sent", async () => {
     await mount();
     await settle();
-    const radios = [...host.querySelectorAll<HTMLInputElement>('.pay-v2__row:not([data-off]) input')];
+    const radios = [...host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")];
     expect(radios.map((r) => r.checked)).toEqual([true, false]);
     await act(async () => radios[1].click());
-    expect(host.querySelector<HTMLInputElement>('.pay-v2__row:not([data-off]) input:checked')!.closest("label")!.textContent).toContain("Virtual account");
+    expect(host.querySelector<HTMLInputElement>(".pay-v2__row input:checked")!.closest("label")!.textContent).toContain("Virtual account");
     // Nothing was placed or paid by choosing.
     expect(placeOrder).not.toHaveBeenCalled();
     await send();
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "VIRTUAL_ACCOUNT" }));
   });
 
-  it("draws a wallet group with its channel on, and no switched-off wallet row", async () => {
+  it("draws Bayar di kasir where Studio put it and sends CASHAC when it is chosen", async () => {
     await mount();
-    (order.value as { tenant: typeof tenant }).tenant = { ...tenant, paymentChannels: ["QRIS", "GOPAY"] };
+    (order.value as { tenant: typeof tenant }).tenant = { ...tenant, paymentChannels: ["CASHAC", "QRIS"] };
     await act(async () => root!.render(createElement(CheckoutExperience)));
     await settle();
-    expect([...host.querySelectorAll(".pay-v2__group")].map((g) => g.getAttribute("aria-label"))).toEqual(["Di kasir", "QRIS", "Virtual account", "Dompet digital", "Kartu"]);
-    expect(host.querySelectorAll('.pay-v2__group[aria-label="Dompet digital"] .pay-v2__row:not([data-off])')).toHaveLength(1);
+    expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["Bayar di kasir", "QRIS"]);
+    await act(async () => host.querySelector<HTMLInputElement>(".pay-v2__row input")!.click());
+    await send();
+    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "CASHAC" }));
   });
 });
 

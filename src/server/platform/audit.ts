@@ -16,6 +16,7 @@ const PLATFORM_ACTIONS = {
   platform_admin_invite_revoked: "Membatalkan undangan admin platform",
   platform_admin_granted: "Menjadi admin platform",
   platform_admin_revoked: "Mencabut admin platform",
+  platform_role_changed: "Mengubah peran admin platform",
   user_disabled: "Menonaktifkan akun",
   user_enabled: "Mengaktifkan akun",
   user_sessions_revoked: "Mengeluarkan akun dari semua perangkat",
@@ -23,10 +24,22 @@ const PLATFORM_ACTIONS = {
   password_reset_used: "Mengganti password lewat link",
   whatsapp_template_set: "Mengatur template WhatsApp",
   wa_ai_quota_reset: "Mereset kuota balasan AI order WhatsApp",
+  commission_proposed: "Mengusulkan tarif komisi",
+  commission_approved: "Menyetujui tarif komisi",
+  commission_rejected: "Menolak usulan tarif komisi",
+  commission_cancelled: "Menarik usulan tarif komisi",
+  invoice_drafted: "Membuat draf tagihan layanan",
+  invoice_issued: "Menerbitkan tagihan layanan",
+  invoice_paid: "Menandai tagihan layanan dibayar",
+  invoice_voided: "Membatalkan tagihan layanan",
+  platform_setting_changed: "Mengubah pengaturan platform",
   web_ai_quota_adjusted: "Menaikkan atau mereset kuota balasan AI chat web",
 } as const;
 
 export type PlatformAction = keyof typeof PLATFORM_ACTIONS;
+
+/** The money-related actions, for the finance filter of the activity list (ADM-08). */
+export const FINANCE_ACTIONS = Object.keys(PLATFORM_ACTIONS).filter((action) => /^(commission_|invoice_|platform_setting_)/.test(action)) as PlatformAction[];
 
 export interface PlatformAuditEntry {
   action: PlatformAction;
@@ -72,7 +85,7 @@ export const ACTIVITY_PAGE_SIZE = 50;
 /** The newest platform actions, optionally for one merchant, `before` an id for the next page. */
 export async function listPlatformActivity(
   db: Db,
-  filter: { merchantId?: string; before?: string; limit?: number } = {},
+  filter: { merchantId?: string; before?: string; limit?: number; actions?: readonly PlatformAction[] } = {},
 ): Promise<PlatformActivity[]> {
   let query = db
     .selectFrom("platform_audit_log as a")
@@ -96,6 +109,7 @@ export async function listPlatformActivity(
     .orderBy("a.id", "desc")
     .limit(filter.limit ?? ACTIVITY_PAGE_SIZE);
   if (filter.merchantId) query = query.where("a.merchant_id", "=", filter.merchantId);
+  if (filter.actions) query = query.where("a.action", "in", [...filter.actions]);
   if (filter.before && /^\d{1,18}$/.test(filter.before)) query = query.where("a.id", "<", filter.before);
   const rows = await query.execute();
   return rows.map((row) => {

@@ -28,9 +28,13 @@ export function isLockedOut(
   return failures >= LOCKOUT_MAX_FAILURES;
 }
 
+/** Merchant finance permissions never come from the platform-admin shortcut (ADR-113): only an explicit grant counts. */
+export const isFinancePermission = (permission: string) => permission.startsWith("finance.");
+
 export function hasPermission(
   access: { isPlatformAdmin?: boolean; permissions: ReadonlySet<string> },
   permission: string,
 ): boolean {
-  return access.isPlatformAdmin === true || access.permissions.has(permission);
+  if (access.permissions.has(permission)) return true;
+  return access.isPlatformAdmin === true && !isFinancePermission(permission);
 }

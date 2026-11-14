@@ -5,6 +5,7 @@ import { cache } from "react";
 import { REQUEST_PATH_HEADER } from "@/lib/auth/platform-path";
 import { getDb } from "@/server/db/client";
 import { safeNext } from "./next";
+import { hasPlatformPermission, type PlatformPermission } from "./platform-roles";
 import { clientIp } from "@/server/http/client-ip";
 import { ensureSupportMembership } from "@/server/platform/support";
 import {
@@ -90,5 +91,12 @@ export async function requirePlatformAdmin(): Promise<SessionUser> {
   // Signed out is a 404 too, not the login redirect, so the console's addresses are not probed (#508).
   const user = await getCurrentUser();
   if (!user?.isPlatformAdmin) notFound();
+  return user;
+}
+
+/** Page guard for one platform screen: a platform admin whose role lacks the permission gets a 404, like everyone else (ADR-114). */
+export async function requirePlatformPermission(permission: PlatformPermission): Promise<SessionUser> {
+  const user = await requirePlatformAdmin();
+  if (!hasPlatformPermission(user.platformRole, permission)) notFound();
   return user;
 }

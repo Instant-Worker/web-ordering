@@ -1,6 +1,6 @@
 # PRD: Servana Agentic, persona keahlian dengan laporan, tabel, dan diagram
 
-Status: **rencana disetujui owner, Fase 0 dimulai** (13 November 2026, ID AGT-00, #1380; PR dokumen #1381). Peminta: owner. Menggantikan rencana di #1194 (Hermes, 10 November); isu itu tetap terbuka sebagai topik. Rencana kerja: `docs/plans/2026-11-13-1380-servana-agentic.md`. Keputusan arsitektur: ADR-116.
+Status: **rencana disetujui owner, Fase 0 dimulai** (13 November 2026, ID AGT-00, #1380; PR dokumen #1381). Peminta: owner. Menggantikan rencana di #1194 (Hermes, 10 November); isu itu tetap terbuka sebagai topik. Rencana kerja: `docs/plans/2026-11-13-1380-servana-agentic.md`. Keputusan arsitektur: ADR-120.
 
 Desain UI: papan **AGT** di Figcraft https://figcraft.instantserver.dev/ (belum digambar; gerbang kesiapan di `docs/prd/README.md` berlaku, jadi tidak ada UI yang ditulis sebelum papannya ada). {{FIG:AGT}}
 
@@ -61,7 +61,7 @@ Nama fungsi Server mengikuti rujukan di #1194; setiap nama diperiksa terhadap ko
 | Tool (`createTool`) | `inputSchema` dan `outputSchema` zod di setiap tool; tanpa `merchantId` | Dokumentasi dibaca |
 | `requestContext` | Tenant, toko, dan izin diisi middleware dari sesi login; `requestContextSchema` membuat tool gagal tertutup | Dokumentasi dibaca |
 | Workflow | Laporan bulanan berlangkah (ambil data, hitung, susun, simpan); persetujuan dengan `suspend` dan `resume` | `suspend`/`resume` dibaca; persetujuan tool belum |
-| Memori | Riwayat percakapan per sesi; memori kerja berisi preferensi (periode default, toko, format) | Dibuktikan di Fase 0 |
+| Memori | Riwayat percakapan per merchant dan per pengguna, di database kita, tidak lintas merchant, dihapus otomatis setelah 90 hari, bisa dilihat dan dihapus pengguna ("Lupakan percakapan"); angka usaha tidak disimpan sebagai fakta tetap (selalu diambil ulang dari tool); ikut kuota (ADR-116, keputusan 13 November 2026) | Belum dibangun; setelah persona Pajak |
 | Evaluasi | Uji otomatis: kepatuhan slot angka, tool yang tidak boleh dipakai, tutur persona; dijalankan di CI dan sebelum mengganti model | Dibuktikan di Fase 0 |
 | Observabilitas | Jejak berisi metadata saja (persona, tool, token, biaya, status) | Dibuktikan di Fase 0 |
 | Pengarah (supervisor/jaringan agent) | Memilih persona | Dibuktikan di Fase 0; cadangan: pengarah sederhana buatan sendiri |
@@ -122,7 +122,7 @@ Dibuat dari sistem desain Studio, brand merchant berlaku (keputusan 8 November).
 
 | ID | Fitur | Status | Progres kode | Unit test | E2E | QA | Desain | Deploy |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| AGT-00 | Fondasi: Mastra di Next 16, `requestContext`, dua tool (`facts.daily`, `reports.sales`) menjadi `ReportTable`, unduh CSV, kuota, jejak metadata, uji dua merchant | Sebagian (dimulai 13 Nov 2026) | Isu #1380; PR #1381 (dokumen, terbuka); ADR-116 ada di PR #1381 (belum merge); PR #1384 (kode: modul agent, `reports_sales`, `facts_daily`, slot angka, unduh CSV, persona Keuangan dan route `POST /admin/m/[merchant]/agent/run` lewat Mastra dan Anthropic, batas harian; terbuka); Mastra di Next 16.3.5 terbukti (build dan jalan) | Belum | Belum | Belum | Papan AGT belum ada | Belum |
+| AGT-00 | Fondasi: Mastra di Next 16, `requestContext`, dua tool (`facts.daily`, `reports.sales`) menjadi `ReportTable`, unduh CSV, kuota, jejak metadata, uji dua merchant | Sebagian (dimulai 13 Nov 2026) | Isu #1380; PR #1381 (dokumen, terbuka); ADR-120 ada di PR #1381 (belum merge); PR #1384 (kode: modul agent, `reports_sales`, `facts_daily`, slot angka, unduh CSV, persona Keuangan dan route `POST /admin/m/[merchant]/agent/run` lewat Mastra dan Anthropic, batas harian; terbuka); Mastra di Next 16.3.5 terbukti (build dan jalan) | Belum | Belum | Belum | Papan AGT belum ada | Belum |
 | AGT-01 | Katalog A2UI v1 dan panel agent di Studio | Menunggu desain | Belum | Belum | Belum | Belum | Belum | Belum |
 | AGT-02 | Persona Keuangan: laba rugi, food cost, margin, biaya, diagram | Direncanakan | Belum | Belum | Belum | Belum | Belum | Belum |
 | AGT-03 | Persona Pajak: rekap PB1, laporan, proyeksi | Direncanakan | Belum | Belum | Belum | Belum | Belum | Belum |

@@ -31,6 +31,7 @@ export interface S3StorageConfig {
   publicBaseUrl: string;
 }
 
+const STORAGE_TIMEOUT_MS = 30_000;
 const trimSlash = (value: string) => value.replace(/\/+$/, "");
 const encodeKey = (key: string) => key.split("/").map(encodeURIComponent).join("/");
 
@@ -51,10 +52,23 @@ export class S3ObjectStorage implements ObjectStorage {
     this.publicBase = trimSlash(config.publicBaseUrl);
   }
 
-  /** Signs and sends one request; an unreachable server is a StorageError like a refused request. */
-  private async send(key: string, init: RequestInit): Promise<Response> {
+  /**
+   * Signs and sends one request; an unreachable server is a StorageError like a refused request. A storage server
+   * that never answers must not hold a request (or a tick) for ever: the time limit covers the whole call for a write,
+   * but only the wait for the response headers for a read, because a read's body is streamed to a guest and a slow
+   * download must not be cut off.
+   */
+  private async send(key: string, init: RequestInit, limit: "whole-call" | "headers" = "whole-call"): Promise<Response> {
+    const url = `${this.bucketUrl}/${encodeKey(key)}`;
     try {
-      return await this.client.fetch(`${this.bucketUrl}/${encodeKey(key)}`, init);
+      if (limit === "whole-call") return await this.client.fetch(url, { ...init, signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS) });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), STORAGE_TIMEOUT_MS);
+      try {
+        return await this.client.fetch(url, { ...init, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
     } catch (error) {
       throw new StorageError(`Storage unreachable: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -79,7 +93,7 @@ export class S3ObjectStorage implements ObjectStorage {
   }
 
   async read(key: string, headers?: HeadersInit): Promise<Response | null> {
-    const response = await this.send(key, { method: "GET", headers });
+    const response = await this.send(key, { method: "GET", headers }, "headers");
     if (response.status === 404) return null;
     if (!response.ok && response.status !== 304) throw new StorageError(`Read failed with HTTP ${response.status}`);
     return response;

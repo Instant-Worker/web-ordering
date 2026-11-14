@@ -8,6 +8,7 @@ import { backLink } from "@/lib/ordering/back-link";
 import { LoyaltyButton } from "./LoyaltySheet";
 import { LanguageToggle, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
+import { DefaultCover } from "./DefaultCover";
 import { TenantMark } from "./TenantMark";
 
 /**
@@ -29,7 +30,7 @@ export function BackLink() {
 /**
  * The top of the menu, dressed in the merchant's brand from Servana Studio: the store's cover photo
  * when there is one, the logo, the name in the brand's display font, the tagline and the greeting.
- * Without a cover it stays a compact row on a soft wash of the brand colour. A store that takes table
+ * Without a cover it shows the default cover, a shorter one. A store that takes table
  * reservations gets a link to book one.
  */
 export function MenuHeader({ reservationHref = null }: { reservationHref?: string | null }) {
@@ -39,19 +40,20 @@ export function MenuHeader({ reservationHref = null }: { reservationHref?: strin
   const markUrl = brand?.markUrl ?? brand?.logoUrl ?? null;
 
   return (
-    <header className={coverUrl ? "menu-header menu-header--cover" : "menu-header"}>
+    <header className="menu-header menu-header--cover">
       <BackLink />
-      {coverUrl ? (
-        <div className="menu-header__cover" aria-hidden="true">
-          {/* eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image. */}
+      {/* No cover photo: the default cover, shorter, so a store without one does not push the menu down. */}
+      <div className={coverUrl ? "menu-header__cover" : "menu-header__cover menu-header__cover--default"} aria-hidden="true">
+        {coverUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- merchant uploads live in object storage, not next/image.
           <img src={coverUrl} alt="" fetchPriority="high" decoding="async" />
-        </div>
-      ) : null}
-      {coverUrl ? (
-        <div className="menu-header__corner">
-          <LanguageToggle />
-        </div>
-      ) : null}
+        ) : (
+          <DefaultCover kind="cover" />
+        )}
+      </div>
+      <div className="menu-header__corner">
+        <LanguageToggle />
+      </div>
       <div className="menu-header__bar">
         <TenantMark name={tenant.name} imageUrl={markUrl} fixture={!brand} compact />
         <div className="menu-header__store">
@@ -84,7 +86,6 @@ export function MenuHeader({ reservationHref = null }: { reservationHref?: strin
             <LoyaltyButton />
           </span>
         </div>
-        {coverUrl ? null : <LanguageToggle />}
       </div>
       {brand?.salutation ? <p className="menu-greeting">{copy.greeting(brand.salutation)}</p> : null}
     </header>

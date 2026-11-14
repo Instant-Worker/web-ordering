@@ -211,6 +211,13 @@ jobs:
                 result="$(jq -r --arg n "${check}" '[.check_runs[] | select(.name==$n)] | sort_by(.started_at) | last | (.conclusion // .status // "missing")' <<<"${runs}")"
                 [ "${result}" = "success" ] || { why="${check} is ${result} on ${head:0:8}"; break; }
               done
+              # A green `CI Report` from an earlier run on the same head is not enough: a re-run started
+              # after it leaves the head with a Test still going, and the merge would land on a tree
+              # nobody has finished checking. Wait until nothing on the head is queued or running.
+              if [ -z "${why}" ]; then
+                running="$(jq -r '[.check_runs[] | select(.status == "queued" or .status == "in_progress") | .name] | join(", ")' <<<"${runs}")"
+                [ -z "${running}" ] || why="still running on ${head:0:8}: ${running}"
+              fi
             fi
 
             if [ -z "${why}" ]; then

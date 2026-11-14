@@ -1,4 +1,4 @@
-import type { Selectable, Transaction } from "kysely";
+import { sql, type Selectable, type Transaction } from "kysely";
 import { ProviderError, type ProviderCapabilities } from "./adapter.ts";
 import type { DB, Payments, Refunds } from "./db-types.ts";
 import { adapterFor, configOf, type Deps } from "./deps.ts";
@@ -95,6 +95,61 @@ export async function listRefunds(deps: Deps, claims: AuthClaims, paymentId: str
   return { data: rows.map(refundView) };
 }
 
+/**
+ * The refunds of one merchant, oldest first (or newest first with `order: "desc"`), for a staff screen (the manual refund queue is `status=pending_manual`).
+ * Each carries the payment it belongs to, so the screen needs no second call.
+ */
+export async function listMerchantRefunds(deps: Deps, claims: AuthClaims, q: { merchantId: string; status?: string; mode?: string; order?: "asc" | "desc"; cursor?: string; limit: number }) {
+  assertMerchant(claims, q.merchantId);
+  const desc = q.order === "desc";
+  let query = deps.db
+    .selectFrom("refunds as r")
+    .innerJoin("payments as p", "p.payment_id", "r.payment_id")
+    .leftJoin("attempts as a", "a.attempt_id", "r.attempt_id")
+    .select(["r.refund_id", "r.payment_id", "r.amount", "r.status", "r.automatic", "r.reason", "r.mode", "r.created_at", "p.reference", "p.method", "p.store_id", "p.amount as payment_amount", "a.paid_amount"])
+    .where("r.merchant_id", "=", q.merchantId);
+  if (q.status) query = query.where("r.status", "=", q.status);
+  if (q.mode) query = query.where("r.mode", "=", q.mode);
+  if (q.cursor) {
+    const parts = Buffer.from(q.cursor, "base64url").toString().split("|");
+    // `d|time|id` belongs to a newest-first listing, `time|id` to an oldest-first one; the other kind is refused.
+    const [at, id] = desc ? (parts[0] === "d" && parts.length === 3 ? parts.slice(1) : []) : parts.length === 2 ? parts : [];
+    if (!at || !id || Number.isNaN(Date.parse(at))) throw new ApiError(400, "invalid_cursor", "Bad cursor", "cursor");
+    query = query.where(desc ? sql<boolean>`(r.created_at, r.refund_id) < (${new Date(at)}, ${id})` : sql<boolean>`(r.created_at, r.refund_id) > (${new Date(at)}, ${id})`);
+  }
+  const dir = desc ? "desc" : "asc";
+  const rows = await query.orderBy("r.created_at", dir).orderBy("r.refund_id", dir).limit(q.limit + 1).execute();
+  const page = rows.slice(0, q.limit);
+  const last = page.at(-1);
+  // Who completed a manual refund, when, and the note, from the audit log (the refund row keeps only its status).
+  const doneIds = page.filter((r) => r.status === "succeeded" && r.mode === "manual").map((r) => r.refund_id);
+  const done = doneIds.length
+    ? await deps.db.selectFrom("audit_log").select(["object_id", "created_at", "detail"]).where("merchant_id", "=", q.merchantId).where("action", "=", "refund.manual_completed").where("object_id", "in", doneIds).orderBy("created_at").execute()
+    : [];
+  const completion = (id: string) => {
+    const row = done.find((d) => d.object_id === id);
+    if (!row) return null;
+    const detail = (typeof row.detail === "string" ? JSON.parse(row.detail) : (row.detail ?? {})) as { note?: string; actor_name?: string };
+    return { at: row.created_at.toISOString(), by: detail.actor_name ?? null, note: detail.note || null };
+  };
+  return {
+    data: page.map((r) => ({
+      refund_id: r.refund_id,
+      payment_id: r.payment_id,
+      amount: r.amount,
+      status: r.status,
+      automatic: r.automatic,
+      reason: r.reason,
+      mode: r.mode,
+      created_at: r.created_at.toISOString(),
+      // `amount` is what was billed; `paid_amount` is what the gateway took, the cap of a refund.
+      payment: { reference: r.reference, method: r.method, store_id: r.store_id, amount: r.payment_amount, paid_amount: r.paid_amount ?? r.payment_amount },
+      completed: completion(r.refund_id),
+    })),
+    next_cursor: rows.length > q.limit && last ? Buffer.from(`${desc ? "d|" : ""}${last.created_at.toISOString()}|${last.refund_id}`).toString("base64url") : null,
+  };
+}
+
 type RefundRow = Selectable<Refunds>;
 type PaymentRow = Selectable<Payments>;
 
@@ -170,7 +225,7 @@ export async function retryPendingRefunds(deps: Deps, olderThanMs = 30_000, limi
  * `pending_manual` refund can be completed; repeating the call on a refund already completed this way
  * answers with it unchanged. Who and when go to the audit log with the note.
  */
-export async function completeManualRefund(deps: Deps, claims: AuthClaims, refundId: string, note: string) {
+export async function completeManualRefund(deps: Deps, claims: AuthClaims, refundId: string, note: string, actorName: string | null = null) {
   const row = await deps.db.selectFrom("refunds").selectAll().where("refund_id", "=", refundId).executeTakeFirst();
   if (!row || !claims.merchants.includes(row.merchant_id)) throw new ApiError(404, "refund_not_found", "No such refund");
   const done = await deps.db.transaction().execute(async (trx) => {
@@ -180,7 +235,7 @@ export async function completeManualRefund(deps: Deps, claims: AuthClaims, refun
     if (refund.status !== "pending_manual") throw new ApiError(409, "refund_not_manual", `A ${refund.status} refund cannot be completed by hand`);
     const updated = await trx.updateTable("refunds").set({ status: "succeeded", updated_at: deps.now() }).where("refund_id", "=", refundId).returningAll().executeTakeFirstOrThrow();
     await settleSucceeded(deps, trx, updated, payment, `manual:${refundId}`, "manual");
-    await trx.insertInto("audit_log").values({ audit_id: uuidv7(deps.now()), merchant_id: refund.merchant_id, actor: `client:${claims.sub}`, action: "refund.manual_completed", object_type: "refund", object_id: refundId, detail: JSON.stringify({ note, amount: refund.amount }), created_at: deps.now() }).execute();
+    await trx.insertInto("audit_log").values({ audit_id: uuidv7(deps.now()), merchant_id: refund.merchant_id, actor: `client:${claims.sub}`, action: "refund.manual_completed", object_type: "refund", object_id: refundId, detail: JSON.stringify({ note, amount: refund.amount, actor_name: actorName }), created_at: deps.now() }).execute();
     return updated;
   });
   return refundView(done);

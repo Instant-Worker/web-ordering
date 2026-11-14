@@ -129,4 +129,33 @@ describe("QueueDisplay (ORD2-13b)", () => {
     expect(cards("preparing").map((li) => li.textContent)).toEqual(["13", "14"]);
     vi.restoreAllMocks();
   });
+
+  it("is silent until staff tap the sound button, then chimes once for a number that turns ready, and goes quiet again when switched off", async () => {
+    let notes = 0;
+    class FakeAudio {
+      state = "suspended";
+      currentTime = 0;
+      destination = {};
+      resume = async () => void (this.state = "running");
+      close = async () => {};
+      createOscillator = () => ({ type: "", frequency: { value: 0 }, connect: () => {}, disconnect: () => {}, onended: null, start: () => void (notes += 1), stop: () => {} });
+      createGain = () => ({ gain: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, connect: () => {}, disconnect: () => {} });
+    }
+    vi.stubGlobal("AudioContext", FakeAudio);
+    (window as unknown as { AudioContext: unknown }).AudioContext = FakeAudio;
+    show([e("27", "preparing")]);
+    const button = host.querySelector<HTMLButtonElement>(".queue-screen__sound")!;
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    await poll([e("27", "ready")]);
+    expect(notes).toBe(0);
+    await act(async () => button.click());
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    const tapNotes = notes;
+    await poll([e("27", "ready"), e("28", "ready")]);
+    expect(notes).toBeGreaterThan(tapNotes);
+    await act(async () => button.click());
+    const after = notes;
+    await poll([e("27", "ready"), e("28", "ready"), e("29", "ready")]);
+    expect(notes).toBe(after);
+  });
 });

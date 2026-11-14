@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +13,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { DemoPaymentSheet } = await import("@/components/ordering/CheckoutExperience");
-const { FOCUSABLE } = await import("@/components/ordering/focus-trap");
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 const { LoyaltySheet } = await import("@/components/ordering/LoyaltySheet");
 const { OrderProvider, useOrder } = await import("@/components/ordering/OrderProvider");
 const { nostroFixtureMenu } = await import("@/lib/catalog/fixture");
@@ -24,8 +22,8 @@ import type { OrderEntry } from "@/types/ordering";
 
 /*
  * #444 follow-up (#377): the demo payment sheet and the loyalty sheet are aria-modal too, so they use
- * the same `trapTab` as the item sheet. Tab wraps inside them, focus that slipped out comes back in,
- * and closing gives focus back to the control that opened them. One FOCUSABLE list serves every sheet.
+ * the shared Dialog (Radix). Tab wraps inside them, focus that slipped out comes back in,
+ * and closing gives focus back to the control that opened them.
  */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -78,7 +76,11 @@ function focusables(dialog: Element) {
   return [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
 }
 
-function expectTrapped(dialog: Element) {
+/**
+ * `radix`: the sheet is the shared Radix Dialog (ADR-118). It does not move focus on a Tab pressed with focus on
+ * the page body; the browser does, onto the page behind, and Radix pulls it back. The test plays that browser step.
+ */
+function expectTrapped(dialog: Element, { radix = false }: { radix?: boolean } = {}) {
   const items = focusables(dialog);
   expect(items.length).toBeGreaterThan(0);
   const first = items[0];
@@ -90,6 +92,7 @@ function expectTrapped(dialog: Element) {
   expect(document.activeElement).toBe(last);
   (document.activeElement as HTMLElement).blur();
   key("Tab");
+  if (radix) host.querySelector<HTMLElement>("#opener")!.focus();
   expect(dialog.contains(document.activeElement)).toBe(true);
 }
 
@@ -134,8 +137,10 @@ describe("guest sheets keep focus inside and give it back (#377)", () => {
     const dialog = host.querySelector('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
     expect(dialog.contains(document.activeElement)).toBe(true);
-    expectTrapped(dialog);
+    expectTrapped(dialog, { radix: true });
     await act(async () => void key("Escape"));
+    // Radix hands focus back on the next tick after the dialog unmounts.
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
@@ -152,6 +157,14 @@ describe("guest sheets keep focus inside and give it back (#377)", () => {
     expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it("the demo payment sheet ignores Esc while the payment is being checked", async () => {
+    await render(createElement(PaymentHarness));
+    await click(host.querySelector<HTMLButtonElement>("#opener")!);
+    await act(async () => document.querySelector<HTMLButtonElement>(".primary-button")!.click());
+    await act(async () => void key("Escape"));
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
   it("the loyalty sheet traps Tab, including focus that slipped out, and returns focus on Esc", async () => {
     await render(createElement(LoyaltyHarness));
     const opener = host.querySelector<HTMLButtonElement>("#opener")!;
@@ -159,7 +172,7 @@ describe("guest sheets keep focus inside and give it back (#377)", () => {
     await click(opener);
     const dialog = host.querySelector('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
-    expectTrapped(dialog);
+    expectTrapped(dialog, { radix: true });
     opener.focus();
     key("Tab");
     expect(dialog.contains(document.activeElement)).toBe(true);
@@ -169,12 +182,5 @@ describe("guest sheets keep focus inside and give it back (#377)", () => {
     });
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
-  });
-
-  it("keeps one focusable-control list, in focus-trap.ts", () => {
-    const dir = join(process.cwd(), "src/components");
-    const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file));
-    const declaring = files.filter((file) => /const FOCUSABLE\s*=/.test(readFileSync(join(dir, file), "utf8")));
-    expect(declaring).toEqual([join("ordering", "focus-trap.ts")]);
   });
 });

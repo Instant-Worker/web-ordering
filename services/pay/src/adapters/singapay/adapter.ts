@@ -30,6 +30,8 @@ export interface SingapayCredentials {
   apiKey: string;
   /** The dashboard's "HMAC Validation Key". The docs say webhooks use the client secret, so both are accepted. */
   hmacKey: string | null;
+  /** The receiving account, used when a merchant's provider config does not name one. */
+  accountId: string | null;
 }
 
 const text = (value: string | undefined) => (value?.trim() ? value.trim() : null);
@@ -42,7 +44,7 @@ export function singapayCredentialsFromEnv(env: Record<string, string | undefine
   if (!clientId || !clientSecret || !apiKey) return null;
   const environment = text(env.SINGAPAY_ENVIRONMENT) ?? "sandbox";
   if (!Object.hasOwn(SINGAPAY_HOSTS, environment)) throw new Error(`Singapay environment must be sandbox or production, not "${environment}"`);
-  return { environment: environment as SingapayEnvironment, clientId, clientSecret, apiKey, hmacKey: text(env.SINGAPAY_HMAC_KEY) };
+  return { environment: environment as SingapayEnvironment, clientId, clientSecret, apiKey, hmacKey: text(env.SINGAPAY_HMAC_KEY), accountId: text(env.SINGAPAY_ACCOUNT_ID) };
 }
 
 /** Singapay's QRIS statuses as Pay's charge states. Money moves only on "success"; anything unknown stays pending. */
@@ -72,6 +74,7 @@ function failure(response: SingapayHttpResponse, what: string): ProviderError {
   return new ProviderError(`Singapay ${what} answered ${response.status}${message ? `: ${message.slice(0, 200)}` : ""}`, retryable);
 }
 
+/** The host comes from the merchant's provider config row; the credentials decide which environment this deployment may serve. */
 export function createSingapayAdapter(opts: { credentials: SingapayCredentials; transport: SingapayTransport; clock?: () => Date }): ProviderAdapter {
   const { credentials, transport } = opts;
   const clock = opts.clock ?? (() => new Date());
@@ -133,8 +136,8 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
   }
 
   const account = (config: Record<string, unknown>) => {
-    const id = str(config.accountId);
-    if (!id) throw new ProviderError("Singapay accountId is not set in the provider config", false);
+    const id = str(config.accountId) ?? credentials.accountId;
+    if (!id) throw new ProviderError("Singapay accountId is not set in the provider config or SINGAPAY_ACCOUNT_ID", false);
     return encodeURIComponent(id);
   };
 

@@ -8,6 +8,8 @@ import { isUuid } from "@/server/menu/validation";
 import { addStaffContact, removeStaffContact, saveWaOrderSettings, WaOrderError } from "@/server/order/wa/settings";
 import { trackStaffAction, trackStaffActionRejected } from "@/server/telemetry/staff";
 import { cancelOwnNumber, requestOwnNumber, WaNumberError } from "@/server/whatsapp/merchant-number";
+import { ownSessionView, startOwnSession, type QrView } from "@/server/whatsapp/merchant-session";
+import { OpenWaSessionProvider, openWaSessionsConfig } from "@/server/whatsapp/openwa-sessions";
 import { requireWaOrderWrite } from "./access";
 
 type Context = Awaited<ReturnType<typeof requireWaOrderWrite>>;
@@ -53,6 +55,27 @@ export async function requestWaNumberAction(slug: string, _prev: ActionState, fo
   return run("wa_number_requested", slug, ({ access }) => requestOwnNumber(getDb(), access.merchantId, formData.get("phone")));
 }
 
+/** The OpenWA sessions API, or null when OpenWA is not set up on this deployment. */
+function sessionProvider(): OpenWaSessionProvider | null {
+  const config = openWaSessionsConfig(process.env);
+  return config ? new OpenWaSessionProvider(config) : null;
+}
+
 export async function cancelWaNumberAction(slug: string): Promise<ActionState> {
-  return run("wa_number_cancelled", slug, ({ access }) => cancelOwnNumber(getDb(), access.merchantId));
+  return run("wa_number_cancelled", slug, ({ access }) => cancelOwnNumber(getDb(), access.merchantId, new Date(), sessionProvider() ?? undefined));
+}
+
+export async function startWaSessionAction(slug: string): Promise<ActionState> {
+  return run("wa_number_qr_started", slug, ({ access }) => {
+    const provider = sessionProvider();
+    if (!provider) throw new WaNumberError("Nomor sendiri belum bisa disambungkan di sini. Hubungi tim Servana.");
+    return startOwnSession(getDb(), access.merchantId, provider);
+  });
+}
+
+/** What the QR panel asks every few seconds: the status refreshed from the session, and the picture while a scan is due. */
+export async function pollWaNumberAction(slug: string): Promise<QrView | null> {
+  const { access } = await requireWaOrderWrite(slug);
+  const provider = sessionProvider();
+  return provider ? ownSessionView(getDb(), access.merchantId, provider) : null;
 }

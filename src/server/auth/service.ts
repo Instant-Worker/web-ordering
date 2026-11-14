@@ -9,6 +9,7 @@ import {
   isLockedOut,
   normalizeEmail,
 } from "./policy";
+import { hasPlatformPermission, platformMerchantPermissions } from "./platform-roles";
 import { hashSessionToken, newSessionToken } from "./tokens";
 
 export interface RequestMeta {
@@ -26,6 +27,8 @@ export interface SessionUser {
   email: string;
   fullName: string;
   isPlatformAdmin: boolean;
+  /** Stored platform role of a platform admin (ADR-114); null for staff and for admins made before roles. Read it with `effectivePlatformRole`. */
+  platformRole?: string | null;
 }
 
 export async function authenticate(
@@ -105,6 +108,7 @@ export async function getSessionUser(db: Kysely<DB>, token: string, now = new Da
       "u.email",
       "u.full_name",
       "u.is_platform_admin",
+      "u.platform_role",
     ])
     .where("s.token_hash", "=", hashSessionToken(token))
     .where("s.revoked_at", "is", null)
@@ -123,6 +127,7 @@ export async function getSessionUser(db: Kysely<DB>, token: string, now = new Da
     email: row.email,
     fullName: row.full_name,
     isPlatformAdmin: row.is_platform_admin,
+    platformRole: row.platform_role,
   };
 }
 
@@ -157,7 +162,8 @@ export interface MerchantAccess {
  * platform admin sees every merchant that is not deleted, with every permission, so it can be restored.
  */
 export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Promise<MerchantAccess[]> {
-  if (user.isPlatformAdmin) {
+  // Opening a merchant is the support shortcut; a role without it (finance) works through its own staff memberships only.
+  if (user.isPlatformAdmin && hasPlatformPermission(user.platformRole, "platform.support.enter")) {
     const [merchants, permissions] = await Promise.all([
       db
         .selectFrom("merchants as m")
@@ -170,7 +176,7 @@ export async function listMerchantAccess(db: Kysely<DB>, user: SessionUser): Pro
         .execute(),
       db.selectFrom("permissions").select("code").execute(),
     ]);
-    const all = new Set(permissions.map((row) => row.code));
+    const all = platformMerchantPermissions(user.platformRole, permissions.map((row) => row.code));
     return merchants.map((m) => ({
       merchantId: m.id,
       merchantName: m.name,

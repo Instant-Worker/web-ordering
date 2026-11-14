@@ -4,7 +4,7 @@ import type { FormField } from "@/lib/ordering/forms";
 
 export type ServiceMode = "DINE_IN" | "TAKEAWAY";
 
-export type PaymentChannel = "QRIS" | "GOPAY" | "SHOPEEPAY" | "DANA" | "OVO" | "VIRTUAL_ACCOUNT";
+export type PaymentChannel = "QRIS" | "GOPAY" | "SHOPEEPAY" | "DANA" | "OVO" | "VIRTUAL_ACCOUNT" | "CASHAC";
 
 export interface TenantTheme {
   primary: string;
@@ -74,7 +74,7 @@ export interface TenantConfig {
    * The merchant's payment gateway for orders paid online first (ADR-034): only what a browser may
    * know. Absent when no account is connected; pay-first channels are then paid at the counter (ADR-034).
    */
-  onlinePayment?: { provider: "midtrans"; clientKey: string; scriptUrl: string };
+  onlinePayment?: { provider: "midtrans" | "servana_pay"; clientKey: string; scriptUrl: string };
   /** The merchant's "Back URL": an https link to its own site, shown as "Kembali ke <host>". */
   backUrl?: string | null;
 }

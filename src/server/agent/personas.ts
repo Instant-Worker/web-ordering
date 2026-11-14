@@ -1,7 +1,7 @@
 import { agentTools } from "./tools";
 
 /*
- * The personas. Each one is a job, a voice and a list of tools it may use and no others (ADR-116).
+ * The personas. Each one is a job, a voice and a list of tools it may use and no others (ADR-120).
  * Names and avatars are a design decision still open (docs/prd/agentic.md); the id is what code uses.
  */
 

@@ -25,8 +25,8 @@ import {
 } from "@/lib/ordering/loyalty";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
+import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { useExit } from "./motion";
-import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { useOrder } from "./OrderProvider";
 
 /*
@@ -89,33 +89,11 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
   const [rejoinPromo, setRejoinPromo] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const dialogRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // One key per reward until it goes through, so a second tap after a lost answer returns the same voucher.
   const rewardKeys = useRef(new Map<string, string>());
 
   const { closing, close } = useExit(onClose, motionDuration.base);
-  const closeRef = useRef(close);
-  useEffect(() => {
-    closeRef.current = close;
-  });
-
-  useEffect(() => {
-    const opener = currentFocus();
-    closeButtonRef.current?.focus();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeRef.current();
-      trapTab(event, dialogRef.current);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKey);
-      restoreFocus(opener);
-    };
-  }, []);
 
   // Always read fresh when opened: points change after every order.
   useEffect(() => {
@@ -238,16 +216,16 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
   const date = (iso: string) => new Date(iso).toLocaleDateString(locale === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
 
   return (
-    <div className={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"} onMouseDown={(event) => event.target === event.currentTarget && close()}>
-      <section
-        ref={dialogRef}
-        className={closing ? "loyalty-sheet item-sheet--closing" : "loyalty-sheet"}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="loyalty-sheet-title"
-      >
+    <Dialog
+      onClose={close}
+      initialFocus={closeButtonRef}
+      scrimClassName={closing ? "sheet-backdrop sheet-backdrop--closing" : "sheet-backdrop"}
+      className={closing ? "loyalty-sheet item-sheet--closing" : "loyalty-sheet"}
+    >
         <header className="loyalty-sheet__header">
-          <h2 id="loyalty-sheet-title">{step.kind === "code" && step.rejoin ? copy.loyalty.rejoin : text.title}</h2>
+          <DialogTitle asChild>
+            <h2 id="loyalty-sheet-title">{step.kind === "code" && step.rejoin ? copy.loyalty.rejoin : text.title}</h2>
+          </DialogTitle>
           <button ref={closeButtonRef} className="icon-button" type="button" onClick={close} aria-label={text.close}>
             <X size={21} aria-hidden="true" />
           </button>
@@ -380,8 +358,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
 
           {error ? <p id="loyalty-error" className="checkout-alert" role="alert">{error}</p> : null}
         </div>
-      </section>
-    </div>
+    </Dialog>
   );
 }
 

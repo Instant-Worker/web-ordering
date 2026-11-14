@@ -4,7 +4,7 @@ import { agentContextSchema, readAgentContext, type AgentContext } from "./conte
 import { reportTableSchema, type ReportTable } from "./report-table";
 
 /*
- * A tool the agent may call. Two rules the wrapper enforces so no tool author can forget them (ADR-116):
+ * A tool the agent may call. Two rules the wrapper enforces so no tool author can forget them (ADR-120):
  * the input schema never names a merchant, store or person (they come from the session's request
  * context), and a run without that context fails closed.
  */

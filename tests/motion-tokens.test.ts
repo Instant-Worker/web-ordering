@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { distanceV2, gallerySpring, motionDuration, motionEasing, motionV2, springEasing } from "@/lib/motion";
+import { cartFly, distanceV2, easeInOutCubic, flightPoint, gallerySpring, motionDuration, motionEasing, motionV2, springEasing } from "@/lib/motion";
 
 const root = join(__dirname, "..");
 const motionCss = readFileSync(join(root, "src/app/motion.css"), "utf8");
@@ -93,6 +93,27 @@ describe("motion tokens", () => {
   it("keeps the classic tokens as they were, plus pulse (queue screen)", () => {
     expect(motionDuration).toEqual({ press: 120, fast: 160, base: 240, emphasis: 320, slow: 480, travel: 640, ambient: 1600, pulse: 1200, stagger: 40 });
     expect(Object.values(motionEasing)).toHaveLength(5);
+  });
+
+  it("keeps the add-to-cart motion at the owner's values (13 Nov 2026) and the order of the steps", () => {
+    expect(cartFly).toMatchObject({ lift: 280, fly: 1100, impact: 400, settle: 400, count: 300, bulge: 90, maxInFlight: 3 });
+    expect(cartFly.lift + cartFly.fly + cartFly.impact).toBeGreaterThan(1700);
+    expect(motionDuration.fast).toBe(160);
+  });
+
+  it("flies the photo on an in-out cubic arc from its place to the cart icon", () => {
+    expect(easeInOutCubic(0)).toBe(0);
+    expect(easeInOutCubic(1)).toBe(1);
+    expect(easeInOutCubic(0.25)).toBeLessThan(0.25);
+    expect(easeInOutCubic(0.75)).toBeGreaterThan(0.75);
+    const start = flightPoint(0, -300, 500);
+    const end = flightPoint(1, -300, 500);
+    expect(start).toEqual({ x: 0, y: -cartFly.liftRise });
+    expect(end.x).toBeCloseTo(-300);
+    expect(end.y).toBeCloseTo(500);
+    // At the middle it is a full bulge away from the straight line, and none when the bulge is 0.
+    expect(flightPoint(0.5, -300, 500).x).toBeCloseTo(-150 + cartFly.bulge);
+    expect(flightPoint(0.5, -300, 500, 0).x).toBeCloseTo(-150);
   });
 
   it("turns the gallery spring into a linear() curve from 0 to 1", () => {
