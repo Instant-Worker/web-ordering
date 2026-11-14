@@ -926,7 +926,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     midtrans.snapFailures.push({ status: 503, body: { error_messages: ["Service unavailable"] } });
     const key = randomUUID();
     const error = await place({ key }).catch((e) => e);
-    expect(error).toMatchObject({ code: "payment_unavailable", status: 502 });
+    expect(error).toMatchObject({ code: "payment_timeout", status: 503 });
     const orderId = (error as GuestOrderError).details!.orderId as string;
     expect(await orderRow(orderId)).toMatchObject({ status: "pending_payment" });
     expect((await paymentsOf(orderId)).map((p) => p.status)).toEqual(["failed"]);
@@ -985,7 +985,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       midtrans.snapFailures.push({ status: 503, body: { error_messages: ["Service unavailable"] } });
       const key = randomUUID();
       const failed = (await scheduled(key, NOON).catch((e) => e)) as GuestOrderError;
-      expect(failed.code).toBe("payment_unavailable");
+      expect(failed.code).toBe("payment_timeout");
       const late = new Date("2026-09-26T13:45:00+07:00");
       const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: cart() }, late);
       const retry = parseGuestOrderInput({ idempotencyKey: key, channel: "takeaway", items: cart(), expectedGrandTotal: quote.grandTotal, paymentChannel: "QRIS", scheduledFor: pickup });
