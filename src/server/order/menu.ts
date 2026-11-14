@@ -8,7 +8,7 @@ import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
 import { getStoreBrand, type Brand } from "@/server/brand/read";
 import { brandThemeVars } from "@/server/brand/theme-vars";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { toArtKind } from "@/lib/menu/art-kind";
 import type { DB } from "@/server/db/types";
 import type { FormField } from "@/lib/ordering/forms";
@@ -714,15 +714,28 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
 export async function guestCheckoutRules(
   db: Kysely<DB>,
   storeId: string,
-): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null; itemNotes: boolean; whatsAppReceipt: boolean }> {
+): Promise<{ name: boolean; phone: boolean; showName: boolean; showPhone: boolean; maxQtyPerItem: number | null; itemNotes: boolean; whatsAppReceipt: boolean }> {
   const row = await db
     .selectFrom("effective_store_settings")
     .select(["require_name", "require_phone", "max_qty_per_item", "allow_item_notes", "receipt_channel"])
     .where("store_id", "=", storeId)
     .executeTakeFirst();
+  // Whether checkout asks at all, read in code like the buzzer (ADR-050): the store's choice over the merchant's.
+  const shown = await db
+    .selectFrom("stores as st")
+    .innerJoin("merchant_settings as ms", "ms.merchant_id", "st.merchant_id")
+    .leftJoin("store_settings as ss", "ss.store_id", "st.id")
+    .select([sql<boolean>`coalesce(ss.show_name, ms.show_name)`.as("name"), sql<boolean>`coalesce(ss.show_phone, ms.show_phone)`.as("phone")])
+    .where("st.id", "=", storeId)
+    .executeTakeFirst();
+  const showName = shown?.name ?? true;
+  const showPhone = shown?.phone ?? true;
   return {
-    name: row?.require_name ?? false,
-    phone: row?.require_phone ?? false,
+    // A hidden field is never required, whatever "Wajib isi" says (Studio refuses that combination too).
+    name: showName && (row?.require_name ?? false),
+    phone: showPhone && (row?.require_phone ?? false),
+    showName,
+    showPhone,
     maxQtyPerItem: row?.max_qty_per_item ?? null,
     itemNotes: row?.allow_item_notes ?? true,
     whatsAppReceipt: row?.receipt_channel === "whatsapp" && webReceiptsFollowSetting() && whatsAppReceiptsAvailable(),
@@ -868,7 +881,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       // The same settings placement enforces. The modes a guest is exempt on come from one predicate,
       // `contactExempt`, as placement checks it: every mode at a table QR (ADR-018 amendment), and dine in
       // from a table QR at a counter dine-in store (#139).
-      contact: { nameRequired: contact.name, phoneRequired: contact.phone },
+      contact: { nameRequired: contact.name, phoneRequired: contact.phone, nameShown: contact.showName, phoneShown: contact.showPhone },
       contactExemptModes: modes.contactExemptModes,
       // "Nomor buzzer" (ADR-098): asked on the modes that are not exempt; placement judges the setting again.
       ...(buzzer.mode === "off" ? {} : { buzzer: { mode: buzzer.mode, max: buzzer.max } }),

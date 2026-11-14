@@ -210,8 +210,11 @@ function ServerCheckout({
   // Not on a mode the server exempts, such as dine in from a table QR at a counter dine-in store (#139).
   // A lookup in the modes the server exempted (`contactExempt` in menu.ts), not the rule itself.
   const modeExempt = Boolean(serviceMode && tenant.contactExemptModes?.includes(serviceMode));
-  const nameRequired = !modeExempt && (tenant.contact?.nameRequired ?? false);
-  const phoneRequired = !modeExempt && !signedIn && (tenant.contact?.phoneRequired ?? false);
+  // Studio can hide either field (ORD2-20); an older page without the flags shows both.
+  const nameShown = tenant.contact?.nameShown ?? true;
+  const phoneShown = tenant.contact?.phoneShown ?? true;
+  const nameRequired = !modeExempt && nameShown && (tenant.contact?.nameRequired ?? false);
+  const phoneRequired = !modeExempt && !signedIn && phoneShown && (tenant.contact?.phoneRequired ?? false);
   const [nameMissing, setNameMissing] = useState(false);
   const [phoneMissing, setPhoneMissing] = useState(false);
   // The phone the quote was priced with: member-only and per-guest promos depend on it.
@@ -233,7 +236,7 @@ function ServerCheckout({
   const paymentChannels = online
     ? tenant.paymentChannels.filter((channel) => {
         // OVO asks the payer's number, so it is not offered until the guest has given one (or is signed in with theirs).
-        if (channel === "OVO" && !signedIn && !customerPhone.trim()) return false;
+        if (channel === "OVO" && !signedIn && (!phoneShown || !customerPhone.trim())) return false;
         const ranges = tenant.paymentLimits?.[channel];
         return !ranges || ranges.some((range) => amountInRange(range, total));
       })
@@ -535,6 +538,7 @@ function ServerCheckout({
             ) : null}
           </label>
         ) : null}
+        {nameShown ? (
         <label className="text-field">
           <span>
             {copy.nameLabel}
@@ -560,11 +564,12 @@ function ServerCheckout({
             </small>
           ) : null}
         </label>
+        ) : null}
         {signedIn && loyalty?.session ? (
           <p className="text-field__hint loyalty-sheet__note">
             {(stampMode ? copy.loyalty.stamps.phoneFromSession : copy.loyalty.phoneFromSession)(loyalty.session.phone)}
           </p>
-        ) : (
+        ) : phoneShown ? (
         <label className="text-field">
           <span>
             {phoneRequired ? copy.phoneLabelRequired : stampMode ? copy.phoneLabelStamps : copy.phoneLabel}
@@ -610,7 +615,7 @@ function ServerCheckout({
             </small>
           ) : null}
         </label>
-        )}
+        ) : null}
       </section>
       {loyalty?.available ? (
         <section className="checkout-section" aria-labelledby="voucher-heading">
