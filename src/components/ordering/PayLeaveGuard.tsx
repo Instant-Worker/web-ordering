@@ -8,7 +8,7 @@ type Words = OrderingCopy["payWait"]["leave"];
 
 export type PayLeaveKind = "qr" | "va" | "wallet" | "card";
 
-/** What the server did when asked to cancel: `paid` means the payment arrived first, so nothing was cancelled. */
+/** What the server did when asked to cancel: `paid` means the order is not waiting any more (paid first, or ended), so nothing was cancelled and the guest stays. */
 export type PayLeaveResult = "cancelled" | "paid" | "failed";
 
 const GUARD = { payGuard: true };

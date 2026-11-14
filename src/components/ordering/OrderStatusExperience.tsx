@@ -112,6 +112,13 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
     clearCart();
   }, [paid, clearCart]);
 
+  // The payment page left one history entry of its own (PayLeaveGuard): once the page is no longer waiting, give it back,
+  // so a back press goes where the guest came from instead of landing on this same page.
+  const settled = !!order && view !== "waiting";
+  useEffect(() => {
+    if (settled && (window.history.state as { payGuard?: boolean } | null)?.payGuard) window.history.back();
+  }, [settled]);
+
   if (missing) {
     return (
       <main className="success-screen success-screen--empty">
@@ -157,8 +164,9 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
     const leave = async (): Promise<PayLeaveResult> => {
       const result = await cancelPayment(tenant.slug, orderId);
       if (!result.ok) return "failed";
-      // Paid first: the page shows the paid order. Cancelled: the guest is sent to checkout, so the ended page never flashes.
-      if (result.value.outcome === "paid") {
+      // Cancelled: the guest is sent to checkout, so the ended page never flashes. Anything else (paid first, or the order
+      // stopped waiting between the last check and this tap) keeps the guest here, on the order as the server now has it.
+      if (result.value.outcome !== "cancelled") {
         setOrder(result.value.order);
         return "paid";
       }

@@ -24,12 +24,14 @@ async function render() {
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      createElement(
-        ActionForm,
-        { action, confirm: "Ubah kuota?" },
-        createElement("input", { key: "i", name: "quota", defaultValue: "6000" }),
-        createElement(SubmitButton, { key: "b" }, "Simpan"),
-      ),
+      // The components type `children` as a required prop, which createElement's rest arguments do not satisfy.
+      /* eslint-disable react/no-children-prop */
+      createElement(ActionForm, {
+        action,
+        confirm: "Ubah kuota?",
+        children: [createElement("input", { key: "i", name: "quota", defaultValue: "6000" }), createElement(SubmitButton, { key: "b", children: "Simpan" })],
+      }),
+      /* eslint-enable react/no-children-prop */
     );
   });
   return host;
