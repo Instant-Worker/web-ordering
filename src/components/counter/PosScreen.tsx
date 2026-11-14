@@ -1,6 +1,6 @@
 "use client";
 
-import { buildCartState, readDisplayEnabled, startDisplaySender, thanksState } from "@/lib/counter/customer-display";
+import { buildCartState, readDisplayEnabled, showsThanks, startDisplaySender, thanksState } from "@/lib/counter/customer-display";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeMobilePhone } from "@/lib/contact";
@@ -103,14 +103,15 @@ export function PosScreen() {
   useEffect(() => {
     if (!display.current || !snapshot || !menu) return;
     display.current.send(
-      lines.length === 0 && thanks !== null ? thanksState(snapshot, thanks) : buildCartState(snapshot, menu, lines, channel, discount),
+      thanks !== null && showsThanks(thanks, lines.length, paying) ? thanksState(snapshot, thanks) : buildCartState(snapshot, menu, lines, channel, discount),
     );
-  }, [snapshot, menu, lines, channel, discount, thanks]);
+  }, [snapshot, menu, lines, channel, discount, thanks, paying]);
   useEffect(() => {
-    if (thanks === null) return;
+    // The thank-you stays while the paid sheet is open; its 8 seconds start when the cashier moves on.
+    if (thanks === null || paying) return;
     const timer = window.setTimeout(() => setThanks(null), 8000);
     return () => window.clearTimeout(timer);
-  }, [thanks]);
+  }, [thanks, paying]);
 
   const dishes = useMemo(() => {
     if (!snapshot || !menu) return [];
@@ -585,6 +586,9 @@ export function PosScreen() {
               setCustomerPhone(beforeLookup.current);
               beforeLookup.current = undefined;
             }
+          }}
+          onPaid={() => {
+            if (totals) setThanks(totals.grandTotal);
           }}
           prepare={async (customerPhone) => {
             const order = await placeOrder(customerPhone);
