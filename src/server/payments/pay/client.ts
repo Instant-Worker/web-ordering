@@ -2,6 +2,7 @@ import {
   PaymentProviderError,
   assertRupiah,
   type CheckoutSession,
+  type GuestCard,
   type PaymentProvider,
   type PaymentRequest,
   type ProviderPaymentState,
@@ -177,6 +178,16 @@ export type PayTestState =
   | "cancelled"
   | "not_found";
 
+/** Pay's body for a card, from the guest's form. */
+const payCard = (c: GuestCard) => ({
+  number: c.number,
+  expiry: c.expiry,
+  cvv: c.cvv,
+  holder_name: c.holderName,
+  holder_email: c.email,
+  billing: { name: c.holderName, email: c.email, phone: c.phone, address: c.address, city: c.city, state: c.state, postal_code: c.postalCode, country: c.country },
+});
+
 function page<T>(body: unknown): PayPage<T> {
   const data = obj(body);
   if (!Array.isArray(data.data)) throw unknownShape();
@@ -286,6 +297,8 @@ export class PayPaymentProvider implements PaymentProvider {
     phone?: string | null;
     /** The payer's name: BCA needs one for its virtual account. */
     name?: string | null;
+    /** A card payment's card: goes in the request body only, never into the metadata, a log or an error. */
+    card?: GuestCard;
   }) {
     assertRupiah(input.amountRupiah);
     const payMethod = payMethodOf(input.method);
@@ -303,6 +316,7 @@ export class PayPaymentProvider implements PaymentProvider {
           Math.max(60, Math.round(input.expiryMinutes * 60)),
         ),
         ...(input.description ? { description: input.description } : {}),
+        ...(input.card ? { card: payCard(input.card) } : {}),
         ...(input.phone || input.name ? { metadata: { ...(input.phone ? { customer_phone: input.phone } : {}), ...(input.name ? { customer_name: input.name.slice(0, 200) } : {}) } } : {}),
       },
       // One Pay payment per our payment id: a retry returns the first answer.
@@ -324,12 +338,13 @@ export class PayPaymentProvider implements PaymentProvider {
       expiryMinutes: input.expiryMinutes,
       phone: input.customer?.phone ?? null,
       name: input.customer?.firstName ?? null,
+      ...(input.card ? { card: input.card } : {}),
     });
     // The guest page opens a gateway page from a token or link. What it needs goes in `token`: a QR string
     // (QRIS, PAY-08b), the account number of a virtual account, or the wallet's link (PAY-13). Which of the
     // three it is follows from the method of the payment.
     // An app push (OVO) has nothing to show but the wallet's name; the guest page tells them to approve it in the app.
-    const token = text(instruction.token) ?? text(instruction.value) ?? text(instruction.number) ?? text(instruction.url) ?? (instruction.kind === "app_push" ? text(instruction.wallet) : null);
+    const token = text(instruction.token) ?? text(instruction.value) ?? text(instruction.number) ?? text(instruction.url) ?? (instruction.kind === "app_push" ? text(instruction.wallet) : instruction.kind === "card_processing" ? "card_processing" : null);
     if (!token)
       throw new PaymentProviderError(
         "Servana Pay gave no payment instruction",

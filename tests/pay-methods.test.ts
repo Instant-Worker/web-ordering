@@ -11,7 +11,7 @@ describe("Order method codes at Servana Pay", () => {
   });
 
   it("has no Pay method for GoPay, cash, EDC cards or a bank Singapay does not do", () => {
-    for (const code of ["gopay", "cash_at_counter", "edc_debit", "card", "va_bogus", "va_", "ewallet_dana"]) expect(payMethodOf(code)).toBeNull();
+    for (const code of ["gopay", "cash_at_counter", "edc_debit", "va_bogus", "va_", "ewallet_dana"]) expect(payMethodOf(code)).toBeNull();
   });
 
   it("maps back, and names every bank", () => {

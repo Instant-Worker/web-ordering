@@ -4,7 +4,7 @@ import type { PaymentChannel } from "@/types/ordering";
  * Checkout of Servana Order v2 (ORD2-12 part d, ORD2-14). Pure rules the v2 screens share; the screens only draw them.
  */
 
-export type MethodKind = "cashac" | "qris" | "va" | "wallet";
+export type MethodKind = "cashac" | "qris" | "va" | "wallet" | "card";
 
 const KIND_OF: Record<PaymentChannel, MethodKind> = {
   QRIS: "qris",
@@ -13,6 +13,7 @@ const KIND_OF: Record<PaymentChannel, MethodKind> = {
   SHOPEEPAY: "wallet",
   DANA: "wallet",
   OVO: "wallet",
+  CARD: "card",
   CASHAC: "cashac",
 };
 

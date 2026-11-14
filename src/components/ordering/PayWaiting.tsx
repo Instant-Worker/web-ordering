@@ -142,6 +142,10 @@ export type PayWaitingProps = {
   redirectUrl: string | null | undefined;
   expiresAt: string | null | undefined;
   deadline: string | null;
+  /** A card payment's form (CardPay), drawn inside the frame. */
+  children?: React.ReactNode;
+  /** The card method's name in the pill. */
+  cardLabel?: string;
   /** Midtrans only: reopens its payment page. */
   resume?: { label: string; busy: boolean; failed: string | null; onResume: () => void };
 };
@@ -151,17 +155,18 @@ export type PayWaitingProps = {
  * and e-wallet. A coloured head with the total and the time left, a card with what to do, and a numbered guide. It
  * only shows; the order page keeps asking the server, which alone says the payment arrived (ADR-034).
  */
-export function PayWaiting({ words, storeName, orderNo, orderLabel, total, provider, method, token, redirectUrl, expiresAt, deadline, resume }: PayWaitingProps) {
+export function PayWaiting({ words, storeName, orderNo, orderLabel, total, provider, method, token, redirectUrl, expiresAt, deadline, resume, children, cardLabel }: PayWaitingProps) {
   const left = useCountdown(expiresAt);
   // `method` is the Order catalog code the guest chose (`qris`, `va_bca`, `ovo`); Pay's own code (`ewallet_ovo`) is read too.
   const code = method ? (payMethodOf(method) ?? method) : "qris";
   const isVa = code.startsWith("va_");
   const isWallet = code.startsWith("ewallet_");
   const isQr = code === "qris";
+  const isCard = code === "card";
   const bank = isVa ? ((PAY_BANK_NAMES as Record<string, string>)[code.slice(3)] ?? code.slice(3).toUpperCase()) : "";
   const wallet = isWallet ? (WALLET_NAMES[code.slice(8)] ?? code.slice(8).toUpperCase()) : "";
   const pay = provider === "servana_pay" && !!token;
-  const methodLabel = isVa ? words.methodVa : isWallet ? wallet : isQr ? words.methodQris : "";
+  const methodLabel = isVa ? words.methodVa : isWallet ? wallet : isQr ? words.methodQris : isCard ? (cardLabel ?? "") : "";
   const canOpen = !!redirectUrl?.startsWith("https://");
 
   return (
@@ -218,6 +223,8 @@ export function PayWaiting({ words, storeName, orderNo, orderLabel, total, provi
           </section>
         </>
       ) : null}
+
+      {pay && isCard ? <section className="pay-wait__card">{children}</section> : null}
 
       {provider === "midtrans" && token && resume ? (
         <section className="pay-wait__card">

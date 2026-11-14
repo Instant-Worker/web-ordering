@@ -29,6 +29,25 @@ export interface PaymentRequest {
   /** Where the gateway sends the guest back after paying; null when unknown. */
   finishUrl: string | null;
   customer: { firstName: string | null; phone: string | null } | null;
+  /** Only for a card payment (PAY-14). Held in memory for the one call to the gateway; never stored or logged. */
+  card?: GuestCard;
+}
+
+/** What a guest typed into the card form. It never leaves memory except in the call that charges it (docs/security/card-payments.md). */
+export interface GuestCard {
+  number: string;
+  /** MMYY. */
+  expiry: string;
+  cvv: string;
+  holderName: string;
+  email: string;
+  phone: string;
+  address: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  /** Two capital letters. */
+  country: string;
 }
 
 export interface CheckoutSession {

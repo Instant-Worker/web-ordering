@@ -723,3 +723,70 @@
   display: grid;
   gap: 10px;
 }
+
+/* The card form of a card payment (PAY-14), on the status page of an order waiting for a card. */
+.tenant-canvas .card-pay {
+  display: grid;
+  gap: 16px;
+}
+
+.tenant-canvas .card-pay fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.tenant-canvas .card-pay legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 700;
+}
+
+.tenant-canvas .card-pay__title {
+  margin: 0;
+}
+
+.tenant-canvas .card-pay__note {
+  width: 100%;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.tenant-canvas .card-pay__field {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 4px;
+  font-size: 0.875rem;
+}
+
+.tenant-canvas .card-pay__field--half {
+  flex: 1 1 calc(50% - 6px);
+}
+
+.tenant-canvas .card-pay__field input {
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: white;
+  font: inherit;
+  color: inherit;
+}
+
+.tenant-canvas .card-pay__field input:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
+  outline-offset: 2px;
+}
+
+.tenant-canvas .card-pay__field input[aria-invalid="true"] {
+  border-color: var(--danger, #b3261e);
+}
+
+.tenant-canvas .card-pay__field small {
+  color: var(--danger, #b3261e);
+}

@@ -139,11 +139,12 @@ describe("Pay event handling", () => {
 });
 
 describe("Pay configuration", () => {
-  it("is off without the three client settings, and Pay takes QRIS, 12 virtual account banks and three wallets (not GoPay, not cash)", () => {
+  it("is off without the three client settings, and Pay takes QRIS, 12 virtual account banks, three wallets and a card (not GoPay, not cash)", () => {
     expect(payConfigFromEnv({})).toBeNull();
     expect(payConfigFromEnv({ PAY_API_URL: "https://p/v1/", PAY_CLIENT_ID: "a", PAY_CLIENT_SECRET: "b" })).toMatchObject({ baseUrl: "https://p/v1", webhookSecret: null });
     expect(gatewayCanTake("servana_pay", "qris")).toBe(true);
     for (const code of ["va_bca", "va_bni", "va_bri", "va_mandiri", "va_permata", "va_maybank", "va_cimb", "va_bsi", "va_muamalat", "va_bnc", "va_ocbc", "va_danamon", "dana", "ovo", "shopeepay"]) expect(gatewayCanTake("servana_pay", code)).toBe(true);
-    for (const code of ["gopay", "cash_at_counter", "card", "va_unknown", "edc_debit"]) expect(gatewayCanTake("servana_pay", code)).toBe(false);
+    expect(gatewayCanTake("servana_pay", "card")).toBe(true);
+    for (const code of ["gopay", "cash_at_counter", "va_unknown", "edc_debit"]) expect(gatewayCanTake("servana_pay", code)).toBe(false);
   });
 });

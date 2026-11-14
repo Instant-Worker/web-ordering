@@ -2,7 +2,7 @@
  * Which Servana payment method (`payment_methods.code`) is which method at Servana Pay (PAY-13, #1426). Pay names
  * methods after what the gateway can do: `qris`, `va_<bank>` and `ewallet_<wallet>`. Order's catalog keeps the
  * older codes (`dana`, `ovo`, `shopeepay`). Pure, so the guest page, order placement and Studio share one table.
- * GoPay has no Pay method: Singapay does not do it. Card is not a method here yet.
+ * GoPay has no Pay method: Singapay does not do it. Card is `card` on both sides (PAY-14).
  */
 
 /** The virtual account banks Pay can make for Singapay, in the order a guest sees them. */
@@ -28,7 +28,7 @@ const EWALLET_OF_ORDER: Record<string, string> = { ovo: "ewallet_ovo", shopeepay
 
 /** The Pay method for an Order method code, or null when Pay cannot take it (cash, GoPay, EDC). */
 export function payMethodOf(orderCode: string): string | null {
-  if (orderCode === "qris") return "qris";
+  if (orderCode === "qris" || orderCode === "card") return orderCode;
   if (orderCode.startsWith("va_")) return (PAY_VA_BANKS as readonly string[]).includes(orderCode.slice(3)) ? orderCode : null;
   return EWALLET_OF_ORDER[orderCode] ?? null;
 }
