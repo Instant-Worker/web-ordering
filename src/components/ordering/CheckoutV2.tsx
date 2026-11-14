@@ -1,7 +1,9 @@
 "use client";
 
-import { AlertCircle, Banknote, Building2, QrCode, Smartphone, type LucideIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { AlertCircle, Banknote, Check, Building2, QrCode, Smartphone, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { PAY_BANK_NAMES } from "@/lib/payments/pay-methods";
+import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { methodRows, orderErrorAction, type MethodKind, type OrderErrorAction } from "@/lib/ordering/checkout-v2";
 import type { PaymentChannel } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
@@ -13,8 +15,32 @@ const kindIcons: Record<MethodKind, LucideIcon> = { cashac: Banknote, qris: QrCo
  * store's brand colour, a name and one line. A way to pay the store does not offer is not drawn. Choosing only sets the
  * channel the checkout already sends; nothing here opens or confirms a payment, and no gateway name or fee appears.
  */
-export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy }: { channels: readonly PaymentChannel[]; selected: PaymentChannel | undefined; onSelect: (channel: PaymentChannel) => void; labelledBy: string }) {
+const bankName = (code: string) => (PAY_BANK_NAMES as Record<string, string>)[code] ?? code.toUpperCase();
+
+/** The banks of a virtual account in a bottom sheet: one row per bank, the chosen one ticked. Tapping a bank picks it and closes the sheet. */
+function BankSheet({ banks, bank, onPick, onClose }: { banks: readonly string[]; bank: string | undefined; onPick: (bank: string) => void; onClose: () => void }) {
   const { copy } = useOrder();
+  const words = copy.checkoutV2.bankSheet;
+  return (
+    <Dialog onClose={onClose} scrimClassName="sheet-backdrop" className="bank-sheet">
+      <DialogTitle asChild><h2>{words.title}</h2></DialogTitle>
+      <ul className="bank-sheet__list">
+        {banks.map((code) => (
+          <li key={code}>
+            <button type="button" className="bank-sheet__row" aria-pressed={code === bank} onClick={() => { onPick(code); onClose(); }}>
+              <span>{bankName(code)}</span>
+              {code === bank ? <Check size={18} aria-hidden="true" /> : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Dialog>
+  );
+}
+
+export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, banks = [], bank, onBank }: { channels: readonly PaymentChannel[]; selected: PaymentChannel | undefined; onSelect: (channel: PaymentChannel) => void; labelledBy: string; banks?: readonly string[]; bank?: string; onBank?: (bank: string) => void }) {
+  const { copy } = useOrder();
+  const [sheet, setSheet] = useState(false);
   const guide = copy.checkoutV2.howToPay;
   return (
     <div className="pay-v2" role="group" aria-labelledby={labelledBy}>
@@ -24,9 +50,15 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy }: {
           <div className="pay-v2__item" key={channel}>
             <label className="pay-v2__row">
               <span className="pay-v2__icon" aria-hidden="true"><Icon size={20} /></span>
-              <span className="pay-v2__text"><strong>{copy.channelTitle[channel]}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
+              <span className="pay-v2__text"><strong>{channel === "VIRTUAL_ACCOUNT" && banks.length === 1 ? `${copy.channelTitle[channel]} ${bankName(banks[0])}` : copy.channelTitle[channel]}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
               <input type="radio" name="payment-channel" checked={selected === channel} onChange={() => onSelect(channel)} />
             </label>
+            {channel === "VIRTUAL_ACCOUNT" && selected === channel && bank && banks.length > 1 ? (
+              <button type="button" className="pay-v2__bank" onClick={() => setSheet(true)}>
+                <span>{copy.checkoutV2.bankSheet.row}: <strong>{bankName(bank)}</strong></span>
+                <span aria-hidden="true">{copy.checkoutV2.bankSheet.change} ›</span>
+              </button>
+            ) : null}
             <details className="pay-v2__guide">
               <summary>{guide.summary}</summary>
               <ol>{guide.steps[channel].map((step) => <li key={step}>{step}</li>)}</ol>
@@ -34,6 +66,7 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy }: {
           </div>
         );
       })}
+      {sheet && bank && onBank ? <BankSheet banks={banks} bank={bank} onPick={onBank} onClose={() => setSheet(false)} /> : null}
     </div>
   );
 }

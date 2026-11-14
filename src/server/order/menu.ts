@@ -472,10 +472,12 @@ async function loadPaymentChannels(
   gatewayOn: boolean,
 ) {
   const result: PaymentChannel[] = [];
+  const banks: string[] = [];
   const ranges = new Map<PaymentChannel, AmountRange[]>();
   for (const { code, range } of await loadMethodOffers(db, merchantId, storeId, channel)) {
     const mapped = paymentChannelOf[code];
     if (!mapped || !usable(code)) continue;
+    if (code.startsWith("va_")) banks.push(code.slice(3));
     if (!result.includes(mapped)) result.push(mapped);
     ranges.set(mapped, [...(ranges.get(mapped) ?? []), range]);
   }
@@ -490,7 +492,7 @@ async function loadPaymentChannels(
   // and the till can take the money (otherwise the channel is already paid at the counter, or refused).
   const saved = await savedPayChannelSettings(db, merchantId, storeId);
   const counterOn = Boolean(gatewayOn) && (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
-  return { channels: orderGuestChannels(result, saved, counterOn), limits };
+  return { channels: orderGuestChannels(result, saved, counterOn), limits, banks };
 }
 
 const tones: MenuItem["artworkTone"][] = ["terracotta", "gold", "sage", "plum"];
@@ -858,6 +860,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       serviceModes: modes.serviceModes,
       paymentChannels: shownPayment.channels,
       paymentLimits: shownPayment.limits,
+      paymentBanks: shownPayment.banks,
       // Without a gateway account no online payment is offered; the guest pays at the counter (ADR-034).
       preview: !gateway,
       guestPayment,

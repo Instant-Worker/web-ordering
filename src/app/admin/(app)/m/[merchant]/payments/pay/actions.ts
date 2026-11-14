@@ -9,6 +9,7 @@ import { getDb } from "@/server/db/client";
 import { PaymentProviderError } from "@/lib/integrations/payment-provider";
 import type { StoreMethodMode } from "@/components/admin/PayStoreMethodSelect";
 import { payClientFor, type PayPaymentProvider, type PayTest, type PayTestState } from "@/server/payments/pay/client";
+import { ensureOrderMethod } from "@/server/payments/pay/order-methods";
 import { PAY_PROVIDER } from "./setup";
 import { noteProblem, REFUND_REASONS } from "@/server/payments/pay/history";
 import { accessibleStoreIds } from "@/server/stores/access";
@@ -89,9 +90,10 @@ export async function savePayAccountAction(slug: string, _state: ActionState, fo
 
 /** The switch of one method for every store of the merchant. Limits are kept as they are in Pay. */
 export async function setPayMethodAction(slug: string, provider: string, method: string, limits: { min: number | null; max: number | null }, enabled: boolean): Promise<ActionState> {
-  return run("pay_method_saved", slug, "payment.config", async (pay) => {
+  return run("pay_method_saved", slug, "payment.config", async (pay, merchantId) => {
     if (!PROVIDER.test(provider) || !METHOD.test(method)) throw new PaymentProviderError("Metode tidak dikenal.", false, { status: 422, code: "method_not_supported", message: "Metode tidak dikenal." });
     await pay.putMethod(provider, method, { enabled, minAmount: limits.min, maxAmount: limits.max });
+    if (enabled) await ensureOrderMethod(getDb(), merchantId, method);
   });
 }
 
@@ -105,6 +107,7 @@ export async function setPayStoreMethodAction(slug: string, storeId: string, pro
     if (!(await listStores(getDb(), merchantId, membershipId)).some((s) => s.id === storeId)) throw new PaymentProviderError("Toko tidak ditemukan.", false, { status: 404, code: "store_not_found", message: "Toko tidak ditemukan." });
     if (mode === "inherit") await pay.clearMethod(provider, method, storeId);
     else await pay.putMethod(provider, method, { enabled: mode === "on", minAmount: limits.min, maxAmount: limits.max, storeId });
+    if (mode === "on") await ensureOrderMethod(getDb(), merchantId, method);
   });
 }
 

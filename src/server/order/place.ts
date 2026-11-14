@@ -1466,7 +1466,7 @@ async function resumeOnlineOrder(
       expiryMinutes: await paymentTimeout(db, entry.storeId),
       finishUrl: options.finishUrl?.(orderId) ?? null,
       customerName: input.customerName,
-      customerPhone: input.customerPhone,
+      customerPhone: member?.phone ?? input.customerPhone,
     },
     now,
   );
