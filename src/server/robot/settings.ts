@@ -7,6 +7,7 @@ import type { KakServiPersona } from "@/lib/ordering/kak-servi-persona";
 import { processBrandImage } from "@/server/brand/images";
 import type { ObjectStorage } from "@/server/storage/object-storage";
 import { SPLIT_PRESETS, type ArmWeights, type SplitKey } from "./arms";
+import { unformatNumber } from "@/lib/number-input";
 
 /**
  * What a merchant sets for Kak Servi in Studio (ROB-01b, ADR-107): the name guests see, how far it may offer an
@@ -44,7 +45,7 @@ const REWARD_MAX_LENGTH = 60;
 
 /** Reads the two Studio fields. Both empty clears the threshold; one without the other, an amount outside the range, or a reward that says «toko» (a guest sees «cabang») is refused. */
 export function parseThreshold(rawRupiah: unknown, rawReward: unknown): OfferThreshold | null {
-  const digits = typeof rawRupiah === "string" ? rawRupiah.replace(/[.\s]/g, "") : "";
+  const digits = typeof rawRupiah === "string" ? unformatNumber(rawRupiah) : "";
   const reward = typeof rawReward === "string" ? rawReward.trim().replace(/\s+/g, " ") : "";
   if (!digits && !reward) return null;
   if (!/^\d{1,9}$/.test(digits) || Number(digits) < THRESHOLD_MIN || Number(digits) > THRESHOLD_MAX) {

@@ -8,6 +8,7 @@ import { PRICE_MAX_RUPIAH } from "@/server/menu/validation";
 import { accessibleStoreIds, lockStore } from "@/server/stores/access";
 import { OWN_CHANNELS, getStoreChannels, type OwnChannel } from "@/server/stores/config";
 import { gatewayCanTake, isGatewayOn } from "./providers";
+import { unformatNumber } from "@/lib/number-input";
 
 /**
  * Which payment methods a merchant offers and, per store, on which channels. Fees and the gateway
@@ -120,7 +121,7 @@ export function parseFeePercent(raw: string): string {
 }
 
 export function parseRupiahAmount(raw: string, label: string, max = PRICE_MAX_RUPIAH): number | null {
-  const input = raw.replace(/[.\s]/g, "").replace(/^Rp/i, "");
+  const input = unformatNumber(raw);
   if (input === "") return null;
   if (!/^\d{1,12}$/.test(input)) throw new PaymentConfigError(`${label} diisi angka rupiah tanpa koma.`);
   const value = Number(input);
