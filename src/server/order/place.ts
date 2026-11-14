@@ -357,7 +357,7 @@ function optionalInstant(value: unknown): Date | null {
   return at;
 }
 
-const PAYMENT_CHANNELS: readonly PaymentChannel[] = ["QRIS", "GOPAY", "SHOPEEPAY", "DANA", "OVO", "VIRTUAL_ACCOUNT", "CASHAC"];
+const PAYMENT_CHANNELS: readonly PaymentChannel[] = ["QRIS", "GOPAY", "SHOPEEPAY", "DANA", "OVO", "VIRTUAL_ACCOUNT", "CARD", "CASHAC"];
 
 function optionalPaymentChannel(value: unknown): PaymentChannel | null {
   if (value === undefined || value === null) return null;
