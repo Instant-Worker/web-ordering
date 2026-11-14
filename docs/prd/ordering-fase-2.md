@@ -928,6 +928,7 @@ Issue #1458. Mengikuti papan `desain-bayar/board-checkout`: satu kolom berisi ka
 | 13 Nov 2026 | Kartu ORD2-12: animasi «tambah ke keranjang» lebih lambat dan melengkung (token `cartFly`), issue #1283. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (f) status, frame 12f, issue #947. |
 | 14 Nov 2026 | Kartu ORD2-22 (keranjang dan checkout jadi satu halaman), issue #1506. |
+| 14 Nov 2026 | P4: kotak "Ingat nama dan nomor saya" di Data Anda, mati secara bawaan; tersimpan hanya di perangkat tamu, kolom yang disembunyikan Studio tidak pernah disimpan (ORD2-20). |
 | 14 Nov 2026 | Kartu ORD2-21 (redesain halaman checkout tamu), issue #1458. |
 | 14 Nov 2026 | Kartu ORD2-20 (nama dan nomor HP tamu di checkout bisa disembunyikan dari Studio), migrasi 0184. |
 | 14 Nov 2026 | Kartu ORD2-19 (riwayat pesanan tamu per brand di browser HP, ilustrasi dan gerak halaman status), issue #1438. Papan desain disetujui owner. |

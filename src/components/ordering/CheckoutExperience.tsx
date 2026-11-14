@@ -11,6 +11,7 @@ import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-li
 import type { Locale, OrderingCopy, VoucherRefusalCode } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
+import { clearRememberedContact, loadRememberedContact, saveRememberedContact } from "@/lib/ordering/guest-contact-memory";
 import { memberReady } from "@/lib/ordering/loyalty";
 import { dayChipName, groupSlotsByDay, shortDate, storeToday } from "@/lib/ordering/pickup";
 import { orderBill, quoteBillInput } from "@/lib/ordering/order-bill";
@@ -219,6 +220,24 @@ function ServerCheckout({
   const phoneShown = tenant.contact?.phoneShown ?? true;
   const nameRequired = !modeExempt && nameShown && (tenant.contact?.nameRequired ?? false);
   const phoneRequired = !modeExempt && !signedIn && phoneShown && (tenant.contact?.phoneRequired ?? false);
+  // Opt-in, off until the guest ticks it; only a field Studio shows is ever kept or filled (ORD2-20, P4).
+  const [remember, setRemember] = useState(false);
+  const canRemember = nameShown || phoneShown;
+  // Storage is only readable after hydration, so the saved values are applied from an effect.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (!canRemember) return;
+    const saved = loadRememberedContact(tenant.id);
+    if (!saved) return;
+    setRemember(true);
+    if (nameShown && saved.name) setCustomerName((current) => current || saved.name);
+    if (phoneShown && saved.phone) setCustomerPhone((current) => current || saved.phone);
+  }, [tenant.id, canRemember, nameShown, phoneShown]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+  function toggleRemember(on: boolean) {
+    setRemember(on);
+    if (!on) clearRememberedContact(tenant.id);
+  }
   const [nameMissing, setNameMissing] = useState(false);
   const [phoneMissing, setPhoneMissing] = useState(false);
   // The phone the quote was priced with: member-only and per-guest promos depend on it.
@@ -372,6 +391,7 @@ function ServerCheckout({
     setSending(true);
     setFailure(null);
     if (scheduled && !slotAt) return;
+    if (remember && canRemember) saveRememberedContact(tenant.id, { name: nameShown ? customerName.trim() : "", phone: phoneShown && !signedIn ? customerPhone.trim() : "" });
     const formAnswers = Object.fromEntries(formFields.map((field) => [field.id, answers[field.id] ?? ""]));
     const result = await placeOrder({
       customerName,
@@ -628,6 +648,15 @@ function ServerCheckout({
             </small>
           ) : null}
         </label>
+        ) : null}
+        {canRemember ? (
+          <label className="checkbox-field">
+            <input type="checkbox" checked={remember} onChange={(event) => toggleRemember(event.target.checked)} aria-describedby="remember-contact-hint" />
+            <span>
+              {copy.rememberContact}
+              <small id="remember-contact-hint" className="text-field__hint">{copy.rememberContactHint}</small>
+            </span>
+          </label>
         ) : null}
       </section>
       ) : null}
