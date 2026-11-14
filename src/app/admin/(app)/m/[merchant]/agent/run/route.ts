@@ -4,6 +4,7 @@ import { AgentUnavailable } from "@/server/agent/model";
 import { personas, type PersonaId } from "@/server/agent/personas";
 import { runAgent } from "@/server/agent/run";
 import { chargeAgentQuestion, refundAgentQuestion } from "@/server/agent/quota";
+import { ndjson } from "@/server/agent/stream";
 import { consumeRate } from "@/server/limits";
 import { requireReportAccess } from "../../_reports/access";
 
@@ -20,24 +21,34 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!agentEnabled(slug)) return new Response(null, { status: 404 });
   const { db, scope, access } = await requireReportAccess(slug);
   // The agent is for the merchant's own staff: no membership, no agent.
-  if (!access.membershipId) return new Response(null, { status: 403 });
-  const body = (await request.json().catch(() => null)) as { persona?: unknown; question?: unknown } | null;
+  const membershipId = access.membershipId;
+  if (!membershipId) return new Response(null, { status: 403 });
+  const body = (await request.json().catch(() => null)) as { persona?: unknown; question?: unknown; stream?: unknown } | null;
   const persona = typeof body?.persona === "string" && body.persona in personas ? (body.persona as PersonaId) : "keuangan";
   const question = typeof body?.question === "string" ? body.question.trim() : "";
   if (!question) return Response.json({ error: "Pertanyaan kosong." }, { status: 400 });
+  const wantsStream = body?.stream === true;
   // The monthly pool first: a merchant with nothing left must not also burn a unit of its daily cap on every refusal.
   const period = await chargeAgentQuestion(db, access.merchantId, persona);
   if (!period) return Response.json({ error: "Kuota pertanyaan bulan ini sudah habis." }, { status: 429 });
-  if (!(await consumeRate(db, "agent_merchant", access.merchantId))) {
-    await refundAgentQuestion(db, access.merchantId, persona, period).catch(() => undefined);
-    return Response.json({ error: "Batas pertanyaan hari ini sudah habis." }, { status: 429 });
-  }
+  const give = () => refundAgentQuestion(db, access.merchantId, persona, period).catch(() => undefined);
   try {
-    const answer = await runAgent({ persona, question, context: { merchantId: access.merchantId, merchantSlug: slug, storeIds: scope.storeIds ? [...scope.storeIds] : null, membershipId: access.membershipId } });
-    return Response.json(answer, { headers: { "cache-control": "no-store" } });
+    if (!(await consumeRate(db, "agent_merchant", access.merchantId))) {
+      await give();
+      return Response.json({ error: "Batas pertanyaan hari ini sudah habis." }, { status: 429 });
+    }
+    const ask = () => runAgent({ persona, question, context: { merchantId: access.merchantId, merchantSlug: slug, storeIds: scope.storeIds ? [...scope.storeIds] : null, membershipId } });
+    if (wantsStream) {
+      // The failure of the model is told inside the stream, since the status line has gone by then.
+      return ndjson(ask, async () => {
+        await give();
+        return { type: "error", error: "Asisten belum bisa menjawab. Coba lagi sebentar lagi." };
+      });
+    }
+    return Response.json(await ask(), { headers: { "cache-control": "no-store" } });
   } catch (error) {
-    // The model never answered: the question is not counted.
-    await refundAgentQuestion(db, access.merchantId, persona, period).catch(() => undefined);
+    // The model never answered, or a check failed before it: the question is not counted.
+    await give();
     if (error instanceof AgentUnavailable) return Response.json({ error: "Asisten belum dinyalakan." }, { status: 503 });
     throw error;
   }
