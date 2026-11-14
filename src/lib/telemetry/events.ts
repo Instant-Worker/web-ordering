@@ -110,6 +110,8 @@ export type EventCatalog = {
   "order.payment_verified": { order_id: string; payment_id: string; source: "notification" | "status_check" };
   /** A payment ended without settlement; tied to the same anonymous payment actor as payment_started. */
   "order.payment_ended": { order_id: string; payment_id: string; status: "expired" | "failed" | "cancelled"; source: "notification" | "status_check" };
+  /** The guest pressed "Saya sudah bayar" and the server asked the gateway now. `outcome` is what the gateway answered; `seconds_open` is how long the payment had been open. */
+  "order.pay_manual_check": { order_id: string; payment_id: string; method: string | null; outcome: "paid" | "pending" | "ended" | "unavailable"; seconds_open: number };
   /** A gateway notification was not applied: bad signature, unknown payment, or a status that did not match. */
   "order.payment_notification_rejected": { provider: string; reason: string; payment_id?: string };
   /** A signed gateway notification for a payment was stored (not a resend); status is the gateway's own word. Same payment actor as payment_started. */

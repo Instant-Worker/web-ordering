@@ -36,7 +36,7 @@ const { MidtransPaymentProvider } = await import("@/server/payments/midtrans/ada
 const { handleMidtransNotification } = await import("@/server/payments/midtrans/notify");
 const { midtransSignature } = await import("@/server/payments/midtrans/signature");
 const { countPendingRefunds, listPendingRefunds, markRefunded } = await import("@/server/payments/refunds");
-const { applyProviderStatus, cancelGuestPayment, checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
+const { applyProviderStatus, cancelGuestPayment, checkOrderPayment, checkPaymentNow, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
 const { guestLeftPayments } = await import("@/server/payments/pay/history");
 const { guestStatusView } = await import("@/lib/ordering/status-view");
 const { payFirstRule } = await import("@/server/payments/methods");
@@ -602,6 +602,84 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect((await paymentsOf(order.id))[0]).toMatchObject({ verified_via: "status_check" });
     // Another merchant cannot check it.
     expect(await checkOrderPayment(db, randomUUID(), order.id, deps())).toBeNull();
+  });
+
+  // "Saya sudah bayar" (PAY-15): the server asks the gateway now; only the gateway's answer can mark the order paid.
+  describe("the guest's manual check", () => {
+    const refreshed: string[] = [];
+    class Refreshing extends MidtransPaymentProvider {
+      async refreshStatus(providerPaymentId: string) {
+        refreshed.push(providerPaymentId);
+        return this.getStatus(providerPaymentId);
+      }
+    }
+    const refreshing = () => ({ providerFactory: (credentials: GatewayCredentials) => new Refreshing(credentials as MidtransCreds, midtrans.transport) });
+    beforeEach(() => {
+      refreshed.length = 0;
+    });
+
+    it("asks the gateway each time, says pending until it settles, then paid", async () => {
+      const { result } = await place();
+      const order = result.order;
+      const paymentId = order.payment!.paymentId;
+
+      expect(await checkPaymentNow(db, MERCHANT, order.id, refreshing(), new Date(NOON.getTime() + 60_000))).toMatchObject({ outcome: "pending", session: { status: "pending" } });
+      expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment", payment_status: "pending" });
+      // Unlike the status page's poll, a second press a moment later asks again.
+      await checkPaymentNow(db, MERCHANT, order.id, refreshing(), new Date(NOON.getTime() + 61_000));
+      expect(refreshed).toEqual([paymentId, paymentId]);
+
+      midtrans.set(paymentId, order.grandTotal, "settlement");
+      expect(await checkPaymentNow(db, MERCHANT, order.id, refreshing(), new Date(NOON.getTime() + 70_000))).toMatchObject({ outcome: "paid", session: { status: "paid" } });
+      expect(await orderRow(order.id)).toMatchObject({ payment_status: "paid" });
+      expect(kitchen.calls.filter((id) => id === order.id)).toHaveLength(1);
+    });
+
+    it("does not mark the order paid when the gateway reports a different amount", async () => {
+      const { result } = await place();
+      const order = result.order;
+      midtrans.set(order.payment!.paymentId, order.grandTotal + 1000, "settlement");
+      const answer = await checkPaymentNow(db, MERCHANT, order.id, refreshing(), new Date(NOON.getTime() + 60_000));
+      expect(answer.outcome).not.toBe("paid");
+      expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment", payment_status: "pending" });
+      expect(kitchen.calls).toEqual([]);
+    });
+
+    it("answers ended when the gateway ended the payment", async () => {
+      const { result } = await place();
+      const order = result.order;
+      midtrans.set(order.payment!.paymentId, order.grandTotal, "expire");
+      expect(await checkPaymentNow(db, MERCHANT, order.id, refreshing(), new Date(NOON.getTime() + 60_000))).toMatchObject({ outcome: "ended" });
+      expect(await orderRow(order.id)).toMatchObject({ payment_status: "unpaid" });
+    });
+
+    it("falls back to the stored status for a gateway that cannot refresh", async () => {
+      const { result } = await place();
+      const order = result.order;
+      expect(await checkPaymentNow(db, MERCHANT, order.id, deps(), new Date(NOON.getTime() + 60_000))).toMatchObject({ outcome: "pending" });
+      expect(midtrans.statusCalls).toEqual([order.payment!.paymentId]);
+    });
+
+    it("says unavailable, and changes nothing, when the gateway does not answer", async () => {
+      const { result } = await place();
+      const order = result.order;
+      const offline = { providerFactory: (credentials: GatewayCredentials) => new MidtransPaymentProvider(credentials as MidtransCreds, async () => { throw new Error("connect ETIMEDOUT"); }) };
+      expect(await checkPaymentNow(db, MERCHANT, order.id, offline, new Date(NOON.getTime() + 60_000))).toMatchObject({ outcome: "unavailable" });
+      expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment", payment_status: "pending" });
+    });
+
+    it("asks about nothing for another merchant's order or an order with no open payment", async () => {
+      const { result } = await place();
+      const order = result.order;
+      expect(await checkPaymentNow(db, randomUUID(), order.id, refreshing(), NOON)).toMatchObject({ outcome: "nothing_pending", session: null });
+      expect(refreshed).toEqual([]);
+      midtrans.set(order.payment!.paymentId, order.grandTotal, "settlement");
+      await checkPaymentNow(db, MERCHANT, order.id, refreshing(), new Date(NOON.getTime() + 60_000));
+      refreshed.length = 0;
+      // Paid already: nothing is open any more, so the gateway is not asked again.
+      expect(await checkPaymentNow(db, MERCHANT, order.id, refreshing(), new Date(NOON.getTime() + 90_000))).toMatchObject({ outcome: "nothing_pending" });
+      expect(refreshed).toEqual([]);
+    });
   });
 
   it("finds a payment whose notification was lost while the guest has left the page, before it expires", async () => {

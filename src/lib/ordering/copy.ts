@@ -423,6 +423,17 @@ const id = {
     walletSteps: (wallet: string, total: string) => [`Ketuk Buka ${wallet} dan bayar. Aplikasi terbuka di halaman konfirmasi.`, `Cek nominal ${total} dan nama cabang.`, "Konfirmasi dengan PIN atau sidik jari.", "Kembali ke halaman ini. Pesanan berganti sendiri setelah pembayaran diterima."],
     walletPushSteps: (wallet: string, total: string) => [`Buka aplikasi ${wallet}.`, `Cari permintaan pembayaran dari kami dan cek nominal ${total}.`, "Setujui permintaan itu. Halaman ini berganti sendiri setelah pembayaran diterima."],
     walletWarn: (wallet: string) => `Belum terbuka? Pastikan aplikasi ${wallet} sudah terpasang dan kamu masuk, lalu ketuk tombol lagi.`,
+    /** "Saya sudah bayar": asks the server to check with the gateway now. It never says the order is paid; the page changes by itself when the gateway says so. */
+    check: {
+      button: "Saya sudah bayar",
+      hint: "Kami cek ke penyedia pembayaran sekarang. Halaman juga berganti sendiri setelah pembayaran masuk.",
+      checking: "Mengecek pembayaran…",
+      checkingNote: "Sedang menanyakan ke penyedia pembayaran. Biasanya kurang dari 5 detik.",
+      notYet: (orderNo: string) => `Pembayaran untuk ${orderNo} belum masuk. Kalau baru saja bayar, tunggu satu atau dua menit. Jangan bayar lagi.`,
+      again: (seconds: number) => `Cek lagi dalam ${seconds} dtk`,
+      failed: "Belum bisa mengecek. Periksa koneksi, lalu coba lagi. Pesananmu tidak berubah.",
+      limited: "Terlalu sering mengecek. Coba lagi beberapa menit lagi; halaman tetap berganti sendiri.",
+    },
     /** Asked when the guest goes back from a payment still open: the payment is cancelled, so it can no longer be paid. */
     leave: {
       title: (place: string) => `Keluar dari ${place}?`,
@@ -1318,6 +1329,16 @@ const en: OrderingCopy = {
     walletSteps: (wallet: string, total: string) => [`Tap Open ${wallet} and pay. The app opens on the confirmation page.`, `Check the amount ${total} and the shop name.`, "Confirm with your PIN or fingerprint.", "Come back to this page. The order updates by itself once the payment is received."],
     walletPushSteps: (wallet: string, total: string) => [`Open the ${wallet} app.`, `Find the payment request from us and check the amount ${total}.`, "Approve it. This page updates by itself once the payment is received."],
     walletWarn: (wallet: string) => `Didn't open? Make sure ${wallet} is installed and you're signed in, then tap the button again.`,
+    check: {
+      button: "I've paid",
+      hint: "We check with the payment provider now. This page also updates by itself once the payment arrives.",
+      checking: "Checking the payment…",
+      checkingNote: "Asking the payment provider. It usually takes under 5 seconds.",
+      notYet: (orderNo: string) => `The payment for ${orderNo} has not arrived yet. If you just paid, wait a minute or two. Don't pay again.`,
+      again: (seconds: number) => `Check again in ${seconds}s`,
+      failed: "Couldn't check right now. Check your connection and try again. Your order has not changed.",
+      limited: "Too many checks. Try again in a few minutes; this page still updates by itself.",
+    },
     leave: {
       title: (place: string) => `Leave the ${place}?`,
       places: { qr: "QR page", va: "virtual account page", wallet: (wallet: string) => `${wallet} page`, card: "card page" },
