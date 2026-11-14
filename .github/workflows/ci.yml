@@ -496,6 +496,9 @@ jobs:
       cancel-in-progress: false
     env:
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+      # `scripts/deploy-coolify.sh` reads the run's own status before pushing and before deploying:
+      # a cancelled run must not push a tag or restart the app (2026-11-14, two builds raced on `:dev`).
+      GITHUB_TOKEN: ${{ github.token }}
       APP_UUID: ke4wbvhinavug5x1j9nrfzlr
       IMAGE: 127.0.0.1:5000/web-ordering:latest
       # Coolify project Web Ordering, environment `development`. Same script, same lock, its own app,

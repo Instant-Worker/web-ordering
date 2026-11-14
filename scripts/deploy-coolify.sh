@@ -47,6 +47,29 @@ api() { # api <method> <path> [body]
 
 echo "== commit: $(git log -1 --format='%h %s')"
 
+# ---------------------------------------------------------------- cancelled-run guard
+# GitHub stops the job when a run is cancelled, but a `docker build` already running here keeps
+# going and would push the same tag and restart the app — two builds racing on one tag is how dev
+# served two versions at once (2026-11-14). In CI, refuse unless the run is still active. A manual
+# run has no GITHUB_RUN_ID and skips this.
+assert_run_active() {
+  local label=$1
+  [ -n "${GITHUB_RUN_ID:-}" ] || return 0
+  local status
+  status=$(curl -fsS --max-time 10 \
+    -H "Authorization: Bearer ${GITHUB_TOKEN:?GITHUB_TOKEN is required in CI}" \
+    -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])') || {
+      echo "!! cannot read run ${GITHUB_RUN_ID} before ${label}; refusing to continue" >&2
+      exit 1
+    }
+  case "$status" in
+    in_progress|queued) echo "== run ${GITHUB_RUN_ID} is ${status}, continuing ${label}" ;;
+    *) echo "!! run ${GITHUB_RUN_ID} is ${status}; refusing to ${label}" >&2; exit 1 ;;
+  esac
+}
+
 # ---------------------------------------------------------------- build arguments
 # shellcheck source=scripts/build-args.sh
 source "$REPO_DIR/scripts/build-args.sh"
@@ -62,6 +85,7 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   BUILD_ARGS+=(--build-arg "SENTRY_RELEASE=$(git rev-parse HEAD)" --build-arg "APP_COMMIT=$(git rev-parse HEAD)")
   echo "== build args: $(build_arg_names)"
   docker build "${BUILD_ARGS[@]}" -t "$IMAGE" .
+  assert_run_active "push ${IMAGE}"
   docker push "$IMAGE"
 fi
 BUILT_ID=$(docker image inspect "$IMAGE" --format '{{.Id}}')
@@ -80,6 +104,7 @@ fi
 echo "== the app pulls ${APP_IMAGE}"
 
 # ---------------------------------------------------------------- deploy
+assert_run_active "deploy ${APP_UUID}"
 DEPLOYMENT=$(api POST "/deploy" "{\"uuid\":\"${APP_UUID}\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["deployments"][0]["deployment_uuid"])')
 echo "== deployment ${DEPLOYMENT}"
 # A token scoped to read+deploy is not shown the deployment LOG (Coolify hides `logs` from any token
