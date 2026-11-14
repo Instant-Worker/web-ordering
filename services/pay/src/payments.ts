@@ -140,6 +140,8 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
         // A declined card is the card's answer, not a gateway fault: its own code, and no mark against the gateway's health.
         if (error instanceof CardDeclinedError) throw new ApiError(402, "card_declined", "The card was declined");
         if (error instanceof ProviderError) {
+          // The gateway's own reason (a fixed sentence for cards, never card data) so an operator can see why a method fails.
+          console.error("gateway refused charge", chosen.provider, input.method, error.message);
           if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
           throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
         }

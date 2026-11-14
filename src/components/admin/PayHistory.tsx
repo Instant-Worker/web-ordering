@@ -11,6 +11,8 @@ import { ActionForm, SubmitButton } from "./ActionForm";
 /** The Servana Pay history and manual refund queue of Studio (design board 13 Nov 2026, "Studio Servana Pay"). */
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
+/** A server action taking the store slug and the row id first. It is passed as the action itself: a Server Component cannot hand a client one a plain function. */
+type SlugAction = (slug: string, id: string, state: ActionState, formData: FormData) => Promise<ActionState>;
 type Chip = { label: string; tone: "ok" | "wait" | "back" | "fail" };
 
 const rupiah = (n: number) => `Rp${n.toLocaleString("id-ID")}`;
@@ -70,7 +72,7 @@ export interface PaymentView {
   qris: boolean;
 }
 
-export function PaymentRows({ rows, canRefund, refund }: { rows: PaymentView[]; canRefund: boolean; refund: (paymentId: string) => Action }) {
+export function PaymentRows({ rows, canRefund, slug, refund }: { rows: PaymentView[]; canRefund: boolean; slug: string; refund: SlugAction }) {
   const [open, setOpen] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const shown = rows.find((r) => r.id === open) ?? null;
@@ -104,7 +106,7 @@ export function PaymentRows({ rows, canRefund, refund }: { rows: PaymentView[]; 
           </tbody>
         </table>
       </div>
-      {shown ? <PaymentDialog row={shown} canRefund={canRefund} action={refund(shown.id)} onClose={() => setOpen(null)} /> : null}
+      {shown ? <PaymentDialog row={shown} canRefund={canRefund} action={refund.bind(null, slug, shown.id)} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
@@ -163,7 +165,7 @@ export interface QueueView {
   done: { when: string; by: string | null; note: string | null } | null;
 }
 
-export function RefundQueue({ rows, canComplete, complete }: { rows: QueueView[]; canComplete: boolean; complete: (refundId: string) => Action }) {
+export function RefundQueue({ rows, canComplete, slug, complete }: { rows: QueueView[]; canComplete: boolean; slug: string; complete: SlugAction }) {
   const [open, setOpen] = useState<string | null>(null);
   const shown = rows.find((r) => r.id === open) ?? null;
   return (
@@ -210,7 +212,7 @@ export function RefundQueue({ rows, canComplete, complete }: { rows: QueueView[]
           </tbody>
         </table>
       </div>
-      {shown ? <CompleteDialog row={shown} action={complete(shown.id)} onClose={() => setOpen(null)} /> : null}
+      {shown ? <CompleteDialog row={shown} action={complete.bind(null, slug, shown.id)} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }

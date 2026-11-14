@@ -104,14 +104,14 @@ export default async function PayHistoryPage({ params, searchParams }: { params:
           <section className="studio-section" aria-labelledby="judul-riwayat">
             <h2 id="judul-riwayat">Riwayat pembayaran</h2>
             <HistoryFilters ranges={HISTORY_RANGES} statuses={STATUS_FILTERS} range={range} status={status} />
-            {rows.length === 0 ? <p className="admin-muted">Belum ada pembayaran online di rentang ini.</p> : <PaymentRows rows={rows} canRefund refund={(id) => requestPayRefundAction.bind(null, slug, id)} />}
+            {rows.length === 0 ? <p className="admin-muted">Belum ada pembayaran online di rentang ini.</p> : <PaymentRows rows={rows} canRefund slug={slug} refund={requestPayRefundAction} />}
             {more ? <p><Link href={link(more)}>Muat pembayaran berikutnya</Link></p> : null}
           </section>
 
           <section className="studio-section" aria-labelledby="judul-antrean">
             <h2 id="judul-antrean">Refund manual QRIS</h2>
             <p className="admin-muted">Transfer uangnya ke tamu di luar Servana, lalu tandai selesai di sini. Servana tidak menyimpan nomor e-wallet atau rekening tamu.</p>
-            {queue.length === 0 ? <p className="admin-muted">Tidak ada refund yang menunggu.</p> : <RefundQueue rows={queue} canComplete complete={(id) => completePayRefundAction.bind(null, slug, id)} />}
+            {queue.length === 0 ? <p className="admin-muted">Tidak ada refund yang menunggu.</p> : <RefundQueue rows={queue} canComplete slug={slug} complete={completePayRefundAction} />}
           </section>
         </>
       )}
