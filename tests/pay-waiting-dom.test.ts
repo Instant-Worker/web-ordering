@@ -46,6 +46,10 @@ describe("the waiting-for-payment page", () => {
     await act(async () => (tabs[1] as HTMLElement).click());
     expect(tabs[1].getAttribute("aria-selected")).toBe("true");
     expect(host.querySelector('[role="tabpanel"]')?.textContent).toContain("mesin ATM");
+    await act(async () => tabs[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    expect(tabs[2].getAttribute("aria-selected")).toBe("true");
+    await act(async () => tabs[2].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
   });
 
   it("opens the wallet app when the gateway gave a link, and says what to do when it did not", async () => {

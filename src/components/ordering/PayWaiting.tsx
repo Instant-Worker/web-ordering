@@ -103,7 +103,19 @@ function VaGuide({ words, total }: { words: Words; total: string }) {
   return (
     <section className="pay-wait__card">
       <h2 className="pay-wait__title"><CircleHelp size={16} aria-hidden="true" /> {words.howTitle}</h2>
-      <div className="pay-wait__tabs" role="tablist" aria-label={words.vaTabsLabel}>
+      <div
+        className="pay-wait__tabs"
+        role="tablist"
+        aria-label={words.vaTabsLabel}
+        onKeyDown={(event) => {
+          const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+          if (!step) return;
+          event.preventDefault();
+          const next = VA_TABS[(VA_TABS.indexOf(tab) + step + VA_TABS.length) % VA_TABS.length];
+          setTab(next);
+          document.getElementById(`pay-wait-tab-${next}`)?.focus();
+        }}
+      >
         {VA_TABS.map((key) => (
           <button key={key} id={`pay-wait-tab-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls="pay-wait-panel" tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}>
             {words.vaTabs[key]}

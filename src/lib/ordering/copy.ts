@@ -387,8 +387,6 @@ const id = {
   payWithTotal: (total: string) => `Bayar ${total}`,
   openingPayment: "Membuka pembayaran…",
   paymentPageFailed: "Halaman pembayaran tidak terbuka. Periksa koneksi lalu coba lagi.",
-  paymentWaitingTitle: "Menunggu pembayaran",
-  paymentWaitingBody: "Selesaikan pembayaran. Halaman ini berganti sendiri begitu pembayaranmu kami terima.",
   resumePayment: "Lanjutkan pembayaran",
   payWait: {
     totalLabel: "Total yang dibayar",
@@ -1215,8 +1213,6 @@ const en: OrderingCopy = {
   payWithTotal: (total: string) => `Pay ${total}`,
   openingPayment: "Opening payment…",
   paymentPageFailed: "The payment page didn't open. Check your connection and try again.",
-  paymentWaitingTitle: "Waiting for payment",
-  paymentWaitingBody: "Finish your payment. This page updates by itself once we have received your payment.",
   resumePayment: "Continue payment",
   payWait: {
     totalLabel: "Total to pay",
