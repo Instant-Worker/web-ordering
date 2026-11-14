@@ -8,10 +8,10 @@ export function tenderedProblem(tendered: number): string | null {
   return tendered > TENDERED_MAX_RUPIAH ? `Uang diterima paling banyak Rp${TENDERED_MAX_RUPIAH.toLocaleString("id-ID")}. Periksa lagi angkanya.` : null;
 }
 
-/** The float typed on "Buka shift" as rupiah, or null while nothing is typed, so Rp 0 is only ever chosen on purpose (#1390). */
+/** The float typed (11 digits at most, so it never passes the server's Rp100 miliar ceiling) on "Buka shift" as rupiah, or null while nothing is typed, so Rp 0 is only ever chosen on purpose (#1390). */
 export function openingCashAmount(text: string): number | null {
   const digits = text.replace(/\D/g, "");
-  return digits ? Number(digits.slice(0, 12)) : null;
+  return digits ? Number(digits.slice(0, 11)) : null;
 }
 
 /** Cash a guest is likely to hand over for this amount: exact, then the round figures above it. */

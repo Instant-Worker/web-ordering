@@ -12,6 +12,7 @@ describe("Opening cash on Buka shift (#1390)", () => {
     expect(openingCashAmount("0")).toBe(0);
     expect(openingCashAmount("Rp 200.000")).toBe(200_000);
     expect(openingCashAmount("a1b2")).toBe(12);
+    expect(openingCashAmount("9".repeat(20))).toBeLessThanOrEqual(100_000_000_000);
   });
 });
 
