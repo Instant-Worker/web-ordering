@@ -83,6 +83,11 @@ export function buildCartState(
   };
 }
 
+/** Whether the guest screen says thanks: after a payment, while its sheet is open or once the cart is empty (#1393). */
+export function showsThanks(thanks: number | null, lineCount: number, paying: boolean): boolean {
+  return thanks !== null && (lineCount === 0 || paying);
+}
+
 export function thanksState(snapshot: Pick<Snapshot, "brand">, grandTotal: number): DisplayState {
   return { phase: "thanks", brand: readBrand(snapshot.brand), grandTotal };
 }

@@ -88,6 +88,7 @@ export function PaySheet({
   orderPhone = null,
   onClose,
   onCartNumber,
+  onPaid,
 }: {
   title: string;
   due: number;
@@ -113,6 +114,8 @@ export function PaySheet({
    */
   orderPhone?: string | null;
   onClose: (result: { paid: boolean; target: PayTarget | null }) => void;
+  /** Once, when the bill is paid in full, while the sheet still shows "Lunas": the guest-facing screen says thanks now (#1393). */
+  onPaid?: () => void;
 }) {
   const { snapshot, client, notify, syncPrints, setOnline, online } = useCounter();
   const methods = useMemo(() => snapshot?.paymentMethods ?? [], [snapshot]);
@@ -386,6 +389,14 @@ export function PaySheet({
   const secondsLeft = qris?.expiresAt ? Math.max(0, Math.floor((qris.expiresAt - clock) / 1000)) : null;
   const qrisExpired = qris !== null && (qris.status === "expired" || (qris.status === "pending" && secondsLeft === 0));
 
+  const isPaid = finished !== null;
+  const paidRef = useRef(onPaid);
+  useEffect(() => {
+    paidRef.current = onPaid;
+  });
+  useEffect(() => {
+    if (isPaid) paidRef.current?.();
+  }, [isPaid]);
   const close = () => onClose({ paid: finished !== null, target });
 
   if (finished) {
