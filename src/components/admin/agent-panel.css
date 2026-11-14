@@ -300,7 +300,7 @@
     animation: agent-rise var(--motion-base, 240ms) var(--ease-enter, ease-out) both;
   }
   .agent-dots span {
-    animation: agent-pulse var(--motion-pulse, 1200ms) ease-in-out infinite;
+    animation: agent-pulse var(--motion-pulse, 1200ms) var(--ease-travel, ease-in-out) infinite;
   }
   .agent-dots span:nth-child(2) {
     animation-delay: calc(var(--motion-stagger, 40ms) * 4);
