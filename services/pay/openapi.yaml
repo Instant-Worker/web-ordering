@@ -415,9 +415,13 @@ components:
           properties:
             code:
               type: string
-              description: Stable code such as method_not_enabled, store_not_found, amount_out_of_range, provider_unavailable, refund_not_supported, refund_exceeds_paid, payment_not_cancellable, idempotency_key_reused.
+              description: Stable code such as method_not_enabled, store_not_found, amount_out_of_range, phone_invalid, provider_unavailable, refund_not_supported, refund_exceeds_paid, payment_not_cancellable, idempotency_key_reused.
             message: { type: string }
             param: { type: string }
+            details:
+              type: object
+              description: Numbers a client can show. amount_out_of_range carries min and, when there is one, max (whole rupiah); when the gateway itself refused the amount it carries side (min or max) instead. phone_invalid has none.
+              additionalProperties: { oneOf: [{ type: integer }, { type: string }] }
             request_id: { type: string }
     TokenRequest:
       type: object

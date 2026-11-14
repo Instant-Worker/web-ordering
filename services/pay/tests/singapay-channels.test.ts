@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSingapayAdapter } from "../src/adapters/singapay/adapter.ts";
+import { createSingapayAdapter, refusalOf } from "../src/adapters/singapay/adapter.ts";
 import { parseSingapayNotification, SingapayNotificationError } from "../src/adapters/singapay/notification.ts";
 import { webhookStringToSign } from "../src/adapters/singapay/signature.ts";
 import type { SingapayHttpRequest, SingapayHttpResponse } from "../src/adapters/singapay/transport.ts";
@@ -169,7 +169,17 @@ describe.skipIf(!BASE_URL)("Singapay virtual account", () => {
     const p = await create({ method: "va_bni", amount: 9_000 });
     expect(p.res.status).toBe(422);
     expect(p.res.body.error?.code).toBe("amount_out_of_range");
+    // The client gets the numbers, so the guest page can say "minimal Rp10.000".
+    expect(p.res.body.error?.details).toMatchObject({ min: 10_000 });
     expect(sg.state.calls.length).toBe(before);
+  });
+
+  it("reads Singapay's own amount and phone refusals as 422 reasons, not as a gateway fault", () => {
+    expect(refusalOf(422, "The amount must be at least 1500")).toBe("amount_too_low");
+    expect(refusalOf(422, "Nominal melebihi batas")).toBe("amount_too_high");
+    expect(refusalOf(400, "customer_phone is invalid")).toBe("phone_invalid");
+    expect(refusalOf(500, "The amount must be at least 1500")).toBeUndefined();
+    expect(refusalOf(422, "Something else")).toBeUndefined();
   });
 
   it("confirms from the bank payment Singapay reports, not from the webhook body, and only once", async () => {

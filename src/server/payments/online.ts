@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
+import { classifyPaymentFailure, type PaymentFailure } from "@/lib/payments/failure";
 import { PaymentProviderError, type GuestCard, type PaymentLineItem, type ProviderPaymentStatus } from "@/lib/integrations/payment-provider";
 import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
 import { commitOrderLoyalty, holdOrderVouchersForPayment, releaseOrderLoyalty } from "@/server/crm-bridge/holds";
@@ -51,6 +52,8 @@ export class OnlinePaymentError extends Error {
   constructor(
     readonly code: "payment_unavailable" | "payment_in_progress",
     message: string,
+    /** Why the gateway did not open it, when that is something a guest can act on (a total under the minimum, a wrong phone number). */
+    readonly failure?: PaymentFailure,
   ) {
     super(message);
     this.name = "OnlinePaymentError";
@@ -193,8 +196,11 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
     await db.updateTable("payments").set({ status: "failed" }).where("id", "=", paymentId).where("status", "=", "pending").execute();
     if (!(error instanceof PaymentProviderError)) throw error;
     console.error(`payment ${paymentId} for order ${input.orderId} was not opened: ${error.message}`);
-    if (!error.retryable) captureServerError(error, { service: "order", tags: { area: "payments", order_id: input.orderId, payment_id: paymentId } });
-    throw new OnlinePaymentError("payment_unavailable", error.message);
+    const failure = classifyPaymentFailure(error, input.amount);
+    // A total under the minimum or a wrong phone number is the guest's to fix, not a gateway fault worth an alert.
+    const guestFault = failure.reason === "below_minimum" || failure.reason === "above_maximum" || failure.reason === "phone_invalid";
+    if (!error.retryable && !guestFault) captureServerError(error, { service: "order", tags: { area: "payments", order_id: input.orderId, payment_id: paymentId } });
+    throw new OnlinePaymentError("payment_unavailable", error.message, failure);
   }
   trackServer("order.payment_started", { order_id: input.orderId, payment_id: paymentId, provider: gateway.provider.provider, total_rupiah: input.amount }, paymentActor(paymentId, input.merchantId, input.storeId));
   return (await latestPaymentSession(db, input.merchantId, input.orderId))!;

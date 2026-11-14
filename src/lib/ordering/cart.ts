@@ -3,6 +3,7 @@ import type {
   CartLine,
   MenuItem,
   MenuSnapshot,
+  PaymentChannel,
   SelectedModifierOption,
 } from "@/types/ordering";
 import { choiceKey, choicesPriceRupiah, findSelectedOption, groupKey, shownGroups, type Selections } from "./customization";
@@ -282,4 +283,28 @@ export function repriceCartLines(lines: CartLine[], menu: MenuSnapshot): CartLin
 export function amountInRange(range: AmountRange | undefined, amount: number): boolean {
   if (!range) return true;
   return (range.min === null || amount >= range.min) && (range.max === null || amount <= range.max);
+}
+
+/**
+ * The channels left out of checkout only because the total is outside their range, as one line ("Virtual Account (minimal Rp10.000)"),
+ * so the guest sees what to change instead of a method that is simply missing. A channel with a method that takes the total is not listed.
+ */
+export function limitItems(
+  all: readonly PaymentChannel[],
+  limits: Partial<Record<PaymentChannel, AmountRange[]>> | undefined,
+  total: number,
+  shown: readonly PaymentChannel[],
+  title: (channel: PaymentChannel) => string,
+  item: (title: string, side: "min" | "max", amount: string) => string,
+): string {
+  const lines: string[] = [];
+  for (const channel of all) {
+    const ranges = limits?.[channel];
+    if (shown.includes(channel) || !ranges?.length) continue;
+    const mins = ranges.map((r) => r.min);
+    const maxes = ranges.map((r) => r.max);
+    if (mins.every((m) => m !== null && total < m)) lines.push(item(title(channel), "min", formatIdr(Math.min(...(mins as number[])))));
+    else if (maxes.every((m) => m !== null && total > m)) lines.push(item(title(channel), "max", formatIdr(Math.max(...(maxes as number[])))));
+  }
+  return lines.join(", ");
 }

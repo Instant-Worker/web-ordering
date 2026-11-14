@@ -97,7 +97,7 @@ function failure(
   return new PaymentProviderError(
     `Servana Pay ${what} failed (${response.status}${code ? ` ${code}` : ""})`,
     response.status >= 500 || response.status === 429,
-    { status: response.status, code, message: text(error.message) },
+    { status: response.status, code, message: text(error.message), details: obj(error.details) },
   );
 }
 

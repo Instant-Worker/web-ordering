@@ -1,4 +1,5 @@
 import "server-only";
+import type { AmountRange } from "@/types/ordering";
 import { payClientFor, type PaySetup } from "./client";
 
 /*
@@ -21,6 +22,29 @@ export function payOnlineMethods(setup: PaySetup, storeId: string): Set<string> 
     }
   }
   return on;
+}
+
+const larger = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));
+const smaller = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.min(a, b));
+
+/**
+ * The total each switched-on method takes for this store (#1513): the limit the gateway itself has (a virtual account starts at
+ * Rp10.000) together with the one the merchant set in Studio, the stricter of each. Pay refuses a total outside it, so the
+ * guest page uses the same range instead of letting the guest press Pay and fail.
+ */
+export function payOnlineRanges(setup: PaySetup, storeId: string): Map<string, AmountRange> {
+  const ranges = new Map<string, AmountRange>();
+  for (const gateway of setup.gateways) {
+    if (gateway.status !== "sandbox_ok" && gateway.status !== "active") continue;
+    for (const method of new Set(gateway.methods.map((m) => m.method))) {
+      const own = gateway.methods.find((m) => m.method === method && m.store_id === storeId);
+      const row = own ?? gateway.methods.find((m) => m.method === method && m.store_id === null);
+      if (!row?.enabled) continue;
+      const cap = gateway.supported_methods.find((m) => m.method === method);
+      ranges.set(method, { min: larger(row.min_amount, cap?.min_amount ?? null), max: smaller(row.max_amount, cap?.max_amount ?? null) });
+    }
+  }
+  return ranges;
 }
 
 type Loader = (merchantId: string) => Promise<PaySetup | null>;
@@ -53,6 +77,12 @@ async function setupOf(merchantId: string, load: Loader, now: number): Promise<P
 export async function payOnlineMethodsFor(merchantId: string, storeId: string, load: Loader = defaultLoader, now: () => number = Date.now): Promise<Set<string>> {
   const setup = await setupOf(merchantId, load, now());
   return setup ? payOnlineMethods(setup, storeId) : new Set();
+}
+
+/** The limits of the online methods this store may offer now; empty when Pay cannot be read. */
+export async function payOnlineRangesFor(merchantId: string, storeId: string, load: Loader = defaultLoader, now: () => number = Date.now): Promise<Map<string, AmountRange>> {
+  const setup = await setupOf(merchantId, load, now());
+  return setup ? payOnlineRanges(setup, storeId) : new Map();
 }
 
 /** Forgets what was read, for tests. */
