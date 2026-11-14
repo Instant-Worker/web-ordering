@@ -43,6 +43,12 @@ describe("every persona", () => {
     expect(personas.crm.instructions).toMatch(/tidak mengirim pesan/);
   });
 
+  it("Owner reads three existing report tools and leaves tax, customers and payment methods to their own assistants", () => {
+    expect(Object.keys(personas.owner.tools)).toEqual(["facts_daily", "reports_sales", "reports_orders_status"]);
+    expect(personas.owner.instructions).toMatch(/punya asisten sendiri/);
+    expect(personaPermission("owner")).toBe("report.read");
+  });
+
   it("Operasional reads order counts only and says what it cannot see (timing, queue, stock)", () => {
     expect(Object.keys(personas.operasional.tools)).toEqual(["reports_orders_status"]);
     expect(personas.operasional.instructions).toMatch(/tidak mengubah status pesanan/);

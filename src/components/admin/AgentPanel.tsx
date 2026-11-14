@@ -30,6 +30,7 @@ const PERSONAS = [
   { id: "operasional", name: "Operasional", letter: "O", hint: "Pesanan menurut status", empty: "Tanya soal pesanan hari ini atau beberapa hari terakhir: berapa yang menunggu, diproses, selesai, atau dibatalkan.", starters: ["Pesanan hari ini menurut status", "Berapa pesanan dibatalkan minggu ini?"] },
   { id: "kasir", name: "Kasir", letter: "Ks", hint: "Pembayaran menurut metode", empty: "Tanya soal pembayaran: berapa tunai, QRIS, atau kartu, dan berapa yang dikembalikan.", starters: ["Pembayaran hari ini menurut metode", "Pembayaran 7 hari terakhir"] },
   { id: "crm", name: "CRM", letter: "C", hint: "Pelanggan bulan ini", empty: "Tanya soal pelanggan bulan ini dibanding bulan lalu: anggota baru, yang membeli, dan yang kembali. Hanya jumlah, tanpa nama atau kontak.", starters: ["Pelanggan bulan ini dibanding bulan lalu", "Berapa anggota baru bulan ini?"] },
+  { id: "owner", name: "Owner", letter: "Ow", hint: "Gambaran usaha untuk pemilik", empty: "Tanya gambaran usaha: hari ini, beberapa hari terakhir, dan keadaan pesanan. Angka diambil dari laporan Studio.", starters: ["Bagaimana usaha saya hari ini?", "Gambaran 7 hari terakhir"] },
 ] as const;
 type Persona = (typeof PERSONAS)[number];
 
