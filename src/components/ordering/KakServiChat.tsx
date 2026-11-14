@@ -6,6 +6,7 @@ import { ArrowDown, ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-rea
 import { exceedsMaxQty, findPlainLine, formatIdr, getCartLineUnitPrice, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sendTableRequest } from "@/lib/ordering/table-service";
 import { answerHeadcount, askOffer, declinesMore, offerLines, settleArm, shownKey, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferAction, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
+import { chatQtyLimit, planChatQuantity } from "@/lib/ordering/kak-servi-qty";
 import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
 import { askKakServi, type KakServiAnswer, type KakServiReply } from "@/lib/ordering/kak-servi-chat";
 import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice, type SheetStart } from "@/lib/ordering/kak-servi-dish";
@@ -409,7 +410,9 @@ function KakServiChat({ persona, returnFocus, onClose, onOpenInMenu }: { persona
   // The model's answer applied to the one cart. The server named each dish and price from the database menu; a dish the
   // page's menu no longer shows at that price is not added (the page is older than the menu), and a dish with choices
   // becomes a card that opens the customization sheet, so nothing is picked for the guest.
-  function apply(answer: Extract<KakServiAnswer, { kind: "reply" }>): { done: string[]; pick: { item: MenuItem; start: SheetStart }[]; stale: boolean; notInCart: string[]; several: string[] } {
+  function apply(answer: Extract<KakServiAnswer, { kind: "reply" }>): { done: string[]; pick: { item: MenuItem; start: SheetStart }[]; stale: boolean; notInCart: string[]; several: string[]; over: { name: string; max: number }[]; confirm: string[] } {
+    const over: { name: string; max: number }[] = [];
+    const confirm: string[] = [];
     const done: string[] = [];
     const pick: { item: MenuItem; start: SheetStart }[] = [];
     const notInCart: string[] = [];
@@ -429,6 +432,12 @@ function KakServiChat({ persona, returnFocus, onClose, onOpenInMenu }: { persona
       }
       const item = menu.menuItems.find((candidate) => candidate.id === action.dishId);
       if (!item?.available) { stale = true; continue; }
+      // The store's maximum counts the dish across its lines. Over it the cart stays as it is and the reply says so; a big number is
+      // never added by the chat itself: the card opens with it and the guest confirms (#1408).
+      const plain0 = action.type === "set" ? cartRef.current.lines.filter((line) => line.menuItemId === item.id && !line.selectedModifierOptions.length) : [];
+      const plan = planChatQuantity(cartRef.current.lines, item.id, action.qty, entry.maxQtyPerItem, plain0.length === 1 ? plain0[0]!.id : undefined);
+      if (plan === "over") { over.push({ name: item.name, max: chatQtyLimit(entry.maxQtyPerItem) }); continue; }
+      if (plan === "confirm") { pick.push({ item, start: { quantity: action.qty, options: action.type === "choose" ? action.options : [], ...(action.note ? { note: action.note } : {}) } }); confirm.push(item.name); continue; }
       if (action.type === "choose") { pick.push({ item, start: { quantity: action.qty, options: action.options, ...(action.note ? { note: action.note } : {}) } }); continue; }
       if (item.modifierGroups.length > 0) { pick.push({ item, start: { quantity: action.qty, options: [], ...(action.note ? { note: action.note } : {}) } }); continue; }
       if (action.unitPriceRupiah !== item.priceRupiah) { stale = true; continue; }
@@ -447,7 +456,7 @@ function KakServiChat({ persona, returnFocus, onClose, onOpenInMenu }: { persona
       else now.addCartLine({ tenantId: tenant.id, menuSnapshotId: menu.id, menuItemId: item.id, menuItemName: item.name, basePriceRupiah: item.priceRupiah, quantity: action.qty, selectedModifierOptions: [], note });
       done.push(action.type === "set" ? text.setSummary(item.name, action.qty) : text.addedSummary(`${action.qty}× ${item.name} · ${formatIdr(action.unitPriceRupiah * action.qty)}`));
     }
-    return { done, pick, stale, notInCart, several };
+    return { done, pick, stale, notInCart, several, over, confirm };
   }
 
   function answerText(answer: Extract<KakServiAnswer, { kind: "reply" }>, applied: ReturnType<typeof apply>): string {
@@ -473,11 +482,13 @@ function KakServiChat({ persona, returnFocus, onClose, onOpenInMenu }: { persona
     };
     const parts = [
       ...applied.done,
-      applied.pick.length ? text.replyChoose([...new Set(applied.pick.map(({ item }) => item.name))].join(", ")) : "",
+      applied.pick.length ? text.replyChoose([...new Set(applied.pick.filter(({ item }) => !applied.confirm.includes(item.name)).map(({ item }) => item.name))].join(", ")) : "",
+      applied.confirm.length ? text.replyConfirmQty([...new Set(applied.confirm)].join(", ")) : "",
+      ...applied.over.map((over) => text.replyOverLimit(over.name, over.max)),
       applied.notInCart.length ? text.replyNotInCart(applied.notInCart.join(", ")) : "",
       applied.several.length ? text.replySeveralInCart(applied.several.join(", ")) : "",
       answer.unavailable.length ? text.replyUnavailable(answer.unavailable.join(", ")) : "",
-      ...answer.overLimit.map((over) => text.replyOverLimit(over.name, over.max)),
+      ...answer.overLimit.map((over) => text.replyOverLimit(over.name, Math.min(over.max, chatQtyLimit(entry.maxQtyPerItem)))),
       applied.stale ? text.replyStale : "",
       answer.unmatched.length ? text.replyUnmatched(answer.unmatched.join(", ")) : "",
     ].filter(Boolean);
