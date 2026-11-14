@@ -1580,6 +1580,8 @@ export interface MerchantSettings {
   require_name: Generated<boolean>;
   require_otp: Generated<boolean>;
   require_phone: Generated<boolean>;
+  show_name: Generated<boolean>;
+  show_phone: Generated<boolean>;
   slot_min: Generated<number>;
   sold_out_display: Generated<string>;
   tracking_consent_required: Generated<boolean>;
@@ -2674,6 +2676,8 @@ export interface StoreSettings {
   require_name: boolean | null;
   require_otp: boolean | null;
   require_phone: boolean | null;
+  show_name: boolean | null;
+  show_phone: boolean | null;
   slot_min: number | null;
   sold_out_display: string | null;
   store_id: string;

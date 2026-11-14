@@ -63,7 +63,7 @@ export interface TenantConfig {
    */
   testMode?: "on" | "ended";
   /** Whether checkout must have the guest's name and phone number, from the store's settings (#164); absent means both optional. */
-  contact?: { nameRequired: boolean; phoneRequired: boolean };
+  contact?: { nameRequired: boolean; phoneRequired: boolean; /** Absent on older pages: shown. */ nameShown?: boolean; phoneShown?: boolean };
   /** Service modes on which `contact` does not apply: every mode at a table QR, and dine in from a table QR at a counter dine-in store (#139). */
   contactExemptModes?: ServiceMode[];
   /** "Nomor buzzer" at checkout (ADR-098); absent when the store does not ask. Not asked on `contactExemptModes` or for a scheduled pickup. */

@@ -82,6 +82,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-16 | Halaman setelah masuk Studio (`/admin`) | Selesai | Selesai | Ada | Belum | Belum | Selesai | Belum |
 | ORD2-17 | Logo Servana «Lengkung» (17a Studio, favicon, manifest, situs; 17b email, struk; 17c Counter; 17d WhatsApp) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-19 | Riwayat pesanan tamu di HP dan tampilan baru status pesanan | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
+| ORD2-20 | Nama dan nomor HP tamu di checkout bisa disembunyikan dari Studio | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
 
 ### Urutan kerja yang disarankan
 
@@ -858,6 +859,16 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | Desain | `desain-status-riwayat/board.html` di folder bersama proyek (disetujui owner 14 Nov 2026). Belum ada papan Figcraft. |
 | Progres kode | Berjalan: `src/lib/ordering/order-history.ts`, `OrderHistoryExperience.tsx`, `OrderStatusArt.tsx`; tes `order-history.test.ts` dan `order-history-dom.test.ts`. |
 
+### ORD2-20. Nama dan nomor HP tamu di checkout: sembunyikan, opsional, wajib
+
+| Bidang | Isi |
+|---|---|
+| Keputusan | Owner, 14 Nov 2026: nama dan nomor HP tamu di checkout bisa diatur dari Studio, tampil atau tidak, opsional atau wajib. |
+| Pengaturan | Studio > Pengaturan > Pelanggan: dua sakelar per kolom, "Tanyakan nama di checkout" dan "Wajib isi nama", "Tanyakan nomor HP di checkout" dan "Wajib isi nomor HP". Tiga keadaan: sembunyi (tanya mati), opsional (tanya nyala, wajib mati), wajib (keduanya nyala). Wajib tanpa tanya ditolak saat menyimpan. Bisa per cabang; kosong di cabang mengikuti merchant. Migrasi `0184_guest_contact_shown.sql` (kolom `show_name`, `show_phone`, bawaan nyala, jadi tidak ada toko yang berubah). |
+| Perilaku | Kolom yang disembunyikan tidak muncul di checkout dan nilai yang tetap dikirim diabaikan server (tidak disimpan, tidak masuk CRM). Tanpa nomor HP, OVO tidak ditawarkan (butuh nomor); tamu yang masuk dengan nomornya tetap memakai nomor itu. Pesanan WhatsApp tidak terpengaruh. |
+| Catatan | Kolom lama `require_name` dan `require_phone` tetap menyimpan "wajib"; tidak dihapus. |
+| Progres kode | Berjalan: `src/server/order/menu.ts` (`guestCheckoutRules`), `place.ts`, `CheckoutExperience.tsx`, `fields.ts`; tes `guest-contact-shown.test.ts` dan satu tes Postgres di `guest-orders.test.ts`. |
+
 ### ORD2-18. Menu rekomendasi dan upselling
 
 **Tujuan.** Merchant membuat menu rekomendasi sendiri di Studio, tamu melihatnya tanpa terganggu, dan hasil upselling/cross-selling terlihat di dasbor Studio. Issue #1026.
@@ -906,6 +917,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | 6 Nov 2026 | Kartu ORD2-13: layar antrean berganti halaman bila nomor lebih dari yang muat, issue #919. |
 | 13 Nov 2026 | Kartu ORD2-12: animasi «tambah ke keranjang» lebih lambat dan melengkung (token `cartFly`), issue #1283. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (f) status, frame 12f, issue #947. |
+| 14 Nov 2026 | Kartu ORD2-20 (nama dan nomor HP tamu di checkout bisa disembunyikan dari Studio), migrasi 0184. |
 | 14 Nov 2026 | Kartu ORD2-19 (riwayat pesanan tamu per brand di browser HP, ilustrasi dan gerak halaman status), issue #1438. Papan desain disetujui owner. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (d) bagian checkout, halaman bayar, galat pesanan dan sukses; kartu baru ORD2-14, issue #908, PR #910. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (d) bagian keranjang (ORD2-12e), issue #904, PR #905. |

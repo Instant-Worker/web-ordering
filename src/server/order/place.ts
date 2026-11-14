@@ -1521,12 +1521,18 @@ async function placeNewGuestOrder(
   db: Kysely<DB>,
   merchant: Awaited<ReturnType<typeof findMerchant>>,
   entry: ResolvedEntry,
-  input: GuestOrderInput,
+  sent: GuestOrderInput,
   now: Date,
   options: PlaceGuestOrderOptions,
   progress: { committed: boolean },
 ): Promise<PlaceGuestOrderResult> {
   const storeId = entry.storeId;
+  // A name or number checkout does not ask for (Studio hides the field) is never kept, even if it was sent. A WhatsApp
+  // order brings the number it came from, so it is not part of this.
+  const asked = options.whatsapp ? null : await guestCheckoutRules(db, storeId);
+  const input: GuestOrderInput = asked
+    ? { ...sent, customerName: asked.showName ? sent.customerName : null, customerPhone: asked.showPhone ? sent.customerPhone : null }
+    : sent;
   checkCartStore(entry.storeId, input.storeId);
   checkCartTable(entry.table?.id ?? null, input.tableId);
   checkCartMode(entry.mode?.id ?? null, input.modeId);
