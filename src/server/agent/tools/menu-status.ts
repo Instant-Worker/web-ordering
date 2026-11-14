@@ -1,5 +1,5 @@
 import "server-only";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { z } from "zod";
 import { getDb } from "@/server/db/client";
 import type { DB } from "@/server/db/types";
@@ -27,7 +27,7 @@ export async function buildMenuStatusTable(db: Kysely<DB>, merchantId: string, s
           .filterWhere("d.is_active", "=", true)
           .filterWhere((w) => w.not(w.exists(w.selectFrom("dish_images as i").select("i.id").whereRef("i.dish_id", "=", "d.id"))))
           .as("noPhoto"),
-        eb.fn.countAll<string>().filterWhere("d.is_active", "=", true).filterWhere("d.base_price", "=", 0).filterWhere("d.is_open_price", "=", false).as("noPrice"),
+        eb.fn.countAll<string>().filterWhere("d.is_active", "=", true).filterWhere(sql<boolean>`d.base_price = 0`).filterWhere("d.is_open_price", "=", false).as("noPrice"),
       ])
       .where("d.merchant_id", "=", merchantId)
       .where("d.deleted_at", "is", null)
