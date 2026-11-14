@@ -90,7 +90,7 @@ describe("GuestPhone", () => {
 
   it("reads checkout the way each pay mode reads on Order", () => {
     const draft = kemang();
-    expect(render(draft, atTable, "checkout")).toContain("Pilih cara bayar");
+    expect(render(draft, atTable, "checkout")).toContain("Cara bayar");
     expect(render(draft, atTable, "checkout")).toContain("Bayar …");
     draft.channels.dine_in.paymentTiming = "pay_at_counter";
     const counter = render(draft, atTable, "checkout");
@@ -161,7 +161,7 @@ describe("previewNotes", () => {
 
   it("keeps checkout's pay mode on the phone while ordering is paused", () => {
     const html = render(kemang(), { ...atTable, status: "paused" }, "checkout");
-    expect(html).toContain("Pilih cara bayar");
+    expect(html).toContain("Cara bayar");
     expect(html).toContain("Pesanan online sedang dijeda");
     expect(html).toContain('data-disabled="true"');
   });

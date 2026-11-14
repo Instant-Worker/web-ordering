@@ -221,7 +221,7 @@ test("Order: a guest at table 1 orders with choices and a phone number; Counter 
   await expect(bill).toContainText(rp(PB1));
   await expect(guest.locator(".checkout-bill__total")).toContainText(rp(TOTAL));
 
-  await guest.getByLabel("Nama untuk dipanggil").fill("Sari");
+  await guest.getByLabel("Nama").fill("Sari");
   // A typo is caught on the page and nothing is sent.
   const phone = guest.getByLabel(/^Nomor HP/);
   await phone.fill("12345");
@@ -320,7 +320,7 @@ test("CRM: a cancelled order earns nothing, and running the tick again changes n
   await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
   await guest.getByRole("button", { name: "Lanjut", exact: true }).click();
   await expect(guest.locator(".checkout-bill__total")).toContainText(rp(TAKEAWAY_TOTAL));
-  await guest.getByLabel("Nama untuk dipanggil").fill("Sari");
+  await guest.getByLabel("Nama").fill("Sari");
   await guest.getByLabel(/^Nomor HP/).fill("+62 812-3456-7890");
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
   await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/status/[0-9a-f-]{36}$`));
@@ -419,7 +419,7 @@ test("Order: a sold-out dish cannot be added, and a price changed during checkou
 
   // The guest is told before anything is sent, and sends with the new total: 27.000 + 2.700.
   // The store asks for a name and phone number (the default, #164).
-  await guest.getByLabel("Nama untuk dipanggil").fill("Bayu");
+  await guest.getByLabel("Nama").fill("Bayu");
   await guest.getByLabel(/^Nomor HP/).fill("0812 3456 7891");
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
   await expect(guest.getByText("Harga atau biaya berubah")).toBeVisible();
@@ -462,7 +462,7 @@ test("Order: while the Owner pauses the store, the menu says so and orders are r
   await expect(guest.locator(".store-notice")).toHaveCount(0);
   await guest.getByRole("button", { name: /Lihat keranjang/ }).click();
   await guest.getByRole("button", { name: "Lanjut", exact: true }).click();
-  await guest.getByLabel("Nama untuk dipanggil").fill("Bayu");
+  await guest.getByLabel("Nama").fill("Bayu");
   await guest.getByLabel(/^Nomor HP/).fill("0812 3456 7891");
   await guest.getByRole("button", { name: "Kirim pesanan" }).click();
   await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/status/[0-9a-f-]{36}$`));

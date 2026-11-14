@@ -105,7 +105,7 @@ describe("stamp copy in both languages (#405 unit 7)", () => {
     expect(Object.keys(en.loyalty.stamps).sort()).toEqual(Object.keys(copy.loyalty.stamps).sort());
     expect(copy.loyalty.stamps.label(4, 9)).toBe("4 dari 9 stempel");
     expect(en.loyalty.stamps.label(4, 9)).toBe("4 of 9 stamps");
-    expect(copy.phoneLabelStamps).toBe("Nomor HP untuk stempel");
+    expect(copy.phoneLabelStamps).toBe("Nomor HP");
     expect(en.phoneLabelStamps).toBeTruthy();
     expect(en.phoneHintStamps).toBeTruthy();
   });
