@@ -139,10 +139,23 @@ describe("useCartLanding", () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
+    await show(1, 38000);
+    await act(async () => flyToCart(button, "/photo.jpg"));
+    await show(2, 76000);
+    expect(text()).toBe("1|38000|");
+    await act(async () => finishAll());
+    expect(text()).toBe("2|76000|Ditambahkan ke keranjang");
+  });
+
+  it("shows the first dish's real numbers at once, not 0 item and Rp0 (#1389)", async () => {
+    setUp({ withIcon: true });
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
     await show(0, 0);
     await act(async () => flyToCart(button, "/photo.jpg"));
     await show(1, 38000);
-    expect(text()).toBe("0|0|");
+    expect(text()).toBe("1|38000|");
     await act(async () => finishAll());
     expect(text()).toBe("1|38000|Ditambahkan ke keranjang");
   });
