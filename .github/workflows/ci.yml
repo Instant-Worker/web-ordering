@@ -483,12 +483,14 @@ jobs:
       && needs.report.result == 'success'
     runs-on: [self-hosted, heavy]
     timeout-minutes: 40
-    # Reads the merged pull request's labels to refuse a deploy the reviewer blocked, and lists the
-    # `do-not-merge` issues (the repository issues listing needs the Issues scope, #571).
+    # Reads the merged pull request's labels to refuse a deploy the reviewer blocked, lists the
+    # `do-not-merge` issues (the repository issues listing needs the Issues scope, #571), and reads
+    # this run's own job status so a cancelled run cannot push a tag (Actions scope).
     permissions:
       contents: read
       issues: read
       pull-requests: read
+      actions: read
     concurrency:
       group: deploy-servana
       # Two deploys must never overlap: a second build would repoint the registry tag while the first

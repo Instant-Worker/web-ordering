@@ -50,25 +50,43 @@ echo "== commit: $(git log -1 --format='%h %s')"
 # ---------------------------------------------------------------- cancelled-run guard
 # GitHub stops the job when a run is cancelled, but a `docker build` already running here keeps
 # going and would push the same tag and restart the app — two builds racing on one tag is how dev
-# served two versions at once (2026-11-14). In CI, refuse unless the run is still active. A manual
-# run has no GITHUB_RUN_ID and skips this.
+# served two versions at once (2026-11-14). The RUN stays `in_progress` while that process lives, so
+# the job's own status is what tells the truth: it flips to `completed` the moment the cancel lands.
+# A manual run has no GITHUB_RUN_ID and skips this.
 assert_run_active() {
   local label=$1
   [ -n "${GITHUB_RUN_ID:-}" ] || return 0
-  local status
-  status=$(curl -fsS --max-time 10 \
+  local state
+  state=$(curl -fsS --max-time 10 \
     -H "Authorization: Bearer ${GITHUB_TOKEN:?GITHUB_TOKEN is required in CI}" \
     -H "Accept: application/vnd.github+json" \
-    "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
-    | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])') || {
-      echo "!! cannot read run ${GITHUB_RUN_ID} before ${label}; refusing to continue" >&2
+    "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" \
+    | python3 -c 'import json,os,sys
+want = os.environ.get("GITHUB_JOB", "").lower()
+for job in json.load(sys.stdin)["jobs"]:
+    if job["name"].lower() == want:
+        print(job["status"])
+        break
+else:
+    print("unknown")') || {
+      echo "!! cannot read the jobs of run ${GITHUB_RUN_ID} before ${label}; refusing to continue" >&2
       exit 1
     }
-  case "$status" in
-    in_progress|queued) echo "== run ${GITHUB_RUN_ID} is ${status}, continuing ${label}" ;;
-    *) echo "!! run ${GITHUB_RUN_ID} is ${status}; refusing to ${label}" >&2; exit 1 ;;
+  case "$state" in
+    in_progress|queued) echo "== job ${GITHUB_JOB} is ${state}, continuing ${label}" ;;
+    *) echo "!! job ${GITHUB_JOB} is ${state}; refusing to ${label}" >&2; exit 1 ;;
   esac
 }
+
+# One deploy per target at a time, held from before the build until the health probe passes. GitHub's
+# `concurrency` does not protect a run that was already cancelled: its job keeps building and would
+# push the same tag while the next run does too. A lock is released when the process dies, so a
+# cancelled run cannot overlap the next one.
+LOCK="/var/lock/servana-deploy-${APP_UUID}.lock"
+if [ "${DEPLOY_LOCKED:-0}" != "1" ]; then
+  export DEPLOY_LOCKED=1
+  exec flock -w 1800 "$LOCK" bash "$0" "$@"
+fi
 
 # ---------------------------------------------------------------- build arguments
 # shellcheck source=scripts/build-args.sh
