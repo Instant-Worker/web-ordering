@@ -1,4 +1,4 @@
-import { dishQuantity } from "./cart";
+import { dishRoom } from "./cart";
 import { GUEST_MAX_QTY } from "./guest-order";
 import type { CartLine } from "@/types/ordering";
 
@@ -15,6 +15,6 @@ export const chatQtyLimit = (storeMax: number | undefined) => Math.min(storeMax 
  */
 export function planChatQuantity(lines: CartLine[], dishId: string, qty: number, storeMax: number | undefined, setLineId?: string): "apply" | "over" | "confirm" {
   const limit = chatQtyLimit(storeMax);
-  if (dishQuantity(lines, dishId, setLineId) + qty > limit) return "over";
+  if (qty > dishRoom(lines, dishId, limit, setLineId)) return "over";
   return qty >= CHAT_CONFIRM_QTY ? "confirm" : "apply";
 }

@@ -410,9 +410,9 @@ function KakServiChat({ persona, returnFocus, onClose, onOpenInMenu }: { persona
   // The model's answer applied to the one cart. The server named each dish and price from the database menu; a dish the
   // page's menu no longer shows at that price is not added (the page is older than the menu), and a dish with choices
   // becomes a card that opens the customization sheet, so nothing is picked for the guest.
-  function apply(answer: Extract<KakServiAnswer, { kind: "reply" }>): { done: string[]; pick: { item: MenuItem; start: SheetStart }[]; stale: boolean; notInCart: string[]; several: string[]; over: { name: string; max: number }[]; confirm: string[] } {
+  function apply(answer: Extract<KakServiAnswer, { kind: "reply" }>): { done: string[]; pick: { item: MenuItem; start: SheetStart }[]; stale: boolean; notInCart: string[]; several: string[]; over: { name: string; max: number }[]; confirm: { name: string; qty: number }[] } {
     const over: { name: string; max: number }[] = [];
-    const confirm: string[] = [];
+    const confirm: { name: string; qty: number }[] = [];
     const done: string[] = [];
     const pick: { item: MenuItem; start: SheetStart }[] = [];
     const notInCart: string[] = [];
@@ -432,22 +432,20 @@ function KakServiChat({ persona, returnFocus, onClose, onOpenInMenu }: { persona
       }
       const item = menu.menuItems.find((candidate) => candidate.id === action.dishId);
       if (!item?.available) { stale = true; continue; }
+      // "Set" makes the dish's plain line this many: the line with the same note, else the one with none (it takes a new note), else the dish's only plain line whatever its note, so the quantity the guest says is the quantity in the cart.
+      const note = entry.itemNotes !== false ? action.note ?? "" : "";
+      const plainOf = (match: (line: { note: string }) => boolean) => cartRef.current.lines.filter((line) => line.menuItemId === item.id && !line.selectedModifierOptions.length && match(line));
+      const only = (found: { id: string; note: string }[]) => (found.length === 1 ? found[0] : undefined);
+      const plain = action.type === "set" && item.modifierGroups.length === 0 ? plainOf((line) => line.note === note)[0] ?? plainOf((line) => !line.note)[0] ?? only(plainOf(() => true)) : undefined;
       // The store's maximum counts the dish across its lines. Over it the cart stays as it is and the reply says so; a big number is
-      // never added by the chat itself: the card opens with it and the guest confirms (#1408).
-      const plain0 = action.type === "set" ? cartRef.current.lines.filter((line) => line.menuItemId === item.id && !line.selectedModifierOptions.length) : [];
-      const plan = planChatQuantity(cartRef.current.lines, item.id, action.qty, entry.maxQtyPerItem, plain0.length === 1 ? plain0[0]!.id : undefined);
+      // never added by the chat itself: the card opens with it and the guest confirms (#1408). The line "set" replaces does not count twice.
+      const plan = planChatQuantity(cartRef.current.lines, item.id, action.qty, entry.maxQtyPerItem, plain?.id);
       if (plan === "over") { over.push({ name: item.name, max: chatQtyLimit(entry.maxQtyPerItem) }); continue; }
-      if (plan === "confirm") { pick.push({ item, start: { quantity: action.qty, options: action.type === "choose" ? action.options : [], ...(action.note ? { note: action.note } : {}) } }); confirm.push(item.name); continue; }
+      if (plan === "confirm") { pick.push({ item, start: { quantity: action.qty, options: action.type === "choose" ? action.options : [], ...(action.note ? { note: action.note } : {}) } }); confirm.push({ name: item.name, qty: action.qty }); continue; }
       if (action.type === "choose") { pick.push({ item, start: { quantity: action.qty, options: action.options, ...(action.note ? { note: action.note } : {}) } }); continue; }
       if (item.modifierGroups.length > 0) { pick.push({ item, start: { quantity: action.qty, options: [], ...(action.note ? { note: action.note } : {}) } }); continue; }
       if (action.unitPriceRupiah !== item.priceRupiah) { stale = true; continue; }
       const now = cartRef.current;
-      // The guest's own words ride along only where the store lets guests write notes (the server would refuse them otherwise).
-      const note = entry.itemNotes !== false ? action.note ?? "" : "";
-      // "Set" makes the dish's plain line this many: the line with the same note, else the one with none (it takes a new note), else the dish's only plain line whatever its note, so the quantity the guest says is the quantity in the cart.
-      const plainOf = (match: (line: { note: string }) => boolean) => now.lines.filter((line) => line.menuItemId === item.id && !line.selectedModifierOptions.length && match(line));
-      const only = (found: { id: string; note: string }[]) => (found.length === 1 ? found[0] : undefined);
-      const plain = action.type === "set" ? plainOf((line) => line.note === note)[0] ?? plainOf((line) => !line.note)[0] ?? only(plainOf(() => true)) : undefined;
       if (plain) {
         // Quantity first: a new note can merge the line into a twin, which would leave no line to set. No note leaves the line's own words alone.
         now.updateLineQuantity(plain.id, action.qty);
@@ -480,10 +478,12 @@ function KakServiChat({ persona, returnFocus, onClose, onOpenInMenu }: { persona
       self_harm: text.replySelfHarm,
       complaint: `${text.replyComplaint} ${staffHint}`,
     };
+    const confirmed = new Set(applied.confirm.map((big) => big.name));
+    const chooseNames = [...new Set(applied.pick.filter(({ item }) => !confirmed.has(item.name)).map(({ item }) => item.name))];
     const parts = [
       ...applied.done,
-      applied.pick.length ? text.replyChoose([...new Set(applied.pick.filter(({ item }) => !applied.confirm.includes(item.name)).map(({ item }) => item.name))].join(", ")) : "",
-      applied.confirm.length ? text.replyConfirmQty([...new Set(applied.confirm)].join(", ")) : "",
+      chooseNames.length ? text.replyChoose(chooseNames.join(", ")) : "",
+      ...applied.confirm.map((big) => text.replyConfirmQty(big.name, big.qty)),
       ...applied.over.map((over) => text.replyOverLimit(over.name, over.max)),
       applied.notInCart.length ? text.replyNotInCart(applied.notInCart.join(", ")) : "",
       applied.several.length ? text.replySeveralInCart(applied.several.join(", ")) : "",
