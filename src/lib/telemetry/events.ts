@@ -116,6 +116,8 @@ export type EventCatalog = {
   "order.payment_notification_received": { payment_id: string; provider: string; status: string };
   /** A gateway payment settled for more than its order could take (paid twice, cancelled, changed, or partly paid at the counter); a refund row waits for staff. */
   "order.payment_needs_refund": { order_id: string; payment_id: string; reason: "duplicate_payment" | "needs_refund" | "overpaid"; refund_rupiah: number };
+  /** Payment behaviour that looks like abuse (many declined payments or open orders from one number, many automatic refunds for one merchant). A warning for staff and admins only: nothing is blocked. `subject` is a short hash, never the phone. */
+  "order.payment_fraud_signal": { signal: "failed_payments_per_phone" | "open_orders_per_phone" | "auto_refunds_per_merchant"; subject: string; count: number; window_minutes: number };
   "order.payment_tick_skipped": { reason: "flag_off" };
   "order.payment_tick_completed": { checked: number; expired: number; paid: number; failed: number; counter_qris_checked: number; counter_qris_ended: number; counter_qris_paid: number; counter_qris_failed: number; test_orders_deleted: number; pay_cashier_sent: number; pay_cashier_retry: number; pay_cashier_failed: number; duration_ms: number };
   /** A guest rated a completed order (ADR-041). The comment and any contact stay out of the event. */
