@@ -32,6 +32,14 @@ export function methodRows(active: readonly PaymentChannel[]): MethodRow[] {
 }
 
 /**
+ * The channels in the order the guest sees them: "Bayar sekarang" first, "Nanti di kasir" after, each keeping the order
+ * Studio set. The first one is the choice the page starts with, so what is ticked is always the card on top (#1506).
+ */
+export function shownChannels(active: readonly PaymentChannel[]): PaymentChannel[] {
+  return [...methodRows(active)].sort((a, b) => Number(a.kind === "cashac") - Number(b.kind === "cashac")).map((row) => row.channel);
+}
+
+/**
  * What the order error offers the guest, by the server's code: change the cart, send the same order again (it keeps
  * its idempotency key, so it is not ordered twice), leave for the menu where nothing here can fix it, or nothing when the
  * message already points at the field to fix.

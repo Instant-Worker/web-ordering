@@ -10,7 +10,7 @@ vi.mock("next/image", () => ({
 }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => undefined, back: () => undefined }) }));
 
-const { CartExperience } = await import("@/components/ordering/CartExperience");
+const { OrderItemsPage: CartExperience } = await import("./order-items-page");
 const { OrderProvider, useOrder } = await import("@/components/ordering/OrderProvider");
 const { nostroFixtureMenu } = await import("@/lib/catalog/fixture");
 const { formatIdr } = await import("@/lib/ordering/cart");

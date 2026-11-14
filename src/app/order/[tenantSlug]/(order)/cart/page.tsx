@@ -1,9 +1,6 @@
-import { CartExperience } from "@/components/ordering/CartExperience";
-import { StaleTableQr } from "@/components/ordering/StaleTableQr";
-import { getOrderPage } from "@/server/order/page-data";
+import { redirect } from "next/navigation";
 
+/** The cart and checkout are one page since ORD2-22; an old link or bookmark to the cart lands on it. */
 export default async function CartPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
-  // A cart opened by its address on a dead table QR starts no order (#647).
-  if ((await getOrderPage((await params).tenantSlug))?.staleTable) return <StaleTableQr />;
-  return <CartExperience />;
+  redirect(`/order/${encodeURIComponent((await params).tenantSlug)}/checkout`);
 }

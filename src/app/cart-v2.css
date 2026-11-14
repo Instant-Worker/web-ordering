@@ -186,3 +186,11 @@
 .item-sheet__footer--edit {
   grid-template-columns: 1fr;
 }
+
+/* A line whose price moved since it went into the cart, in the notice's colours (#389). */
+.cart-line[data-changed="true"] .cart-line__actions > strong {
+  color: var(--notice-ink);
+  background: var(--notice-surface);
+  border-radius: 6px;
+  padding: 0 4px;
+}

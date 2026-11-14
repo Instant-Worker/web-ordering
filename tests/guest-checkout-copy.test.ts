@@ -102,11 +102,6 @@ describe("the guest's store words", () => {
     expect(literals).toEqual(expect.arrayContaining(["double", "single", "template ", " tail", "plain template"]));
     expect(literals).not.toContain("staff only");
   });
-
-  it("reads \"Lanjut\" on the cart button", () => {
-    expect(id.cartContinue).toBe("Lanjut");
-    expect(getOrderingCopy("en").cartContinue).toBe("Continue");
-  });
 });
 
 /*

@@ -859,3 +859,11 @@
   justify-content: center;
   text-decoration: none;
 }
+
+/* ORD2-22: the cart's "Cara pesan" row sits under the order's lines on the one page where the guest orders. */
+.tenant-canvas .checkout-mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

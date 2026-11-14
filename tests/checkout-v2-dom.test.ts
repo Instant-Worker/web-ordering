@@ -17,7 +17,13 @@ const order = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const push = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => order.value }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push, back: () => undefined }) }));
-vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
+const track = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/telemetry/browser", () => ({ track }));
+// The order's lines are tested on their own (cart-v2-dom, guest-item-note-dom); here only what the checkout adds.
+vi.mock("@/components/ordering/OrderItems", async () => {
+  const { createElement } = await import("react");
+  return { OrderItems: () => createElement("h2", { id: "my-order-heading", tabIndex: -1 }, "Pesanan saya") };
+});
 vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => "closed" }));
 
 const { CheckoutExperience } = await import("@/components/ordering/CheckoutExperience");
@@ -64,11 +70,11 @@ let host: HTMLElement;
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
 const placeOrder = vi.fn();
 
-function mount(failureCode?: string) {
+function mount(failureCode?: string, channels?: PaymentChannel[]) {
   placeOrder.mockReset();
   placeOrder.mockResolvedValue({ ok: false, error: { code: failureCode ?? "network", message: "" } });
   order.value = {
-    tenant,
+    tenant: channels ? { ...tenant, paymentChannels: channels } : tenant,
     cart: { tenantId: base.id, serviceMode: "TAKEAWAY", lines: [line] },
     copy,
     locale: "id",
@@ -91,6 +97,7 @@ const send = async () => {
 
 beforeEach(() => {
   push.mockReset();
+  track.mockReset();
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ quote }), { status: 200 })));
   host = document.createElement("div");
   document.body.append(host);
@@ -137,6 +144,25 @@ describe("the v2 payment picker", () => {
     await send();
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "CASHAC" }));
   });
+
+  it("counts checkout as started at the first thing done toward paying, once (ORD2-22)", async () => {
+    await mount();
+    await settle();
+    expect(track).not.toHaveBeenCalledWith("order.checkout_started", expect.anything());
+    await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
+    await send();
+    const started = track.mock.calls.filter(([name]) => name === "order.checkout_started");
+    expect(started).toEqual([["order.checkout_started", { line_count: 1, item_count: 1, subtotal_rupiah: expect.any(Number) }]]);
+  });
+
+  it("ticks the card on top, not the first one Studio set, so Bayar di kasir is never chosen out of sight (ORD2-22)", async () => {
+    await mount(undefined, ["CASHAC", "QRIS", "VIRTUAL_ACCOUNT"]);
+    await settle();
+    expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["QRIS", "Virtual account", "Bayar di kasir"]);
+    expect([...host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")].map((r) => r.checked)).toEqual([true, false, false]);
+    await send();
+    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "QRIS" }));
+  });
 });
 
 describe("the v2 order error", () => {
@@ -154,12 +180,13 @@ describe("the v2 order error", () => {
     expect(placeOrder).toHaveBeenCalledTimes(2);
   });
 
-  it("sends the guest to the cart when a dish sold out, without sending again", async () => {
+  it("takes the guest to the order's lines when a dish sold out, without sending again", async () => {
     await mount("unavailable");
     await settle();
     await send();
     await act(async () => [...host.querySelectorAll<HTMLButtonElement>(".order-error-v2 button")].find((b) => b.textContent === "Cek keranjang")!.click());
-    expect(push).toHaveBeenCalledWith(`/order/${tenant.slug}/cart`);
+    expect(document.activeElement?.id).toBe("my-order-heading");
+    expect(push).not.toHaveBeenCalled();
     expect(placeOrder).toHaveBeenCalledTimes(1);
   });
 });

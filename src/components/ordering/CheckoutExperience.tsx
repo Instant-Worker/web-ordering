@@ -4,8 +4,9 @@ import { AlertCircle, ArrowLeft, ChevronRight, Banknote, Building2, CalendarCloc
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
-import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
+import { amountInRange, formatIdr, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { checkoutButtonText, checkoutMode, paymentAsked } from "@/lib/ordering/checkout-mode";
+import { shownChannels } from "@/lib/ordering/checkout-v2";
 import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-lines";
 import type { Locale, OrderingCopy, VoucherRefusalCode } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
@@ -15,10 +16,10 @@ import { dayChipName, groupSlotsByDay, shortDate, storeToday } from "@/lib/order
 import { orderBill, quoteBillInput } from "@/lib/ordering/order-bill";
 import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
-import type { CartLine, OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
+import type { OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
+import { OrderItems } from "./OrderItems";
 import { PendingPayNotice } from "./PendingPayNotice";
-import { PickedOptions } from "./PickedOptions";
 import { OrderErrorV2, PaymentMethodsV2 } from "./CheckoutV2";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
 import { OrderFormFields, formErrors, type FormErrors } from "./OrderFormFields";
@@ -243,9 +244,20 @@ function ServerCheckout({
         return !ranges || ranges.some((range) => amountInRange(range, total));
       })
     : [];
-  const [chosenChannel, setChosenChannel] = useState<PaymentChannel | undefined>(paymentChannels[0]);
-  const selectedChannel = chosenChannel && paymentChannels.includes(chosenChannel) ? chosenChannel : paymentChannels[0];
+  // The card on top is the one ticked until the guest picks another (shownChannels), so nothing is chosen out of sight.
+  const firstShown = shownChannels(paymentChannels)[0];
+  const [chosenChannel, setChosenChannel] = useState<PaymentChannel | undefined>(firstShown);
+  const selectedChannel = chosenChannel && paymentChannels.includes(chosenChannel) ? chosenChannel : firstShown;
+  // The cart and checkout are one page, so the guest "starts checkout" at the first thing done toward paying: picking a way to pay,
+  // filling in data, or pressing the button. Opening the page is order.cart_viewed (OrderItems).
+  const startedRef = useRef(false);
+  const markStarted = () => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    track("order.checkout_started", { line_count: cart.lines.length, item_count: getCartQuantity(cart.lines), subtotal_rupiah: getCartTotal(cart.lines) });
+  };
   const chooseChannel = (channel: PaymentChannel) => {
+    markStarted();
     track("order.payment_channel_selected", { channel });
     setChosenChannel(channel);
   };
@@ -325,6 +337,7 @@ function ServerCheckout({
 
   async function submit() {
     if (!quote || sending) return;
+    markStarted();
     const missing = formErrors(formFields, answers, copy.formProblem);
     if (Object.keys(missing).length) {
       setAnswerErrors(missing);
@@ -500,7 +513,7 @@ function ServerCheckout({
         />
       ) : null}
       {asksData ? (
-      <section className="checkout-section checkout-data" aria-labelledby="data-heading">
+      <section className="checkout-section checkout-data" aria-labelledby="data-heading" onFocus={markStarted}>
         <div className="checkout-section__heading"><h2 id="data-heading">{copy.checkoutData}</h2></div>
         {buzzerRules ? (
           <label className="text-field">
@@ -700,7 +713,7 @@ function ServerCheckout({
         {quote?.memberPromotions?.length ? <p className="checkout-bill__member-note">{copy.memberPromoNote(quote.memberPromotions.join(", "))}</p> : null}
         {priceChanged ? <p className="checkout-alert checkout-alert--notice" role="status"><AlertCircle size={17} aria-hidden="true" />{copy.priceChanged}</p> : null}
         {failure ? (
-          <OrderErrorV2 code={failure.code} message={failureText(failure)} onRetry={() => void submit()} onCart={() => router.push(`/order/${tenant.slug}/cart`)} onMenu={() => router.push(`/order/${tenant.slug}/menu`)} />
+          <OrderErrorV2 code={failure.code} message={failureText(failure)} onRetry={() => void submit()} onCart={() => { const heading = document.getElementById("my-order-heading"); heading?.scrollIntoView({ block: "start" }); heading?.focus(); }} onMenu={() => router.push(`/order/${tenant.slug}/menu`)} />
         ) : null}
       </section>
       <StoreNotice compact />
@@ -719,37 +732,6 @@ function ServerCheckout({
         </button>
         {waitingForSlot ? <p id="pickup-wait">{copy.pickup.choose}</p> : null}
       </div>
-    </>
-  );
-}
-
-/**
- * The lines of the order, priced as the total is (#389): the server's price for each line once its quote
- * is in, with a note when a price moved since the dish went into the cart.
- */
-export function CheckoutItems({ lines, totals, changed }: { lines: readonly CartLine[]; totals: readonly number[]; changed: boolean }) {
-  const { copy } = useOrder();
-  return (
-    <>
-      <div className="checkout-items">
-        {lines.map((line, index) => (
-          // A line whose price moved since it went into the cart is marked, so the guest sees which one did.
-          <div className="checkout-item" key={line.id} data-changed={totals[index] !== undefined && totals[index] !== getCartLineTotal(line) ? "true" : undefined}>
-            <div>
-              <strong>{line.menuItemName}</strong>
-              <PickedOptions options={line.selectedModifierOptions} as="small" />
-              <small className="checkout-item__price">{formatIdr(totals[index] ?? getCartLineTotal(line))}</small>
-            </div>
-            <span>×{line.quantity}</span>
-          </div>
-        ))}
-      </div>
-      {changed ? (
-        <p className="checkout-alert checkout-alert--notice" role="status">
-          <AlertCircle size={17} aria-hidden="true" />
-          {copy.linePricesUpdated}
-        </p>
-      ) : null}
     </>
   );
 }
@@ -820,7 +802,7 @@ export function CheckoutExperience() {
   if (!cart.lines.length) {
     return (
       <div className="checkout-screen">
-        <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.push(menuHref)} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.checkoutTitle}</h1><LanguageToggle /></header>
+        <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.push(menuHref)} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.orderPageTitle}</h1><LanguageToggle /></header>
         <section className="checkout-section">
           <div className="empty-state empty-state--checkout">
             <ShoppingBag size={27} aria-hidden="true" />
@@ -835,14 +817,10 @@ export function CheckoutExperience() {
 
   return (
     <div className="checkout-screen">
-      <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.back()} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.checkoutTitle}</h1><span className="checkout-header__end">{entry.table ? <span className="service-chip table-chip">{copy.tableLabel} {entry.table.code}</span> : null}<LanguageToggle /></span></header>
+      <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.push(menuHref)} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.orderPageTitle}</h1><span className="checkout-header__end">{entry.table ? <span className="service-chip table-chip">{copy.tableLabel} {entry.table.code}</span> : null}<LanguageToggle /></span></header>
       <PendingPayNotice />
-      <section className="checkout-section" aria-labelledby="order-summary-heading">
-        <div className="checkout-section__heading checkout-section__heading--row"><h2 id="order-summary-heading">{copy.yourOrder}</h2><button className="text-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/cart`)}>{copy.editOrder}</button></div>
-        {/* The refused total's own notice already says a price moved; the marked line shows which one. */}
-        <CheckoutItems lines={cart.lines} totals={linePrices.totals} changed={linePrices.changed && !priceNoticeShown} />
-        {serverPayment ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* Online payment is still a demo until the payment provider is wired, so no promise about checking one. */}</>}
-      </section>
+      <OrderItems linePrices={linePrices} priceNoticeShown={priceNoticeShown} />
+      {serverPayment ? null : <div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>}
       {serverPayment ? <ServerCheckout payment={serverPayment} onLinePrices={setQuotedLines} onPriceChanged={setPriceNoticeShown} /> : !demoCheckout ? (
         <section className="checkout-section" aria-labelledby="checkout-off-heading">
           <div className="empty-state empty-state--checkout" role="status">

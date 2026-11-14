@@ -233,7 +233,7 @@ export function MenuExperience({
       {cartQuantity > 0 && !orderingBlock ? (
         <div className="cart-bar-wrap">
           {lastAddedMenuItemId ? <PairingNudge key={lastAddedMenuItemId} menu={menu} onOpen={openPairing} /> : null}
-          <button className="cart-bar" type="button" onClick={() => router.push(`/order/${tenant.slug}/cart`)}>
+          <button className="cart-bar" type="button" onClick={() => router.push(`/order/${tenant.slug}/checkout`)}>
             <span className="cart-bar__quantity">
               <span className="cart-bar__icon" data-cart-icon>
                 <ShoppingBag size={18} aria-hidden="true" />

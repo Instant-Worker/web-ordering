@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { methodRows, orderErrorAction } from "@/lib/ordering/checkout-v2";
+import { methodRows, orderErrorAction, shownChannels } from "@/lib/ordering/checkout-v2";
 import { getOrderingCopy } from "@/lib/ordering/copy";
 
 /* Checkout of Servana Order v2 (ORD2-12 part d, ORD2-14): the rules its screens draw, and the stylesheet's scope. */
@@ -21,6 +21,14 @@ describe("the payment method cards (PAY-10c)", () => {
 
   it("keeps the wallets in the order given", () => {
     expect(methodRows(["OVO", "GOPAY"]).map((r) => r.kind)).toEqual(["wallet", "wallet"]);
+  });
+});
+
+describe("the channel the page starts with (ORD2-22)", () => {
+  it("is the card on top: Bayar sekarang before Nanti di kasir, each in Studio's order", () => {
+    expect(shownChannels(["CASHAC", "QRIS", "VIRTUAL_ACCOUNT", "DANA"])).toEqual(["QRIS", "VIRTUAL_ACCOUNT", "DANA", "CASHAC"]);
+    expect(shownChannels(["CASHAC"])).toEqual(["CASHAC"]);
+    expect(shownChannels([])).toEqual([]);
   });
 });
 
