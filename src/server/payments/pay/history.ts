@@ -1,4 +1,5 @@
 import "server-only";
+import { PaymentProviderError } from "@/lib/integrations/payment-provider";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { isUuid } from "@/server/menu/validation";
@@ -75,4 +76,13 @@ export function noteProblem(note: string): string | null {
   if (note.length > 200) return "Catatan terlalu panjang (maksimal 200 huruf).";
   if (/\d{9,}/.test(note.replace(/[\s.-]/g, ""))) return "Jangan tulis nomor rekening atau e-wallet. Cukup referensi transfer.";
   return null;
+}
+
+/** Gives a slow Pay call a deadline for the whole page, so Studio shows "tidak bisa dihubungi" instead of hanging. */
+export function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new PaymentProviderError("Servana Pay did not answer in time", true, { status: 504, code: "timeout" })), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
