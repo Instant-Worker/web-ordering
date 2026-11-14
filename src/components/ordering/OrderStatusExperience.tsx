@@ -1,7 +1,7 @@
 "use client";
 
 import QRCode from "qrcode";
-import { ChevronRight, ReceiptText, XCircle } from "lucide-react";
+import { AlertCircle, ChevronRight, Clock, ReceiptText, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
@@ -49,6 +49,29 @@ function PayQr({ qrString, label, hint, save }: { qrString: string; label: strin
       <p>{hint}</p>
       {drawn && drawn.text === qrString ? <a className="secondary-button" href={drawn.url} download="qris.png">{save}</a> : null}
     </section>
+  );
+}
+
+/**
+ * The page of an order whose payment ended (PAY-13 design): a coloured head with the reason, a card with the order and
+ * the total, and the way on. `tone` only changes the colour; the words say what happened and never promise a refund or
+ * that money was not taken, which only the gateway knows.
+ */
+function PayEnded({ tone, title, lead, orderNo, orderLabel, total, totalLabel, actions }: { tone: "failed" | "expired"; title: string; lead: string; orderNo: string; orderLabel: string; total: string; totalLabel: string; actions: React.ReactNode }) {
+  const Icon = tone === "expired" ? Clock : AlertCircle;
+  return (
+    <main className={`pay-result pay-result--${tone}`}>
+      <header className="pay-result__head">
+        <span className="pay-result__badge" aria-hidden="true"><Icon size={38} /></span>
+        <h1>{title}</h1>
+        <p>{lead}</p>
+      </header>
+      <section className="pay-result__card">
+        <div><span>{orderLabel}</span><strong>{orderNo}</strong></div>
+        <div><span>{totalLabel}</span><strong>{total}</strong></div>
+      </section>
+      <div className="pay-result__actions">{actions}</div>
+    </main>
   );
 }
 
@@ -231,13 +254,23 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
       restartCheckout();
       router.push(cart.lines.length ? `/order/${tenant.slug}/checkout` : `/order/${tenant.slug}/menu`);
     };
+    const expired = order.status === "expired";
     return (
-      <main className="success-screen success-screen--empty">
-        <XCircle size={36} aria-hidden="true" />
-        <h1>{order.status === "expired" ? copy.paymentEndedTitle.expired : copy.paymentEndedTitle.failed}</h1>
-        <p>{copy.paymentEndedBody}</p>
-        <button className="primary-button" type="button" onClick={again}>{copy.payAgain}</button>
-      </main>
+      <PayEnded
+        tone={expired ? "expired" : "failed"}
+        title={expired ? copy.paymentEndedTitle.expired : copy.paymentEndedTitle.failed}
+        lead={copy.paymentEndedBody}
+        orderNo={order.orderNo}
+        orderLabel={copy.orderNumber}
+        total={formatIdr(order.grandTotal)}
+        totalLabel={copy.total}
+        actions={
+          <>
+            <button className="primary-button" type="button" onClick={again}>{copy.payAgain}</button>
+            <button className="secondary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/menu`)}>{copy.checkoutV2.errorMenu}</button>
+          </>
+        }
+      />
     );
   }
 
