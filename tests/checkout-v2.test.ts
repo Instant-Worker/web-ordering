@@ -58,6 +58,6 @@ describe("the v2 checkout stylesheet", () => {
     const rules = css.replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
     const selectors = [...rules.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap(([, list]) => list.split(",").map((selector) => selector.trim()));
     expect(selectors.length).toBeGreaterThan(40);
-    expect(selectors.filter((selector) => !selector.startsWith(".tenant-canvas "))).toEqual([]);
+    expect(selectors.filter((selector) => !/^\.tenant-canvas[ :]/.test(selector))).toEqual([]);
   });
 });
