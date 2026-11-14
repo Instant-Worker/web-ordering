@@ -38,6 +38,7 @@
 
 .tenant-canvas .pay-wait__no {
   margin: 0;
+  font-family: var(--font-display), Georgia, serif;
   font-size: 2.25rem;
   line-height: 1.1;
   font-variant-numeric: lining-nums tabular-nums;

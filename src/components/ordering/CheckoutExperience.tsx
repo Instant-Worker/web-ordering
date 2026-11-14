@@ -548,6 +548,7 @@ function ServerCheckout({
               setNameMissing(false);
             }}
             maxLength={40}
+            placeholder={nameRequired ? copy.namePlaceholderRequired : copy.namePlaceholder}
             autoComplete="given-name"
             required={nameRequired}
             aria-invalid={nameMissing || undefined}
