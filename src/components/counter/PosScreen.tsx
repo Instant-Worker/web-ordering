@@ -21,6 +21,7 @@ import {
   type CartDiscount,
   type CartLine,
 } from "@/lib/counter/cart";
+import { loadCartDraft, saveCartDraft } from "@/lib/counter/cart-draft";
 import type { Channel, OrderView, SnapshotDish } from "@/lib/counter/types";
 import { approvalMessage, useApproval } from "./ApprovalSheet";
 import { useCounter } from "./CounterProvider";
@@ -88,6 +89,23 @@ export function PosScreen() {
     () => (snapshot && menu ? cartTotals(snapshot, menu, lines, channel, discount) : null),
     [snapshot, menu, lines, channel, discount],
   );
+
+  // A reload gives the cart back (#1395). Saving waits until the saved cart was read, or the empty first render would erase it.
+  // Read in render, not in an effect or an initializer: the snapshot is null on the first render, and an effect would flash an empty cart.
+  const [draftRead, setDraftRead] = useState(false);
+  if (!draftRead && snapshot && menu) {
+    setDraftRead(true);
+    const draft = loadCartDraft(snapshot.device.id, (id) => menu.dishes.has(id), channels);
+    if (draft) {
+      setLines(draft.lines);
+      setChannel(draft.channel);
+      // A table that is gone from the snapshot is not restored: the order would name a table the till cannot see.
+      setTableId(snapshot.tables.some((t) => t.id === draft.tableId) ? draft.tableId : "");
+    }
+  }
+  useEffect(() => {
+    if (draftRead && snapshot) saveCartDraft(snapshot.device.id, { lines, channel, tableId });
+  }, [draftRead, snapshot, lines, channel, tableId]);
 
   // The guest-facing second screen (KSR-08), when this device has it on: the cart as it grows, then a thank-you.
   const [thanks, setThanks] = useState<number | null>(null);
