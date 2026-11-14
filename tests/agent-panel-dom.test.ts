@@ -100,6 +100,18 @@ describe("AgentPanel", () => {
     expect(document.querySelector("[role=alert]")?.textContent).toBe("Asisten belum bisa menjawab.");
   });
 
+  it("asks Pajak when the person picks it, and builds the CSV address of a PB1 table", async () => {
+    const fetchMock = vi.fn(async () => stream([`${JSON.stringify({ type: "done" })}\n`]));
+    vi.stubGlobal("fetch", fetchMock);
+    await open();
+    await act(async () => (Array.from(document.querySelectorAll<HTMLButtonElement>(".agent-who button")).find((b) => b.textContent === "Pajak")!).click());
+    expect(document.querySelector(".agent-who button[aria-pressed=true]")?.textContent).toBe("Pajak");
+    await ask("Rekap PB1");
+    const call = (fetchMock.mock.calls as unknown as [string, { body: string }][])[0];
+    expect(JSON.parse(call[1].body)).toMatchObject({ persona: "pajak", question: "Rekap PB1" });
+    expect(csvHref("a", { ...TABLE, id: "pb1:2026-11-01:2026-11-07" } as never)).toBe("/admin/m/a/agent/export?table=pb1&from=2026-11-01&to=2026-11-07");
+  });
+
   it("names the input and the log for a screen reader", async () => {
     await open();
     expect(document.querySelector("label[for=agent-q]")?.textContent).toContain("Pertanyaan");

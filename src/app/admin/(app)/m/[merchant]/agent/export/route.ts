@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { agentEnabled } from "@/server/agent/access";
 import { tableCsvLines } from "@/server/agent/csv";
 import { buildDailyTable } from "@/server/agent/tools/daily";
+import { buildPb1Table } from "@/server/agent/tools/pb1";
 import { buildSalesTable } from "@/server/agent/tools/sales";
 import { consumeRate } from "@/server/limits";
 import { csvResponse } from "@/server/reports/csv";
@@ -27,6 +28,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (table === "sales") {
     const filter = parseReportFilter(query, todayFor(stores, null));
     return csvResponse(`penjualan-per-hari-${slug}-${filter.from}-${filter.to}.csv`, tableCsvLines(await buildSalesTable(db, scope, slug, filter)));
+  }
+  if (table === "pb1") {
+    const filter = parseReportFilter(query, todayFor(stores, null));
+    return csvResponse(`rekap-pb1-${slug}-${filter.from}-${filter.to}.csv`, tableCsvLines(await buildPb1Table(db, scope, slug, filter)));
   }
   if (table === "daily") {
     if (scope.storeIds !== null) return new Response("Ringkasan hari hanya untuk staf yang melihat semua toko.", { status: 403 });
