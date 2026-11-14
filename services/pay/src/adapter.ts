@@ -119,6 +119,14 @@ export class ProviderError extends Error {
   }
 }
 
+/** The gateway refused the card itself (declined, invalid, not enough funds): final, and not a fault of the gateway. */
+export class CardDeclinedError extends ProviderError {
+  constructor(message: string) {
+    super(message, false);
+    this.name = "CardDeclinedError";
+  }
+}
+
 export interface ProviderAdapter {
   readonly id: string;
   capabilities(cfg: ProviderConfig): ProviderCapabilities;

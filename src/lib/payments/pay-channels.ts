@@ -65,6 +65,7 @@ export function guestPayChannels(list: readonly PayChannelSetting[], available: 
 /** The guest-facing channel a payment method belongs to, or null for methods not offered as a pay channel (cash, EDC cards). */
 export function payChannelOfMethod(code: string): PayChannel | null {
   if (code === "qris") return "qris";
+  if (code === "card") return "card";
   if (code.startsWith("va_")) return "virtual_account";
   if (["gopay", "shopeepay", "dana", "ovo"].includes(code)) return "ewallet";
   return null;

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Selectable, Transaction } from "kysely";
 import { sql } from "kysely";
-import { ProviderError, type CardInput } from "./adapter.ts";
+import { CardDeclinedError, ProviderError, type CardInput } from "./adapter.ts";
 import { CASHIER_PROVIDER } from "./adapters/cashier.ts";
 import { assertMerchant, type AuthClaims } from "./auth.ts";
 import type { DB, Payments } from "./db-types.ts";
@@ -126,6 +126,7 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
     await trx.insertInto("attempts").values({ attempt_id: attemptId, payment_id: paymentId, merchant_id: input.merchantId, provider_config_id: chosen.provider_config_id, provider: chosen.provider, provider_ref: providerRef, method: input.method, created_at: now, updated_at: now }).execute();
     // The gateway is asked inside the transaction: if it fails, nothing is written and the same key can be retried.
     let charge;
+    let unanswered = false;
     try {
       charge = await adapter.createCharge(cfg, { providerRef, method: input.method, amount: input.amount, expireAt: acceptUntil, description: input.description, metadata: input.metadata, idempotencyKey: attemptId, ...(card ? { card } : {}) });
     } catch (error) {
@@ -134,7 +135,10 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
       if (error instanceof ProviderError && error.outcomeUnknown) {
         await trx.insertInto("audit_log").values({ audit_id: uuidv7(deps.now()), merchant_id: input.merchantId, actor: "system", action: "payment.charge_outcome_unknown", object_type: "payment", object_id: paymentId, detail: JSON.stringify({ method: input.method, provider_ref: providerRef }), created_at: deps.now() }).execute();
         charge = { instruction: { kind: "card_processing" }, providerFee: null, providerTxnId: null };
+        unanswered = true;
       } else {
+        // A declined card is the card's answer, not a gateway fault: its own code, and no mark against the gateway's health.
+        if (error instanceof CardDeclinedError) throw new ApiError(402, "card_declined", "The card was declined");
         if (error instanceof ProviderError) {
           if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
           throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
@@ -142,7 +146,8 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
         throw error;
       }
     }
-    if (chosen.provider_config_id) onAccepted(chosen.provider_config_id, chosen.provider);
+    // A charge that got no answer is not a sign the gateway recovered.
+    if (chosen.provider_config_id && !unanswered) onAccepted(chosen.provider_config_id, chosen.provider);
     const attempt = await trx.updateTable("attempts").set({ status: "pending", instruction: JSON.stringify(charge.instruction), provider_fee: charge.providerFee, provider_txn_id: charge.providerTxnId ?? null, updated_at: now }).where("attempt_id", "=", attemptId).returningAll().executeTakeFirstOrThrow();
     payment = await movePayment(deps, trx, payment, "pending");
     await emit(deps, trx, payment, "payment.pending");

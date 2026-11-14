@@ -90,7 +90,9 @@ describe.skipIf(!BASE_URL)("Singapay card", () => {
     expect((await pay()).body.instruction).toEqual({ kind: "card_processing" });
     sg.state.threeDs = true;
     sg.state.decline = true;
-    expect((await pay()).status).toBe(502);
+    const declined = await pay();
+    expect(declined.status).toBe(402);
+    expect(declined.body.error?.code ?? declined.body.code).toBe("card_declined");
     sg.state.decline = false;
   });
 
@@ -117,7 +119,7 @@ describe.skipIf(!BASE_URL)("Singapay card", () => {
     sg.state.echoCardInError = true;
     const res = await pay();
     sg.state.echoCardInError = false;
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(402);
     expect(JSON.stringify(res.body)).not.toContain(PAN);
   });
 

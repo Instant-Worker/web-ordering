@@ -1,4 +1,4 @@
-import { ProviderError, type CardInput, type ChargeInput, type ChargeResult, type ChargeSnapshot, type ChargeState, type ProviderAdapter, type ProviderConfig } from "../../adapter.ts";
+import { CardDeclinedError, ProviderError, type CardInput, type ChargeInput, type ChargeResult, type ChargeSnapshot, type ChargeState, type ProviderAdapter, type ProviderConfig } from "../../adapter.ts";
 import { dateStamp, tokenSignature } from "./signature.ts";
 import type { SingapayHttpResponse, SingapayTransport } from "./transport.ts";
 
@@ -286,13 +286,17 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
 
   function readCard(response: SingapayHttpResponse, input: ChargeInput): ChargeResult {
     // A server error or a timeout may have come after the charge: unknown, never retried. A 4xx refused it.
-    if (response.status !== 200 && response.status !== 201) throw cardFailure(response, "payment", response.status >= 500 || response.status === 408);
+    if (response.status !== 200 && response.status !== 201) {
+      // A 4xx (not a rate limit) means Singapay looked at the card and refused it.
+      if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) throw new CardDeclinedError(`Singapay card payment answered ${response.status}`);
+      throw cardFailure(response, "payment", response.status >= 500 || response.status === 408);
+    }
     const data = dataOf(response);
     const rawId = data?.id;
     const id = typeof rawId === "number" ? String(rawId) : str(rawId);
     // The card may have been charged but the answer is unusable: not retryable, a retry would charge it twice.
     if (!id) throw new ProviderError("Singapay card payment answered without an id", false, true);
-    if (data?.status === "failed") throw new ProviderError("Singapay card payment was declined", false);
+    if (data?.status === "failed") throw new CardDeclinedError("Singapay card payment was declined");
     const url = str(data?.payment_url);
     if (data?.action === "redirect" || data?.requires_3ds === true) {
       if (!url) throw new ProviderError("Singapay card payment needs 3-D Secure but gave no page", false);
