@@ -209,7 +209,8 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
     const data = dataOf(response);
     if (str(data?.merchant_reff_no) !== input.providerRef) throw new ProviderError("Singapay virtual account answered for another payment", false);
     const number = str(data?.number);
-    const id = str(data?.id);
+    const rawId = data?.id;
+    const id = typeof rawId === "number" ? String(rawId) : str(rawId);
     // A VA was probably made but its answer is unusable: not retryable, since a retry would make a second VA.
     if (!number || !/^\d{6,24}$/.test(number) || !id) throw new ProviderError("Singapay virtual account answered without a number or an id", false);
     return { instruction: { kind: "va_number", bank: bank.toLowerCase(), number, expires_at: input.expireAt.toISOString() }, providerFee: null, providerTxnId: id };
