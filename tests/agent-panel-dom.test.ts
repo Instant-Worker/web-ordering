@@ -1,0 +1,101 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AgentPanel, csvHref, parseLines } from "@/components/admin/AgentPanel";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/* The agent panel (AGT-01): the stream reader, the CSV address, and the panel rendered with a fake stream. */
+const TABLE = {
+  id: "sales:2026-11-01:2026-11-07",
+  title: "Penjualan per hari",
+  range: { from: "2026-11-01", to: "2026-11-07" },
+  columns: [
+    { key: "date", label: "Tanggal", type: "date" },
+    { key: "net", label: "Penjualan bersih", type: "rupiah" },
+  ],
+  rows: [{ date: "2026-11-01", net: 12500000 }],
+  totals: { date: "Total", net: 12500000 },
+  sourceHref: "/admin/m/a/sales",
+};
+
+let root: Root | null = null;
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+const stream = (lines: string[]) =>
+  new Response(new ReadableStream({ start(c) { for (const l of lines) c.enqueue(new TextEncoder().encode(l)); c.close(); } }), { status: 200 });
+const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+
+describe("parseLines", () => {
+  it("holds a half line until the rest arrives and skips a broken one", () => {
+    const first = parseLines('{"type":"status"}\n{"type":"te');
+    expect(first.events).toEqual([{ type: "status" }]);
+    const second = parseLines(`${first.rest}xt","text":"Halo."}\nnot json\n`);
+    expect(second.events).toEqual([{ type: "text", text: "Halo." }]);
+    expect(second.rest).toBe("");
+  });
+});
+
+describe("csvHref", () => {
+  it("builds the address from the range of a sales table and the date of a daily one, and none for another", () => {
+    expect(csvHref("a", TABLE as never)).toBe("/admin/m/a/agent/export?table=sales&from=2026-11-01&to=2026-11-07");
+    expect(csvHref("a", { ...TABLE, id: "daily:2026-11-05" } as never)).toBe("/admin/m/a/agent/export?table=daily&date=2026-11-05");
+    expect(csvHref("a", { ...TABLE, id: "other:x" } as never)).toBeNull();
+  });
+});
+
+describe("AgentPanel", () => {
+  async function open() {
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root!.render(createElement(AgentPanel, { slug: "a" })));
+    await act(async () => (document.querySelector(".agent-launch") as HTMLButtonElement).click());
+  }
+  const ask = async (text: string) => {
+    const input = document.getElementById("agent-q") as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => { set.call(input, text); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await tick();
+  };
+
+  it("draws the table with its figures formatted, a CSV link, and the sentences", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => stream([`${JSON.stringify({ type: "status" })}\n`, `${JSON.stringify({ type: "table", table: TABLE })}\n`, `${JSON.stringify({ type: "text", text: "Omzet Rp12.500.000." })}\n`, `${JSON.stringify({ type: "done" })}\n`])));
+    await open();
+    await ask("Penjualan 7 hari");
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Rp12.500.000");
+    expect(text).toContain("Omzet Rp12.500.000.");
+    expect(document.querySelector<HTMLAnchorElement>(".agent-table a[download]")?.getAttribute("href")).toContain("table=sales");
+    expect(document.querySelector(".agent-thinking")).toBeNull();
+  });
+
+  it("says in words that the quota is used up, and offers no table", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "Kuota pertanyaan bulan ini sudah habis." }, { status: 429 })));
+    await open();
+    await ask("x");
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("Kuota");
+    expect(document.querySelector(".agent-table")).toBeNull();
+  });
+
+  it("shows the error event of a stream that failed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => stream([`${JSON.stringify({ type: "error", error: "Asisten belum bisa menjawab." })}\n`])));
+    await open();
+    await ask("x");
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("Asisten belum bisa menjawab.");
+  });
+
+  it("names the input and the log for a screen reader", async () => {
+    await open();
+    expect(document.querySelector("label[for=agent-q]")?.textContent).toContain("Pertanyaan");
+    expect(document.querySelector("[role=log]")?.getAttribute("aria-label")).toBeTruthy();
+    expect(document.querySelector("[aria-label='Tutup asisten']")).not.toBeNull();
+  });
+});

@@ -1,0 +1,317 @@
+/* The agent panel (AGT-01, board AGT): right panel of 560px on desktop, full screen below 768px. Colours follow the Studio palette; motion uses --motion-* and plays only without reduced motion. */
+.agent-launch {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--studio-primary, #0b6477);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+  cursor: pointer;
+}
+.agent-launch:focus-visible,
+.agent-btn:focus-visible,
+.agent-chip:focus-visible,
+.agent-close:focus-visible,
+.agent-comp input:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary, #0b6477) 40%, transparent);
+  outline-offset: 2px;
+}
+.agent-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: flex-end;
+  background: rgb(20 38 43 / 0.4);
+}
+.agent-panel {
+  display: flex;
+  flex-direction: column;
+  width: 560px;
+  max-width: 100%;
+  height: 100%;
+  background: #f1f8f8;
+  color: #14262b;
+  box-shadow: -8px 0 24px rgb(0 0 0 / 0.15);
+}
+@media (max-width: 767px) {
+  .agent-panel {
+    width: 100%;
+  }
+}
+.agent-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #fff;
+  border-bottom: 1px solid #c9dcdf;
+}
+.agent-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.agent-head small {
+  display: block;
+  color: #4f6670;
+}
+.agent-close {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.agent-av {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #0b6477;
+  color: #fff;
+  font-weight: 800;
+  font-size: 18px;
+}
+.agent-av-s {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+.agent-msgs {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+.agent-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.agent-me {
+  align-self: flex-end;
+  margin: 0;
+  max-width: 80%;
+  padding: 10px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--studio-primary, #0b6477);
+  color: #fff;
+}
+.agent-ag {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.agent-bub {
+  min-width: 0;
+  max-width: calc(100% - 44px);
+  padding: 12px 14px;
+  border: 1px solid #c9dcdf;
+  border-radius: 4px 16px 16px 16px;
+  background: #fff;
+}
+.agent-bub :where(p) {
+  margin: 0;
+}
+.agent-bub > * + * {
+  margin-top: 10px;
+}
+.agent-warn {
+  padding: 10px 12px;
+  border: 1px solid #f0b9b4;
+  border-radius: 12px;
+  background: #fdecea;
+  color: #7a1c15;
+}
+.agent-empty p {
+  margin: 0 0 12px;
+  color: #4f6670;
+}
+.agent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid #c9dcdf;
+  border-radius: 999px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.agent-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.agent-table-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.agent-table-scroll {
+  overflow-x: auto;
+}
+.agent-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.agent-table th {
+  padding: 8px;
+  border-bottom: 1.5px solid #c9dcdf;
+  color: #4f6670;
+  font-weight: 600;
+  text-align: left;
+}
+.agent-table td {
+  padding: 8px;
+  border-bottom: 1px solid #e3eef0;
+}
+.agent-table .n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.agent-total td {
+  font-weight: 700;
+  border-top: 1.5px solid #c9dcdf;
+}
+.agent-meta {
+  font-size: 13px;
+  color: #4f6670;
+}
+.agent-meta a {
+  color: #0b6477;
+}
+.agent-comp {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  background: #fff;
+  border-top: 1px solid #c9dcdf;
+}
+.agent-comp input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid #c9dcdf;
+  border-radius: 12px;
+  font: inherit;
+}
+.agent-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--studio-primary, #0b6477);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.agent-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.agent-btn-quiet {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1.5px solid var(--studio-primary, #0b6477);
+  background: #fff;
+  color: var(--studio-primary, #0b6477);
+  font-size: 14px;
+}
+.agent-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.agent-dots span {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #0b6477;
+  opacity: 0.6;
+}
+.agent-thinking {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #4f6670;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-panel {
+    animation: agent-slide var(--motion-emphasis, 320ms) var(--ease-enter, ease-out) both;
+  }
+  .agent-scrim {
+    animation: agent-fade var(--motion-base, 240ms) var(--ease-standard, ease) both;
+  }
+  .agent-sentence,
+  .agent-table {
+    animation: agent-rise var(--motion-base, 240ms) var(--ease-enter, ease-out) both;
+  }
+  .agent-dots span {
+    animation: agent-pulse var(--motion-pulse, 1200ms) ease-in-out infinite;
+  }
+  .agent-dots span:nth-child(2) {
+    animation-delay: calc(var(--motion-stagger, 40ms) * 4);
+  }
+  .agent-dots span:nth-child(3) {
+    animation-delay: calc(var(--motion-stagger, 40ms) * 8);
+  }
+}
+@keyframes agent-slide {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@keyframes agent-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes agent-rise {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+}
+@keyframes agent-pulse {
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}

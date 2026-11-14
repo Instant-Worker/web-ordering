@@ -1,0 +1,284 @@
+"use client";
+
+import { Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Dialog, DialogTitle } from "@/components/ui/Dialog";
+import { formatRupiah } from "@/lib/printing/layout";
+import "./agent-panel.css";
+
+/*
+ * The agent's panel in Studio (AGT-01, board AGT). One question box; the answer arrives as events: a status line,
+ * the tables, then the sentences one by one. The words were checked on the server before any of them left, so
+ * every figure in a sentence came from a table. The panel only draws what the stream carries and never
+ * computes a number. Motion plays only without `prefers-reduced-motion`.
+ */
+
+type Column = { key: string; label: string; type: "rupiah" | "integer" | "percent" | "date" | "text" };
+type Table = { id: string; title: string; range: { from: string; to: string }; columns: Column[]; rows: Record<string, string | number | null>[]; totals?: Record<string, string | number | null>; sourceHref: string };
+type Event =
+  | { type: "status" }
+  | { type: "table"; table: Table }
+  | { type: "text"; text: string }
+  | { type: "done" }
+  | { type: "error"; error: string };
+type Turn = { id: number; question: string; sentences: string[]; tables: Table[]; state: "thinking" | "done" | "error"; error?: string };
+
+const PERSONA = { id: "keuangan", name: "Keuangan", letter: "K", hint: "Penjualan dan angka harian" };
+
+/** Parses a stream of JSON lines; a half line waits for the rest. */
+export function parseLines(buffer: string): { events: Event[]; rest: string } {
+  const parts = buffer.split("\n");
+  const rest = parts.pop() ?? "";
+  const events: Event[] = [];
+  for (const part of parts) {
+    if (!part.trim()) continue;
+    try {
+      events.push(JSON.parse(part) as Event);
+    } catch {
+      // A broken line is skipped; the next one carries on.
+    }
+  }
+  return { events, rest };
+}
+
+function cellText(column: Column, value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  if (column.type === "rupiah") return `Rp${formatRupiah(Number(value))}`;
+  if (column.type === "integer") return Number(value).toLocaleString("id-ID");
+  if (column.type === "percent") return `${value}%`;
+  if (column.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(String(value))) return new Date(`${value}T00:00:00Z`).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return String(value);
+}
+
+/** The download of the same table, rebuilt on the server from the session; only the range goes in the address. */
+export function csvHref(slug: string, table: Table): string | null {
+  const [kind, ...rest] = table.id.split(":");
+  if (kind === "sales") return `/admin/m/${slug}/agent/export?table=sales&from=${table.range.from}&to=${table.range.to}`;
+  if (kind === "daily" && rest[0]) return `/admin/m/${slug}/agent/export?table=daily&date=${rest[0]}`;
+  return null;
+}
+
+function DataTable({ table, slug }: { table: Table; slug: string }) {
+  const href = csvHref(slug, table);
+  const numeric = (c: Column) => c.type === "rupiah" || c.type === "integer" || c.type === "percent";
+  return (
+    <div className="agent-table">
+      <div className="agent-table-bar">
+        <b>{table.title}</b>
+        {href ? (
+          <a className="agent-btn agent-btn-quiet" href={href} download>
+            Unduh CSV
+          </a>
+        ) : null}
+      </div>
+      <div className="agent-table-scroll">
+        <table>
+          <caption className="agent-sr">
+            {table.title}, {table.range.from} sampai {table.range.to}
+          </caption>
+          <thead>
+            <tr>
+              {table.columns.map((c) => (
+                <th key={c.key} scope="col" className={numeric(c) ? "n" : undefined}>
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row, i) => (
+              <tr key={i}>
+                {table.columns.map((c) => (
+                  <td key={c.key} className={numeric(c) ? "n" : undefined}>
+                    {cellText(c, row[c.key])}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {table.totals ? (
+              <tr className="agent-total">
+                {table.columns.map((c) => (
+                  <td key={c.key} className={numeric(c) ? "n" : undefined}>
+                    {cellText(c, table.totals?.[c.key])}
+                  </td>
+                ))}
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+      <p className="agent-meta">
+        {table.range.from} sampai {table.range.to} · <a href={table.sourceHref}>Buka di Studio</a>
+      </p>
+    </div>
+  );
+}
+
+function Avatar({ small }: { small?: boolean }) {
+  return (
+    <span className={small ? "agent-av agent-av-s" : "agent-av"} aria-hidden="true">
+      {PERSONA.letter}
+    </span>
+  );
+}
+
+const ERRORS: Record<number, string> = {
+  403: "Akun ini belum boleh memakai asisten.",
+  404: "Asisten belum dinyalakan untuk usaha ini.",
+  429: "Kuota atau batas pertanyaan sudah habis. Laporan biasa di Studio tetap jalan.",
+  503: "Asisten belum dinyalakan.",
+};
+
+export function AgentPanel({ slug }: { slug: string }) {
+  const [open, setOpen] = useState(false);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const counter = useRef(0);
+
+  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: "end" });
+  }, [turns]);
+
+  const patch = (id: number, change: (turn: Turn) => Turn) => setTurns((all) => all.map((t) => (t.id === id ? change(t) : t)));
+
+  async function ask(text: string) {
+    const id = ++counter.current;
+    setTurns((all) => [...all, { id, question: text, sentences: [], tables: [], state: "thinking" }]);
+    setBusy(true);
+    const controller = new AbortController();
+    abort.current = controller;
+    try {
+      const res = await fetch(`/admin/m/${slug}/agent/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ persona: PERSONA.id, question: text, stream: true }),
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        patch(id, (t) => ({ ...t, state: "error", error: body?.error && res.status !== 429 ? body.error : (ERRORS[res.status] ?? "Asisten belum bisa menjawab. Coba lagi.") }));
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parsed = parseLines(buffer);
+        buffer = parsed.rest;
+        for (const event of parsed.events) {
+          if (event.type === "table") patch(id, (t) => ({ ...t, tables: [...t.tables, event.table] }));
+          else if (event.type === "text") patch(id, (t) => ({ ...t, sentences: [...t.sentences, event.text] }));
+          else if (event.type === "error") patch(id, (t) => ({ ...t, state: "error", error: event.error }));
+          else if (event.type === "done") patch(id, (t) => ({ ...t, state: t.state === "error" ? "error" : "done" }));
+        }
+      }
+      patch(id, (t) => (t.state === "thinking" ? { ...t, state: "done" } : t));
+    } catch (error) {
+      if ((error as Error).name === "AbortError") return;
+      patch(id, (t) => ({ ...t, state: "error", error: "Koneksi terputus. Coba lagi." }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const text = question.trim();
+    if (!text || busy) return;
+    setQuestion("");
+    void ask(text);
+  }
+
+  return (
+    <>
+      <button type="button" className="agent-launch" onClick={() => setOpen(true)}>
+        <Sparkles size={18} aria-hidden="true" />
+        <span>Tanya {PERSONA.name}</span>
+      </button>
+      {open ? (
+        <Dialog onClose={() => setOpen(false)} scrimClassName="agent-scrim" className="agent-panel" describedBy="agent-hint">
+          <header className="agent-head">
+            <Avatar />
+            <div>
+              <DialogTitle asChild>
+                <h2>{PERSONA.name}</h2>
+              </DialogTitle>
+              <small id="agent-hint">{PERSONA.hint}</small>
+            </div>
+            <button type="button" className="agent-close" aria-label="Tutup asisten" onClick={() => setOpen(false)}>
+              <X size={20} aria-hidden="true" />
+            </button>
+          </header>
+          <div className="agent-msgs" role="log" aria-live="polite" aria-label="Percakapan dengan asisten">
+            {turns.length === 0 ? (
+              <div className="agent-empty">
+                <p>Tanya soal penjualan usaha ini. Angka diambil dari laporan Studio, bukan ditebak.</p>
+                <div className="agent-chips">
+                  {["Penjualan 7 hari terakhir", "Ringkasan hari ini"].map((s) => (
+                    <button key={s} type="button" className="agent-chip" onClick={() => void ask(s)} disabled={busy}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {turns.map((turn) => (
+              <div key={turn.id} className="agent-turn">
+                <p className="agent-me">{turn.question}</p>
+                <div className="agent-ag">
+                  <Avatar small />
+                  <div className="agent-bub">
+                    {turn.state === "thinking" && turn.sentences.length === 0 && turn.tables.length === 0 ? (
+                      <p className="agent-thinking">
+                        <span className="agent-dots" aria-hidden="true">
+                          <span />
+                          <span />
+                          <span />
+                        </span>
+                        {PERSONA.name} sedang mengambil data…
+                      </p>
+                    ) : null}
+                    {turn.tables.map((table) => (
+                      <DataTable key={table.id} table={table} slug={slug} />
+                    ))}
+                    {turn.sentences.length > 0 ? (
+                      <p className="agent-words">
+                        {turn.sentences.map((s, i) => (
+                          <span key={i} className="agent-sentence">
+                            {s}{" "}
+                          </span>
+                        ))}
+                      </p>
+                    ) : null}
+                    {turn.state === "error" ? (
+                      <p className="agent-warn" role="alert">
+                        {turn.error}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div ref={end} />
+          </div>
+          <form className="agent-comp" onSubmit={submit}>
+            <label className="agent-sr" htmlFor="agent-q">
+              Pertanyaan untuk {PERSONA.name}
+            </label>
+            <input id="agent-q" data-autofocus value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000} placeholder={`Tanya ${PERSONA.name}…`} autoComplete="off" />
+            <button type="submit" className="agent-btn" disabled={busy || !question.trim()}>
+              Kirim
+            </button>
+          </form>
+        </Dialog>
+      ) : null}
+    </>
+  );
+}
