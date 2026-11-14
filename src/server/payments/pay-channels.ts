@@ -9,8 +9,7 @@ import { PaymentConfigError } from "./methods";
 
 /*
  * Which payment channels a store offers guests and in what order (PAY-10a, issue #1274). Only QRIS
- * and Bayar di kasir exist since PAY-10; a virtual account and the wallets follow the gateway (PAY-13); card is listed as
- * not available and cannot be switched on.
+ * and Bayar di kasir exist since PAY-10; a virtual account, the wallets (PAY-13) and a card (PAY-14) follow the gateway.
  */
 
 type Db = Kysely<DB> | Transaction<DB>;
@@ -20,10 +19,11 @@ export async function availablePayChannels(db: Db, merchantId: string): Promise<
   const available = new Set<PayChannel>(["pay_at_counter"]);
   const gateway = await isGatewayOn(db, merchantId);
   if (gateway && gatewayCanTake(gateway.providerCode, "qris")) available.add("qris");
-  // Servana Pay (Singapay): a virtual account and the wallets are real channels now (PAY-13). Card stays off until it is built.
+  // Servana Pay (Singapay): a virtual account and the wallets are real channels now (PAY-13), and so is a card (PAY-14, #1483). Midtrans has no card code here, so a Midtrans merchant never gets it.
   // Midtrans Snap takes a virtual account and the wallets too (its own method list), so these follow the gateway, not only Servana Pay.
   if (gateway && gatewayCanTake(gateway.providerCode, "va_bca")) available.add("virtual_account");
   if (gateway && gatewayCanTake(gateway.providerCode, "dana")) available.add("ewallet");
+  if (gateway && gatewayCanTake(gateway.providerCode, "card")) available.add("card");
   return available;
 }
 
