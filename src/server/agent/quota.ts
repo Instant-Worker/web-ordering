@@ -1,6 +1,7 @@
 import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { quotaState, wholePercent, type QuotaStatus } from "@/server/order/wa/quota-status";
 
 /**
  * The monthly question pool of one persona of one merchant (AGT-00, ADR-116). One question costs one unit. A charge is
@@ -34,4 +35,23 @@ export async function chargeAgentQuestion(db: Kysely<DB>, merchantId: string, pe
 export async function refundAgentQuestion(db: Kysely<DB>, merchantId: string, persona: string, period: string, now: Date = new Date()): Promise<void> {
   await sql`UPDATE agent_quota SET used = used - 1, updated_at = ${now}
     WHERE merchant_id = ${merchantId} AND persona = ${persona} AND period_start = ${period}::date AND used > 0`.execute(db);
+}
+
+/** The pool of one persona as the panel shows it. Reading never writes: a row of an earlier month counts as unused. */
+export async function getAgentQuotaStatus(db: Kysely<DB>, merchantId: string, persona: string, now: Date = new Date()): Promise<QuotaStatus> {
+  const { rows } = await sql<{ quota: number | null; used: number | null; stale: boolean | null; resets_on: string }>`
+    SELECT q.quota, q.used, q.period_start < m.month AS stale, (m.month + interval '1 month')::date::text AS resets_on
+    FROM (SELECT ${monthOf(now)} AS month) m
+    LEFT JOIN agent_quota q ON q.merchant_id = ${merchantId} AND q.persona = ${persona}`.execute(db);
+  const row = rows[0];
+  const quota = row.quota ?? DEFAULT_AGENT_QUOTA;
+  const used = row.stale ? 0 : (row.used ?? 0);
+  return {
+    quota,
+    used,
+    remaining: Math.max(quota - used, 0),
+    percent: quota > 0 ? Math.min(wholePercent(used, quota), 100) : 100,
+    state: quotaState(used, quota),
+    resetsOn: row.resets_on,
+  };
 }

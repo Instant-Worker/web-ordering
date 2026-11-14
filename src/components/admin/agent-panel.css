@@ -65,8 +65,25 @@
   display: block;
   color: var(--studio-muted, #4f6670);
 }
+.agent-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.agent-pool {
+  margin: 0;
+  font-size: 13px;
+  color: var(--studio-muted, #4f6670);
+  text-align: right;
+}
+.agent-pool[data-state="near"] {
+  color: #7a4a00;
+  font-weight: 700;
+}
+.agent-pool[data-state="out"] {
+  color: #b3261e;
+  font-weight: 700;
+}
 .agent-close {
-  margin-left: auto;
   display: grid;
   place-items: center;
   width: 44px;

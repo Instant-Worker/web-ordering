@@ -107,8 +107,8 @@ describe("AgentPanel", () => {
     await act(async () => (Array.from(document.querySelectorAll<HTMLButtonElement>(".agent-who button")).find((b) => b.textContent === "Pajak")!).click());
     expect(document.querySelector(".agent-who button[aria-pressed=true]")?.textContent).toBe("Pajak");
     await ask("Rekap PB1");
-    const call = (fetchMock.mock.calls as unknown as [string, { body: string }][])[0];
-    expect(JSON.parse(call[1].body)).toMatchObject({ persona: "pajak", question: "Rekap PB1" });
+    const call = (fetchMock.mock.calls as unknown as [string, { body?: string }][]).find((c) => c[1]?.body)!;
+    expect(JSON.parse(call[1].body!)).toMatchObject({ persona: "pajak", question: "Rekap PB1" });
     expect(csvHref("a", { ...TABLE, id: "pb1:2026-11-01:2026-11-07" } as never)).toBe("/admin/m/a/agent/export?table=pb1&from=2026-11-01&to=2026-11-07");
   });
 
@@ -133,6 +133,17 @@ describe("AgentPanel", () => {
     expect(document.querySelector(".agent-est-badge")?.textContent).toBe("ESTIMASI");
     expect(document.querySelectorAll(".agent-est tbody tr")).toHaveLength(0);
     expect(document.querySelector(".agent-est")?.textContent).toContain("Belum ada hari selesai.");
+  });
+
+  it("tells how much of the pool is used, and when it is nearly out", async () => {
+    const pool = (persona: string, percent: number, state: string, remaining: number) => ({ persona, quota: 1000, used: 1000 - remaining, remaining, percent, state, resetsOn: "2026-12-01" });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/quota") ? Response.json({ items: [pool("keuangan", 62, "ok", 380), pool("pajak", 100, "out", 0)] }) : stream([]))));
+    await open();
+    await tick();
+    expect(document.querySelector(".agent-pool")?.textContent).toContain("Kuota Keuangan: 62% terpakai");
+    expect(document.querySelector(".agent-pool .agent-sr")?.textContent).toContain("sisa 380 dari 1000");
+    await act(async () => (Array.from(document.querySelectorAll<HTMLButtonElement>(".agent-who button")).find((b) => b.textContent === "Pajak")!).click());
+    expect(document.querySelector(".agent-pool")?.getAttribute("data-state")).toBe("out");
   });
 
   it("lists what is remembered and forgets it on request, clearing the screen", async () => {

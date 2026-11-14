@@ -96,3 +96,26 @@ describe.skipIf(!testDatabaseUrl)("agent quota and two merchants against Postgre
     expect(limited.totals).toMatchObject({ orders: 1, net: 100_000 });
   });
 });
+
+describe.skipIf(!testDatabaseUrl)("the pool as the panel reads it", () => {
+  let db: Kysely<DB>;
+  let a: Menu;
+  const NOV = new Date("2026-11-10T05:00:00Z");
+  beforeAll(async () => {
+    db = await freshDatabase();
+    a = await seedMerchant(db, "agq-status");
+  });
+  afterAll(async () => {
+    await db.destroy();
+  });
+
+  it("is full for a merchant with no row, reads without writing, and counts an earlier month as unused", async () => {
+    const { getAgentQuotaStatus } = await import("@/server/agent/quota");
+    expect(await getAgentQuotaStatus(db, a.merchantId, "keuangan", NOV)).toEqual({ quota: 1000, used: 0, remaining: 1000, percent: 0, state: "ok", resetsOn: "2026-12-01" });
+    expect(await db.selectFrom("agent_quota").select("persona").where("merchant_id", "=", a.merchantId).execute()).toEqual([]);
+    await sql`INSERT INTO agent_quota (merchant_id, persona, period_start, quota, used) VALUES (${a.merchantId}, 'keuangan', '2026-11-01'::date, 1000, 850)`.execute(db);
+    expect(await getAgentQuotaStatus(db, a.merchantId, "keuangan", NOV)).toMatchObject({ used: 850, remaining: 150, percent: 85, state: "near" });
+    expect(await getAgentQuotaStatus(db, a.merchantId, "pajak", NOV)).toMatchObject({ used: 0, state: "ok" });
+    expect(await getAgentQuotaStatus(db, a.merchantId, "keuangan", new Date("2026-12-02T05:00:00Z"))).toMatchObject({ used: 0, state: "ok" });
+  });
+});

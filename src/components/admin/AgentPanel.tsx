@@ -21,6 +21,7 @@ type Event =
   | { type: "text"; text: string }
   | { type: "done" }
   | { type: "error"; error: string };
+type Pool = { quota: number; used: number; remaining: number; percent: number; state: "ok" | "near" | "out"; resetsOn: string };
 type Turn = { id: number; persona: Persona["id"]; question: string; sentences: string[]; tables: Table[]; state: "thinking" | "done" | "error"; error?: string };
 
 const PERSONAS = [
@@ -145,11 +146,18 @@ export function AgentPanel({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
   const [remembered, setRemembered] = useState<{ persona: string; question: string }[] | null>(null);
   const [forgotten, setForgotten] = useState(false);
+  const [pools, setPools] = useState<Record<string, Pool>>({});
   const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const counter = useRef(0);
 
   useEffect(() => () => abort.current?.abort(), []);
+  async function loadPools() {
+    const res = await fetch(`/admin/m/${slug}/agent/quota`).catch(() => null);
+    const body = res?.ok ? ((await res.json().catch(() => null)) as { items?: (Pool & { persona: string })[] } | null) : null;
+    if (body?.items) setPools(Object.fromEntries(body.items.map((i) => [i.persona, i])));
+  }
+
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: "end" });
   }, [turns]);
@@ -197,6 +205,7 @@ export function AgentPanel({ slug }: { slug: string }) {
       patch(id, (t) => ({ ...t, state: "error", error: "Koneksi terputus. Coba lagi." }));
     } finally {
       setBusy(false);
+      void loadPools();
     }
   }
 
@@ -225,7 +234,14 @@ export function AgentPanel({ slug }: { slug: string }) {
 
   return (
     <>
-      <button type="button" className="agent-launch" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="agent-launch"
+        onClick={() => {
+          setOpen(true);
+          void loadPools();
+        }}
+      >
         <Sparkles size={18} aria-hidden="true" />
         <span>Tanya asisten</span>
       </button>
@@ -239,6 +255,12 @@ export function AgentPanel({ slug }: { slug: string }) {
               </DialogTitle>
               <small id="agent-hint">{PERSONA.hint}</small>
             </div>
+            {pools[personaId] ? (
+              <p className="agent-pool" data-state={pools[personaId].state}>
+                Kuota {PERSONA.name}: {pools[personaId].percent}% terpakai
+                <span className="agent-sr">, sisa {pools[personaId].remaining} dari {pools[personaId].quota} pertanyaan bulan ini</span>
+              </p>
+            ) : null}
             <button type="button" className="agent-close" aria-label="Tutup asisten" onClick={() => setOpen(false)}>
               <X size={20} aria-hidden="true" />
             </button>
