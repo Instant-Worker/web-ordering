@@ -37,7 +37,10 @@ describe("the orders-by-status table", () => {
   it("orders statuses as the order list does, labels them, and totals them", async () => {
     const table = await buildOpsOrdersTable(dbWith(rows), scope, "kedai", filter, new Date("2026-11-14T00:00:00Z"));
     expect(table.id).toBe("ops-orders:2026-11-14:2026-11-14");
-    expect(table.rows.map((r) => r.orders)).toEqual([4, 30, 2]);
+    // Every status is a row, so "0 waiting" can be read from the table.
+    expect(table.rows).toHaveLength(10);
+    expect(table.rows.filter((r) => r.orders).map((r) => r.orders)).toEqual([4, 30, 2]);
+    expect(table.rows[0]).toMatchObject({ status: "Menunggu bayar", orders: 0 });
     expect(table.totals).toMatchObject({ orders: 36 });
     expect(table.sourceHref).toBe("/admin/m/kedai/orders?from=2026-11-14&to=2026-11-14");
   });

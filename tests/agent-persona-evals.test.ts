@@ -29,6 +29,12 @@ describe("every persona", () => {
     expect(Object.keys(personas.pajak.tools)).toEqual(["tax_pb1_recap", "tax_pb1_projection"]);
   });
 
+  it("Kasir reads payments only and sends shift and approval questions to Studio", () => {
+    expect(Object.keys(personas.kasir.tools)).toEqual(["reports_payments"]);
+    expect(personas.kasir.instructions).toMatch(/tidak mengembalikan uang/);
+    expect(personas.kasir.instructions).toMatch(/belum punya data selisih kas/);
+  });
+
   it("Operasional reads order counts only and says what it cannot see (timing, queue, stock)", () => {
     expect(Object.keys(personas.operasional.tools)).toEqual(["reports_orders_status"]);
     expect(personas.operasional.instructions).toMatch(/tidak mengubah status pesanan/);

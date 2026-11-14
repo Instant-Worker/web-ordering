@@ -15,7 +15,8 @@ export async function buildOpsOrdersTable(db: Kysely<DB>, scope: ReportScope, sl
     SELECT o.status, count(*)::text AS orders FROM orders o WHERE ${ordersWhere(scope, filter)} GROUP BY o.status`.execute(db);
   const counts = new Map(rows.map((r) => [r.status, Number(r.orders)]));
   const known: readonly string[] = ORDER_STATUSES;
-  const ordered = [...ORDER_STATUSES.filter((s) => counts.has(s)), ...[...counts.keys()].filter((s) => !known.includes(s)).sort()];
+  // Every status shows once there is any order, so "0 waiting" can be read from the table; no orders at all is an empty table.
+  const ordered = !counts.size ? [] : [...ORDER_STATUSES, ...[...counts.keys()].filter((s) => !known.includes(s)).sort()];
   return reportTable({
     id: `ops-orders:${filter.from}:${filter.to}`,
     title: "Pesanan menurut status",
