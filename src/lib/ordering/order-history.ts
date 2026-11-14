@@ -52,7 +52,10 @@ export function readHistory(store: Store | null, now: number): HistoryEntry[] {
   try {
     const parsed = JSON.parse(store.getItem(KEY) ?? "null") as { v?: number; orders?: unknown } | null;
     if (!parsed || parsed.v !== VERSION || !Array.isArray(parsed.orders)) return [];
-    return pruneHistory(parsed.orders.filter(valid), now);
+    const kept = pruneHistory(parsed.orders.filter(valid), now);
+    // Entries past the limits leave storage on the next read, not only on the next order.
+    if (kept.length !== parsed.orders.length) write(store, kept);
+    return kept;
   } catch {
     return [];
   }
@@ -70,9 +73,11 @@ function write(store: Store, entries: readonly HistoryEntry[]) {
 /** Adds an order, or refreshes its brand and number if it is already listed. Returns the new list. */
 export function rememberOrder(store: Store | null, entry: HistoryEntry, now: number): HistoryEntry[] {
   if (!store || !valid(entry)) return readHistory(store, now);
-  const others = readHistory(store, now).filter((existing) => existing.id !== entry.id.toLowerCase());
-  const existing = readHistory(store, now).find((item) => item.id === entry.id.toLowerCase());
-  const next = pruneHistory([...others, { ...entry, id: entry.id.toLowerCase(), at: existing?.at ?? entry.at }], now);
+  const id = entry.id.toLowerCase();
+  const current = readHistory(store, now);
+  const others = current.filter((item) => item.id !== id);
+  const existing = current.find((item) => item.id === id);
+  const next = pruneHistory([...others, { ...entry, id, at: existing?.at ?? entry.at }], now);
   write(store, next);
   return next;
 }

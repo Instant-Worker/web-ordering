@@ -66,3 +66,12 @@ describe("order history", () => {
     expect(readHistory(null, NOW)).toEqual([]);
   });
 });
+
+describe("order history pruning on read", () => {
+  it("removes expired entries from storage when the list is read", () => {
+    const store = memory();
+    store.setItem("servana-order-history", JSON.stringify({ v: 1, orders: [entry(1), entry(2, { at: NOW - HISTORY_MAX_AGE_MS - 5 })] }));
+    expect(readHistory(store, NOW)).toHaveLength(1);
+    expect(JSON.parse(store.getItem("servana-order-history")!).orders).toHaveLength(1);
+  });
+});

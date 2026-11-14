@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, Check, ChevronRight, ReceiptText, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchOrder } from "@/lib/ordering/guest-order";
 import { formatIdr } from "@/lib/ordering/cart";
 import { browserStore, clearHistory, historyOf, readHistory, type HistoryEntry } from "@/lib/ordering/order-history";
@@ -11,6 +11,7 @@ import { useOrder } from "./OrderProvider";
 import { OrderArt } from "./OrderStatusArt";
 import { useMotionRouter } from "./RouteTransition";
 
+const OPEN_WINDOW_MS = 24 * 60 * 60 * 1000;
 const DONE = new Set(["completed", "cancelled", "refunded", "expired"]);
 type Loaded = Record<string, PlacedOrder | null | undefined>;
 
@@ -21,6 +22,11 @@ export function OrderHistoryExperience() {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [loaded, setLoaded] = useState<Loaded>({});
   const [confirming, setConfirming] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  // The confirmation takes focus, so a screen reader reads it and the keyboard stays inside it.
+  useEffect(() => {
+    if (confirming) cancelRef.current?.focus();
+  }, [confirming]);
 
   useEffect(() => {
     const list = historyOf(readHistory(browserStore(), Date.now()), tenant.slug);
@@ -91,7 +97,7 @@ export function OrderHistoryExperience() {
             <div className="history-confirm" role="alertdialog" aria-label={copy.history.clear}>
               <p>{copy.history.clearConfirm}</p>
               <div>
-                <button className="secondary-button" type="button" onClick={() => setConfirming(false)}>{copy.history.clearNo}</button>
+                <button ref={cancelRef} className="secondary-button" type="button" onClick={() => setConfirming(false)}>{copy.history.clearNo}</button>
                 <button className="primary-button" type="button" onClick={() => { clearHistory(browserStore(), tenant.slug, Date.now()); setEntries([]); setConfirming(false); }}>{copy.history.clearYes}</button>
               </div>
             </div>
@@ -112,7 +118,9 @@ export function HistoryButton() {
     const list = historyOf(readHistory(browserStore(), Date.now()), tenant.slug);
     let live = true;
     void Promise.resolve().then(() => live && setCount({ all: list.length, running: 0 }));
-    void Promise.all(list.slice(0, 5).map((entry) => fetchOrder(tenant.slug, entry.id))).then((orders) => {
+    // An order still open was placed today; older ones are not asked, so a long list costs no more requests.
+    const recent = list.filter((entry) => Date.now() - entry.at < OPEN_WINDOW_MS);
+    void Promise.all(recent.map((entry) => fetchOrder(tenant.slug, entry.id))).then((orders) => {
       if (live) setCount({ all: list.length, running: orders.filter((order) => order && !DONE.has(order.status) && guestStatusView(order) !== "ended").length });
     });
     return () => {
