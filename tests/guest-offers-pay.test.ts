@@ -60,6 +60,18 @@ describe.skipIf(!testDatabaseUrl)("guest payment offers on Servana Pay", () => {
     expect(await codes()).toEqual([]);
   });
 
+  it("does not offer a card even when the merchant has it on and Pay has it switched on (owner, 14 Nov 2026)", async () => {
+    await db
+      .insertInto("merchant_payment_methods")
+      .values({ merchant_id: MERCHANT, payment_method_code: "card", is_enabled: true, integration_id: null })
+      .onConflict((oc) => oc.columns(["merchant_id", "payment_method_code"]).doUpdateSet({ is_enabled: true }))
+      .execute();
+    pay.online = new Set(["qris", "card"]);
+    const offered = await codes();
+    expect(offered).toContain("qris");
+    expect(offered).not.toContain("card");
+  });
+
   it("leaves a merchant on another gateway, or on none, as it was", async () => {
     pay.online = new Set();
     gateway.provider = "midtrans";

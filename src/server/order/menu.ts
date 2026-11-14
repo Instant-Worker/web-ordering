@@ -1,7 +1,7 @@
 import { stockSoldOut } from "@/server/counter/catalog";
 import "server-only";
-import { applyPayChannelSettings, orderGuestChannels } from "@/lib/payments/pay-channels";
-import { savedPayChannelSettings } from "@/server/payments/pay-channels";
+import { applyPayChannelSettings, orderGuestChannels, payChannelOfMethod } from "@/lib/payments/pay-channels";
+import { availablePayChannels, savedPayChannelSettings } from "@/server/payments/pay-channels";
 import { topSellerDishIds } from "@/server/robot/top-sellers";
 import { webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
@@ -452,8 +452,12 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
   // Online methods follow them; cash and card at the till do not come from the gateway and stay.
   if ((await isGatewayOn(db, merchantId))?.providerCode !== SERVANA_PAY) return offered;
   const online = await payOnlineMethodsFor(merchantId, storeId);
+  // A channel the platform does not offer (card, owner 14 Nov 2026) is not shown even if a store saved it on or Pay has it switched on.
+  const available = await availablePayChannels(db, merchantId);
   return offered.filter((offer) => {
     if (!paymentChannelOf[offer.code]) return true;
+    const channel = payChannelOfMethod(offer.code);
+    if (channel && !available.has(channel)) return false;
     const payMethod = payMethodOf(offer.code);
     return payMethod !== null && online.has(payMethod);
   });
