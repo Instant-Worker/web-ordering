@@ -15,9 +15,12 @@ export type AgentEvent =
   | { type: "done"; persona: string; usage: AgentAnswer["usage"] }
   | { type: "error"; error: string };
 
-/** Splits at sentence ends, keeping the mark; a text with none is one piece. */
+/**
+ * Splits at a sentence end: a mark followed by whitespace, so the dots inside a filled figure ("Rp12.500.000") never cut it.
+ * The whitespace between sentences is dropped; a consumer joins the `text` events with a space.
+ */
 export function sentences(text: string): string[] {
-  return text.match(/[^.!?\n]+[.!?]*\s*/g)?.map((s) => s.trimEnd()).filter(Boolean) ?? [];
+  return text.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
 }
 
 export function answerEvents(answer: AgentAnswer): AgentEvent[] {
