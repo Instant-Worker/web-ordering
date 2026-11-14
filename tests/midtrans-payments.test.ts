@@ -604,6 +604,24 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await checkOrderPayment(db, randomUUID(), order.id, deps())).toBeNull();
   });
 
+  it("finds a payment whose notification was lost while the guest has left the page, before it expires", async () => {
+    const order = (await place()).result.order;
+    const paymentId = order.payment!.paymentId;
+    midtrans.set(paymentId, order.grandTotal, "settlement");
+    // Too soon: the payment was just opened, and the status page may be asking.
+    await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 20_000));
+    expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment" });
+    // A minute on, nobody asked: the sweep does, long before the 15 minutes are up.
+    expect(await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 2 * 60_000))).toMatchObject({ failed: 0 });
+    expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+    expect((await paymentsOf(order.id))[0]).toMatchObject({ status: "paid", verified_via: "status_check" });
+    expect(kitchen.calls).toContain(order.id);
+    // Asked once: a second sweep in the same minute does not call the gateway again.
+    const calls = midtrans.statusCalls.length;
+    await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 2 * 60_000 + 1000));
+    expect(midtrans.statusCalls.length).toBe(calls);
+  });
+
   it("cancels the open payment when the guest confirms leaving the payment page", async () => {
     const { result } = await place();
     const order = result.order;
@@ -630,8 +648,9 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     const order = result.order;
     const paymentId = order.payment!.paymentId;
 
-    // Before its time, the sweep leaves it alone.
-    expect(await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 14 * 60_000))).toMatchObject({ checked: 0 });
+    // Before its time, the sweep only asks the gateway and ends nothing.
+    expect(await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 14 * 60_000))).toMatchObject({ expired: 0, failed: 0 });
+    expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment" });
     // The guest never opened a method: past its time, Midtrans has no transaction, so it ends.
     // (Payments left open by earlier tests end in the same sweep; only this order is looked at.)
     const report = await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 15 * 60_000));
