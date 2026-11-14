@@ -606,7 +606,8 @@
 
 .tenant-canvas .data-notice {
   position: fixed;
-  inset: auto 12px calc(12px + env(safe-area-inset-bottom));
+  /* Above the cart bar and the checkout dock (about 90px tall), so a first visit never hides the button to pay. */
+  inset: auto 12px calc(104px + env(safe-area-inset-bottom));
   z-index: 40;
   max-width: 440px;
   margin-inline: auto;
