@@ -249,9 +249,18 @@ export async function payWithCard(
       customer: { firstName: input.customerName, phone: input.card.phone },
       card: input.card,
     });
-    await db.updateTable("payments").set({ provider_token: checkout.token, checkout_url: checkout.redirectUrl }).where("id", "=", waiting.id).where("status", "=", "pending").execute();
+    // The card is already with the gateway: one more try if this write fails, so the payment is not left "sending" for good.
+    const keep = () => db.updateTable("payments").set({ provider_token: checkout.token, checkout_url: checkout.redirectUrl }).where("id", "=", waiting.id).where("status", "=", "pending").execute();
+    await keep().catch(keep);
   } catch (error) {
-    // The gateway refused (or did not answer): this payment cannot be reused for another card, so it is closed and a new one waits.
+    // No answer, or a gateway fault (retryable): the card may already be charged. The same payment is released for another try:
+    // Pay keys the charge by this payment's id, so the retry gets the first answer back and never charges twice.
+    if (error instanceof PaymentProviderError && error.retryable) {
+      await db.updateTable("payments").set({ provider_token: CARD_WAITING }).where("id", "=", waiting.id).where("status", "=", "pending").where("provider_token", "=", "card_sending").execute();
+      console.error(`card payment ${waiting.id} for order ${input.orderId} got no answer: ${error.message}`);
+      throw new CardPaymentError("payment_unavailable", "the gateway did not answer");
+    }
+    // The gateway refused the card: this payment cannot be reused for another card, so it is closed and a new one waits.
     await db.transaction().execute(async (trx) => {
       const old = await trx.updateTable("payments").set({ status: "failed" }).where("id", "=", waiting.id).where("status", "=", "pending").returningAll().executeTakeFirst();
       if (!old) return;
@@ -265,8 +274,8 @@ export async function payWithCard(
     if (!(error instanceof PaymentProviderError)) throw error;
     // Only the status and the kind of failure are logged: never the card, and not the message beyond Pay's own words.
     console.error(`card payment ${waiting.id} for order ${input.orderId} was not accepted: ${error.message}`);
-    if (!error.retryable) captureServerError(error, { service: "order", tags: { area: "payments", order_id: input.orderId, payment_id: waiting.id } });
-    throw new CardPaymentError(error.retryable ? "payment_unavailable" : "card_refused", "the gateway did not take the card");
+    captureServerError(error, { service: "order", tags: { area: "payments", order_id: input.orderId, payment_id: waiting.id } });
+    throw new CardPaymentError("card_refused", "the gateway did not take the card");
   }
   trackServer("order.payment_started", { order_id: input.orderId, payment_id: waiting.id, provider: gateway.provider.provider, total_rupiah: Number(waiting.amount) }, paymentActor(waiting.id, input.merchantId));
   return (await latestPaymentSession(db, input.merchantId, input.orderId))!;

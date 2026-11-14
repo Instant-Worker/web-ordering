@@ -16,7 +16,7 @@ vi.mock("@/server/counter/printing", async (importOriginal) => importOriginal())
 const { parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { saveMidtransAccount } = await import("@/server/payments/gateway");
 const { MidtransPaymentProvider } = await import("@/server/payments/midtrans/adapter");
-const { CARD_WAITING, CardPaymentError, payWithCard } = await import("@/server/payments/online");
+const { CARD_WAITING, payWithCard } = await import("@/server/payments/online");
 const { PaymentProviderError } = await import("@/lib/integrations/payment-provider");
 
 /*
@@ -117,11 +117,16 @@ describe.skipIf(!testDatabaseUrl)("card payment, against PostgreSQL", () => {
     const rows = await paymentsOf(orderId);
     expect(rows.map((r) => [r.status, r.provider_token])).toEqual([["failed", "card_sending"], ["pending", CARD_WAITING]]);
     expect(rows[1].provider_ref).toBe(rows[1].id);
-    // A gateway that cannot be reached is not the card's fault.
+  });
+
+  it("keeps the same payment when the gateway did not answer, so a retry cannot charge the card twice", async () => {
+    const orderId = await waitingOrder();
     const down = gateway(async () => {
       throw new PaymentProviderError("down", true);
     });
-    await expect(payWithCard(db, down.gateway, { merchantId: MERCHANT, orderId, card: CARD, customerName: null }, now())).rejects.toBeInstanceOf(CardPaymentError);
+    await expect(payWithCard(db, down.gateway, { merchantId: MERCHANT, orderId, card: CARD, customerName: null }, now())).rejects.toMatchObject({ code: "payment_unavailable" });
+    const rows = await paymentsOf(orderId);
+    expect(rows.map((r) => [r.status, r.provider_token])).toEqual([["pending", CARD_WAITING]]);
   });
 
   it("refuses an order that is not waiting for a card", async () => {
