@@ -96,6 +96,8 @@ export interface StartPaymentInput {
   expiryMinutes: number;
   finishUrl: string | null;
   customerName: string | null;
+  /** The payer's phone, for the wallets that ask for it (OVO). Optional: only sent to the gateway when a wallet needs it. */
+  customerPhone?: string | null;
 }
 
 /**
@@ -167,7 +169,7 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
       methods: input.methods.map((m) => m.code),
       expiryMinutes: input.expiryMinutes,
       finishUrl: input.finishUrl,
-      customer: input.customerName ? { firstName: input.customerName, phone: null } : null,
+      customer: input.customerName || input.customerPhone ? { firstName: input.customerName, phone: input.customerPhone ?? null } : null,
     });
     await db
       .updateTable("payments")

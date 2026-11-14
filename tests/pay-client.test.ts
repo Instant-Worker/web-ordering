@@ -42,6 +42,31 @@ describe("Servana Pay provider", () => {
     expect(create.headers.authorization).toBe("Bearer jwt");
   });
 
+  it("opens a virtual account for the bank the guest picked and puts its number in the token (PAY-13)", async () => {
+    const { calls, provider } = fake(() => ({ status: 201, body: { payment_id: "p2", instruction: { kind: "va_number", bank: "bni", number: "7872000000010142", expires_at: "2026-11-14T07:00:00Z" } } }));
+    const session = await provider.createCheckout({ providerPaymentId: PAYMENT, amountRupiah: 45000, currency: "IDR", items: [], methods: ["va_bni"], expiryMinutes: 15, finishUrl: null, customer: null });
+    expect(session).toMatchObject({ providerPaymentId: PAYMENT, token: "7872000000010142", redirectUrl: "" });
+    expect(JSON.parse(calls.find((c) => c.url.endsWith("/payments"))!.body!)).toMatchObject({ method: "va_bni", amount: 45000 });
+  });
+
+  it("asks Pay for a wallet by its Pay name, sends the phone only for the payment, and returns the wallet's link", async () => {
+    const { calls, provider } = fake(() => ({ status: 201, body: { payment_id: "p3", instruction: { kind: "redirect_url", url: "https://pay.example/c/1" } } }));
+    const session = await provider.createCheckout({ providerPaymentId: PAYMENT, amountRupiah: 45000, currency: "IDR", items: [], methods: ["ovo"], expiryMinutes: 15, finishUrl: null, customer: { firstName: "Sari", phone: "081234567890" } });
+    expect(session).toMatchObject({ token: "https://pay.example/c/1", redirectUrl: "https://pay.example/c/1" });
+    expect(JSON.parse(calls.find((c) => c.url.endsWith("/payments"))!.body!)).toMatchObject({ method: "ewallet_ovo", metadata: { customer_phone: "081234567890" } });
+  });
+
+  it("refuses a method Pay cannot take, without calling Pay", async () => {
+    const { calls, provider } = fake(() => ({ status: 201, body: {} }));
+    await expect(provider.createCheckout({ providerPaymentId: PAYMENT, amountRupiah: 45000, currency: "IDR", items: [], methods: ["gopay"], expiryMinutes: 15, finishUrl: null, customer: null })).rejects.toMatchObject({ retryable: false });
+    expect(calls.filter((c) => c.url.endsWith("/payments"))).toHaveLength(0);
+  });
+
+  it("reports a paid wallet payment with Order's own method code", async () => {
+    const { provider } = fake(() => ({ status: 200, body: { data: [{ payment_id: "p3", reference: PAYMENT, amount: 45000, status: "paid", method: "ewallet_dana" }] } }));
+    expect(await provider.getStatus(PAYMENT)).toMatchObject({ state: "paid", methodCode: "dana", paymentType: "ewallet_dana" });
+  });
+
   it("reads status by reference and returns the amount and Pay id for the order's checks", async () => {
     const { provider } = fake(() => ({ status: 200, body: { data: [{ payment_id: "p1", reference: PAYMENT, amount: 25000, status: "paid", method: "qris" }] } }));
     expect(await provider.getStatus(PAYMENT)).toMatchObject({ state: "paid", transactionId: "p1", grossAmountRupiah: 25000, methodCode: "qris" });
@@ -108,10 +133,11 @@ describe("Pay event handling", () => {
 });
 
 describe("Pay configuration", () => {
-  it("is off without the three client settings, and Pay takes only QRIS", () => {
+  it("is off without the three client settings, and Pay takes QRIS, 12 virtual account banks and three wallets (not GoPay, not cash)", () => {
     expect(payConfigFromEnv({})).toBeNull();
     expect(payConfigFromEnv({ PAY_API_URL: "https://p/v1/", PAY_CLIENT_ID: "a", PAY_CLIENT_SECRET: "b" })).toMatchObject({ baseUrl: "https://p/v1", webhookSecret: null });
     expect(gatewayCanTake("servana_pay", "qris")).toBe(true);
-    expect(gatewayCanTake("servana_pay", "va_bca")).toBe(false);
+    for (const code of ["va_bca", "va_bni", "va_bri", "va_mandiri", "va_permata", "va_maybank", "va_cimb", "va_bsi", "va_muamalat", "va_bnc", "va_ocbc", "va_danamon", "dana", "ovo", "shopeepay"]) expect(gatewayCanTake("servana_pay", code)).toBe(true);
+    for (const code of ["gopay", "cash_at_counter", "card", "va_unknown", "edc_debit"]) expect(gatewayCanTake("servana_pay", code)).toBe(false);
   });
 });

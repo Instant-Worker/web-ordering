@@ -18,6 +18,7 @@ import { buildModifierTree } from "./menu-tree";
 import { loadModifierRows, NO_MODIFIERS } from "./modifier-rows";
 import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
+import { payMethodOf } from "@/lib/payments/pay-methods";
 import { payOnlineMethodsFor } from "@/server/payments/pay/offers";
 import { SERVANA_PAY, isGatewayOn } from "@/server/payments/providers";
 import { payFirstRule } from "@/server/payments/methods";
@@ -92,6 +93,13 @@ export const paymentChannelOf: Record<string, PaymentChannel> = {
   va_bri: "VIRTUAL_ACCOUNT",
   va_mandiri: "VIRTUAL_ACCOUNT",
   va_permata: "VIRTUAL_ACCOUNT",
+  va_maybank: "VIRTUAL_ACCOUNT",
+  va_cimb: "VIRTUAL_ACCOUNT",
+  va_bsi: "VIRTUAL_ACCOUNT",
+  va_muamalat: "VIRTUAL_ACCOUNT",
+  va_bnc: "VIRTUAL_ACCOUNT",
+  va_ocbc: "VIRTUAL_ACCOUNT",
+  va_danamon: "VIRTUAL_ACCOUNT",
 };
 
 /** Neutral colours for a merchant that has not chosen its own in `merchant_settings.extra.theme`. */
@@ -443,7 +451,11 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
   // Online methods follow them; cash and card at the till do not come from the gateway and stay.
   if ((await isGatewayOn(db, merchantId))?.providerCode !== SERVANA_PAY) return offered;
   const online = await payOnlineMethodsFor(merchantId, storeId);
-  return offered.filter((offer) => !paymentChannelOf[offer.code] || online.has(offer.code));
+  return offered.filter((offer) => {
+    if (!paymentChannelOf[offer.code]) return true;
+    const payMethod = payMethodOf(offer.code);
+    return payMethod !== null && online.has(payMethod);
+  });
 }
 
 /**

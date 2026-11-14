@@ -1,5 +1,6 @@
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
+import { payMethodOf } from "@/lib/payments/pay-methods";
 import { snapPaymentCode } from "./midtrans/methods";
 import { payConfigFromEnv } from "./pay/config";
 import { secretsConfigured } from "./secrets";
@@ -15,8 +16,8 @@ export const SERVANA_PAY = "servana_pay";
  */
 export function gatewayCanTake(providerCode: string, methodCode: string): boolean {
   if (providerCode === "midtrans") return snapPaymentCode(methodCode) !== null;
-  // Only Singapay sits behind Pay for now, and it takes QRIS.
-  if (providerCode === SERVANA_PAY) return methodCode === "qris";
+  // Singapay sits behind Pay: QRIS, a virtual account at 12 banks, and OVO, ShopeePay and DANA (not GoPay).
+  if (providerCode === SERVANA_PAY) return payMethodOf(methodCode) !== null;
   return false;
 }
 

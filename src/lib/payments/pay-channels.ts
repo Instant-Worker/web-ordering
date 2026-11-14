@@ -12,8 +12,8 @@ export type PayChannel = (typeof PAY_CHANNELS)[number];
 export const PAY_CHANNEL_INFO: Record<PayChannel, { name: string; hint: string }> = {
   qris: { name: "QRIS", hint: "Bayar dari aplikasi bank atau e-wallet" },
   pay_at_counter: { name: "Bayar di kasir", hint: "Bayar tunai atau kartu di kasir" },
-  virtual_account: { name: "Transfer virtual account", hint: "Per bank" },
-  ewallet: { name: "E-wallet", hint: "Belum diaktifkan" },
+  virtual_account: { name: "Transfer virtual account", hint: "Pilih bank, lalu salin nomornya" },
+  ewallet: { name: "E-wallet", hint: "OVO, ShopeePay, DANA" },
   card: { name: "Kartu", hint: "Belum diaktifkan" },
 };
 
