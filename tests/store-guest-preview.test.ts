@@ -63,6 +63,13 @@ describe("applyFormToDraft", () => {
     expect(draft.channels.takeaway.minOrderAmount).toBeNull();
   });
 
+  it("refuses a decimal minimum order like the save path, and reads Rp and thousands dots", () => {
+    const read = (value: string) =>
+      applyFormToDraft(nostroKemang(), channelForm("takeaway", { isEnabled: "on", minOrderAmount: value }), MERCHANT).channels.takeaway.minOrderAmount;
+    expect(read("2.5")).toBeNull();
+    expect(read("Rp 50.000")).toBe(50_000);
+  });
+
   it("ignores a channel or pay mode it does not know", () => {
     const before = nostroKemang();
     expect(applyFormToDraft(before, channelForm("delivery", { isEnabled: "on" }), MERCHANT)).toEqual(before);
