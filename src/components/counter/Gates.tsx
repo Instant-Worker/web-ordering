@@ -7,7 +7,8 @@ import { enrollErrorMessage, type EnrollStart } from "@/lib/counter/enroll";
 import { useCounter } from "./CounterProvider";
 import { DayCloseButton } from "./DayClose";
 import { IconMark } from "./icons";
-import { parseRupiah, rupiah } from "./format";
+import { openingCashAmount } from "@/lib/counter/cash";
+import { rupiah } from "./format";
 import { PrinterSetup } from "./PrinterSetup";
 
 function Gate({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
@@ -266,11 +267,13 @@ export function OpenShiftScreen() {
   // One shift id and key per amount, so a retry after a lost answer does not open a second shift, and a
   // corrected amount is sent as a new request instead of replaying the first one.
   const command = useRef<{ id: string; key: string; amount: number | null }>({ id: client.newId(), key: client.newId(), amount: null });
-  const amount = parseRupiah(text);
+  const typed = openingCashAmount(text);
+  const amount = typed ?? 0;
   const canManage = snapshot?.cashier.permissions.includes("shift.manage") ?? false;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (typed === null) return;
     setBusy(true);
     if (command.current.amount !== null && command.current.amount !== amount) {
       command.current = { id: client.newId(), key: client.newId(), amount };
@@ -293,16 +296,17 @@ export function OpenShiftScreen() {
           <>
             <label className="c-field">
               <span>Kas awal</span>
-              <input className="c-input c-input-big" inputMode="numeric" value={amount ? rupiah(amount) : text} placeholder="Rp 0" onChange={(e) => setText(e.target.value)} autoFocus />
+              <input className="c-input c-input-big" inputMode="numeric" value={typed === null ? "" : rupiah(typed)} placeholder="Rp 0" onChange={(e) => setText(e.target.value.replace(/\D/g, ""))} autoFocus />
             </label>
             <div className="c-quick" role="group" aria-label="Kas awal cepat">
               {OPENING_PRESETS.map((value) => (
-                <button key={value} type="button" className="c-btn c-btn-ghost" onClick={() => setText(String(value))} aria-pressed={amount === value && text !== ""}>
+                <button key={value} type="button" className="c-btn c-btn-ghost" onClick={() => setText(String(value))} aria-pressed={typed === value}>
                   {rupiah(value)}
                 </button>
               ))}
             </div>
-            <button type="submit" className="c-btn c-btn-primary c-btn-block c-btn-xl" disabled={busy}>
+            {typed === null ? <p className="c-muted">Isi kas awal dengan angka, atau pilih Rp 0 kalau laci kosong.</p> : null}
+            <button type="submit" className="c-btn c-btn-primary c-btn-block c-btn-xl" disabled={busy || typed === null}>
               {busy ? <ServingSpinner /> : null}
               Buka shift
             </button>

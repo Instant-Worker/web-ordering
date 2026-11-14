@@ -1,3 +1,19 @@
+import { PRICE_MAX_RUPIAH } from "@/lib/menu/price-input";
+
+/** The most cash the till takes in one payment: Rp100 juta, the same ceiling as a price. Above it a typo, not a payment (#1391). */
+export const TENDERED_MAX_RUPIAH = PRICE_MAX_RUPIAH;
+
+/** Why this "Uang diterima" cannot be taken, or null. The server refuses the same amounts. */
+export function tenderedProblem(tendered: number): string | null {
+  return tendered > TENDERED_MAX_RUPIAH ? `Uang diterima paling banyak Rp${TENDERED_MAX_RUPIAH.toLocaleString("id-ID")}. Periksa lagi angkanya.` : null;
+}
+
+/** The float typed on "Buka shift" as rupiah, or null while nothing is typed, so Rp 0 is only ever chosen on purpose (#1390). */
+export function openingCashAmount(text: string): number | null {
+  const digits = text.replace(/\D/g, "");
+  return digits ? Number(digits.slice(0, 12)) : null;
+}
+
 /** Cash a guest is likely to hand over for this amount: exact, then the round figures above it. */
 export function quickCash(amount: number): number[] {
   const values = new Set<number>([amount]);
