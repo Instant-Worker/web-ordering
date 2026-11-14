@@ -1,5 +1,6 @@
 import { agentEnabled } from "@/server/agent/access";
-import { personas } from "@/server/agent/personas";
+import { personaPermission, personas, type PersonaId } from "@/server/agent/personas";
+import { hasPermission } from "@/server/auth/policy";
 import { getAgentQuotaStatus } from "@/server/agent/quota";
 import { requireReportAccess } from "../../_reports/access";
 
@@ -14,6 +15,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ mer
   if (!agentEnabled(slug)) return new Response(null, { status: 404 });
   const { db, access } = await requireReportAccess(slug);
   if (!access.membershipId) return new Response(null, { status: 404 });
-  const items = await Promise.all(Object.keys(personas).map(async (persona) => ({ persona, ...(await getAgentQuotaStatus(db, access.merchantId, persona)) })));
+  const items = await Promise.all((Object.keys(personas) as PersonaId[]).filter((id) => hasPermission(access, personaPermission(id))).map(async (persona) => ({ persona, ...(await getAgentQuotaStatus(db, access.merchantId, persona)) })));
   return Response.json({ items }, { headers: { "cache-control": "no-store" } });
 }

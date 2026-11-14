@@ -14,7 +14,7 @@ describe("the quota route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     enabled.mockReturnValue(true);
-    access.mockResolvedValue({ db: {}, access: { merchantId: "m1", membershipId: "u1" } });
+    access.mockResolvedValue({ db: {}, access: { merchantId: "m1", membershipId: "u1", permissions: new Set(["report.read", "crm.read"]) } });
     status.mockResolvedValue({ quota: 1000, used: 10, remaining: 990, percent: 1, state: "ok", resetsOn: "2026-12-01" });
   });
   it("is 404 with the switch off before any query, and without a membership", async () => {
@@ -27,7 +27,12 @@ describe("the quota route", () => {
   });
   it("gives the pool of every persona of the session's merchant", async () => {
     const body = (await (await GET(new Request("http://x"), ctx)).json()) as { items: { persona: string; remaining: number }[] };
-    expect(body.items.map((i) => i.persona).sort()).toEqual(["crm", "kasir", "keuangan", "operasional", "pajak"]);
+    expect(body.items.map((i) => i.persona).sort()).toEqual(["crm", "kasir", "keuangan", "operasional", "owner", "pajak"]);
     expect(status).toHaveBeenCalledWith({}, "m1", "keuangan");
+  });
+  it("leaves out the pool of a persona the member may not ask", async () => {
+    access.mockResolvedValue({ db: {}, access: { merchantId: "m1", membershipId: "u1", permissions: new Set(["report.read"]) } });
+    const body = (await (await GET(new Request("http://x"), ctx)).json()) as { items: { persona: string }[] };
+    expect(body.items.map((i) => i.persona)).not.toContain("crm");
   });
 });
