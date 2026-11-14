@@ -125,6 +125,21 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     await db?.destroy();
   });
 
+  it("sends no automatic ticket for an order that ended or still waits for its online payment", async () => {
+    const id = await place(TAKEAWAY, kopi, 40_000);
+    // As if its payment had just settled (so nothing holds it) and the shop cancelled before the ticket was queued.
+    await db.updateTable("orders").set({ kitchen_awaits_payment: false, status: "cancelled", payment_status: "unpaid" }).where("id", "=", id).execute();
+    await queueKitchenTicketsForOrder(db, STORE, id, NOON);
+    expect(await tickets(id)).toEqual([]);
+    await db.updateTable("orders").set({ status: "pending_payment", payment_status: "pending" }).where("id", "=", id).execute();
+    await queueKitchenTicketsForOrder(db, STORE, id, NOON);
+    expect(await tickets(id)).toEqual([]);
+    // Placed again, it goes out once.
+    await db.updateTable("orders").set({ status: "placed", payment_status: "paid" }).where("id", "=", id).execute();
+    await queueKitchenTicketsForOrder(db, STORE, id, NOON);
+    expect((await tickets(id)).length).toBeGreaterThan(0);
+  });
+
   it("holds a takeaway order paid at the counter: no kitchen ticket, stock or ingredients when it is sent", async () => {
     const id = await place(TAKEAWAY, kopi, 40_000);
     expect(await row(id)).toMatchObject({ status: "placed", payment_status: "pay_at_counter", kitchen_awaits_payment: true, kitchen_released_at: null });
