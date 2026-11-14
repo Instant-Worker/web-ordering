@@ -136,6 +136,8 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
         charge = { instruction: { kind: "card_processing" }, providerFee: null, providerTxnId: null };
       } else {
         if (error instanceof ProviderError) {
+          // The gateway's own reason (a fixed sentence for cards, never card data) so an operator can see why a method fails.
+          console.error("gateway refused charge", chosen.provider, input.method, error.message);
           if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
           throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
         }
