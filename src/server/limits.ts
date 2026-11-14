@@ -12,6 +12,7 @@ export type RateKind =
   | "staff_reset_link"
   | "ai_merchant"
   | "agent_merchant"
+  | "agent_export"
   | "guest_order_ip"
   | "guest_order_store"
   | "guest_quote_ip"
@@ -205,9 +206,11 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "otp_send_ip") return { limit: 20, windowMs: 15 * 60 * 1000 };
   // Each code also stops after 5 wrong tries; this stops one address from trying many numbers' codes.
   if (kind === "otp_verify_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };
-  // Questions to the Studio agent per merchant (subject: merchant id). A stop-gap until the per-persona monthly quota table
-  // (AGT-00 unit 6); raise it with AGENT_DAILY_LIMIT_PER_MERCHANT.
+  // Questions to the Studio agent per merchant (subject: merchant id). The per-persona monthly pool (agent_quota) is the
+  // budget; this daily cap stops a burst. Raise it with AGENT_DAILY_LIMIT_PER_MERCHANT.
   if (kind === "agent_merchant") return { limit: positiveInt(env.AGENT_DAILY_LIMIT_PER_MERCHANT, 200), windowMs: 24 * HOUR };
+  // CSV downloads of agent tables per merchant (subject: merchant id): a file is cheap but a loop on it reads the report tables each time.
+  if (kind === "agent_export") return { limit: 60, windowMs: HOUR };
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 

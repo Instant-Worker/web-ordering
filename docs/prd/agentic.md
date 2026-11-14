@@ -61,7 +61,7 @@ Nama fungsi Server mengikuti rujukan di #1194; setiap nama diperiksa terhadap ko
 | Tool (`createTool`) | `inputSchema` dan `outputSchema` zod di setiap tool; tanpa `merchantId` | Dokumentasi dibaca |
 | `requestContext` | Tenant, toko, dan izin diisi middleware dari sesi login; `requestContextSchema` membuat tool gagal tertutup | Dokumentasi dibaca |
 | Workflow | Laporan bulanan berlangkah (ambil data, hitung, susun, simpan); persetujuan dengan `suspend` dan `resume` | `suspend`/`resume` dibaca; persetujuan tool belum |
-| Memori | Riwayat percakapan per sesi; memori kerja berisi preferensi (periode default, toko, format) | Dibuktikan di Fase 0 |
+| Memori | Riwayat percakapan per merchant dan per pengguna, di database kita, tidak lintas merchant, dihapus otomatis setelah 90 hari, bisa dilihat dan dihapus pengguna ("Lupakan percakapan"); angka usaha tidak disimpan sebagai fakta tetap (selalu diambil ulang dari tool); ikut kuota (ADR-116, keputusan 13 November 2026) | Belum dibangun; setelah persona Pajak |
 | Evaluasi | Uji otomatis: kepatuhan slot angka, tool yang tidak boleh dipakai, tutur persona; dijalankan di CI dan sebelum mengganti model | Dibuktikan di Fase 0 |
 | Observabilitas | Jejak berisi metadata saja (persona, tool, token, biaya, status) | Dibuktikan di Fase 0 |
 | Pengarah (supervisor/jaringan agent) | Memilih persona | Dibuktikan di Fase 0; cadangan: pengarah sederhana buatan sendiri |
