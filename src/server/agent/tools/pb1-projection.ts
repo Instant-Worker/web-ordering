@@ -21,14 +21,15 @@ const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, mon
 export async function buildPb1Projection(db: Kysely<DB>, scope: ReportScope, slug: string, today: string, now = new Date()): Promise<ReportTable> {
   const [year, month, day] = today.split("-").map(Number);
   const first = `${today.slice(0, 8)}01`;
-  const base = { id: `pb1proj:${first}:${today}`, title: "Proyeksi PB1 bulan ini (estimasi)", generatedAt: now.toISOString(), range: { from: first, to: today }, estimate: { method: PROJECTION_METHOD }, sourceHref: `/admin/m/${slug}/pb1?from=${first}&to=${today}` };
+  // The figures stop at the last finished day, and so does the range the card shows.
+  const doneTo = day === 1 ? today : new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+  const base = { id: `pb1proj:${first}:${doneTo}`, title: "Proyeksi PB1 bulan ini (estimasi)", generatedAt: now.toISOString(), range: { from: first, to: doneTo }, estimate: { method: PROJECTION_METHOD }, sourceHref: `/admin/m/${slug}/pb1?from=${first}&to=${doneTo}` };
   const columns = [
     { key: "label", label: "Keterangan", type: "text" as const },
     { key: "days", label: "Hari", type: "integer" as const },
     { key: "tax", label: "PB1", type: "rupiah" as const },
   ];
   if (day === 1) return reportTable({ ...base, columns, rows: [] });
-  const doneTo = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
   const report = await pb1Report(db, scope, parseReportFilter(new URLSearchParams({ from: first, to: doneTo }), today));
   const done = day - 1;
   const total = daysInMonth(year, month);

@@ -8,6 +8,9 @@ const runAgent = vi.fn();
 vi.mock("@/server/agent/quota", () => ({ chargeAgentQuestion: (...a: unknown[]) => charge(...a), refundAgentQuestion: (...a: unknown[]) => refund(...a) }));
 vi.mock("@/server/limits", () => ({ consumeRate: (...a: unknown[]) => rate(...a) }));
 vi.mock("@/server/agent/run", () => ({ runAgent: (...a: unknown[]) => runAgent(...a) }));
+const recent = vi.fn();
+const remember = vi.fn();
+vi.mock("@/server/agent/memory", () => ({ recentTurns: (...a: unknown[]) => recent(...a), rememberTurn: (...a: unknown[]) => remember(...a) }));
 vi.mock("@/server/agent/access", () => ({ agentEnabled: () => true }));
 vi.mock("@/app/admin/(app)/m/[merchant]/_reports/access", () => ({
   requireReportAccess: async () => ({ db: {}, scope: { storeIds: null }, access: { merchantId: "m1", membershipId: "u1" } }),
@@ -22,6 +25,8 @@ describe("POST agent/run", () => {
     vi.clearAllMocks();
     charge.mockResolvedValue("2026-11-01");
     refund.mockResolvedValue(undefined);
+    recent.mockResolvedValue([{ role: "user", content: "kemarin?" }]);
+    remember.mockResolvedValue(undefined);
     rate.mockResolvedValue(true);
     runAgent.mockResolvedValue({ text: "ok", tables: [], usage: {} });
   });
@@ -45,6 +50,19 @@ describe("POST agent/run", () => {
     runAgent.mockRejectedValue(new Error("boom"));
     await expect(ask()).rejects.toThrow("boom");
     expect(refund).toHaveBeenCalledOnce();
+  });
+
+  it("hands the history to the run, remembers the turn with the scrubbed words, and does not send them to the client", async () => {
+    runAgent.mockResolvedValue({ persona: "keuangan", text: "Omzet Rp1.000.", tables: [], usage: {}, remember: "Omzet [angka]." });
+    const res = await ask();
+    expect(runAgent.mock.calls[0][0].history).toEqual([{ role: "user", content: "kemarin?" }]);
+    expect(remember).toHaveBeenCalledWith({}, expect.objectContaining({ merchantId: "m1", membershipId: "u1", persona: "keuangan", question: "penjualan?", answer: "Omzet [angka]." }));
+    expect(await res.json()).not.toHaveProperty("remember");
+  });
+
+  it("still answers when remembering fails", async () => {
+    remember.mockRejectedValue(new Error("db"));
+    expect((await ask()).status).toBe(200);
   });
 
   it("keeps the charge for an answer", async () => {

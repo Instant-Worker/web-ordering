@@ -349,3 +349,44 @@
   font-weight: 800;
   letter-spacing: 0.06em;
 }
+
+.agent-mem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 6px 16px;
+  background: var(--studio-surface, #fff);
+  border-bottom: 1px solid var(--studio-border-strong, #c9dcdf);
+  font-size: 14px;
+}
+.agent-link {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--studio-primary, #0b6477);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.agent-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.agent-link:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--studio-primary, #0b6477) 40%, transparent);
+  outline-offset: 2px;
+}
+.agent-mem-list,
+.agent-mem-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--studio-muted, #4f6670);
+}
+.agent-mem-list p {
+  margin: 0 0 4px;
+}
+.agent-mem-list ul {
+  margin: 0;
+  padding-left: 18px;
+}

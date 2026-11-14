@@ -125,6 +125,37 @@ describe("AgentPanel", () => {
     expect(csvHref("a", est as never)).toBeNull();
   });
 
+  it("draws the estimate card of the first day of the month with no rows and still names its method", async () => {
+    const est = { ...TABLE, rows: [], totals: undefined, id: "pb1proj:2026-12-01:2026-12-01", estimate: { method: "Belum ada hari selesai." } };
+    vi.stubGlobal("fetch", vi.fn(async () => stream([`${JSON.stringify({ type: "table", table: est })}\n`, `${JSON.stringify({ type: "done" })}\n`])));
+    await open();
+    await ask("Proyeksi PB1");
+    expect(document.querySelector(".agent-est-badge")?.textContent).toBe("ESTIMASI");
+    expect(document.querySelectorAll(".agent-est tbody tr")).toHaveLength(0);
+    expect(document.querySelector(".agent-est")?.textContent).toContain("Belum ada hari selesai.");
+  });
+
+  it("lists what is remembered and forgets it on request, clearing the screen", async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: { method?: string }) => {
+      if (init?.method === "DELETE") return Response.json({ removed: 2 });
+      if (String(_url).endsWith("/memory")) return Response.json({ items: [{ persona: "keuangan", question: "penjualan kemarin?" }] });
+      return stream([`${JSON.stringify({ type: "text", text: "Halo." })}\n`, `${JSON.stringify({ type: "done" })}\n`]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await open();
+    await ask("x");
+    expect(document.body.textContent).toContain("Halo.");
+    const link = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>(".agent-link")).find((b) => b.textContent === name)!;
+    await act(async () => link("Yang diingat asisten").click());
+    expect(document.querySelector(".agent-mem-list")?.textContent).toContain("penjualan kemarin?");
+    await act(async () => link("Lupakan percakapan").click());
+    await tick();
+    expect(document.querySelector(".agent-turn")).toBeNull();
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Percakapan dilupakan.");
+    expect(document.querySelector(".agent-mem-list")?.textContent).toContain("Tidak ada yang diingat");
+    expect(fetchMock.mock.calls.some((c) => (c as unknown as [string, { method?: string }])[1]?.method === "DELETE")).toBe(true);
+  });
+
   it("names the input and the log for a screen reader", async () => {
     await open();
     expect(document.querySelector("label[for=agent-q]")?.textContent).toContain("Pertanyaan");

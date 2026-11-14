@@ -4,7 +4,7 @@ import { agentRequestContext, type AgentContext } from "./context";
 import { agentModel } from "./model";
 import { personas, type PersonaId } from "./personas";
 import type { ReportTable } from "./report-table";
-import { factsFromTables, narration, SlotError } from "./slots";
+import { factsFromTables, narration, scrubSlots, SlotError } from "./slots";
 
 export interface AgentAnswer {
   persona: PersonaId;
@@ -12,6 +12,8 @@ export interface AgentAnswer {
   text: string;
   tables: ReportTable[];
   usage: { inputTokens: number; outputTokens: number };
+  /** What memory may keep of the answer: the model's words with every figure replaced by "[angka]". Empty when the words were dropped. */
+  remember: string;
 }
 
 export const FALLBACK_TEXT = "Berikut tabelnya.";
@@ -25,7 +27,7 @@ type Ask = (messages: Message[]) => Promise<{ text: string; usage: { inputTokens
  * make are kept by the run, and the answer is shown only with its slots filled: a digit the model typed
  * itself gets one correction, then the text is dropped and the tables speak.
  */
-export async function runAgent(input: { persona: PersonaId; question: string; context: AgentContext; ask?: Ask }): Promise<AgentAnswer> {
+export async function runAgent(input: { persona: PersonaId; question: string; context: AgentContext; history?: Message[]; ask?: Ask }): Promise<AgentAnswer> {
   const question = input.question.trim().slice(0, MAX_QUESTION);
   const persona = personas[input.persona];
   const requestContext = agentRequestContext(input.context);
@@ -44,16 +46,16 @@ export async function runAgent(input: { persona: PersonaId; question: string; co
     usage.inputTokens += u.inputTokens ?? 0;
     usage.outputTokens += u.outputTokens ?? 0;
   };
-  const messages: Message[] = [{ role: "user", content: question }];
+  const messages: Message[] = [...(input.history ?? []), { role: "user", content: question }];
   for (let attempt = 0; attempt < 2; attempt++) {
     const reply = await ask(messages);
     add(reply.usage);
     try {
-      return { persona: persona.id, text: narration(reply.text, factsFromTables(tables)), tables, usage };
+      return { persona: persona.id, text: narration(reply.text, factsFromTables(tables)), tables, usage, remember: scrubSlots(reply.text) };
     } catch (error) {
       if (!(error instanceof SlotError)) throw error;
       messages.push({ role: "assistant", content: reply.text }, { role: "user", content: `Tulis ulang tanpa angka di luar slot, dan pakai hanya slot yang ada di tabelmu. ${error.message}.` });
     }
   }
-  return { persona: persona.id, text: FALLBACK_TEXT, tables, usage };
+  return { persona: persona.id, text: FALLBACK_TEXT, tables, usage, remember: "" };
 }
