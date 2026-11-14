@@ -6,7 +6,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { payClientFor, type PayPage, type PayPaymentRow, type PayRefundRow } from "@/server/payments/pay/client";
-import { HISTORY_RANGES, methodLabel, orderNumbers, parseRange, parseStatusFilter, rangeStart, refundable, STATUS_FILTERS, statusChip } from "@/server/payments/pay/history";
+import { HISTORY_RANGES, methodLabel, orderNumbers, parseRange, parseStatusFilter, rangeStart, refundable, STATUS_FILTERS, statusChip, withDeadline } from "@/server/payments/pay/history";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { completePayRefundAction, requestPayRefundAction } from "../pay/actions";
 import { NOT_READY_TEXT, NOT_READY_TITLE, payFailureKind } from "../pay/setup";
@@ -24,11 +24,14 @@ async function load(merchantId: string, range: ReturnType<typeof parseRange>, st
   const pay = payClientFor(merchantId);
   if (!pay) return { kind: "not_configured" };
   try {
-    const [payments, waiting, done] = await Promise.all([
-      pay.listPayments({ from: rangeStart(range, Date.now()), status: status || undefined, cursor, limit: PAGE }),
-      pay.listRefunds({ status: "pending_manual", limit: 100 }),
-      pay.listRefunds({ status: "succeeded", mode: "manual", order: "desc", limit: 5 }),
-    ]);
+    const [payments, waiting, done] = await withDeadline(
+      Promise.all([
+        pay.listPayments({ from: rangeStart(range, Date.now()), status: status || undefined, cursor, limit: PAGE }),
+        pay.listRefunds({ status: "pending_manual", limit: 100 }),
+        pay.listRefunds({ status: "succeeded", mode: "manual", order: "desc", limit: 5 }),
+      ]),
+      20_000,
+    );
     return { payments, waiting: waiting.data, done: done.data };
   } catch (error) {
     if (error instanceof PaymentProviderError) return { kind: payFailureKind(error) };

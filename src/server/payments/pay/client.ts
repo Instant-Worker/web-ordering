@@ -620,7 +620,9 @@ export class PayPaymentProvider implements PaymentProvider {
     if (q.cursor) params.set("cursor", q.cursor);
     const response = await this.call("GET", `/payments?${params}`);
     if (response.status !== 200) throw failure(response, "payment list");
-    return page<PayPaymentRow>(response.body);
+    const rows = page<PayPaymentRow>(response.body);
+    // A row Pay sent half-filled is left out, and a missing refund list is an empty one, so one bad row never fails the page.
+    return { ...rows, data: rows.data.filter((p) => p && typeof p.payment_id === "string" && typeof p.reference === "string" && typeof p.created_at === "string").map((p) => ({ ...p, refunds: Array.isArray(p.refunds) ? p.refunds : [] })) };
   }
 
   /** The merchant's refunds, oldest first; `pending_manual` is the queue staff work through. */
@@ -632,7 +634,8 @@ export class PayPaymentProvider implements PaymentProvider {
     if (q.cursor) params.set("cursor", q.cursor);
     const response = await this.call("GET", `/refunds?${params}`);
     if (response.status !== 200) throw failure(response, "refund list");
-    return page<PayRefundRow>(response.body);
+    const rows = page<PayRefundRow>(response.body);
+    return { ...rows, data: rows.data.filter((r) => r && typeof r.refund_id === "string" && typeof r.payment?.reference === "string") };
   }
 
   /** Asks Pay to refund (part of) a paid payment. The key makes a double click one refund. */
