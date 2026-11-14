@@ -29,7 +29,7 @@ describe("Studio Pay switch gives Order the method", () => {
   });
   it("ignores a method Order does not know", async () => {
     const { db, rows } = recorder();
-    await ensureOrderMethod(db, "m", "card");
+    await ensureOrderMethod(db, "m", "gopay");
     expect(rows).toEqual([]);
   });
 });

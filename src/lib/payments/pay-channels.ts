@@ -14,7 +14,7 @@ export const PAY_CHANNEL_INFO: Record<PayChannel, { name: string; hint: string }
   pay_at_counter: { name: "Bayar di kasir", hint: "Bayar tunai atau kartu di kasir" },
   virtual_account: { name: "Transfer virtual account", hint: "Pilih bank, lalu salin nomornya" },
   ewallet: { name: "E-wallet", hint: "OVO, ShopeePay, DANA" },
-  card: { name: "Kartu", hint: "Belum diaktifkan" },
+  card: { name: "Kartu", hint: "Kartu debit atau kredit" },
 };
 
 /** "Bayar di kasir" (CASHAC, Cash At Counter) is the fallback and stays on (owner, 13 Nov 2026); the other channels switch freely. */
@@ -100,6 +100,7 @@ export const OF_GUEST: Record<PaymentChannel, PayChannel> = {
   SHOPEEPAY: "ewallet",
   DANA: "ewallet",
   OVO: "ewallet",
+  CARD: "card",
   CASHAC: "pay_at_counter",
 };
 

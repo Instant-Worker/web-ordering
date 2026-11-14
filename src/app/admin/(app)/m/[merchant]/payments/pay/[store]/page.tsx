@@ -17,9 +17,10 @@ export const metadata = { title: "Servana Pay · Servana Studio" };
 
 const BANKS: Record<string, string> = { bca: "BCA", bni: "BNI", bri: "BRI", mandiri: "Mandiri", permata: "Permata", maybank: "Maybank", cimb: "CIMB Niaga", bsi: "BSI", muamalat: "Muamalat", bnc: "BNC", ocbc: "OCBC", danamon: "Danamon" };
 
-/** What Studio calls a Pay method: the three kinds Singapay does (QRIS, a virtual account per bank, three e-wallets). */
+/** What Studio calls a Pay method: QRIS, a virtual account per bank, three e-wallets and a card. */
 function methodText(method: string): { name: string; hint: string } {
   if (method === "qris") return { name: "QRIS", hint: "Tamu pindai dengan aplikasi bank atau e-wallet" };
+  if (method === "card") return { name: "Kartu debit atau kredit", hint: "Tamu mengisi data kartu; Servana tidak menyimpannya (lihat docs/security/card-payments.md)" };
   if (method.startsWith("va_")) return { name: `Virtual account ${BANKS[method.slice(3)] ?? method.slice(3).toUpperCase()}`, hint: "Tamu transfer ke nomor virtual dari aplikasi bank" };
   const wallets: Record<string, string> = { ewallet_ovo: "OVO", ewallet_shopeepay: "ShopeePay", ewallet_dana: "DANA" };
   if (wallets[method]) return { name: wallets[method], hint: "Tamu menyetujui pembayaran di aplikasi e-wallet" };

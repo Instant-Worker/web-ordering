@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Banknote, Check, Building2, QrCode, Smartphone, type LucideIcon } from "lucide-react";
+import { AlertCircle, Banknote, Check, Building2, CreditCard, QrCode, Smartphone, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PAY_BANK_NAMES } from "@/lib/payments/pay-methods";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
@@ -8,7 +8,7 @@ import { methodRows, orderErrorAction, type MethodKind, type OrderErrorAction } 
 import type { PaymentChannel } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
 
-const kindIcons: Record<MethodKind, LucideIcon> = { cashac: Banknote, qris: QrCode, va: Building2, wallet: Smartphone };
+const kindIcons: Record<MethodKind, LucideIcon> = { cashac: Banknote, qris: QrCode, va: Building2, wallet: Smartphone, card: CreditCard };
 
 /**
  * The payment picker of the v2 checkout (PAY-10c): one card per way to pay, in the order Studio set, with an icon in the

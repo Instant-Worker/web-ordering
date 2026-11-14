@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
-import { PaymentProviderError, type PaymentLineItem, type ProviderPaymentStatus } from "@/lib/integrations/payment-provider";
+import { PaymentProviderError, type GuestCard, type PaymentLineItem, type ProviderPaymentStatus } from "@/lib/integrations/payment-provider";
 import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
 import { commitOrderLoyalty, holdOrderVouchersForPayment, releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import type { DB } from "@/server/db/types";
@@ -29,6 +29,8 @@ type Db = Kysely<DB> | Transaction<DB>;
 
 /** How long a payment row may wait for its gateway token before it counts as abandoned. */
 const TOKEN_WAIT_MS = 60_000;
+/** The token of a card payment that waits for the guest's card details (PAY-14); the gateway has not been asked yet. */
+export const CARD_WAITING = "card";
 /** The status page may ask the gateway about one payment at most this often. */
 const CHECK_INTERVAL_MS = 5_000;
 
@@ -148,6 +150,8 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
         status: "pending",
         // The gateway's order id is this payment's id: unique, and never reused for another cart.
         provider_ref: paymentId,
+        // A card payment has no gateway call until the guest types the card (payWithCard): it waits with this marker.
+        provider_token: input.methods[0].code === "card" ? CARD_WAITING : null,
         idempotency_key: `order:${input.orderId}:payment:${Number(attempts.count) + 1}`,
         expires_at: expiresAt,
         created_at: now,
@@ -163,6 +167,9 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
     if (!session) throw new OnlinePaymentError("payment_unavailable", "the order is not waiting for payment");
     return session;
   }
+
+  // The card is asked for on the status page; the gateway is called there, with the card (payWithCard).
+  if (input.methods[0].code === "card") return (await latestPaymentSession(db, input.merchantId, input.orderId))!;
 
   try {
     const checkout = await gateway.provider.createCheckout({
@@ -190,6 +197,78 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
     throw new OnlinePaymentError("payment_unavailable", error.message);
   }
   trackServer("order.payment_started", { order_id: input.orderId, payment_id: paymentId, provider: gateway.provider.provider, total_rupiah: input.amount }, paymentActor(paymentId, input.merchantId, input.storeId));
+  return (await latestPaymentSession(db, input.merchantId, input.orderId))!;
+}
+
+export class CardPaymentError extends Error {
+  constructor(
+    readonly code: "not_waiting_for_card" | "card_refused" | "payment_unavailable",
+    message: string,
+  ) {
+    super(message);
+    this.name = "CardPaymentError";
+  }
+}
+
+/**
+ * Charges the card a guest typed for an order that waits for one. The card is in memory for this call only: it goes to
+ * the gateway in `createCheckout` and nowhere else (not the database, a log, telemetry or an error). The order is paid
+ * only when the gateway says so later (ADR-034); a 3-D Secure page comes back as `redirectUrl`. When the gateway refuses
+ * the card, this payment is closed and a new one waits for the next card, so the guest can try another one.
+ */
+export async function payWithCard(
+  db: Kysely<DB>,
+  gateway: PaymentGateway,
+  input: { merchantId: string; orderId: string; card: GuestCard; customerName: string | null },
+  now: Date = new Date(),
+): Promise<GuestPaymentSession> {
+  const waiting = await db
+    .selectFrom("payments as p")
+    .innerJoin("orders as o", "o.id", "p.order_id")
+    .select(["p.id", "p.amount", "p.expires_at"])
+    .where("o.id", "=", input.orderId)
+    .where("o.merchant_id", "=", input.merchantId)
+    .where("o.status", "=", "pending_payment")
+    .where("p.status", "=", "pending")
+    .where("p.provider_token", "=", CARD_WAITING)
+    .where("p.integration_id", "is not", null)
+    .executeTakeFirst();
+  if (!waiting || !waiting.expires_at || waiting.expires_at.getTime() <= now.getTime()) throw new CardPaymentError("not_waiting_for_card", "the order is not waiting for a card");
+  // Claim it first: two taps must charge the card once.
+  const claimed = await db.updateTable("payments").set({ provider_token: "card_sending" }).where("id", "=", waiting.id).where("status", "=", "pending").where("provider_token", "=", CARD_WAITING).executeTakeFirst();
+  if (Number(claimed.numUpdatedRows) !== 1) throw new CardPaymentError("not_waiting_for_card", "the card is already being sent");
+  try {
+    const checkout = await gateway.provider.createCheckout({
+      providerPaymentId: waiting.id,
+      amountRupiah: Number(waiting.amount),
+      currency: "IDR",
+      items: [],
+      methods: ["card"],
+      expiryMinutes: Math.max(1, Math.ceil((waiting.expires_at.getTime() - now.getTime()) / 60_000)),
+      finishUrl: null,
+      customer: { firstName: input.customerName, phone: input.card.phone },
+      card: input.card,
+    });
+    await db.updateTable("payments").set({ provider_token: checkout.token, checkout_url: checkout.redirectUrl }).where("id", "=", waiting.id).where("status", "=", "pending").execute();
+  } catch (error) {
+    // The gateway refused (or did not answer): this payment cannot be reused for another card, so it is closed and a new one waits.
+    await db.transaction().execute(async (trx) => {
+      const old = await trx.updateTable("payments").set({ status: "failed" }).where("id", "=", waiting.id).where("status", "=", "pending").returningAll().executeTakeFirst();
+      if (!old) return;
+      const attempts = await trx.selectFrom("payments").select((eb) => eb.fn.countAll<string>().as("count")).where("order_id", "=", input.orderId).executeTakeFirstOrThrow();
+      const id = randomUUID();
+      await trx
+        .insertInto("payments")
+        .values({ id, order_id: input.orderId, integration_id: old.integration_id, merchant_payment_method_id: old.merchant_payment_method_id, amount: old.amount, status: "pending", provider_ref: id, provider_token: CARD_WAITING, idempotency_key: `order:${input.orderId}:payment:${Number(attempts.count) + 1}`, expires_at: old.expires_at, created_at: now })
+        .execute();
+    });
+    if (!(error instanceof PaymentProviderError)) throw error;
+    // Only the status and the kind of failure are logged: never the card, and not the message beyond Pay's own words.
+    console.error(`card payment ${waiting.id} for order ${input.orderId} was not accepted: ${error.message}`);
+    if (!error.retryable) captureServerError(error, { service: "order", tags: { area: "payments", order_id: input.orderId, payment_id: waiting.id } });
+    throw new CardPaymentError(error.retryable ? "payment_unavailable" : "card_refused", "the gateway did not take the card");
+  }
+  trackServer("order.payment_started", { order_id: input.orderId, payment_id: waiting.id, provider: gateway.provider.provider, total_rupiah: Number(waiting.amount) }, paymentActor(waiting.id, input.merchantId));
   return (await latestPaymentSession(db, input.merchantId, input.orderId))!;
 }
 

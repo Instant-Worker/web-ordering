@@ -10,6 +10,7 @@ import { openPayment } from "@/lib/ordering/snap";
 import { guestStatusView } from "@/lib/ordering/status-view";
 import type { PlacedOrder } from "@/types/ordering";
 import { CancelledOrder, PlacedOrderStatus } from "./OrderSuccessExperience";
+import { CardPay } from "./CardPay";
 import { useOrder } from "./OrderProvider";
 import { PayWaiting } from "./PayWaiting";
 import { useMotionRouter } from "./RouteTransition";
@@ -154,8 +155,13 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
         redirectUrl={payment?.redirectUrl}
         expiresAt={payment?.expiresAt}
         deadline={deadline}
+        cardLabel={copy.cardPay.title}
         resume={{ label: opening ? copy.openingPayment : copy.resumePayment, busy: opening, failed: pageFailed ? copy.paymentPageFailed : null, onResume: () => void resume() }}
-      />
+      >
+        {payment?.method === "card" && payment.token && tenant.onlinePayment?.provider === "servana_pay" ? (
+          <CardPay orderId={order.id} token={payment.token} redirectUrl={payment.redirectUrl} total={formatIdr(order.grandTotal)} onSent={() => void check()} />
+        ) : null}
+      </PayWaiting>
     );
   }
 

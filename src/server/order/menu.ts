@@ -100,6 +100,7 @@ export const paymentChannelOf: Record<string, PaymentChannel> = {
   va_bnc: "VIRTUAL_ACCOUNT",
   va_ocbc: "VIRTUAL_ACCOUNT",
   va_danamon: "VIRTUAL_ACCOUNT",
+  card: "CARD",
 };
 
 /** Neutral colours for a merchant that has not chosen its own in `merchant_settings.extra.theme`. */
