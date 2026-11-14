@@ -27,6 +27,16 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AgentMemory {
+  answer: Generated<string>;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  membership_id: string;
+  merchant_id: string;
+  persona: string;
+  question: string;
+}
+
 export interface AgentQuota {
   merchant_id: string;
   period_start: Timestamp;
@@ -2917,6 +2927,7 @@ export interface WhatsappInboundEvents {
 }
 
 export interface DB {
+  agent_memory: AgentMemory;
   agent_quota: AgentQuota;
   brands: Brands;
   cash_movements: CashMovements;

@@ -143,6 +143,8 @@ export function AgentPanel({ slug }: { slug: string }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
+  const [remembered, setRemembered] = useState<{ persona: string; question: string }[] | null>(null);
+  const [forgotten, setForgotten] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const counter = useRef(0);
@@ -156,6 +158,7 @@ export function AgentPanel({ slug }: { slug: string }) {
 
   async function ask(text: string) {
     const id = ++counter.current;
+    setForgotten(false);
     setTurns((all) => [...all, { id, persona: personaId, question: text, sentences: [], tables: [], state: "thinking" }]);
     setBusy(true);
     const controller = new AbortController();
@@ -197,6 +200,21 @@ export function AgentPanel({ slug }: { slug: string }) {
     }
   }
 
+  async function showMemory() {
+    if (remembered) return setRemembered(null);
+    const res = await fetch(`/admin/m/${slug}/agent/memory`).catch(() => null);
+    const body = res?.ok ? ((await res.json().catch(() => null)) as { items?: { persona: string; question: string }[] } | null) : null;
+    setRemembered(body?.items ?? []);
+  }
+
+  async function forget() {
+    const res = await fetch(`/admin/m/${slug}/agent/memory`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) return;
+    setTurns([]);
+    setRemembered([]);
+    setForgotten(true);
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     const text = question.trim();
@@ -231,6 +249,29 @@ export function AgentPanel({ slug }: { slug: string }) {
                 {p.name}
               </button>
             ))}
+          </div>
+          <div className="agent-mem">
+            <button type="button" className="agent-link" aria-expanded={remembered !== null} onClick={() => void showMemory()}>
+              Yang diingat asisten
+            </button>
+            <button type="button" className="agent-link" onClick={() => void forget()} disabled={busy}>
+              Lupakan percakapan
+            </button>
+            {remembered ? (
+              <div className="agent-mem-list">
+                {remembered.length === 0 ? <p>Tidak ada yang diingat. Angka tidak pernah disimpan.</p> : <p>Pertanyaan terakhir Anda, disimpan 90 hari tanpa angka:</p>}
+                <ul>
+                  {remembered.map((r, i) => (
+                    <li key={i}>{r.question}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {forgotten ? (
+              <p className="agent-mem-note" role="status">
+                Percakapan dilupakan.
+              </p>
+            ) : null}
           </div>
           <div className="agent-msgs" role="log" aria-live="polite" aria-label="Percakapan dengan asisten">
             {turns.length === 0 ? (

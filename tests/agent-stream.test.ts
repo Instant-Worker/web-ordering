@@ -17,7 +17,7 @@ describe("the agent stream", () => {
   });
 
   it("orders tables, then text, then done, and ends with the usage", () => {
-    const events = answerEvents({ persona: "keuangan", text: "Satu. Dua.", tables: [{ id: "a" } as never], usage: { inputTokens: 3, outputTokens: 4 } });
+    const events = answerEvents({ persona: "keuangan", text: "Satu. Dua.", tables: [{ id: "a" } as never], usage: { inputTokens: 3, outputTokens: 4 }, remember: "" });
     expect(events.map((e) => e.type)).toEqual(["table", "text", "text", "done"]);
     expect(events.at(-1)).toEqual({ type: "done", persona: "keuangan", usage: { inputTokens: 3, outputTokens: 4 } });
   });

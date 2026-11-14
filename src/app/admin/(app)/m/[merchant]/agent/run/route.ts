@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { agentEnabled } from "@/server/agent/access";
+import { recentTurns, rememberTurn } from "@/server/agent/memory";
 import { AgentUnavailable } from "@/server/agent/model";
 import { personas, type PersonaId } from "@/server/agent/personas";
 import { runAgent } from "@/server/agent/run";
@@ -37,7 +38,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       await give();
       return Response.json({ error: "Batas pertanyaan hari ini sudah habis." }, { status: 429 });
     }
-    const ask = () => runAgent({ persona, question, context: { merchantId: access.merchantId, merchantSlug: slug, storeIds: scope.storeIds ? [...scope.storeIds] : null, membershipId } });
+    const ask = async () => {
+      const history = await recentTurns(db, access.merchantId, membershipId, persona);
+      const answer = await runAgent({ persona, question, history, context: { merchantId: access.merchantId, merchantSlug: slug, storeIds: scope.storeIds ? [...scope.storeIds] : null, membershipId } });
+      // Remembering is a courtesy: a failure here must not lose an answer that was made.
+      await rememberTurn(db, { merchantId: access.merchantId, membershipId, persona, question: question.slice(0, 1000), answer: answer.remember }).catch(() => undefined);
+      return answer;
+    };
     if (wantsStream) {
       // The failure of the model is told inside the stream, since the status line has gone by then.
       return ndjson(ask, async () => {
@@ -45,7 +52,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         return { type: "error", error: "Asisten belum bisa menjawab. Coba lagi sebentar lagi." };
       });
     }
-    return Response.json(await ask(), { headers: { "cache-control": "no-store" } });
+    // What memory keeps of the answer stays on the server.
+    const answer = await ask();
+    return Response.json({ persona: answer.persona, text: answer.text, tables: answer.tables, usage: answer.usage }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     // The model never answered, or a check failed before it: the question is not counted.
     await give();
