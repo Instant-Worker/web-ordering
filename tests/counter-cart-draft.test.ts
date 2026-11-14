@@ -8,7 +8,7 @@ function memory(): Storage {
 }
 const line = (key: string, dishId: string, qty = 1): CartLine => ({ key, dishId, qty, note: "", picks: [] });
 
-describe("Counter cart draft (#1392)", () => {
+describe("Counter cart draft (#1395)", () => {
   it("gives the cart back after a reload", () => {
     const s = memory();
     saveCartDraft("d1", { lines: [line("a", "x", 2)], channel: "dine_in", tableId: "t1" }, s);

@@ -90,7 +90,7 @@ export function PosScreen() {
     [snapshot, menu, lines, channel, discount],
   );
 
-  // A reload gives the cart back (#1392). Saving waits until the saved cart was read, or the empty first render would erase it.
+  // A reload gives the cart back (#1395). Saving waits until the saved cart was read, or the empty first render would erase it.
   const [draftRead, setDraftRead] = useState(false);
   if (!draftRead && snapshot && menu) {
     setDraftRead(true);

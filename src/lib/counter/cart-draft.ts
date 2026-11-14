@@ -2,7 +2,7 @@ import type { Channel } from "./types";
 import type { CartLine } from "./cart";
 
 /*
- * The cashier's cart survives a reload of the page (#1392). It is kept in sessionStorage: gone when the tab or the
+ * The cashier's cart survives a reload of the page (#1395). It is kept in sessionStorage: gone when the tab or the
  * app closes, never shared between devices. Only what rebuilds the basket is kept: no customer name or number and
  * no discount (a discount may hold a manager's approval, so it is asked for again).
  */
