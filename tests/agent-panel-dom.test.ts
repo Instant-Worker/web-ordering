@@ -89,7 +89,7 @@ describe("AgentPanel", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [] })));
     await open(["keuangan", "pajak"]);
     const names = [...document.querySelectorAll(".agent-who .agent-chip")].map((c) => c.textContent);
-    expect(names).toEqual(["Keuangan", "Pajak"]);
+    expect(names).toEqual(["Otomatis", "Keuangan", "Pajak"]);
   });
 
   it("says in words that the quota is used up, and offers no table", async () => {

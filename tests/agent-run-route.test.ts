@@ -42,6 +42,17 @@ describe("POST agent/run", () => {
     expect(charge).toHaveBeenCalledWith({}, "m1", "crm");
   });
 
+  it("routes an 'auto' question to a persona the member may ask, and charges that persona", async () => {
+    const res = await ask({ persona: "auto", question: "Pembayaran QRIS hari ini" });
+    expect(res.status).toBe(200);
+    expect(charge).toHaveBeenCalledWith({}, "m1", "kasir");
+    expect(runAgent.mock.calls[0][0].persona).toBe("kasir");
+    // Without crm.read the router never picks CRM; the question goes to Owner instead.
+    charge.mockClear();
+    await ask({ persona: "auto", question: "Berapa anggota baru?" });
+    expect(charge).toHaveBeenCalledWith({}, "m1", "owner");
+  });
+
   it("answers 429 with the monthly pool empty and does not touch the daily cap", async () => {
     charge.mockResolvedValue(null);
     const res = await ask();
