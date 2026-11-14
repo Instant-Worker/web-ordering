@@ -248,7 +248,7 @@ function MethodTable({ shift, counted }: { shift: ShiftSummary; counted: number 
           {qris.count > 0 ? (
             <tr>
               <th scope="row">
-                QRIS <span className="c-muted">dari Midtrans</span>
+                QRIS <span className="c-muted">pembayaran online</span>
               </th>
               <td>{qris.count}</td>
               <td>{rupiah(qris.amount)}</td>
