@@ -116,6 +116,8 @@ export function sendOrder(
     expectedGrandTotal: number;
     /** Only for an order paid online first. */
     paymentChannel?: PaymentChannel;
+    /** The bank or wallet the guest picked inside the channel; the server checks the store offers it. */
+    paymentMethod?: string;
     /** A pickup slot's instant for a scheduled takeaway order; the server checks it is still a slot. */
     scheduledFor?: string;
     /** What the guest typed in "Nomor buzzer"; the server judges it against the store's setting (ADR-098). */
@@ -139,6 +141,7 @@ export function sendOrder(
       expectedGrandTotal: input.expectedGrandTotal,
       voucherCode: input.voucherCode ?? undefined,
       paymentChannel: input.paymentChannel,
+      paymentMethod: input.paymentMethod,
       scheduledFor: input.scheduledFor,
       buzzerNumber: input.buzzerNumber?.trim() || undefined,
       formAnswers: input.formAnswers,
@@ -160,6 +163,18 @@ export function checkPayment(merchantSlug: string, orderId: string) {
     `/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}/payment`,
     {},
     (json) => json.order as PlacedOrder,
+  );
+}
+
+/**
+ * The guest confirmed leaving the page of an open payment: the server cancels it at the gateway and answers with the
+ * order. `cancelled` and `paid` are final; a failure (`unavailable`, network) means the payment is still open.
+ */
+export function cancelPayment(merchantSlug: string, orderId: string) {
+  return post<{ outcome: "cancelled" | "paid" | "nothing_pending"; order: PlacedOrder }>(
+    `/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}/payment/cancel`,
+    {},
+    (json) => json as { outcome: "cancelled" | "paid" | "nothing_pending"; order: PlacedOrder },
   );
 }
 

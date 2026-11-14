@@ -33,6 +33,27 @@ const createPaymentBody = z.object({
   expires_in: z.number().int().min(60).max(86_400).default(900),
   description: z.string().max(200).nullish(),
   metadata: z.record(z.string(), z.string().max(200)).refine((m) => Object.keys(m).length <= 20, "At most 20 keys").default({}),
+  /** Only with method `card`. The messages below never repeat a value, so a rejected card is not echoed back or logged. */
+  card: z
+    .object({
+      number: z.string().regex(/^\d{12,19}$/, "card.number must be 12 to 19 digits"),
+      expiry: z.string().regex(/^(0[1-9]|1[0-2])\d{2}$/, "card.expiry must be MMYY"),
+      cvv: z.string().regex(/^\d{3,4}$/, "card.cvv must be 3 or 4 digits"),
+      holder_name: z.string().trim().min(1).max(100),
+      holder_email: z.string().trim().email().max(200),
+      billing: z.object({
+        name: z.string().trim().min(1).max(100),
+        email: z.string().trim().email().max(200),
+        phone: z.string().trim().min(6).max(20),
+        address: z.string().trim().min(1).max(200),
+        city: z.string().trim().min(1).max(100),
+        state: z.string().trim().min(1).max(100),
+        postal_code: z.string().trim().min(1).max(12),
+        country: z.string().regex(/^[A-Z]{2}$/, "card.billing.country must be two capital letters"),
+      }),
+    })
+    .strict()
+    .optional(),
 });
 const confirmCashierBody = z.object({ amount: rupiah, confirmed_by: z.string().trim().min(1).max(120).nullish() });
 const createRefundBody = z.object({ amount: rupiah.optional(), reason: z.string().min(1).max(200) });
@@ -151,6 +172,7 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
 
   app.post("/v1/payments", async (c) => {
     const b = await parse(c, createPaymentBody);
+    if (b.card && b.method !== "card") throw new ApiError(400, "invalid_request", "card is only for method card", "card");
     const answer = await createPayment(deps, c.get("claims"), idempotencyKey(c), {
       merchantId: b.merchant_id,
       storeId: b.store_id ?? null,
@@ -161,7 +183,7 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
       expiresIn: b.expires_in,
       description: b.description ?? null,
       metadata: b.metadata,
-    });
+    }, b.card && { number: b.card.number, expiry: b.card.expiry, cvv: b.card.cvv, holderName: b.card.holder_name, holderEmail: b.card.holder_email, billing: { name: b.card.billing.name, email: b.card.billing.email, phone: b.card.billing.phone, address: b.card.billing.address, city: b.card.billing.city, state: b.card.billing.state, postalCode: b.card.billing.postal_code, country: b.card.billing.country } });
     return c.json(answer.body, answer.status as 200 | 201);
   });
 

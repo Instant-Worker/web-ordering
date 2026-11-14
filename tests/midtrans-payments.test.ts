@@ -36,7 +36,8 @@ const { MidtransPaymentProvider } = await import("@/server/payments/midtrans/ada
 const { handleMidtransNotification } = await import("@/server/payments/midtrans/notify");
 const { midtransSignature } = await import("@/server/payments/midtrans/signature");
 const { countPendingRefunds, listPendingRefunds, markRefunded } = await import("@/server/payments/refunds");
-const { applyProviderStatus, checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
+const { applyProviderStatus, cancelGuestPayment, checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
+const { guestLeftPayments } = await import("@/server/payments/pay/history");
 const { guestStatusView } = await import("@/lib/ordering/status-view");
 const { payFirstRule } = await import("@/server/payments/methods");
 const { getPublicGateway, publicGatewayState } = await import("@/server/payments/gateway");
@@ -603,6 +604,43 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await checkOrderPayment(db, randomUUID(), order.id, deps())).toBeNull();
   });
 
+  it("finds a payment whose notification was lost while the guest has left the page, before it expires", async () => {
+    const order = (await place()).result.order;
+    const paymentId = order.payment!.paymentId;
+    midtrans.set(paymentId, order.grandTotal, "settlement");
+    // Too soon: the payment was just opened, and the status page may be asking.
+    await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 20_000));
+    expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment" });
+    // A minute on, nobody asked: the sweep does, long before the 15 minutes are up.
+    expect(await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 2 * 60_000))).toMatchObject({ failed: 0 });
+    expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+    expect((await paymentsOf(order.id))[0]).toMatchObject({ status: "paid", verified_via: "status_check" });
+    expect(kitchen.calls).toContain(order.id);
+    // Asked once: a second sweep in the same minute does not call the gateway again.
+    const calls = midtrans.statusCalls.length;
+    await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 2 * 60_000 + 1000));
+    expect(midtrans.statusCalls.length).toBe(calls);
+  });
+
+  it("cancels the open payment when the guest confirms leaving the payment page", async () => {
+    const { result } = await place();
+    const order = result.order;
+    const paymentId = order.payment!.paymentId;
+
+    expect(await cancelGuestPayment(db, MERCHANT, order.id, deps(), NOON)).toMatchObject({ outcome: "cancelled" });
+    expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", payment_status: "unpaid" });
+    expect((await paymentsOf(order.id))[0]).toMatchObject({ status: "cancelled", provider_status: "servana:left_payment_page" });
+    // Studio can tell it from a timeout.
+    expect([...(await guestLeftPayments(db, MERCHANT, [paymentId]))]).toEqual([paymentId]);
+    expect((await guestLeftPayments(db, randomUUID(), [paymentId])).size).toBe(0);
+    expect(midtrans.statusCalls).not.toContain(paymentId);
+    // Nothing is open any more: a second tap, or a second tab, is a no-op.
+    expect(await cancelGuestPayment(db, MERCHANT, order.id, deps(), NOON)).toMatchObject({ outcome: "nothing_pending" });
+    // Another merchant cannot cancel it.
+    expect(await cancelGuestPayment(db, randomUUID(), order.id, deps(), NOON)).toMatchObject({ outcome: "nothing_pending" });
+    expect(kitchen.calls).toEqual([]);
+  });
+
   it("expires an unpaid order after the payment time, and still accepts a payment that arrives late", async () => {
     const telemetry = recordTelemetry();
     try {
@@ -610,8 +648,9 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     const order = result.order;
     const paymentId = order.payment!.paymentId;
 
-    // Before its time, the sweep leaves it alone.
-    expect(await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 14 * 60_000))).toMatchObject({ checked: 0 });
+    // Before its time, the sweep only asks the gateway and ends nothing.
+    expect(await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 14 * 60_000))).toMatchObject({ expired: 0, failed: 0 });
+    expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment" });
     // The guest never opened a method: past its time, Midtrans has no transaction, so it ends.
     // (Payments left open by earlier tests end in the same sweep; only this order is looked at.)
     const report = await sweepExpiredPayments(db, deps(), new Date(NOON.getTime() + 15 * 60_000));
@@ -1384,6 +1423,41 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       const [refund] = await refundsOf(order.id);
       expect(refund).toMatchObject({ status: "pending" });
       expect(refund.reason).toBe(`${ENDED} Refund otomatis tidak dijawab gateway. Cek dulu di dashboard gateway apakah dananya sudah kembali sebelum mengembalikan manual.`);
+    });
+
+    it("asks again for a refund the gateway did not answer, with the same key, once and only for an hour", async () => {
+      midtrans.refundAnswer = () => ({ status: 503, body: null });
+      const { order, paymentId } = await endedOrder();
+      expect(await settleLate(paymentId, order.grandTotal, LATER)).toMatchObject({ outcome: "needs_refund" });
+      const [first] = await refundsOf(order.id);
+      expect(first.reason).toContain("tidak dijawab gateway");
+      const calls = midtrans.refundCalls.length;
+      // Too soon: left alone.
+      await sweepExpiredPayments(db, deps(), new Date(LATER.getTime() + 60_000));
+      expect(midtrans.refundCalls.length).toBe(calls);
+      // The gateway answers now: the same refund row is the key, and it succeeds.
+      midtrans.refundAnswer = null;
+      await sweepExpiredPayments(db, deps(), new Date(LATER.getTime() + 6 * 60_000));
+      const [after] = await refundsOf(order.id);
+      expect(after).toMatchObject({ status: "succeeded" });
+      expect(midtrans.refundCalls.length).toBeGreaterThan(calls);
+      // (Other refunds left unanswered by earlier tests are asked for too; this one is asked once, under its own id.)
+      expect(midtrans.refundCalls.slice(calls).filter((call) => call.idempotencyKey === first.id)).toHaveLength(1);
+      // Done: a later sweep asks for nothing.
+      const done = midtrans.refundCalls.length;
+      await sweepExpiredPayments(db, deps(), new Date(LATER.getTime() + 20 * 60_000));
+      expect(midtrans.refundCalls.length).toBe(done);
+    });
+
+    it("leaves a refund still unanswered an hour after it was written to staff, with the note", async () => {
+      midtrans.refundAnswer = () => ({ status: 503, body: null });
+      const { order, paymentId } = await endedOrder();
+      await settleLate(paymentId, order.grandTotal, LATER);
+      const calls = midtrans.refundCalls.length;
+      await sweepExpiredPayments(db, deps(), new Date(LATER.getTime() + 61 * 60_000));
+      expect(midtrans.refundCalls.length).toBe(calls);
+      expect((await refundsOf(order.id))[0]).toMatchObject({ status: "pending" });
+      expect((await refundsOf(order.id))[0].reason).toContain("Cek dulu di dashboard gateway");
     });
 
     it("sends only the replacement order to the kitchen when the guest ordered again and the first payment settles late", async () => {

@@ -188,7 +188,7 @@ export async function executeRefund(deps: Deps, refundId: string, source: "webho
   let providerRef: string | null = null;
   let failure: string | null = null;
   try {
-    const result = await adapter.refund!(configOf(cfg ?? { environment: "sandbox", config: {} }), { providerRef: attempt.provider_ref, amount: refund.amount, reason: refund.reason, idempotencyKey: refund.refund_id });
+    const result = await adapter.refund!(configOf(cfg ?? { environment: "sandbox", config: {} }), { providerRef: attempt.provider_ref, providerTxnId: attempt.provider_txn_id, amount: refund.amount, reason: refund.reason, idempotencyKey: refund.refund_id });
     ({ outcome, providerRefundRef: providerRef } = result);
     failure = result.message;
   } catch (error) {

@@ -81,20 +81,35 @@ export async function proposeCommission(db: Kysely<DB>, adminId: string, merchan
   }
 }
 
-/** Approves or rejects an open proposal; the proposer cannot decide their own. */
-export async function decideCommission(db: Kysely<DB>, adminId: string, agreementId: string, decision: "approved" | "rejected", decisionNote: string | null, now = new Date()): Promise<void> {
+/** The note a one-person decision carries, so the history shows nobody else looked at it. */
+export const SELF_DECISION_NOTE = "satu orang";
+
+/**
+ * Approves or rejects an open proposal. The proposer cannot decide their own, except an owner (`ownerMaySelfDecide`): the
+ * owner may approve their own proposal, and the decision is marked "satu orang" in the note and the activity log.
+ */
+export async function decideCommission(
+  db: Kysely<DB>,
+  adminId: string,
+  agreementId: string,
+  decision: "approved" | "rejected",
+  decisionNote: string | null,
+  now = new Date(),
+  ownerMaySelfDecide = false,
+): Promise<void> {
   await db.transaction().execute(async (trx) => {
     const row = await trx.selectFrom("commission_agreements").selectAll().select(sql<string>`effective_from::text`.as("from_text")).where("id", "=", agreementId).forUpdate().executeTakeFirst();
     if (!row || row.status !== "proposed") throw new PlatformError("Usulan ini sudah diputuskan atau tidak ada.");
-    if (row.proposed_by === adminId) throw new PlatformError("Usulan harus diputuskan oleh orang lain, bukan pengusulnya.");
+    const selfDecided = row.proposed_by === adminId;
+    if (selfDecided && !ownerMaySelfDecide) throw new PlatformError("Usulan harus diputuskan oleh orang lain, bukan pengusulnya.");
     if (decision === "approved") {
       if (row.from_text < jakartaDate(now)) {
         throw new PlatformError("Tanggal berlaku sudah lewat. Tolak usulan ini dan buat yang baru.");
       }
       if (row.rate_bps > (await getSetting(trx, "commission_cap_bps"))) throw new PlatformError("Tarif melebihi batas atas komisi saat ini. Tolak usulan ini.");
     }
-    await trx.updateTable("commission_agreements").set({ status: decision, decided_by: adminId, decided_at: now, decision_note: decisionNote }).where("id", "=", agreementId).execute();
-    await platformAudit(trx, adminId, { action: decision === "approved" ? "commission_approved" : "commission_rejected", merchantId: row.merchant_id, detail: { id: agreementId, rateBps: row.rate_bps } }, now);
+    await trx.updateTable("commission_agreements").set({ status: decision, decided_by: adminId, decided_at: now, self_decided: selfDecided, decision_note: selfDecided ? [decisionNote, SELF_DECISION_NOTE].filter(Boolean).join(" · ") : decisionNote }).where("id", "=", agreementId).execute();
+    await platformAudit(trx, adminId, { action: decision === "approved" ? "commission_approved" : "commission_rejected", merchantId: row.merchant_id, detail: { id: agreementId, rateBps: row.rate_bps, ...(selfDecided ? { selfDecided: true } : {}) } }, now);
   });
 }
 

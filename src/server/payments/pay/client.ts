@@ -2,6 +2,7 @@ import {
   PaymentProviderError,
   assertRupiah,
   type CheckoutSession,
+  type GuestCard,
   type PaymentProvider,
   type PaymentRequest,
   type ProviderPaymentState,
@@ -11,6 +12,7 @@ import {
   type RefundRequest,
   type RefundResult,
 } from "@/lib/integrations/payment-provider";
+import { orderCodeOfPayMethod, payMethodOf } from "@/lib/payments/pay-methods";
 import { payConfigFromEnv, type PayConfig } from "./config";
 
 /*
@@ -176,6 +178,16 @@ export type PayTestState =
   | "cancelled"
   | "not_found";
 
+/** Pay's body for a card, from the guest's form. */
+const payCard = (c: GuestCard) => ({
+  number: c.number,
+  expiry: c.expiry,
+  cvv: c.cvv,
+  holder_name: c.holderName,
+  holder_email: c.email,
+  billing: { name: c.holderName, email: c.email, phone: c.phone, address: c.address, city: c.city, state: c.state, postal_code: c.postalCode, country: c.country },
+});
+
 function page<T>(body: unknown): PayPage<T> {
   const data = obj(body);
   if (!Array.isArray(data.data)) throw unknownShape();
@@ -281,8 +293,16 @@ export class PayPaymentProvider implements PaymentProvider {
     method: string;
     expiryMinutes: number;
     description?: string;
+    /** The payer's phone, for the wallets that ask for it (OVO). Kept in Pay's payment metadata, never logged here. */
+    phone?: string | null;
+    /** The payer's name: BCA needs one for its virtual account. */
+    name?: string | null;
+    /** A card payment's card: goes in the request body only, never into the metadata, a log or an error. */
+    card?: GuestCard;
   }) {
     assertRupiah(input.amountRupiah);
+    const payMethod = payMethodOf(input.method);
+    if (!payMethod) throw new PaymentProviderError(`Servana Pay cannot take ${input.method}`, false);
     const response = await this.call(
       "POST",
       "/payments",
@@ -290,12 +310,14 @@ export class PayPaymentProvider implements PaymentProvider {
         merchant_id: this.merchantId,
         reference: input.providerPaymentId,
         amount: input.amountRupiah,
-        method: input.method,
+        method: payMethod,
         expires_in: Math.min(
           86_400,
           Math.max(60, Math.round(input.expiryMinutes * 60)),
         ),
         ...(input.description ? { description: input.description } : {}),
+        ...(input.card ? { card: payCard(input.card) } : {}),
+        ...(input.phone || input.name ? { metadata: { ...(input.phone ? { customer_phone: input.phone } : {}), ...(input.name ? { customer_name: input.name.slice(0, 200) } : {}) } } : {}),
       },
       // One Pay payment per our payment id: a retry returns the first answer.
       `order-payment:${input.providerPaymentId}`,
@@ -314,10 +336,15 @@ export class PayPaymentProvider implements PaymentProvider {
       amountRupiah: input.amountRupiah,
       method,
       expiryMinutes: input.expiryMinutes,
+      phone: input.customer?.phone ?? null,
+      name: input.customer?.firstName ?? null,
+      ...(input.card ? { card: input.card } : {}),
     });
-    // The guest page opens a gateway page from a token or link; a QR instruction has neither, so the
-    // QR goes in `token` for the page that draws it (PAY-08b).
-    const token = text(instruction.token) ?? text(instruction.value);
+    // The guest page opens a gateway page from a token or link. What it needs goes in `token`: a QR string
+    // (QRIS, PAY-08b), the account number of a virtual account, or the wallet's link (PAY-13). Which of the
+    // three it is follows from the method of the payment.
+    // An app push (OVO) has nothing to show but the wallet's name; the guest page tells them to approve it in the app.
+    const token = text(instruction.token) ?? text(instruction.value) ?? text(instruction.number) ?? text(instruction.url) ?? (instruction.kind === "app_push" ? text(instruction.wallet) : instruction.kind === "card_processing" ? "card_processing" : null);
     if (!token)
       throw new PaymentProviderError(
         "Servana Pay gave no payment instruction",
@@ -384,7 +411,8 @@ export class PayPaymentProvider implements PaymentProvider {
       state: payState(status, text(payment.substatus)),
       transactionId: text(payment.payment_id),
       grossAmountRupiah: rupiah(payment.amount),
-      methodCode: text(payment.method),
+      // Pay's `ewallet_dana` is Order's `dana`; a code Order does not know is kept as it came.
+      methodCode: text(payment.method) ? (orderCodeOfPayMethod(text(payment.method)!) ?? text(payment.method)) : null,
       paymentType: text(payment.method),
       rawStatus: status,
       fraudStatus: null,
@@ -607,7 +635,9 @@ export class PayPaymentProvider implements PaymentProvider {
     if (q.cursor) params.set("cursor", q.cursor);
     const response = await this.call("GET", `/payments?${params}`);
     if (response.status !== 200) throw failure(response, "payment list");
-    return page<PayPaymentRow>(response.body);
+    const rows = page<PayPaymentRow>(response.body);
+    // A row Pay sent half-filled is left out, and a missing refund list is an empty one, so one bad row never fails the page.
+    return { ...rows, data: rows.data.filter((p) => p && typeof p.payment_id === "string" && typeof p.reference === "string" && typeof p.created_at === "string").map((p) => ({ ...p, refunds: Array.isArray(p.refunds) ? p.refunds : [] })) };
   }
 
   /** The merchant's refunds, oldest first; `pending_manual` is the queue staff work through. */
@@ -619,7 +649,8 @@ export class PayPaymentProvider implements PaymentProvider {
     if (q.cursor) params.set("cursor", q.cursor);
     const response = await this.call("GET", `/refunds?${params}`);
     if (response.status !== 200) throw failure(response, "refund list");
-    return page<PayRefundRow>(response.body);
+    const rows = page<PayRefundRow>(response.body);
+    return { ...rows, data: rows.data.filter((r) => r && typeof r.refund_id === "string" && typeof r.payment?.reference === "string") };
   }
 
   /** Asks Pay to refund (part of) a paid payment. The key makes a double click one refund. */

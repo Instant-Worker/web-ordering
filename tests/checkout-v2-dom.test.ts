@@ -110,11 +110,8 @@ describe("the v2 payment picker", () => {
     await settle();
     expect(host.querySelectorAll(".pay-v2__group, .pay-v2__row[data-off]")).toHaveLength(0);
     expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["QRIS", "Virtual account"]);
-    // Every card carries its own "Cara bayar" guide, closed until the guest opens it.
-    const guides = [...host.querySelectorAll<HTMLDetailsElement>(".pay-v2__guide")];
-    expect(guides).toHaveLength(2);
-    expect(guides.every((g) => !g.open && g.querySelector("summary")!.textContent === "Cara bayar")).toBe(true);
-    expect(guides[0]!.querySelectorAll("li")).toHaveLength(3);
+    // The step guide lives on the payment page only, never on the picker.
+    expect(host.querySelector(".pay-v2__guide, details")).toBeNull();
   });
 
   it("picks the first method on, and a tap on another only changes which channel is sent", async () => {
@@ -130,13 +127,13 @@ describe("the v2 payment picker", () => {
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "VIRTUAL_ACCOUNT" }));
   });
 
-  it("draws Bayar di kasir where Studio put it and sends CASHAC when it is chosen", async () => {
+  it("draws Bayar sekarang before Nanti di kasir and sends CASHAC when it is chosen", async () => {
     await mount();
     (order.value as { tenant: typeof tenant }).tenant = { ...tenant, paymentChannels: ["CASHAC", "QRIS"] };
     await act(async () => root!.render(createElement(CheckoutExperience)));
     await settle();
-    expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["Bayar di kasir", "QRIS"]);
-    await act(async () => host.querySelector<HTMLInputElement>(".pay-v2__row input")!.click());
+    expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["QRIS", "Bayar di kasir"]);
+    await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
     await send();
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "CASHAC" }));
   });

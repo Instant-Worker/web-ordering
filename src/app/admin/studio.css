@@ -1731,9 +1731,32 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   background: transparent;
 }
 
+/* On a phone the header must fit 360 px: the name goes, the pill reads "platform" (its full name stays for a screen reader), and the bar may wrap before it widens the page (#1466). */
 @media (max-width: 520px) {
+  .admin-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .admin-header-user {
+    gap: 8px;
+  }
   .admin-header-user > span {
     display: none;
+  }
+  .admin-header-user > .admin-header-platform {
+    padding: 0 10px;
+    text-transform: capitalize;
+  }
+  .admin-header-user .admin-button {
+    padding: 0 12px;
+  }
+  .admin-header-user > .admin-header-platform > .admin-header-platform-prefix {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 }
 

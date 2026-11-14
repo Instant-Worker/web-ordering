@@ -193,7 +193,7 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
   it("offers catalog methods and saves the merchant's with fees", async () => {
     const catalog = await payments.listCatalog(db);
     expect(catalog.map((m) => m.code)).toContain("qris");
-    expect(catalog.map((m) => m.code)).not.toContain("card");
+    expect(catalog.map((m) => m.code)).toContain("card");
     await payments.saveMerchantMethods(db, owner, [
       method("qris", { feePercent: "0,7" }),
       method("gopay", { feePercent: "2", feeChargedToCustomer: true }),
@@ -212,7 +212,7 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
   });
 
   it("refuses unknown methods, cash fees, nothing enabled and restricted staff", async () => {
-    await expect(payments.saveMerchantMethods(db, owner, [method("card")])).rejects.toThrow(/tidak dikenal/);
+    await expect(payments.saveMerchantMethods(db, owner, [method("bitcoin")])).rejects.toThrow(/tidak dikenal/);
     await expect(payments.saveMerchantMethods(db, owner, [method("qris"), method("qris")])).rejects.toThrow(/tidak dikenal/);
     await expect(payments.saveMerchantMethods(db, owner, [method("cash_at_counter", { feeFixed: 1000 })])).rejects.toThrow("Tunai di kasir tidak punya biaya.");
     const off = { isEnabled: false };

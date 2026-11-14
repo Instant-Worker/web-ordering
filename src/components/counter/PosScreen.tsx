@@ -1,6 +1,6 @@
 "use client";
 
-import { buildCartState, readDisplayEnabled, startDisplaySender, thanksState } from "@/lib/counter/customer-display";
+import { buildCartState, readDisplayEnabled, showsThanks, startDisplaySender, thanksState } from "@/lib/counter/customer-display";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeMobilePhone } from "@/lib/contact";
@@ -21,6 +21,7 @@ import {
   type CartDiscount,
   type CartLine,
 } from "@/lib/counter/cart";
+import { loadCartDraft, saveCartDraft } from "@/lib/counter/cart-draft";
 import type { Channel, OrderView, SnapshotDish } from "@/lib/counter/types";
 import { approvalMessage, useApproval } from "./ApprovalSheet";
 import { useCounter } from "./CounterProvider";
@@ -89,6 +90,23 @@ export function PosScreen() {
     [snapshot, menu, lines, channel, discount],
   );
 
+  // A reload gives the cart back (#1395). Saving waits until the saved cart was read, or the empty first render would erase it.
+  // Read in render, not in an effect or an initializer: the snapshot is null on the first render, and an effect would flash an empty cart.
+  const [draftRead, setDraftRead] = useState(false);
+  if (!draftRead && snapshot && menu) {
+    setDraftRead(true);
+    const draft = loadCartDraft(snapshot.device.id, (id) => menu.dishes.has(id), channels);
+    if (draft) {
+      setLines(draft.lines);
+      setChannel(draft.channel);
+      // A table that is gone from the snapshot is not restored: the order would name a table the till cannot see.
+      setTableId(snapshot.tables.some((t) => t.id === draft.tableId) ? draft.tableId : "");
+    }
+  }
+  useEffect(() => {
+    if (draftRead && snapshot) saveCartDraft(snapshot.device.id, { lines, channel, tableId });
+  }, [draftRead, snapshot, lines, channel, tableId]);
+
   // The guest-facing second screen (KSR-08), when this device has it on: the cart as it grows, then a thank-you.
   const [thanks, setThanks] = useState<number | null>(null);
   const display = useRef<ReturnType<typeof startDisplaySender> | null>(null);
@@ -103,14 +121,15 @@ export function PosScreen() {
   useEffect(() => {
     if (!display.current || !snapshot || !menu) return;
     display.current.send(
-      lines.length === 0 && thanks !== null ? thanksState(snapshot, thanks) : buildCartState(snapshot, menu, lines, channel, discount),
+      thanks !== null && showsThanks(thanks, lines.length, paying) ? thanksState(snapshot, thanks) : buildCartState(snapshot, menu, lines, channel, discount),
     );
-  }, [snapshot, menu, lines, channel, discount, thanks]);
+  }, [snapshot, menu, lines, channel, discount, thanks, paying]);
   useEffect(() => {
-    if (thanks === null) return;
+    // The thank-you stays while the paid sheet is open; its 8 seconds start when the cashier moves on.
+    if (thanks === null || paying) return;
     const timer = window.setTimeout(() => setThanks(null), 8000);
     return () => window.clearTimeout(timer);
-  }, [thanks]);
+  }, [thanks, paying]);
 
   const dishes = useMemo(() => {
     if (!snapshot || !menu) return [];
@@ -585,6 +604,9 @@ export function PosScreen() {
               setCustomerPhone(beforeLookup.current);
               beforeLookup.current = undefined;
             }
+          }}
+          onPaid={() => {
+            if (totals) setThanks(totals.grandTotal);
           }}
           prepare={async (customerPhone) => {
             const order = await placeOrder(customerPhone);

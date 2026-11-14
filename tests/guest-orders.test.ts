@@ -482,7 +482,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     try {
       const page = await loadOrderPage(db, "nostro-cafe", TABLE_1);
       expect(page?.entry.table).not.toBeNull();
-      expect(page?.tenant.contact).toEqual({ nameRequired: true, phoneRequired: true });
+      expect(page?.tenant.contact).toEqual({ nameRequired: true, phoneRequired: true, nameShown: true, phoneShown: true });
       expect(page?.tenant.contactExemptModes).toContain("DINE_IN");
       for (const mode of page?.tenant.serviceModes ?? []) expect(page?.tenant.contactExemptModes).toContain(mode);
 
@@ -496,6 +496,34 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     }
   });
 
+  // ORD2-20: Studio can hide the name and phone fields. A hidden field is never required and what was sent is not kept.
+  it("hides the name and phone fields when Studio says so: never required, and a value sent anyway is dropped", async () => {
+    const { loadOrderPage } = await import("@/server/order/menu");
+    await db.updateTable("merchant_settings").set({ require_name: true, require_phone: true, show_name: false, show_phone: false }).where("merchant_id", "=", MERCHANT).execute();
+    try {
+      const page = await loadOrderPage(db, "nostro-cafe", TAKEAWAY);
+      expect(page?.tenant.contact).toEqual({ nameRequired: false, phoneRequired: false, nameShown: false, phoneShown: false });
+      const items = [plainItem("Ice Americano")];
+      const quote = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items }, NOON);
+      const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items, customerName: "Bayu", customerPhone: "081234567890", expectedGrandTotal: quote.grandTotal });
+      const placed = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON);
+      const row = await db.selectFrom("orders").select(["customer_name", "customer_phone"]).where("id", "=", placed.order.id).executeTakeFirstOrThrow();
+      expect(row).toEqual({ customer_name: null, customer_phone: null });
+
+      // The store's own choice wins over the merchant's: this store asks for the name again.
+      await db
+        .insertInto("store_settings")
+        .values({ store_id: STORE, show_name: true })
+        .onConflict((oc) => oc.column("store_id").doUpdateSet({ show_name: true }))
+        .execute();
+      const again = await loadOrderPage(db, "nostro-cafe", TAKEAWAY);
+      expect(again?.tenant.contact).toMatchObject({ nameShown: true, nameRequired: true, phoneShown: false, phoneRequired: false });
+    } finally {
+      await db.updateTable("store_settings").set({ show_name: null }).where("store_id", "=", STORE).execute();
+      await db.updateTable("merchant_settings").set({ require_name: false, require_phone: false, show_name: true, show_phone: true }).where("merchant_id", "=", MERCHANT).execute();
+    }
+  });
+
   it("keeps the QR facts of a table QR at a counter dine-in store: no contact asked for dine-in, source qr_table, no table", async () => {
     const { loadOrderPage } = await import("@/server/order/menu");
     await db.updateTable("store_channels").set({ dine_in_mode: "counter" }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();
@@ -504,7 +532,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
       const page = await loadOrderPage(db, "nostro-cafe", TABLE_1);
       expect(page?.entry.table).toBeNull();
       // The store's rules stay on the page; only dine-in is exempt (ADR-018 covers guests at a table).
-      expect(page?.tenant.contact).toEqual({ nameRequired: true, phoneRequired: true });
+      expect(page?.tenant.contact).toEqual({ nameRequired: true, phoneRequired: true, nameShown: true, phoneShown: true });
       expect(page?.tenant.contactExemptModes).toEqual(["DINE_IN"]);
 
       const cart = { channel: "dine_in" as const, items: [plainItem("Ice Americano")] };
@@ -536,7 +564,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
 
       // The store's own link still asks, as before.
       const link = await loadOrderPage(db, "nostro-cafe", { kind: "chosen", storeCode: (await db.selectFrom("stores").select("code").where("id", "=", STORE).executeTakeFirstOrThrow()).code });
-      expect(link?.tenant.contact).toEqual({ nameRequired: true, phoneRequired: true });
+      expect(link?.tenant.contact).toEqual({ nameRequired: true, phoneRequired: true, nameShown: true, phoneShown: true });
       expect(link?.tenant.contactExemptModes).toEqual([]);
     } finally {
       await db.updateTable("store_channels").set({ dine_in_mode: "table_qr" }).where("store_id", "=", STORE).where("channel", "=", "dine_in").execute();

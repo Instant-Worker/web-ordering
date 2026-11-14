@@ -12,6 +12,7 @@ export const ACTION_PERMISSION: Record<PlatformAction, PlatformPermission> = {
   merchant_opened: "platform.support.enter",
   store_created: "platform.merchants.manage",
   store_active_changed: "platform.merchants.manage",
+  store_plan_changed: "platform.merchants.manage",
   owner_invited: "platform.merchants.manage",
   platform_admin_invited: "platform.roles.manage",
   platform_admin_invite_revoked: "platform.roles.manage",

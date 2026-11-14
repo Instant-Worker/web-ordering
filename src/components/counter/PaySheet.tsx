@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
 import { nationalPhone } from "@/lib/counter/receipt";
-import { cardDetailsReady, methodRangeProblem, quickCash } from "@/lib/counter/cash";
+import { cardDetailsReady, methodRangeProblem, quickCash, tenderedProblem } from "@/lib/counter/cash";
 import type { PaymentMethod } from "@/lib/counter/types";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
 import { MemberPanel } from "./MemberPanel";
@@ -88,6 +88,7 @@ export function PaySheet({
   orderPhone = null,
   onClose,
   onCartNumber,
+  onPaid,
 }: {
   title: string;
   due: number;
@@ -113,6 +114,8 @@ export function PaySheet({
    */
   orderPhone?: string | null;
   onClose: (result: { paid: boolean; target: PayTarget | null }) => void;
+  /** Once, when the bill is paid in full, while the sheet still shows "Lunas": the guest-facing screen says thanks now (#1393). */
+  onPaid?: () => void;
 }) {
   const { snapshot, client, notify, syncPrints, setOnline, online } = useCounter();
   const methods = useMemo(() => snapshot?.paymentMethods ?? [], [snapshot]);
@@ -150,6 +153,7 @@ export function PaySheet({
   const amount = split && amountText ? Math.min(parseRupiah(amountText), outstanding) : outstanding;
   const tendered = method?.type === "cash" ? (tenderedText ? parseRupiah(tenderedText) : amount) : 0;
   const change = method?.type === "cash" ? tendered - amount : 0;
+  const tenderedTooHigh = method?.type === "cash" ? tenderedProblem(tendered) : null;
   // The Studio range for this method, QRIS included; the payment that clears the bill may go below the minimum.
   const range = methodRangeProblem(qrisSelected ? snapshot?.counterQris : method, amount, outstanding);
   const rangeProblem = range ? `Metode ini ${range.kind === "max" ? "maksimal" : "minimal"} ${rupiah(range.limit)} per pembayaran.` : null;
@@ -167,7 +171,7 @@ export function PaySheet({
     Boolean(method) &&
     amount > 0 &&
     !rangeProblem &&
-    (method?.type === "cash" ? tendered >= amount : cardDetailsReady({ reference, last4, terminalPicked: Boolean(terminal), terminalCount: terminals.length }));
+    (method?.type === "cash" ? tendered >= amount && !tenderedTooHigh : cardDetailsReady({ reference, last4, terminalPicked: Boolean(terminal), terminalCount: terminals.length }));
 
   async function send(p: Pending) {
     setBusy(true);
@@ -385,6 +389,14 @@ export function PaySheet({
   const secondsLeft = qris?.expiresAt ? Math.max(0, Math.floor((qris.expiresAt - clock) / 1000)) : null;
   const qrisExpired = qris !== null && (qris.status === "expired" || (qris.status === "pending" && secondsLeft === 0));
 
+  const isPaid = finished !== null;
+  const paidRef = useRef(onPaid);
+  useEffect(() => {
+    paidRef.current = onPaid;
+  });
+  useEffect(() => {
+    if (isPaid) paidRef.current?.();
+  }, [isPaid]);
   const close = () => onClose({ paid: finished !== null, target });
 
   if (finished) {
@@ -567,7 +579,8 @@ export function PaySheet({
                   ))}
                 </div>
               ) : null}
-              {tendered > amount ? (
+              {tenderedTooHigh ? <p className="c-error" role="alert">{tenderedTooHigh}</p> : null}
+              {tendered > amount && !tenderedTooHigh ? (
                 <div className="c-change" aria-live="polite">
                   <span>Kembalian</span>
                   <span>{rupiah(change)}</span>
@@ -702,7 +715,7 @@ function QrisPanel({
     return (
       <div className="c-field" role="note">
         <strong>QRIS {rupiah(amount)}</strong>
-        <p className="c-muted">Buat kode, lalu tunjukkan layar ini ke tamu. Status lunas hanya dari konfirmasi Midtrans, bukan dari layar tamu.</p>
+        <p className="c-muted">Buat kode, lalu tunjukkan layar ini ke tamu. Status lunas hanya dari konfirmasi penyedia pembayaran, bukan dari layar tamu.</p>
         {qris ? (
           <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={onLeave}>
             Ganti cara bayar
@@ -729,7 +742,7 @@ function QrisPanel({
         ) : qris.status === "pending" ? (
           <>
             <strong className="c-qris-wait">Menunggu tamu membayar {rupiah(qris.amount)}</strong>
-            <p className="c-muted">Tunjukkan layar ini ke tamu, atau putar tablet. Status lunas hanya dari konfirmasi Midtrans, bukan dari layar tamu.</p>
+            <p className="c-muted">Tunjukkan layar ini ke tamu, atau putar tablet. Status lunas hanya dari konfirmasi penyedia pembayaran, bukan dari layar tamu.</p>
             {mmss ? <p className="c-muted">Kode berlaku 15 menit · sisa {mmss}</p> : null}
           </>
         ) : (
@@ -838,7 +851,7 @@ export function ReceiptNote({
     };
   }, [next]);
 
-  const paidBy = qris ? "QRIS lunas, dikonfirmasi Midtrans. " : "";
+  const paidBy = qris ? "QRIS lunas, sudah dikonfirmasi. " : "";
   if (state.printError) {
     return (
       <p className="c-error" role="alert">

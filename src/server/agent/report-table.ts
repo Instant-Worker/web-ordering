@@ -22,6 +22,8 @@ export const reportTableSchema = z.object({
   columns: z.array(z.object({ key: z.string().min(1), label: z.string().min(1), type: z.enum(COLUMN_TYPES) })).min(1),
   rows: z.array(z.record(z.string(), cell)),
   totals: z.record(z.string(), cell).optional(),
+  /** Set on a table whose figures are a forecast, not a record. The panel shows it as an ESTIMASI card with this method. */
+  estimate: z.object({ method: z.string().min(1) }).optional(),
   /** The Studio page the same figures are on, so the owner can check them against it. */
   sourceHref: z.string().startsWith("/"),
 });

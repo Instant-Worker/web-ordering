@@ -94,6 +94,13 @@ export async function requirePlatformAdmin(): Promise<SessionUser> {
   return user;
 }
 
+/** Page guard for a screen two roles open for different reasons (settings: quotas for admin, commission terms for finance). */
+export async function requireAnyPlatformPermission(permissions: readonly PlatformPermission[]): Promise<SessionUser> {
+  const user = await requirePlatformAdmin();
+  if (!permissions.some((permission) => hasPlatformPermission(user.platformRole, permission))) notFound();
+  return user;
+}
+
 /** Page guard for one platform screen: a platform admin whose role lacks the permission gets a 404, like everyone else (ADR-114). */
 export async function requirePlatformPermission(permission: PlatformPermission): Promise<SessionUser> {
   const user = await requirePlatformAdmin();

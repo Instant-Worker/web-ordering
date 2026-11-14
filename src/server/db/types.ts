@@ -27,6 +27,16 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AgentMemory {
+  answer: Generated<string>;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  membership_id: string;
+  merchant_id: string;
+  persona: string;
+  question: string;
+}
+
 export interface AgentQuota {
   merchant_id: string;
   period_start: Timestamp;
@@ -151,6 +161,7 @@ export interface CommissionAgreements {
   proposed_at: Generated<Timestamp>;
   proposed_by: string;
   rate_bps: number;
+  self_decided: Generated<boolean>;
   status: Generated<string>;
 }
 
@@ -1570,6 +1581,8 @@ export interface MerchantSettings {
   require_name: Generated<boolean>;
   require_otp: Generated<boolean>;
   require_phone: Generated<boolean>;
+  show_name: Generated<boolean>;
+  show_phone: Generated<boolean>;
   slot_min: Generated<number>;
   sold_out_display: Generated<string>;
   tracking_consent_required: Generated<boolean>;
@@ -2621,6 +2634,7 @@ export interface Stores {
   merchant_id: string;
   name: string;
   phone: string | null;
+  plan: Generated<string>;
   timezone: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
@@ -2663,6 +2677,8 @@ export interface StoreSettings {
   require_name: boolean | null;
   require_otp: boolean | null;
   require_phone: boolean | null;
+  show_name: boolean | null;
+  show_phone: boolean | null;
   slot_min: number | null;
   sold_out_display: string | null;
   store_id: string;
@@ -2917,6 +2933,7 @@ export interface WhatsappInboundEvents {
 }
 
 export interface DB {
+  agent_memory: AgentMemory;
   agent_quota: AgentQuota;
   brands: Brands;
   cash_movements: CashMovements;

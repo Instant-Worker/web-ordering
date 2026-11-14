@@ -87,7 +87,9 @@ export const SETTING_KEYS = [
   "max_qty_per_item",
   "max_modifier_depth",
   "allow_guest",
+  "show_name",
   "require_name",
+  "show_phone",
   "require_phone",
   "require_otp",
   "require_email",
@@ -164,7 +166,21 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     merchantOnly: true,
   },
   { key: "allow_guest", label: "Tamu boleh memesan tanpa akun", group: "customer", kind: yes },
+  {
+    key: "show_name",
+    label: "Tanyakan nama di checkout",
+    help: "Mati: kolom nama tidak muncul dan nama yang dikirim diabaikan. Nyala dan 'Wajib isi nama' mati: boleh dikosongkan.",
+    group: "customer",
+    kind: yes,
+  },
   { key: "require_name", label: "Wajib isi nama", group: "customer", kind: yes },
+  {
+    key: "show_phone",
+    label: "Tanyakan nomor HP di checkout",
+    help: "Mati: kolom nomor HP tidak muncul dan OVO tidak ditawarkan karena butuh nomor HP. Struk lewat WhatsApp dan poin lewat nomor juga tidak berjalan untuk tamu yang tidak masuk.",
+    group: "customer",
+    kind: yes,
+  },
   { key: "require_phone", label: "Wajib isi nomor HP", group: "customer", kind: yes },
   {
     key: "require_otp",
@@ -508,7 +524,9 @@ export function fromDb(key: SettingKey, value: unknown): SettingValue {
 
 /** Rules across settings, checked on the values a store actually uses. Returns the first problem. */
 export function crossCheck(values: SettingValues): string | null {
-  if (values.require_otp && !values.require_phone) return "OTP butuh nomor HP. Aktifkan 'Wajib isi nomor HP' dulu.";
+  if (values.require_name && values.show_name === false) return "Nama disembunyikan, jadi tidak bisa wajib. Matikan 'Wajib isi nama' atau tampilkan kolomnya.";
+  if (values.require_phone && values.show_phone === false) return "Nomor HP disembunyikan, jadi tidak bisa wajib. Matikan 'Wajib isi nomor HP' atau tampilkan kolomnya.";
+  if (values.require_otp && !values.require_phone) return "OTP butuh nomor HP. Nyalakan 'Tanyakan nomor HP di checkout' dan 'Wajib isi nomor HP' dulu.";
   if (!values.allow_guest && !values.require_phone && !values.require_email) {
     return "Tanpa pesan sebagai tamu, tamu perlu nomor HP atau email untuk masuk. Wajibkan salah satunya.";
   }

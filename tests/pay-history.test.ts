@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const { PayPaymentProvider } = await import("@/server/payments/pay/client");
-const { methodLabel, noteProblem, parseRange, parseStatusFilter, rangeStart, refundable, statusChip } = await import("@/server/payments/pay/history");
+const { methodLabel, noteProblem, parseRefundAmount, parseRange, parseStatusFilter, rangeStart, refundable, statusChip, withDeadline } = await import("@/server/payments/pay/history");
 type PayHttpRequest = import("@/server/payments/pay/client").PayHttpRequest;
 
 /* PAY-07 D2: what Studio's payment history and manual refund queue read from Pay and how they label it. */
@@ -74,5 +74,28 @@ describe("Pay history client", () => {
     const { calls, pay } = fake();
     await expect(pay.requestRefund("p1", { amount: 10.5, reason: "x" }, "k")).rejects.toThrow();
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("history survives what Pay sends back (#1449)", () => {
+  it("leaves out half-filled rows and reads a missing refund list as empty", async () => {
+    const good = { payment_id: "p1", reference: "r1", created_at: "2026-11-14T00:00:00Z", amount: 1 };
+    const payments = await fake({ data: [good, { payment_id: "p2" }, null], next_cursor: null }).pay.listPayments({ limit: 25 });
+    expect(payments.data).toEqual([{ ...good, refunds: [] }]);
+    const refunds = await fake({ data: [{ refund_id: "f1", payment: { reference: "r1" } }, { refund_id: "f2" }], next_cursor: null }).pay.listRefunds({ limit: 5 });
+    expect(refunds.data.map((r) => r.refund_id)).toEqual(["f1"]);
+  });
+
+  it("gives up on a call that never answers, as a retryable Pay error", async () => {
+    await expect(withDeadline(new Promise(() => {}), 10)).rejects.toMatchObject({ retryable: true });
+    await expect(withDeadline(Promise.resolve(1), 10)).resolves.toBe(1);
+  });
+});
+
+describe("refund amount", () => {
+  it("takes whole rupiah of at least 1 and refuses zero, negative, text, decimals and empty", () => {
+    expect(parseRefundAmount("5000")).toBe(5000);
+    expect(parseRefundAmount(" 8000 ")).toBe(8000);
+    for (const bad of ["", "0", "-5000", "+5000", "abc", "5.5", "5,000", "1e3", "99999999999999999"]) expect(parseRefundAmount(bad), bad).toBeNull();
   });
 });

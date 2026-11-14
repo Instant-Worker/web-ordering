@@ -8,9 +8,13 @@
 export type PaymentInstruction =
   | { kind: "qr_string"; value: string; expires_at?: string }
   | { kind: "va_number"; bank: string; number: string; expires_at: string }
-  | { kind: "redirect_url"; url: string }
+  | { kind: "redirect_url"; url: string; /** The same payment opened in the wallet app, when the gateway gives one. */ app_url?: string; expires_at?: string }
   | { kind: "snap_token"; token: string; client_key: string }
   | { kind: "deeplink"; url: string }
+  /** The gateway sent the payment request to the payer's wallet app (OVO): nothing to open, the payer approves it there. */
+  | { kind: "app_push"; wallet: string; expires_at?: string }
+  /** A card payment the gateway is settling (no 3-D Secure step): nothing to open, the payer waits for the result. */
+  | { kind: "card_processing" }
   | { kind: "payment_code"; code: string; outlet: string; expires_at: string }
   | { kind: "cashier" };
 
@@ -38,6 +42,20 @@ export interface ProviderConfig {
   config: Record<string, unknown>;
 }
 
+/**
+ * A card, held in memory for the one gateway call and then dropped. It is never written to the database, an event,
+ * a log or the idempotency hash; Pay's API takes it only on `POST /v1/payments` with method `card`.
+ */
+export interface CardInput {
+  number: string;
+  /** MMYY. */
+  expiry: string;
+  cvv: string;
+  holderName: string;
+  holderEmail: string;
+  billing: { name: string; email: string; phone: string; address: string; city: string; state: string; postalCode: string; /** Two letters. */ country: string };
+}
+
 export interface ChargeInput {
   /** Made by Pay, unique, never reused for another charge. */
   providerRef: string;
@@ -46,7 +64,11 @@ export interface ChargeInput {
   /** When the gateway should expire the charge: Pay's `accept_until`, not the time the guest sees. */
   expireAt: Date;
   description: string | null;
+  /** What the client sent with the payment. An adapter reads only the keys it needs (e-wallet: `customer_phone`). */
+  metadata: Record<string, string>;
   idempotencyKey: string;
+  /** Only for method `card`; see CardInput. */
+  card?: CardInput;
 }
 
 export interface ChargeResult {
@@ -70,6 +92,8 @@ export interface ChargeSnapshot {
 
 export interface RefundInput {
   providerRef: string;
+  /** The gateway's own id of the charge, for gateways that refund by it. */
+  providerTxnId?: string | null;
   amount: number;
   reason: string;
   /** Our refund id: the same key on a retry asks for the same refund. */
@@ -87,9 +111,19 @@ export class ProviderError extends Error {
   constructor(
     message: string,
     readonly retryable: boolean,
+    /** The gateway may have taken the money although no usable answer came back (a card charge that timed out). Never retried; Pay records the attempt for reconciliation instead of rolling it back. */
+    readonly outcomeUnknown = false,
   ) {
     super(message);
     this.name = "ProviderError";
+  }
+}
+
+/** The gateway refused the card itself (declined, invalid, not enough funds): final, and not a fault of the gateway. */
+export class CardDeclinedError extends ProviderError {
+  constructor(message: string) {
+    super(message, false);
+    this.name = "CardDeclinedError";
   }
 }
 
@@ -98,7 +132,7 @@ export interface ProviderAdapter {
   capabilities(cfg: ProviderConfig): ProviderCapabilities;
   createCharge(cfg: ProviderConfig, input: ChargeInput): Promise<ChargeResult>;
   /** `hint.providerTxnId` is what `createCharge` returned, for gateways that look a charge up by their own id. */
-  getCharge(cfg: ProviderConfig, providerRef: string, hint?: { providerTxnId: string | null }): Promise<ChargeSnapshot>;
+  getCharge(cfg: ProviderConfig, providerRef: string, hint?: { providerTxnId: string | null; /** The Servana method of the charge (qris, va_bca, ...), for gateways that look each method up differently. */ method?: string }): Promise<ChargeSnapshot>;
   /** Only called when `capabilities().cancel === "api"`. */
   cancelCharge?(cfg: ProviderConfig, providerRef: string): Promise<ChargeSnapshot>;
   /** Only called when the capabilities allow the refund. */

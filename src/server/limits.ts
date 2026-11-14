@@ -14,6 +14,7 @@ export type RateKind =
   | "agent_merchant"
   | "agent_export"
   | "guest_order_ip"
+  | "payment_fraud_signal"
   | "guest_order_store"
   | "guest_quote_ip"
   | "guest_quote_phone"
@@ -23,6 +24,8 @@ export type RateKind =
   | "otp_send_ip"
   | "otp_verify_ip"
   | "payment_check_ip"
+  | "card_attempt_ip"
+  | "card_attempt_order"
   | "guest_feedback_ip"
   | "guest_buzzer_ip"
   | "guest_buzzer_order"
@@ -99,6 +102,11 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Checkout prices again only when the guest leaves the phone field, so a real guest asks a few times;
   // this stops one phone being priced over and over to read its promo history (ADR-044).
   if (kind === "guest_quote_phone") return { limit: 20, windowMs: 10 * 60 * 1000 };
+  // A card is tried a handful of times per order and per address; more is someone guessing card numbers (PAY-14).
+  // One warning per signal and subject per hour (fraud-signals.ts): the count is the dedupe, not a limit on a guest.
+  if (kind === "payment_fraud_signal") return { limit: 1, windowMs: HOUR };
+  if (kind === "card_attempt_order") return { limit: 5, windowMs: 30 * 60 * 1000 };
+  if (kind === "card_attempt_ip") return { limit: 15, windowMs: 30 * 60 * 1000 };
   // The status page asks every few seconds while a guest pays; a cafe of guests paying at once stays
   // well under this. The gateway itself is asked at most once per payment per few seconds.
   if (kind === "payment_check_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };

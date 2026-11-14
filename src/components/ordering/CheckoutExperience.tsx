@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, ArrowLeft, Banknote, Building2, CalendarClock, CheckCircle2, Clock, Copy, QrCode, ShoppingBag, Smartphone, Ticket, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ChevronRight, Banknote, Building2, CalendarClock, CheckCircle2, Clock, Copy, CreditCard, QrCode, ShoppingBag, Smartphone, Ticket, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
@@ -17,6 +17,7 @@ import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
 import type { CartLine, OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
+import { PendingPayNotice } from "./PendingPayNotice";
 import { PickedOptions } from "./PickedOptions";
 import { OrderErrorV2, PaymentMethodsV2 } from "./CheckoutV2";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
@@ -33,6 +34,7 @@ const channelIcons: Record<PaymentChannel, typeof QrCode> = {
   DANA: Smartphone,
   OVO: Smartphone,
   VIRTUAL_ACCOUNT: Building2,
+  CARD: CreditCard,
   CASHAC: Banknote,
 };
 
@@ -74,7 +76,7 @@ export function DemoPaymentSheet({ channel, total, onClose }: { channel: Payment
         <span className="payment-sheet__icon" aria-hidden="true"><Icon size={31} /></span>
         <p className="eyebrow">{copy.demoPayment}</p>
         <DialogTitle asChild>
-          <h2 id="payment-demo-heading">{copy.channelTitle[channel]}</h2>
+          <h2>{copy.channelTitle[channel]}</h2>
         </DialogTitle>
         <p className="payment-sheet__amount">{formatIdr(total)}</p>
 
@@ -210,8 +212,11 @@ function ServerCheckout({
   // Not on a mode the server exempts, such as dine in from a table QR at a counter dine-in store (#139).
   // A lookup in the modes the server exempted (`contactExempt` in menu.ts), not the rule itself.
   const modeExempt = Boolean(serviceMode && tenant.contactExemptModes?.includes(serviceMode));
-  const nameRequired = !modeExempt && (tenant.contact?.nameRequired ?? false);
-  const phoneRequired = !modeExempt && !signedIn && (tenant.contact?.phoneRequired ?? false);
+  // Studio can hide either field (ORD2-20); an older page without the flags shows both.
+  const nameShown = tenant.contact?.nameShown ?? true;
+  const phoneShown = tenant.contact?.phoneShown ?? true;
+  const nameRequired = !modeExempt && nameShown && (tenant.contact?.nameRequired ?? false);
+  const phoneRequired = !modeExempt && !signedIn && phoneShown && (tenant.contact?.phoneRequired ?? false);
   const [nameMissing, setNameMissing] = useState(false);
   const [phoneMissing, setPhoneMissing] = useState(false);
   // The phone the quote was priced with: member-only and per-guest promos depend on it.
@@ -232,6 +237,8 @@ function ServerCheckout({
   const total = quote?.grandTotal ?? getCartTotal(cart.lines);
   const paymentChannels = online
     ? tenant.paymentChannels.filter((channel) => {
+        // OVO asks the payer's number, so it is not offered until the guest has given one (or is signed in with theirs).
+        if (channel === "OVO" && !signedIn && (!phoneShown || !customerPhone.trim())) return false;
         const ranges = tenant.paymentLimits?.[channel];
         return !ranges || ranges.some((range) => amountInRange(range, total));
       })
@@ -242,6 +249,10 @@ function ServerCheckout({
     track("order.payment_channel_selected", { channel });
     setChosenChannel(channel);
   };
+  // The bank for a virtual account: the first the store offers until the guest picks another in the sheet.
+  const banks = tenant.paymentBanks ?? [];
+  const [chosenBank, setChosenBank] = useState<string | undefined>();
+  const bank = chosenBank && banks.includes(chosenBank) ? chosenBank : banks[0];
   // A scheduled pickup, offered only for takeaway at a store that takes them; a slot the latest quote no longer has is dropped.
   const preorder = serviceMode === "TAKEAWAY" ? (quote?.preorder ?? null) : null;
   const [pickupMode, setPickupMode] = useState<"now" | "later">("now");
@@ -350,6 +361,7 @@ function ServerCheckout({
       customerPhone,
       expectedGrandTotal: quote.grandTotal,
       paymentChannel: online ? selectedChannel : undefined,
+      paymentMethod: online && selectedChannel === "VIRTUAL_ACCOUNT" && bank ? `va_${bank}` : undefined,
       scheduledFor: slotAt ?? undefined,
       formAnswers,
       buzzerNumber: buzzerRules ? buzzer : undefined,
@@ -464,10 +476,11 @@ function ServerCheckout({
   // The one reason the button waits that is not shown next to it: a pickup time still to pick.
   const waitingForSlot = scheduled && !slotAt && quoteState === "ready";
   const bill = quote ? orderBill(quoteBillInput(quote), copy) : null;
+  const asksData = Boolean(buzzerRules) || nameShown || phoneShown || Boolean(signedIn && loyalty?.session);
+  const [voucherOpen, setVoucherOpen] = useState(false);
 
   return (
     <>
-      {formFields.length ? <OrderFormFields fields={formFields} answers={answers} errors={answerErrors} onChange={answer} /> : null}
       {preorder ? (
         <PickupPicker
           preorder={preorder}
@@ -486,21 +499,14 @@ function ServerCheckout({
           refused={slotRefused}
         />
       ) : null}
-      <section className="checkout-section" aria-labelledby="payment-method-heading">
-        {online ? (
-          <>
-            <PaymentIntro payment="online" />
-            {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}
-            <PaymentMethodsV2 channels={paymentChannels} selected={selectedChannel} labelledBy="payment-method-heading" onSelect={chooseChannel} />
-          </>
-        ) : (
-          <PaymentIntro payment={asked} scheduled={scheduled} />
-        )}
+      {asksData ? (
+      <section className="checkout-section checkout-data" aria-labelledby="data-heading">
+        <div className="checkout-section__heading"><h2 id="data-heading">{copy.checkoutData}</h2></div>
         {buzzerRules ? (
           <label className="text-field">
             <span>
               {copy.buzzerLabel}
-              <em className="text-field__required"> ({buzzerRules.mode === "required" ? copy.requiredMark : copy.buzzerOptionalMark})</em>
+              <em className="text-field__required">{buzzerRules.mode === "required" ? copy.requiredBadge : copy.optionalBadge}</em>
             </span>
             <input
               id="checkout-buzzer"
@@ -528,10 +534,11 @@ function ServerCheckout({
             ) : null}
           </label>
         ) : null}
+        {nameShown ? (
         <label className="text-field">
           <span>
             {copy.nameLabel}
-            {nameRequired ? <em className="text-field__required"> ({copy.requiredMark})</em> : null}
+            <em className="text-field__required">{nameRequired ? copy.requiredBadge : copy.optionalBadge}</em>
           </span>
           <input
             id="customer-name"
@@ -541,8 +548,8 @@ function ServerCheckout({
               setNameMissing(false);
             }}
             maxLength={40}
+            placeholder={nameRequired ? copy.namePlaceholderRequired : copy.namePlaceholder}
             autoComplete="given-name"
-            placeholder={nameRequired ? undefined : copy.namePlaceholder}
             required={nameRequired}
             aria-invalid={nameMissing || undefined}
             aria-describedby={nameMissing ? "customer-name-error" : undefined}
@@ -553,15 +560,16 @@ function ServerCheckout({
             </small>
           ) : null}
         </label>
+        ) : null}
         {signedIn && loyalty?.session ? (
           <p className="text-field__hint loyalty-sheet__note">
             {(stampMode ? copy.loyalty.stamps.phoneFromSession : copy.loyalty.phoneFromSession)(loyalty.session.phone)}
           </p>
-        ) : (
+        ) : phoneShown ? (
         <label className="text-field">
           <span>
             {phoneRequired ? copy.phoneLabelRequired : stampMode ? copy.phoneLabelStamps : copy.phoneLabel}
-            {phoneRequired ? <em className="text-field__required"> ({copy.requiredMark})</em> : null}
+            <em className="text-field__required">{phoneRequired ? copy.requiredBadge : copy.optionalBadge}</em>
           </span>
           <input
             id="customer-phone"
@@ -603,11 +611,24 @@ function ServerCheckout({
             </small>
           ) : null}
         </label>
+        ) : null}
+      </section>
+      ) : null}
+      {formFields.length ? <OrderFormFields fields={formFields} answers={answers} errors={answerErrors} onChange={answer} /> : null}
+      <section className="checkout-section" aria-labelledby="payment-method-heading">
+        {online ? (
+          <>
+            <PaymentIntro payment="online" />
+            {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}
+            <PaymentMethodsV2 channels={paymentChannels} selected={selectedChannel} labelledBy="payment-method-heading" onSelect={chooseChannel} banks={banks} bank={bank} onBank={setChosenBank} />
+          </>
+        ) : (
+          <PaymentIntro payment={asked} scheduled={scheduled} />
         )}
       </section>
       {loyalty?.available ? (
-        <section className="checkout-section" aria-labelledby="voucher-heading">
-          <div className="checkout-section__heading"><h2 id="voucher-heading">{copy.loyalty.voucherTitle}</h2></div>
+        <section className="checkout-section checkout-voucher" aria-labelledby="voucher-heading">
+          <h2 id="voucher-heading" className="checkout-voucher__title">{copy.voucherRow}</h2>
           {voucherCode ? (
             <div className="voucher-field">
               <div className="voucher-applied">
@@ -622,6 +643,8 @@ function ServerCheckout({
                 onVerify={() => setLoyaltyOpen(true)}
               />
             </div>
+          ) : !voucherOpen ? (
+            <button className="checkout-voucher__open" type="button" aria-expanded="false" onClick={() => setVoucherOpen(true)}>{copy.voucherUse} <ChevronRight size={16} aria-hidden="true" /></button>
           ) : signedIn ? (
             <div className="voucher-field">
               <div className="voucher-field__row">
@@ -661,7 +684,8 @@ function ServerCheckout({
           )}
         </section>
       ) : null}
-      <section className="checkout-section checkout-bill" aria-live="polite" aria-busy={quoteState === "loading"}>
+      <section className="checkout-section checkout-bill" aria-live="polite" aria-busy={quoteState === "loading"} aria-labelledby="bill-heading">
+        <div className="checkout-section__heading"><h2 id="bill-heading">{copy.breakdown}</h2></div>
         {quoteState === "loading" ? <ServingLoader scene="wok" size="sm" label={copy.quoting} className="checkout-bill__cooking" /> : null}
         {quoteState === "failed" && !failure ? <div className="checkout-bill__loading"><p>{copy.quoteFailed}</p><button className="secondary-button" type="button" onClick={() => void loadQuote()}>{copy.retry}</button></div> : null}
         {quote ? (
@@ -711,12 +735,12 @@ export function CheckoutItems({ lines, totals, changed }: { lines: readonly Cart
         {lines.map((line, index) => (
           // A line whose price moved since it went into the cart is marked, so the guest sees which one did.
           <div className="checkout-item" key={line.id} data-changed={totals[index] !== undefined && totals[index] !== getCartLineTotal(line) ? "true" : undefined}>
-            <span>{line.quantity}×</span>
             <div>
               <strong>{line.menuItemName}</strong>
               <PickedOptions options={line.selectedModifierOptions} as="small" />
+              <small className="checkout-item__price">{formatIdr(totals[index] ?? getCartLineTotal(line))}</small>
             </div>
-            <strong>{formatIdr(totals[index] ?? getCartLineTotal(line))}</strong>
+            <span>×{line.quantity}</span>
           </div>
         ))}
       </div>
@@ -768,7 +792,7 @@ export function VoucherRefusal({
 
 export function CheckoutExperience() {
   const router = useMotionRouter();
-  const { tenant, cart, copy, orderingBlock } = useOrder();
+  const { tenant, cart, copy, orderingBlock, entry } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   // The server's price per line from ServerCheckout's quote, kept with the cart it priced (#389).
   const [quotedLines, setQuotedLines] = useState<QuotedLines | null>(null);
@@ -811,9 +835,10 @@ export function CheckoutExperience() {
 
   return (
     <div className="checkout-screen">
-      <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.back()} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.checkoutTitle}</h1><LanguageToggle /></header>
+      <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.back()} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.checkoutTitle}</h1><span className="checkout-header__end">{entry.table ? <span className="service-chip table-chip">{copy.tableLabel} {entry.table.code}</span> : null}<LanguageToggle /></span></header>
+      <PendingPayNotice />
       <section className="checkout-section" aria-labelledby="order-summary-heading">
-        <div className="checkout-section__heading"><p className="eyebrow">{copy.orderSummary}</p><h2 id="order-summary-heading">{copy.checkItems}</h2></div>
+        <div className="checkout-section__heading checkout-section__heading--row"><h2 id="order-summary-heading">{copy.yourOrder}</h2><button className="text-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/cart`)}>{copy.editOrder}</button></div>
         {/* The refused total's own notice already says a price moved; the marked line shows which one. */}
         <CheckoutItems lines={cart.lines} totals={linePrices.totals} changed={linePrices.changed && !priceNoticeShown} />
         {serverPayment ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* Online payment is still a demo until the payment provider is wired, so no promise about checking one. */}</>}

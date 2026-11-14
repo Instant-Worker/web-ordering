@@ -4,6 +4,7 @@ import { cronAuthorized } from "@/server/crm-bridge/cron";
 import { getDb } from "@/server/db/client";
 import { sweepExpiredTestOrders } from "@/server/order/test-orders";
 import { sweepExpiredPayments } from "@/server/payments/online";
+import { reportFraudSignals } from "@/server/payments/fraud-signals";
 import { sendCashierRecords } from "@/server/payments/pay/cashier";
 import {
   captureServerError,
@@ -65,6 +66,11 @@ export async function POST(request: NextRequest) {
     cashierCrashed = true;
     return { checked: 0, done: 0, retry: 0, failed: 1, skipped: 0 };
   });
+  // Warnings only (fraud-signals.ts): a failure here never fails the tick.
+  const fraudSignals = await reportFraudSignals(db).catch((error: unknown) => {
+    captureServerError(error, { service: "order", tags: { area: "payments", job: "fraud_signals" } });
+    return [];
+  });
   trackServer(
     "order.payment_tick_completed",
     {
@@ -102,6 +108,7 @@ export async function POST(request: NextRequest) {
       counterQris,
       testOrdersDeleted: testOrders.deleted,
       payCashier: cashier,
+      fraudSignals: fraudSignals.length,
     },
     {
       status: report.failed || counterQris.failed || cashierCrashed ? 500 : 200,

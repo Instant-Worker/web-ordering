@@ -4,6 +4,8 @@ Service pembayaran mandiri lintas payment gateway (`docs/prd/payment-service.md`
 
 Payment gateway belum disetujui: hanya sandbox, tidak ada uji pembayaran nyata, tidak ada kunci di repo (semua dari variabel lingkungan).
 
+Singapay lewat Pay: QRIS, virtual account (`va_bca`, `va_bni`, ... 12 bank) dan e-wallet (`ewallet_ovo`, `ewallet_shopeepay`, `ewallet_dana`). Kartu belum ada (Singapay meminta nomor kartu lewat server kita; menunggu keputusan owner, #1426).
+
 ## Menjalankan
 
 ```

@@ -1,16 +1,23 @@
 import { SlidersHorizontal } from "lucide-react";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { requirePlatformPermission } from "@/server/auth/session";
+import { requireAnyPlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { listSettings } from "@/server/platform/settings";
+import { hasPlatformPermission } from "@/server/auth/platform-roles";
+import { listSettings, settingsFor } from "@/server/platform/settings";
 import { platformSettingAction } from "../actions";
 import { formatDateTime } from "../format";
 
 export const metadata = { title: "Pengaturan · Konsol platform" };
 
 export default async function PlatformSettingsPage() {
-  await requirePlatformPermission("platform.settings.manage");
-  const settings = await listSettings(getDb());
+  const admin = await requireAnyPlatformPermission(["platform.settings.manage", "platform.finance.read"]);
+  // The commission rate and its cap are for owner and finance; admin sees the quotas only; finance reads the commission terms only (ADR-114).
+  const can = {
+    manage: hasPlatformPermission(admin.platformRole, "platform.settings.manage"),
+    seeRate: hasPlatformPermission(admin.platformRole, "platform.finance.read"),
+    approve: hasPlatformPermission(admin.platformRole, "platform.finance.approve"),
+  };
+  const settings = settingsFor(await listSettings(getDb()), can);
 
   return (
     <>
@@ -27,12 +34,21 @@ export default async function PlatformSettingsPage() {
           </span>
           <div>
             <h2 id="settings-title">Angka dasar</h2>
-            <p>Tombol Kembalikan memakai lagi angka bawaan. Komisi hanya bisa diubah oleh owner.</p>
+            <p>{settings.some((setting) => setting.editable) && "Tombol Kembalikan memakai lagi angka bawaan."}{can.seeRate && " Komisi hanya bisa diubah oleh owner."}</p>
           </div>
         </header>
         <ul className="platform-people">
           {settings.map((setting) => (
             <li key={setting.key}>
+              {!setting.editable ? (
+                <p>
+                  <strong>{setting.label}</strong>
+                  <br />
+                  <span>{setting.percent ? `${setting.shown}%` : setting.shown}</span>
+                  <br />
+                  <small className="admin-muted">Hanya dibaca. Bawaan {setting.percent ? `${setting.defaultShown}%` : setting.default.toLocaleString("id-ID")}.</small>
+                </p>
+              ) : (
               <ActionForm action={platformSettingAction.bind(null, setting.key)} className="admin-form platform-stack">
                 <ActionField
                   name="value"
@@ -51,6 +67,7 @@ export default async function PlatformSettingsPage() {
                   )}
                 </span>
               </ActionForm>
+              )}
             </li>
           ))}
         </ul>

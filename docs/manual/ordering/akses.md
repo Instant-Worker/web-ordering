@@ -112,7 +112,7 @@ alamat tamu, mis. `warung-bu-ani`; `<merchant>` adalah nama yang sama di alamat 
 ## ORD-08 Bayar online (Midtrans: QRIS, e-wallet, VA)
 
 - **Peran:** tamu.
-- **Langkah:** 1) di **Pembayaran** pilih **Pilih cara bayar**; 2) pilih QRIS, e-wallet, atau
+- **Langkah:** 1) di **Pembayaran** pilih **Cara bayar**; 2) pilih QRIS, e-wallet, atau
   **Virtual account**; 3) tekan **Bayar <total>**; 4) selesaikan pembayaran di halaman Midtrans;
   5) kembali ke halaman **Menunggu pembayaran** — halaman berganti sendiri setelah pembayaran diterima.
 - **URL:** `/order/<slug>/checkout`, halaman bayar Midtrans, lalu `/order/<slug>/status/<nomor pesanan>`

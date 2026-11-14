@@ -1,4 +1,5 @@
 import { normalizeMobilePhone, normalizePhone } from "@/lib/contact";
+import { TENDERED_MAX_RUPIAH } from "@/lib/counter/cash";
 import { CounterError } from "./errors";
 
 /*
@@ -63,6 +64,8 @@ export function int(opts: { min?: number; max?: number } = {}): Parser<number> {
 /** Integer rupiah, never a float (CLAUDE.md). */
 export const rupiah = int({ min: 0, max: RUPIAH_MAX });
 export const positiveRupiah = int({ min: 1, max: RUPIAH_MAX });
+/** Cash handed over for one payment: the ceiling the till field uses, so a typo like Rp99 miliar never reaches a receipt (#1394). */
+export const tenderedRupiah = int({ min: 1, max: TENDERED_MAX_RUPIAH });
 
 /** A stock quantity with at most three decimals, returned as the exact decimal string for numeric(12,3). */
 export function quantity(opts: { allowNegative?: boolean; allowZero?: boolean } = {}): Parser<string> {

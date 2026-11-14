@@ -17,9 +17,14 @@ export async function loadPaySetup(merchantId: string): Promise<PayPageData> {
     return { ok: true, setup: await pay.getSetup(), config };
   } catch (error) {
     if (!(error instanceof PaymentProviderError)) throw error;
-    const code = (error.detail as { code?: string | null } | undefined)?.code;
-    return { ok: false, kind: code === "merchant_not_granted" || code === "merchant_not_found" ? "not_registered" : "unreachable" };
+    return { ok: false, kind: payFailureKind(error) };
   }
+}
+
+/** Why a Pay call failed: the merchant is not registered there (staff must ask the operator), or Pay is unreachable (a reload may help). */
+export function payFailureKind(error: PaymentProviderError): "not_registered" | "unreachable" {
+  const code = (error.detail as { code?: string | null } | undefined)?.code;
+  return code === "merchant_not_granted" || code === "merchant_not_found" ? "not_registered" : "unreachable";
 }
 
 export const NOT_READY_TEXT = {

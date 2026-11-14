@@ -1,18 +1,21 @@
 "use client";
 
-import QRCode from "qrcode";
-import { ChevronRight, ReceiptText, XCircle } from "lucide-react";
+import { AlertCircle, Clock, ReceiptText, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader } from "@/components/motion/ServingLoader";
-import { checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
+import { cancelPayment, checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
 import { formatIdr } from "@/lib/ordering/cart";
-import { formatPickup } from "@/lib/ordering/pickup";
+import { browserStore, rememberOrder } from "@/lib/ordering/order-history";
 import { openPayment } from "@/lib/ordering/snap";
 import { guestStatusView } from "@/lib/ordering/status-view";
 import type { PlacedOrder } from "@/types/ordering";
-import { CancelledOrder, OrderBill, PlacedOrderStatus } from "./OrderSuccessExperience";
+import { CancelledOrder, PlacedOrderStatus } from "./OrderSuccessExperience";
+import { CardPay } from "./CardPay";
 import { useOrder } from "./OrderProvider";
+import { PayLeaveGuard, type PayLeaveKind, type PayLeaveResult } from "./PayLeaveGuard";
+import { PayWaiting, payMethodName } from "./PayWaiting";
 import { useMotionRouter } from "./RouteTransition";
+import { payMethodOf } from "@/lib/payments/pay-methods";
 
 /** How often the page asks the server to check a payment that is still open. */
 const CHECK_MS = 4_000;
@@ -25,27 +28,28 @@ const CHECK_MS = 4_000;
  * the order over after its payment time (`pay_at_counter`), it shows the order with "pay at the
  * cashier", as for an order paid at the counter.
  */
-/** The QRIS of a Servana Pay payment, drawn here; the server alone decides it is paid, and this page keeps asking it. */
-function PayQr({ qrString, label, hint, save }: { qrString: string; label: string; hint: string; save: string }) {
-  const [drawn, setDrawn] = useState<{ text: string; url: string } | null>(null);
-  useEffect(() => {
-    let live = true;
-    QRCode.toDataURL(qrString, { margin: 1, width: 360, errorCorrectionLevel: "M" })
-      .then((url) => live && setDrawn({ text: qrString, url }))
-      .catch(() => live && setDrawn(null));
-    return () => {
-      live = false;
-    };
-  }, [qrString]);
+/**
+ * The page of an order whose payment ended (PAY-13 design): a coloured head with the reason, a card with the order and
+ * the total, and the way on. `tone` only changes the colour; the words say what happened and never promise a refund or
+ * that money was not taken, which only the gateway knows.
+ */
+function PayEnded({ tone, title, lead, orderNo, orderLabel, rows, total, totalLabel, notice, actions }: { tone: "failed" | "expired"; title: string; lead: string; orderNo: string; orderLabel: string; rows: { label: string; value: string }[]; total: string; totalLabel: string; notice: string; actions: React.ReactNode }) {
+  const Icon = tone === "expired" ? Clock : AlertCircle;
   return (
-    <section className="success-card" aria-label={label}>
-      {drawn && drawn.text === qrString ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={drawn.url} alt={label} width={280} height={280} style={{ margin: "0 auto", maxWidth: "100%", height: "auto", background: "#fff" }} />
-      ) : null}
-      <p>{hint}</p>
-      {drawn && drawn.text === qrString ? <a className="secondary-button" href={drawn.url} download="qris.png">{save}</a> : null}
-    </section>
+    <main className={`pay-result pay-result--${tone}`}>
+      <header className="pay-result__head">
+        <span className="pay-result__badge" aria-hidden="true"><Icon size={38} /></span>
+        <h1>{title}</h1>
+        <p>{lead}</p>
+      </header>
+      <section className="pay-result__card">
+        <div><span>{orderLabel}</span><strong>{orderNo}</strong></div>
+        {rows.map((row) => <div key={row.label}><span>{row.label}</span><strong>{row.value}</strong></div>)}
+        <div><span>{totalLabel}</span><strong>{total}</strong></div>
+      </section>
+      <p className="pay-result__notice" role="note">{notice}</p>
+      <div className="pay-result__actions">{actions}</div>
+    </main>
   );
 }
 
@@ -88,6 +92,15 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
     };
   }, [waiting, missing, check]);
 
+  // A status link opened on this phone (after a payment page, or an old link) joins the phone's history.
+  const orderNo = order?.orderNo;
+  const placedAt = order?.placedAt;
+  useEffect(() => {
+    if (!orderNo) return;
+    const at = placedAt ? Date.parse(placedAt) : Number.NaN;
+    rememberOrder(browserStore(), { id: orderId, slug: tenant.slug, brand: tenant.name, orderNo, at: Number.isFinite(at) ? at : Date.now() }, Date.now());
+  }, [orderId, orderNo, placedAt, tenant.slug, tenant.name]);
+
   // Paid: this cart has become an order, so it is emptied (once).
   const paid = order?.paymentStatus === "paid";
   useEffect(() => {
@@ -95,6 +108,13 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
     cleared.current = true;
     clearCart();
   }, [paid, clearCart]);
+
+  // The payment page left one history entry of its own (PayLeaveGuard): once the page is no longer waiting, give it back,
+  // so a back press goes where the guest came from instead of landing on this same page.
+  const settled = !!order && view !== "waiting";
+  useEffect(() => {
+    if (settled && (window.history.state as { payGuard?: boolean } | null)?.payGuard) window.history.back();
+  }, [settled]);
 
   if (missing) {
     return (
@@ -133,24 +153,49 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
         setPageFailed(true);
       }
     };
+    // A Servana Pay payment (QR, virtual account, e-wallet, card) is cancelled when the guest confirms leaving it.
+    const code = payment?.method ? (payMethodOf(payment.method) ?? payment.method) : "qris";
+    const leaveKind: PayLeaveKind = code.startsWith("va_") ? "va" : code.startsWith("ewallet_") || ["dana", "ovo", "shopeepay"].includes(code) ? "wallet" : code === "card" ? "card" : "qr";
+    const walletName = ({ dana: "DANA", ovo: "OVO", shopeepay: "ShopeePay" } as Record<string, string>)[code.replace(/^ewallet_/, "")] ?? code.replace(/^ewallet_/, "").toUpperCase();
+    const guarded = tenant.onlinePayment?.provider === "servana_pay" && !!payment?.token;
+    const leave = async (): Promise<PayLeaveResult> => {
+      const result = await cancelPayment(tenant.slug, orderId);
+      if (!result.ok) return "failed";
+      // Cancelled: the guest is sent to checkout, so the ended page never flashes. Anything else (paid first, or the order
+      // stopped waiting between the last check and this tap) keeps the guest here, on the order as the server now has it.
+      if (result.value.outcome !== "cancelled") {
+        setOrder(result.value.order);
+        return "paid";
+      }
+      return "cancelled";
+    };
+    const left = () => {
+      restartCheckout();
+      router.replace(cart.lines.length ? `/order/${tenant.slug}/checkout` : `/order/${tenant.slug}/menu`);
+    };
     return (
-      <main className="success-screen">
-        <ServingLoader scene="wok" label={copy.paymentWaitingTitle} />
-        <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
-        <p className="success-screen__lead">{copy.paymentWaitingBody}</p>
-        <section className="success-card" aria-label={copy.yourItems}>
-          <OrderBill order={order} copy={copy} totalLabel={copy.total} />
-          {deadline ? <div><span>{copy.orderStatusLabel}</span><strong>{copy.payBefore(deadline)}</strong></div> : null}
-          {order.pickup ? <div><span>{copy.pickup.label}</span><strong>{formatPickup(order.pickup.at, order.pickup.timeZone, locale)}</strong></div> : null}
-        </section>
-        {pageFailed ? <p className="checkout-alert" role="alert">{copy.paymentPageFailed}</p> : null}
-        {payment?.token && tenant.onlinePayment?.provider === "servana_pay" ? <PayQr qrString={payment.token} label={copy.payQrLabel(formatIdr(order.grandTotal))} hint={copy.payQrHint} save={copy.payQrSave} /> : null}
-        {payment?.token && tenant.onlinePayment?.provider === "midtrans" ? (
-          <button className="primary-button" type="button" onClick={() => void resume()} disabled={opening} aria-busy={opening}>
-            {opening ? copy.openingPayment : copy.resumePayment} <ChevronRight size={19} aria-hidden="true" />
-          </button>
+      <>
+      {guarded ? <PayLeaveGuard words={copy.payWait.leave} kind={leaveKind} wallet={walletName} onLeave={leave} onLeft={left} /> : null}
+      <PayWaiting
+        words={copy.payWait}
+        storeName={tenant.name}
+        orderNo={order.orderNo}
+        orderLabel={copy.orderNumber}
+        total={formatIdr(order.grandTotal)}
+        provider={tenant.onlinePayment?.provider ?? ""}
+        method={payment?.method}
+        token={payment?.token}
+        redirectUrl={payment?.redirectUrl}
+        expiresAt={payment?.expiresAt}
+        deadline={deadline}
+        cardLabel={copy.cardPay.title}
+        resume={{ label: opening ? copy.openingPayment : copy.resumePayment, busy: opening, failed: pageFailed ? copy.paymentPageFailed : null, onResume: () => void resume() }}
+      >
+        {payment?.method === "card" && payment.token && tenant.onlinePayment?.provider === "servana_pay" ? (
+          <CardPay orderId={order.id} token={payment.token} redirectUrl={payment.redirectUrl} total={formatIdr(order.grandTotal)} onSent={() => void check()} />
         ) : null}
-      </main>
+      </PayWaiting>
+      </>
     );
   }
 
@@ -191,13 +236,33 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
       restartCheckout();
       router.push(cart.lines.length ? `/order/${tenant.slug}/checkout` : `/order/${tenant.slug}/menu`);
     };
+    const expired = order.status === "expired";
+    // The guest cancelled it on the payment page (and came back to the link): said as it was, not as a failure.
+    const cancelledByGuest = !expired && order.payment?.status === "cancelled";
+    const method = payMethodName(order.payment?.method, copy.payWait, locale === "id" ? "Kartu" : "Card");
+    const limit = order.payment?.expiresAt ? new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(order.payment.expiresAt)) : null;
+    const rows = [
+      ...(method ? [{ label: copy.paymentEndedRows.method, value: method }] : []),
+      ...(expired && limit ? [{ label: copy.paymentEndedRows.deadline, value: limit }] : []),
+    ];
     return (
-      <main className="success-screen success-screen--empty">
-        <XCircle size={36} aria-hidden="true" />
-        <h1>{order.status === "expired" ? copy.paymentEndedTitle.expired : copy.paymentEndedTitle.failed}</h1>
-        <p>{copy.paymentEndedBody}</p>
-        <button className="primary-button" type="button" onClick={again}>{copy.payAgain}</button>
-      </main>
+      <PayEnded
+        tone={expired ? "expired" : "failed"}
+        title={expired ? copy.paymentEndedTitle.expired : cancelledByGuest ? copy.paymentEndedTitle.cancelled : copy.paymentEndedTitle.failed}
+        lead={cancelledByGuest ? copy.paymentCancelledBody : copy.paymentEndedBody}
+        orderNo={order.orderNo}
+        orderLabel={copy.orderNumber}
+        rows={rows}
+        total={formatIdr(order.grandTotal)}
+        totalLabel={copy.total}
+        notice={expired ? copy.paymentEndedNotice.expired : copy.paymentEndedNotice.failed(order.orderNo)}
+        actions={
+          <>
+            <button className="primary-button" type="button" onClick={again}>{expired ? copy.payAgain : copy.tryAgain}</button>
+            <button className="secondary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/menu`)}>{copy.checkoutV2.errorMenu}</button>
+          </>
+        }
+      />
     );
   }
 

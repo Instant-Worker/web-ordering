@@ -2,15 +2,17 @@
 
 import { X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { Select } from "@/components/ui/Select";
 import type { ActionState } from "./action-state";
-import { ActionForm, SubmitButton } from "./ActionForm";
+import { ActionForm, ActionStateContext, SubmitButton } from "./ActionForm";
 
 /** The Servana Pay history and manual refund queue of Studio (design board 13 Nov 2026, "Studio Servana Pay"). */
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
+/** A server action taking the store slug and the row id first. It is passed as the action itself: a Server Component cannot hand a client one a plain function. */
+type SlugAction = (slug: string, id: string, state: ActionState, formData: FormData) => Promise<ActionState>;
 type Chip = { label: string; tone: "ok" | "wait" | "back" | "fail" };
 
 const rupiah = (n: number) => `Rp${n.toLocaleString("id-ID")}`;
@@ -70,7 +72,7 @@ export interface PaymentView {
   qris: boolean;
 }
 
-export function PaymentRows({ rows, canRefund, refund }: { rows: PaymentView[]; canRefund: boolean; refund: (paymentId: string) => Action }) {
+export function PaymentRows({ rows, canRefund, slug, refund }: { rows: PaymentView[]; canRefund: boolean; slug: string; refund: SlugAction }) {
   const [open, setOpen] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const shown = rows.find((r) => r.id === open) ?? null;
@@ -104,18 +106,29 @@ export function PaymentRows({ rows, canRefund, refund }: { rows: PaymentView[]; 
           </tbody>
         </table>
       </div>
-      {shown ? <PaymentDialog row={shown} canRefund={canRefund} action={refund(shown.id)} onClose={() => setOpen(null)} /> : null}
+      {shown ? <PaymentDialog row={shown} canRefund={canRefund} action={refund.bind(null, slug, shown.id)} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
 
 const REASONS = ["Pesanan dibatalkan", "Salah pesanan", "Bayar dua kali", "Pesanan tidak bisa dibuat", "Lainnya"];
 
+/** Calls `onSaved` once per saved answer of the surrounding form. */
+function RenewKey({ onSaved }: { onSaved: () => void }) {
+  const { saved } = useContext(ActionStateContext);
+  const seen = useRef(saved);
+  useEffect(() => {
+    if (saved && saved !== seen.current) onSaved();
+    seen.current = saved;
+  });
+  return null;
+}
+
 function PaymentDialog({ row, canRefund, action, onClose }: { row: PaymentView; canRefund: boolean; action: Action; onClose: () => void }) {
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState(String(row.refundable));
-  // One key for this open dialog: a second tap on "Ajukan refund" is the same refund, not another one.
-  const [key] = useState(() => crypto.randomUUID());
+  // One key per request: a double tap on "Ajukan refund" is the same refund. It is renewed after each saved refund, so the next one is a new request.
+  const [key, setKey] = useState(() => crypto.randomUUID());
   const amountId = useId();
   const reasonId = useId();
   const canAsk = canRefund && row.refundable > 0;
@@ -132,9 +145,10 @@ function PaymentDialog({ row, canRefund, action, onClose }: { row: PaymentView; 
       {canAsk ? (
         <ActionForm action={action} className="studio-modal-form" aria-label={`Refund pembayaran ${row.order}`}>
           <input type="hidden" name="key" value={key} />
+          <RenewKey onSaved={() => setKey(crypto.randomUUID())} />
           <input type="hidden" name="reason" value={reason} />
           <label htmlFor={amountId}>Jumlah refund</label>
-          <input id={amountId} name="amount" inputMode="numeric" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} aria-describedby={`${amountId}-hint`} />
+          <input id={amountId} name="amount" inputMode="numeric" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} aria-describedby={`${amountId}-hint`} />
           <small id={`${amountId}-hint`} className="admin-muted">Paling banyak {rupiah(row.refundable)}.</small>
           <span id={reasonId}>Alasan</span>
           <Select value={reason} onValueChange={setReason} options={REASONS.map((r) => ({ value: r, label: r }))} placeholder="Pilih alasan" aria-labelledby={reasonId} className="studio-select" contentClassName="studio-select-list" itemClassName="studio-select-item" />
@@ -163,7 +177,7 @@ export interface QueueView {
   done: { when: string; by: string | null; note: string | null } | null;
 }
 
-export function RefundQueue({ rows, canComplete, complete }: { rows: QueueView[]; canComplete: boolean; complete: (refundId: string) => Action }) {
+export function RefundQueue({ rows, canComplete, slug, complete }: { rows: QueueView[]; canComplete: boolean; slug: string; complete: SlugAction }) {
   const [open, setOpen] = useState<string | null>(null);
   const shown = rows.find((r) => r.id === open) ?? null;
   return (
@@ -210,7 +224,7 @@ export function RefundQueue({ rows, canComplete, complete }: { rows: QueueView[]
           </tbody>
         </table>
       </div>
-      {shown ? <CompleteDialog row={shown} action={complete(shown.id)} onClose={() => setOpen(null)} /> : null}
+      {shown ? <CompleteDialog row={shown} action={complete.bind(null, slug, shown.id)} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }

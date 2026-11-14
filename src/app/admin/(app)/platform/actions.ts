@@ -18,6 +18,7 @@ import {
   renameMerchant,
   setMerchantStatus,
   setPlatformStoreActive,
+  setPlatformStorePlan,
   type MerchantStatus,
 } from "@/server/platform/merchants";
 import {
@@ -143,6 +144,10 @@ export async function createStoreAction(merchantId: string, _state: ActionState,
   );
 }
 
+export async function storePlanAction(merchantId: string, storeId: string, plan: string): Promise<ActionState> {
+  return platformForm("store_plan_changed", (adminId) => setPlatformStorePlan(getDb(), adminId, merchantId, storeId, plan));
+}
+
 export async function storeActiveAction(merchantId: string, storeId: string, active: boolean): Promise<ActionState> {
   return platformForm("store_active_changed", (adminId) => setPlatformStoreActive(getDb(), adminId, merchantId, storeId, active));
 }
@@ -190,9 +195,10 @@ export async function proposeCommissionAction(merchantId: string, _state: Action
 
 export async function decideCommissionAction(agreementId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
   const approve = field(formData, "intent") === "approve";
-  return platformForm(approve ? "commission_approved" : "commission_rejected", (adminId) =>
-    decideCommission(getDb(), adminId, agreementId, approve ? "approved" : "rejected", field(formData, "decisionNote").trim().slice(0, 500) || null),
-  );
+  return platformForm(approve ? "commission_approved" : "commission_rejected", async (adminId) => {
+    const admin = await requirePlatformAdmin();
+    await decideCommission(getDb(), adminId, agreementId, approve ? "approved" : "rejected", field(formData, "decisionNote").trim().slice(0, 500) || null, new Date(), admin.platformRole === "owner");
+  });
 }
 
 export async function cancelCommissionAction(agreementId: string): Promise<ActionState> {

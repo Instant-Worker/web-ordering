@@ -47,6 +47,47 @@ api() { # api <method> <path> [body]
 
 echo "== commit: $(git log -1 --format='%h %s')"
 
+# ---------------------------------------------------------------- cancelled-run guard
+# GitHub stops the job when a run is cancelled, but a `docker build` already running here keeps
+# going and would push the same tag and restart the app — two builds racing on one tag is how dev
+# served two versions at once (2026-11-14). The RUN stays `in_progress` while that process lives, so
+# the job's own status is what tells the truth: it flips to `completed` the moment the cancel lands.
+# A manual run has no GITHUB_RUN_ID and skips this.
+assert_run_active() {
+  local label=$1
+  [ -n "${GITHUB_RUN_ID:-}" ] || return 0
+  local state
+  state=$(curl -fsS --max-time 10 \
+    -H "Authorization: Bearer ${GITHUB_TOKEN:?GITHUB_TOKEN is required in CI}" \
+    -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" \
+    | python3 -c 'import json,os,sys
+want = os.environ.get("GITHUB_JOB", "").lower()
+for job in json.load(sys.stdin)["jobs"]:
+    if job["name"].lower() == want:
+        print(job["status"])
+        break
+else:
+    print("unknown")') || {
+      echo "!! cannot read the jobs of run ${GITHUB_RUN_ID} before ${label}; refusing to continue" >&2
+      exit 1
+    }
+  case "$state" in
+    in_progress|queued) echo "== job ${GITHUB_JOB} is ${state}, continuing ${label}" ;;
+    *) echo "!! job ${GITHUB_JOB} is ${state}; refusing to ${label}" >&2; exit 1 ;;
+  esac
+}
+
+# One deploy per target at a time, held from before the build until the health probe passes. GitHub's
+# `concurrency` does not protect a run that was already cancelled: its job keeps building and would
+# push the same tag while the next run does too. A lock is released when the process dies, so a
+# cancelled run cannot overlap the next one.
+LOCK="/var/lock/servana-deploy-${APP_UUID}.lock"
+if [ "${DEPLOY_LOCKED:-0}" != "1" ]; then
+  export DEPLOY_LOCKED=1
+  exec flock -w 1800 "$LOCK" bash "$0" "$@"
+fi
+
 # ---------------------------------------------------------------- build arguments
 # shellcheck source=scripts/build-args.sh
 source "$REPO_DIR/scripts/build-args.sh"
@@ -59,9 +100,10 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   resolve_build_args "$BUILD_ARG_KEYS" "$OPTIONAL_BUILD_ARG_KEYS"
   # The Sentry release is the commit. The build plugin names the uploaded release with it and bakes it
   # into the app, so events and source maps agree (.git is not in the build context to read it from).
-  BUILD_ARGS+=(--build-arg "SENTRY_RELEASE=$(git rev-parse HEAD)")
+  BUILD_ARGS+=(--build-arg "SENTRY_RELEASE=$(git rev-parse HEAD)" --build-arg "APP_COMMIT=$(git rev-parse HEAD)")
   echo "== build args: $(build_arg_names)"
   docker build "${BUILD_ARGS[@]}" -t "$IMAGE" .
+  assert_run_active "push ${IMAGE}"
   docker push "$IMAGE"
 fi
 BUILT_ID=$(docker image inspect "$IMAGE" --format '{{.Id}}')
@@ -80,6 +122,7 @@ fi
 echo "== the app pulls ${APP_IMAGE}"
 
 # ---------------------------------------------------------------- deploy
+assert_run_active "deploy ${APP_UUID}"
 DEPLOYMENT=$(api POST "/deploy" "{\"uuid\":\"${APP_UUID}\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["deployments"][0]["deployment_uuid"])')
 echo "== deployment ${DEPLOYMENT}"
 # A token scoped to read+deploy is not shown the deployment LOG (Coolify hides `logs` from any token

@@ -28,7 +28,7 @@ export default async function AdminAppLayout({ children }: Readonly<{ children: 
         <div className="admin-header-user">
           {user.isPlatformAdmin && (
             <a href="/admin/platform" className="admin-header-platform">
-              Konsol platform
+              <span className="admin-header-platform-prefix">Konsol </span>platform
             </a>
           )}
           <span>{user.fullName}</span>

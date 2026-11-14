@@ -4,7 +4,7 @@ import type { FormField } from "@/lib/ordering/forms";
 
 export type ServiceMode = "DINE_IN" | "TAKEAWAY";
 
-export type PaymentChannel = "QRIS" | "GOPAY" | "SHOPEEPAY" | "DANA" | "OVO" | "VIRTUAL_ACCOUNT" | "CASHAC";
+export type PaymentChannel = "QRIS" | "GOPAY" | "SHOPEEPAY" | "DANA" | "OVO" | "VIRTUAL_ACCOUNT" | "CARD" | "CASHAC";
 
 export interface TenantTheme {
   primary: string;
@@ -47,6 +47,8 @@ export interface TenantConfig {
   paymentChannels: PaymentChannel[];
   /** Order totals each payment channel accepts, from the store's settings in Studio; absent means no limit. */
   paymentLimits?: Partial<Record<PaymentChannel, AmountRange[]>>;
+  /** The banks (`bca`, `bni`) the store makes a virtual account at, in the order Studio set; empty when it offers none. */
+  paymentBanks?: string[];
   preview: boolean;
   /** Absent for the static fixture tenant. */
   brand?: TenantBrand;
@@ -61,7 +63,7 @@ export interface TenantConfig {
    */
   testMode?: "on" | "ended";
   /** Whether checkout must have the guest's name and phone number, from the store's settings (#164); absent means both optional. */
-  contact?: { nameRequired: boolean; phoneRequired: boolean };
+  contact?: { nameRequired: boolean; phoneRequired: boolean; /** Absent on older pages: shown. */ nameShown?: boolean; phoneShown?: boolean };
   /** Service modes on which `contact` does not apply: every mode at a table QR, and dine in from a table QR at a counter dine-in store (#139). */
   contactExemptModes?: ServiceMode[];
   /** "Nomor buzzer" at checkout (ADR-098); absent when the store does not ask. Not asked on `contactExemptModes` or for a scheduled pickup. */
@@ -411,6 +413,8 @@ interface OrderPayment {
   token: string | null;
   redirectUrl: string | null;
   expiresAt: string | null;
+  /** What the guest chose: `qris`, `va_bca`, `ovo`; null for an older payment. */
+  method?: string | null;
 }
 
 /** The server's price for the cart, shown at checkout before the order is sent. */

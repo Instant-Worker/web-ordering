@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
-import { PaymentProviderError, type PaymentLineItem, type ProviderPaymentStatus } from "@/lib/integrations/payment-provider";
+import { PaymentProviderError, type GuestCard, type PaymentLineItem, type ProviderPaymentStatus } from "@/lib/integrations/payment-provider";
 import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
 import { commitOrderLoyalty, holdOrderVouchersForPayment, releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import type { DB } from "@/server/db/types";
@@ -11,7 +11,7 @@ import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type Prov
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { revalidateLateOrder } from "@/server/order/late-payment";
 import { EXPIRY_GRACE_MS, closeMismatchEvents, keptAmount, lockOrderForPayment, takeOrderStock, voucherHoldUntil } from "./settlement";
-import { refundThroughGateway } from "./auto-refund";
+import { refundThroughGateway, retryUnansweredRefunds } from "./auto-refund";
 
 export { EXPIRY_GRACE_MS,   } from "./settlement";
 
@@ -29,6 +29,8 @@ type Db = Kysely<DB> | Transaction<DB>;
 
 /** How long a payment row may wait for its gateway token before it counts as abandoned. */
 const TOKEN_WAIT_MS = 60_000;
+/** The token of a card payment that waits for the guest's card details (PAY-14); the gateway has not been asked yet. */
+export const CARD_WAITING = "card";
 /** The status page may ask the gateway about one payment at most this often. */
 const CHECK_INTERVAL_MS = 5_000;
 
@@ -41,6 +43,8 @@ export interface GuestPaymentSession {
   token: string | null;
   redirectUrl: string | null;
   expiresAt: Date | null;
+  /** The method code the guest chose (`qris`, `va_bca`, `ovo`), so the page knows what to draw. */
+  method: string | null;
 }
 
 export class OnlinePaymentError extends Error {
@@ -62,7 +66,8 @@ export async function latestPaymentSession(db: Db, merchantId: string, orderId: 
   const row = await db
     .selectFrom("payments as p")
     .innerJoin("orders as o", "o.id", "p.order_id")
-    .select(["p.id", "p.status", "p.provider_token", "p.checkout_url", "p.expires_at"])
+    .leftJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
+    .select(["p.id", "p.status", "p.provider_token", "p.checkout_url", "p.expires_at", "mpm.payment_method_code as method"])
     .where("o.id", "=", orderId)
     .where("o.merchant_id", "=", merchantId)
     .where("p.integration_id", "is not", null)
@@ -82,6 +87,7 @@ export async function latestPaymentSession(db: Db, merchantId: string, orderId: 
     token: pending ? row.provider_token : null,
     redirectUrl: pending ? row.checkout_url : null,
     expiresAt: row.expires_at,
+    method: row.method,
   };
 }
 
@@ -96,6 +102,8 @@ export interface StartPaymentInput {
   expiryMinutes: number;
   finishUrl: string | null;
   customerName: string | null;
+  /** The payer's phone, for the wallets that ask for it (OVO). Optional: only sent to the gateway when a wallet needs it. */
+  customerPhone?: string | null;
 }
 
 /**
@@ -142,6 +150,8 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
         status: "pending",
         // The gateway's order id is this payment's id: unique, and never reused for another cart.
         provider_ref: paymentId,
+        // A card payment has no gateway call until the guest types the card (payWithCard): it waits with this marker.
+        provider_token: input.methods[0].code === "card" ? CARD_WAITING : null,
         idempotency_key: `order:${input.orderId}:payment:${Number(attempts.count) + 1}`,
         expires_at: expiresAt,
         created_at: now,
@@ -158,6 +168,9 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
     return session;
   }
 
+  // The card is asked for on the status page; the gateway is called there, with the card (payWithCard).
+  if (input.methods[0].code === "card") return (await latestPaymentSession(db, input.merchantId, input.orderId))!;
+
   try {
     const checkout = await gateway.provider.createCheckout({
       providerPaymentId: paymentId,
@@ -167,7 +180,7 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
       methods: input.methods.map((m) => m.code),
       expiryMinutes: input.expiryMinutes,
       finishUrl: input.finishUrl,
-      customer: input.customerName ? { firstName: input.customerName, phone: null } : null,
+      customer: input.customerName || input.customerPhone ? { firstName: input.customerName, phone: input.customerPhone ?? null } : null,
     });
     await db
       .updateTable("payments")
@@ -184,6 +197,87 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
     throw new OnlinePaymentError("payment_unavailable", error.message);
   }
   trackServer("order.payment_started", { order_id: input.orderId, payment_id: paymentId, provider: gateway.provider.provider, total_rupiah: input.amount }, paymentActor(paymentId, input.merchantId, input.storeId));
+  return (await latestPaymentSession(db, input.merchantId, input.orderId))!;
+}
+
+export class CardPaymentError extends Error {
+  constructor(
+    readonly code: "not_waiting_for_card" | "card_refused" | "payment_unavailable",
+    message: string,
+  ) {
+    super(message);
+    this.name = "CardPaymentError";
+  }
+}
+
+/**
+ * Charges the card a guest typed for an order that waits for one. The card is in memory for this call only: it goes to
+ * the gateway in `createCheckout` and nowhere else (not the database, a log, telemetry or an error). The order is paid
+ * only when the gateway says so later (ADR-034); a 3-D Secure page comes back as `redirectUrl`. When the gateway refuses
+ * the card, this payment is closed and a new one waits for the next card, so the guest can try another one.
+ */
+export async function payWithCard(
+  db: Kysely<DB>,
+  gateway: PaymentGateway,
+  input: { merchantId: string; orderId: string; card: GuestCard; customerName: string | null },
+  now: Date = new Date(),
+): Promise<GuestPaymentSession> {
+  const waiting = await db
+    .selectFrom("payments as p")
+    .innerJoin("orders as o", "o.id", "p.order_id")
+    .select(["p.id", "p.amount", "p.expires_at"])
+    .where("o.id", "=", input.orderId)
+    .where("o.merchant_id", "=", input.merchantId)
+    .where("o.status", "=", "pending_payment")
+    .where("p.status", "=", "pending")
+    .where("p.provider_token", "=", CARD_WAITING)
+    .where("p.integration_id", "is not", null)
+    .executeTakeFirst();
+  if (!waiting || !waiting.expires_at || waiting.expires_at.getTime() <= now.getTime()) throw new CardPaymentError("not_waiting_for_card", "the order is not waiting for a card");
+  // Claim it first: two taps must charge the card once.
+  const claimed = await db.updateTable("payments").set({ provider_token: "card_sending" }).where("id", "=", waiting.id).where("status", "=", "pending").where("provider_token", "=", CARD_WAITING).executeTakeFirst();
+  if (Number(claimed.numUpdatedRows) !== 1) throw new CardPaymentError("not_waiting_for_card", "the card is already being sent");
+  try {
+    const checkout = await gateway.provider.createCheckout({
+      providerPaymentId: waiting.id,
+      amountRupiah: Number(waiting.amount),
+      currency: "IDR",
+      items: [],
+      methods: ["card"],
+      expiryMinutes: Math.max(1, Math.ceil((waiting.expires_at.getTime() - now.getTime()) / 60_000)),
+      finishUrl: null,
+      customer: { firstName: input.customerName, phone: input.card.phone },
+      card: input.card,
+    });
+    // The card is already with the gateway: one more try if this write fails, so the payment is not left "sending" for good.
+    const keep = () => db.updateTable("payments").set({ provider_token: checkout.token, checkout_url: checkout.redirectUrl }).where("id", "=", waiting.id).where("status", "=", "pending").execute();
+    await keep().catch(keep);
+  } catch (error) {
+    // No answer, or a gateway fault (retryable): the card may already be charged. The same payment is released for another try:
+    // Pay keys the charge by this payment's id, so the retry gets the first answer back and never charges twice.
+    if (error instanceof PaymentProviderError && error.retryable) {
+      await db.updateTable("payments").set({ provider_token: CARD_WAITING }).where("id", "=", waiting.id).where("status", "=", "pending").where("provider_token", "=", "card_sending").execute();
+      console.error(`card payment ${waiting.id} for order ${input.orderId} got no answer: ${error.message}`);
+      throw new CardPaymentError("payment_unavailable", "the gateway did not answer");
+    }
+    // The gateway refused the card: this payment cannot be reused for another card, so it is closed and a new one waits.
+    await db.transaction().execute(async (trx) => {
+      const old = await trx.updateTable("payments").set({ status: "failed" }).where("id", "=", waiting.id).where("status", "=", "pending").returningAll().executeTakeFirst();
+      if (!old) return;
+      const attempts = await trx.selectFrom("payments").select((eb) => eb.fn.countAll<string>().as("count")).where("order_id", "=", input.orderId).executeTakeFirstOrThrow();
+      const id = randomUUID();
+      await trx
+        .insertInto("payments")
+        .values({ id, order_id: input.orderId, integration_id: old.integration_id, merchant_payment_method_id: old.merchant_payment_method_id, amount: old.amount, status: "pending", provider_ref: id, provider_token: CARD_WAITING, idempotency_key: `order:${input.orderId}:payment:${Number(attempts.count) + 1}`, expires_at: old.expires_at, created_at: now })
+        .execute();
+    });
+    if (!(error instanceof PaymentProviderError)) throw error;
+    // Only the status and the kind of failure are logged: never the card, and not the message beyond Pay's own words.
+    console.error(`card payment ${waiting.id} for order ${input.orderId} was not accepted: ${error.message}`);
+    captureServerError(error, { service: "order", tags: { area: "payments", order_id: input.orderId, payment_id: waiting.id } });
+    throw new CardPaymentError("card_refused", "the gateway did not take the card");
+  }
+  trackServer("order.payment_started", { order_id: input.orderId, payment_id: waiting.id, provider: gateway.provider.provider, total_rupiah: Number(waiting.amount) }, paymentActor(waiting.id, input.merchantId));
   return (await latestPaymentSession(db, input.merchantId, input.orderId))!;
 }
 
@@ -656,6 +750,113 @@ export async function checkOrderPayment(
   return latestPaymentSession(db, merchantId, orderId);
 }
 
+/** `provider_status` of a payment the guest closed by leaving its page; Studio reads it to say so. */
+export const GUEST_LEFT_PAYMENT = "servana:left_payment_page";
+
+/**
+ * What a guest leaving the payment page ended with: `cancelled` (the payment is closed and the order with it),
+ * `paid` (it settled first, so nothing is cancelled), `unavailable` (the gateway did not answer, so nothing changed and
+ * the guest may try again), or `nothing_pending` (no open payment: already ended, or never one).
+ */
+export type GuestCancelOutcome = "cancelled" | "paid" | "unavailable" | "nothing_pending";
+
+/**
+ * The guest chose to leave the page of a payment still open (QR, virtual account, e-wallet): the gateway is asked to
+ * cancel it, so the code cannot be paid after the guest has gone. The gateway's answer is applied, so a payment that
+ * settled a moment ago stays paid and is never cancelled. A gateway that cannot cancel (or still reports it open) is
+ * left to expire on its own: Servana stops waiting here, and a settlement that still arrives goes the late-payment way
+ * (flagged for a refund, never sent to the kitchen). Only the guest's own payment is touched, never a counter QRIS.
+ */
+export async function cancelGuestPayment(
+  db: Kysely<DB>,
+  merchantId: string,
+  orderId: string,
+  deps: PaymentDeps = {},
+  now: Date = new Date(),
+): Promise<{ outcome: GuestCancelOutcome; session: GuestPaymentSession | null }> {
+  const answer = async (outcome: GuestCancelOutcome) => ({ outcome, session: await latestPaymentSession(db, merchantId, orderId) });
+  const payment = await db
+    .selectFrom("payments as p")
+    .innerJoin("orders as o", "o.id", "p.order_id")
+    .select(["p.id", "p.integration_id"])
+    .where("o.id", "=", orderId)
+    .where("o.merchant_id", "=", merchantId)
+    .where("o.status", "=", "pending_payment")
+    .where("p.status", "=", "pending")
+    .where("p.integration_id", "is not", null)
+    .where("p.device_id", "is", null)
+    .executeTakeFirst();
+  if (!payment?.integration_id) return answer("nothing_pending");
+  let gateway: PaymentGateway | null;
+  let status: ProviderPaymentStatus;
+  try {
+    gateway = await loadGatewayById(db, merchantId, payment.integration_id, deps.providerFactory ?? defaultProviderFactory);
+    if (!gateway) return answer("unavailable");
+    status = gateway.provider.cancel ? await gateway.provider.cancel(payment.id) : await gateway.provider.getStatus(payment.id);
+  } catch (error) {
+    if (!(error instanceof PaymentProviderError && error.retryable)) captureServerError(error, { service: "order", tags: { area: "payments", payment_id: payment.id } });
+    return answer("unavailable");
+  }
+  const settled = status.state === "paid" || status.state === "review";
+  // Still open at the gateway: Servana ends it here (the gateway lets it expire).
+  const closing: ProviderPaymentStatus = settled || ["failed", "expired"].includes(status.state) ? status : { ...status, state: "cancelled", rawStatus: GUEST_LEFT_PAYMENT };
+  const applied = await applyProviderStatus(db, merchantId, payment.id, closing, "status_check", now, { note: "guest left the payment page" });
+  await afterPaid(db, applied, payment.id, "status_check", now, merchantId);
+  await refundAfterCommit(db, gateway, applied, now);
+  if (applied.outcome === "ended" || applied.outcome === "expired") {
+    trackServer("order.payment_ended", { order_id: applied.orderId, payment_id: payment.id, status: "cancelled", source: "status_check" }, paymentActor(payment.id, merchantId, applied.storeId));
+    return answer("cancelled");
+  }
+  return answer(applied.outcome === "paid" || applied.outcome === "needs_review" ? "paid" : "nothing_pending");
+}
+
+/** An open payment nobody asked the gateway about for this long is checked by the sweep (a lost notification, a guest who left the page). */
+export const STALE_CHECK_MS = 60_000;
+
+/**
+ * Open payments still within their time that nobody has asked the gateway about lately: the guest closed the page and the
+ * notification was lost or late, so without this a paid order would wait for the kitchen until the payment's expiry (15
+ * minutes). The same claim as the status page (`status_checked_at`) keeps a poll and the sweep from both calling the gateway.
+ */
+async function reconcileOpenPayments(db: Kysely<DB>, deps: PaymentDeps, now: Date, limit: number, report: { checked: number; expired: number; paid: number; failed: number }) {
+  const stale = await db
+    .selectFrom("payments as p")
+    .innerJoin("orders as o", "o.id", "p.order_id")
+    .select(["p.id", "p.integration_id", "o.merchant_id"])
+    .where("p.status", "=", "pending")
+    .where("p.integration_id", "is not", null)
+    .where("p.device_id", "is", null)
+    // A card waiting for its details has no gateway payment to ask about yet.
+    .where((eb) => eb.or([eb("p.provider_token", "is", null), eb("p.provider_token", "not in", [CARD_WAITING, "card_sending"])]))
+    .where("p.expires_at", ">", now)
+    .where("p.created_at", "<=", new Date(now.getTime() - STALE_CHECK_MS))
+    .where((eb) => eb.or([eb("p.status_checked_at", "is", null), eb("p.status_checked_at", "<=", new Date(now.getTime() - STALE_CHECK_MS))]))
+    .orderBy("p.created_at")
+    .limit(limit)
+    .execute();
+  for (const row of stale) {
+    try {
+      const claimed = await db
+        .updateTable("payments")
+        .set({ status_checked_at: now })
+        .where("id", "=", row.id)
+        .where("status", "=", "pending")
+        .where((eb) => eb.or([eb("status_checked_at", "is", null), eb("status_checked_at", "<=", new Date(now.getTime() - STALE_CHECK_MS))]))
+        .executeTakeFirst();
+      if (Number(claimed.numUpdatedRows) !== 1) continue;
+      const gateway = await loadGatewayById(db, row.merchant_id, row.integration_id!, deps.providerFactory ?? defaultProviderFactory);
+      if (!gateway) continue;
+      report.checked += 1;
+      const outcome = await syncPayment(db, gateway, row.merchant_id, row.id, "status_check", now);
+      if (outcome === "paid") report.paid += 1;
+      if (outcome === "expired" || outcome === "ended") report.expired += 1;
+    } catch (error) {
+      report.failed += 1;
+      console.error(`payment ${row.id} could not be reconciled`, error);
+    }
+  }
+}
+
 /** Ends pending payments past their time, after one last check with the gateway. For a scheduler. */
 export async function sweepExpiredPayments(db: Kysely<DB>, deps: PaymentDeps = {}, now: Date = new Date(), limit = 50) {
   const due = await db
@@ -692,5 +893,8 @@ export async function sweepExpiredPayments(db: Kysely<DB>, deps: PaymentDeps = {
       console.error(`payment ${row.id} could not be checked for expiry`, error);
     }
   }
+  await reconcileOpenPayments(db, deps, now, limit, report);
+  // A late payment's refund the gateway never answered is asked for again, with the same key (auto-refund.ts).
+  await retryUnansweredRefunds(db, deps, now).catch((error: unknown) => captureServerError(error, { service: "order", tags: { area: "payments", job: "refund_retry" } }));
   return report;
 }

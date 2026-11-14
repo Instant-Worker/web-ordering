@@ -8,7 +8,7 @@ import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
 import { getStoreBrand, type Brand } from "@/server/brand/read";
 import { brandThemeVars } from "@/server/brand/theme-vars";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { toArtKind } from "@/lib/menu/art-kind";
 import type { DB } from "@/server/db/types";
 import type { FormField } from "@/lib/ordering/forms";
@@ -18,6 +18,7 @@ import { buildModifierTree } from "./menu-tree";
 import { loadModifierRows, NO_MODIFIERS } from "./modifier-rows";
 import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
+import { payMethodOf } from "@/lib/payments/pay-methods";
 import { payOnlineMethodsFor } from "@/server/payments/pay/offers";
 import { SERVANA_PAY, isGatewayOn } from "@/server/payments/providers";
 import { payFirstRule } from "@/server/payments/methods";
@@ -92,6 +93,14 @@ export const paymentChannelOf: Record<string, PaymentChannel> = {
   va_bri: "VIRTUAL_ACCOUNT",
   va_mandiri: "VIRTUAL_ACCOUNT",
   va_permata: "VIRTUAL_ACCOUNT",
+  va_maybank: "VIRTUAL_ACCOUNT",
+  va_cimb: "VIRTUAL_ACCOUNT",
+  va_bsi: "VIRTUAL_ACCOUNT",
+  va_muamalat: "VIRTUAL_ACCOUNT",
+  va_bnc: "VIRTUAL_ACCOUNT",
+  va_ocbc: "VIRTUAL_ACCOUNT",
+  va_danamon: "VIRTUAL_ACCOUNT",
+  card: "CARD",
 };
 
 /** Neutral colours for a merchant that has not chosen its own in `merchant_settings.extra.theme`. */
@@ -443,7 +452,11 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
   // Online methods follow them; cash and card at the till do not come from the gateway and stay.
   if ((await isGatewayOn(db, merchantId))?.providerCode !== SERVANA_PAY) return offered;
   const online = await payOnlineMethodsFor(merchantId, storeId);
-  return offered.filter((offer) => !paymentChannelOf[offer.code] || online.has(offer.code));
+  return offered.filter((offer) => {
+    if (!paymentChannelOf[offer.code]) return true;
+    const payMethod = payMethodOf(offer.code);
+    return payMethod !== null && online.has(payMethod);
+  });
 }
 
 /**
@@ -460,10 +473,12 @@ async function loadPaymentChannels(
   gatewayOn: boolean,
 ) {
   const result: PaymentChannel[] = [];
+  const banks: string[] = [];
   const ranges = new Map<PaymentChannel, AmountRange[]>();
   for (const { code, range } of await loadMethodOffers(db, merchantId, storeId, channel)) {
     const mapped = paymentChannelOf[code];
     if (!mapped || !usable(code)) continue;
+    if (code.startsWith("va_")) banks.push(code.slice(3));
     if (!result.includes(mapped)) result.push(mapped);
     ranges.set(mapped, [...(ranges.get(mapped) ?? []), range]);
   }
@@ -478,7 +493,7 @@ async function loadPaymentChannels(
   // and the till can take the money (otherwise the channel is already paid at the counter, or refused).
   const saved = await savedPayChannelSettings(db, merchantId, storeId);
   const counterOn = Boolean(gatewayOn) && (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
-  return { channels: orderGuestChannels(result, saved, counterOn), limits };
+  return { channels: orderGuestChannels(result, saved, counterOn), limits, banks };
 }
 
 const tones: MenuItem["artworkTone"][] = ["terracotta", "gold", "sage", "plum"];
@@ -700,15 +715,28 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
 export async function guestCheckoutRules(
   db: Kysely<DB>,
   storeId: string,
-): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null; itemNotes: boolean; whatsAppReceipt: boolean }> {
+): Promise<{ name: boolean; phone: boolean; showName: boolean; showPhone: boolean; maxQtyPerItem: number | null; itemNotes: boolean; whatsAppReceipt: boolean }> {
   const row = await db
     .selectFrom("effective_store_settings")
     .select(["require_name", "require_phone", "max_qty_per_item", "allow_item_notes", "receipt_channel"])
     .where("store_id", "=", storeId)
     .executeTakeFirst();
+  // Whether checkout asks at all, read in code like the buzzer (ADR-050): the store's choice over the merchant's.
+  const shown = await db
+    .selectFrom("stores as st")
+    .innerJoin("merchant_settings as ms", "ms.merchant_id", "st.merchant_id")
+    .leftJoin("store_settings as ss", "ss.store_id", "st.id")
+    .select([sql<boolean>`coalesce(ss.show_name, ms.show_name)`.as("name"), sql<boolean>`coalesce(ss.show_phone, ms.show_phone)`.as("phone")])
+    .where("st.id", "=", storeId)
+    .executeTakeFirst();
+  const showName = shown?.name ?? true;
+  const showPhone = shown?.phone ?? true;
   return {
-    name: row?.require_name ?? false,
-    phone: row?.require_phone ?? false,
+    // A hidden field is never required, whatever "Wajib isi" says (Studio refuses that combination too).
+    name: showName && (row?.require_name ?? false),
+    phone: showPhone && (row?.require_phone ?? false),
+    showName,
+    showPhone,
     maxQtyPerItem: row?.max_qty_per_item ?? null,
     itemNotes: row?.allow_item_notes ?? true,
     whatsAppReceipt: row?.receipt_channel === "whatsapp" && webReceiptsFollowSetting() && whatsAppReceiptsAvailable(),
@@ -846,6 +874,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       serviceModes: modes.serviceModes,
       paymentChannels: shownPayment.channels,
       paymentLimits: shownPayment.limits,
+      paymentBanks: shownPayment.banks,
       // Without a gateway account no online payment is offered; the guest pays at the counter (ADR-034).
       preview: !gateway,
       guestPayment,
@@ -853,7 +882,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       // The same settings placement enforces. The modes a guest is exempt on come from one predicate,
       // `contactExempt`, as placement checks it: every mode at a table QR (ADR-018 amendment), and dine in
       // from a table QR at a counter dine-in store (#139).
-      contact: { nameRequired: contact.name, phoneRequired: contact.phone },
+      contact: { nameRequired: contact.name, phoneRequired: contact.phone, nameShown: contact.showName, phoneShown: contact.showPhone },
       contactExemptModes: modes.contactExemptModes,
       // "Nomor buzzer" (ADR-098): asked on the modes that are not exempt; placement judges the setting again.
       ...(buzzer.mode === "off" ? {} : { buzzer: { mode: buzzer.mode, max: buzzer.max } }),

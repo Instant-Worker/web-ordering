@@ -178,6 +178,8 @@ export interface GuestOrderInput {
   viaRobot?: boolean;
   /** How the guest will pay an order paid online first; ignored for counter and open-bill orders. */
   paymentChannel: PaymentChannel | null;
+  /** The exact method inside that channel (a bank, a wallet), when the guest chose one; it must be among the ones the store offers. */
+  paymentMethod: string | null;
   /** Answers to the channel's or order mode's form, by field id; checked against the template when placed. */
   formAnswers: Record<string, string>;
   /**
@@ -322,6 +324,7 @@ export function parseGuestOrderInput(body: unknown): GuestOrderInput {
     robotArmAssignmentId: typeof raw.robotArmAssignmentId === "string" && UUID_SHAPE.test(raw.robotArmAssignmentId) ? raw.robotArmAssignmentId : null,
     viaRobot: raw.viaRobot === true,
     paymentChannel: optionalPaymentChannel(raw.paymentChannel),
+    paymentMethod: typeof raw.paymentMethod === "string" && /^[a-z][a-z_]{1,31}$/.test(raw.paymentMethod) ? raw.paymentMethod : null,
     formAnswers: answerInput(raw.formAnswers),
     scheduledFor: optionalInstant(raw.scheduledFor),
     buzzerNumber: optionalBuzzer(raw.buzzerNumber),
@@ -354,7 +357,7 @@ function optionalInstant(value: unknown): Date | null {
   return at;
 }
 
-const PAYMENT_CHANNELS: readonly PaymentChannel[] = ["QRIS", "GOPAY", "SHOPEEPAY", "DANA", "OVO", "VIRTUAL_ACCOUNT", "CASHAC"];
+const PAYMENT_CHANNELS: readonly PaymentChannel[] = ["QRIS", "GOPAY", "SHOPEEPAY", "DANA", "OVO", "VIRTUAL_ACCOUNT", "CARD", "CASHAC"];
 
 function optionalPaymentChannel(value: unknown): PaymentChannel | null {
   if (value === undefined || value === null) return null;
@@ -1042,8 +1045,13 @@ async function paymentMethodsFor(
   paymentChannel: PaymentChannel | null,
   total: number,
   gateway: PaymentGateway,
+  /** The guest's own pick inside the channel; it goes first when the store offers it, and is ignored otherwise. */
+  chosen: string | null = null,
+  /** The payer's number: OVO sends its payment request to it, so without one the gateway cannot start the payment. */
+  phone: string | null = null,
 ) {
   if (!paymentChannel) throw invalid("Pilih metode pembayaran.", "paymentChannel");
+  if (paymentChannel === "OVO" && !phone) throw invalid("Nomor HP wajib diisi untuk membayar dengan OVO.", "customerPhone");
   const codes = (await loadMethodOffers(db, merchantId, storeId, channel))
     .filter((offer) => paymentChannelOf[offer.code] === paymentChannel && gateway.canTake(offer.code) && amountInRange(offer.range, total))
     .map((offer) => offer.code);
@@ -1060,7 +1068,9 @@ async function paymentMethodsFor(
     return row ? [{ code, merchantPaymentMethodId: row.id }] : [];
   });
   if (!methods.length) throw new GuestOrderError("payment_method_unavailable", "Metode pembayaran ini tidak tersedia untuk pesanan ini.", { paymentChannel });
-  return methods;
+  // The guest picked a bank or a wallet: that one is first, so it is the one the gateway is asked for.
+  if (chosen && !methods.some((m) => m.code === chosen)) throw new GuestOrderError("payment_method_unavailable", "Pilihan ini baru saja tidak tersedia. Pilih yang lain.", { paymentChannel });
+  return chosen ? [...methods.filter((m) => m.code === chosen), ...methods.filter((m) => m.code !== chosen)] : methods;
 }
 
 /**
@@ -1445,7 +1455,7 @@ async function resumeOnlineOrder(
     });
   }
   const gateway = await activeGateway(db, merchantId, options);
-  const methods = await paymentMethodsFor(db, merchantId, entry.storeId, input.channel, input.paymentChannel, totals.grandTotal, gateway);
+  const methods = await paymentMethodsFor(db, merchantId, entry.storeId, input.channel, input.paymentChannel, totals.grandTotal, gateway, input.paymentMethod, member?.phone ?? input.customerPhone);
   await openPayment(
     db,
     gateway,
@@ -1459,6 +1469,7 @@ async function resumeOnlineOrder(
       expiryMinutes: await paymentTimeout(db, entry.storeId),
       finishUrl: options.finishUrl?.(orderId) ?? null,
       customerName: input.customerName,
+      customerPhone: member?.phone ?? input.customerPhone,
     },
     now,
   );
@@ -1510,12 +1521,18 @@ async function placeNewGuestOrder(
   db: Kysely<DB>,
   merchant: Awaited<ReturnType<typeof findMerchant>>,
   entry: ResolvedEntry,
-  input: GuestOrderInput,
+  sent: GuestOrderInput,
   now: Date,
   options: PlaceGuestOrderOptions,
   progress: { committed: boolean },
 ): Promise<PlaceGuestOrderResult> {
   const storeId = entry.storeId;
+  // A name or number checkout does not ask for (Studio hides the field) is never kept, even if it was sent. A WhatsApp
+  // order brings the number it came from, so it is not part of this.
+  const asked = options.whatsapp ? null : await guestCheckoutRules(db, storeId);
+  const input: GuestOrderInput = asked
+    ? { ...sent, customerName: asked.showName ? sent.customerName : null, customerPhone: asked.showPhone ? sent.customerPhone : null }
+    : sent;
   checkCartStore(entry.storeId, input.storeId);
   checkCartTable(entry.table?.id ?? null, input.tableId);
   checkCartMode(entry.mode?.id ?? null, input.modeId);
@@ -1555,7 +1572,7 @@ async function placeNewGuestOrder(
   }
   // Checked before anything is saved, so a guest who picked a method this store cannot take keeps their cart.
   const gateway = online ? await activeGateway(db, merchant.id, options) : null;
-  const methods = gateway ? await paymentMethodsFor(db, merchant.id, storeId, input.channel, input.paymentChannel, totals.grandTotal, gateway) : [];
+  const methods = gateway ? await paymentMethodsFor(db, merchant.id, storeId, input.channel, input.paymentChannel, totals.grandTotal, gateway, input.paymentMethod, member?.phone ?? input.customerPhone) : [];
   const expiryMinutes = online ? await paymentTimeout(db, storeId) : 0;
 
   // Guests share addresses (cafe Wi-Fi, mobile carriers), so the per-address limit is loose; this
@@ -1740,6 +1757,7 @@ async function placeNewGuestOrder(
         expiryMinutes,
         finishUrl: options.finishUrl?.(orderId) ?? null,
         customerName: input.customerName,
+        customerPhone,
       },
       now,
     );

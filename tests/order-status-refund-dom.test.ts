@@ -132,4 +132,12 @@ describe("status page for a late payment waiting for a refund (#366)", () => {
     expect(host.querySelector("h1")!.textContent).toBe(copy.paymentEndedTitle.expired);
     expect(payAgain()).toHaveLength(1);
   });
+
+  it("shows the method, the warning and the way on, as the design board does", () => {
+    render(order({ status: "cancelled", paymentStatus: "unpaid", payment: { status: "failed", method: "va_bca" } as PlacedOrder["payment"] }));
+    expect(host.querySelector("h1")!.textContent).toBe("Pembayaran belum berhasil");
+    expect(host.querySelector(".pay-result__card")!.textContent).toContain("Virtual account BCA");
+    expect(host.querySelector(".pay-result__notice")!.textContent).toContain("hubungi kasir");
+    expect([...host.querySelectorAll(".pay-result__actions button")].map((b) => b.textContent)).toContain("Coba lagi");
+  });
 });

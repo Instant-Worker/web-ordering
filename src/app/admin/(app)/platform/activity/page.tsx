@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { hasPlatformPermission } from "@/server/auth/platform-roles";
 import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { ACTIVITY_PAGE_SIZE, FINANCE_ACTIONS, listPlatformActivity } from "@/server/platform/audit";
@@ -7,7 +8,8 @@ import { formatDateTime } from "../format";
 export const metadata = { title: "Aktivitas · Konsol platform" };
 
 /** A short, safe summary of an entry's detail: names and statuses, never tokens. */
-function describe(detail: Record<string, unknown> | null): string | null {
+/** `seeRate` is false for a role that may not read commission terms (ADR-114): admin sees that a rate changed, not the number or the commission amount. */
+function describe(detail: Record<string, unknown> | null, seeRate: boolean): string | null {
   if (!detail) return null;
   const parts: string[] = [];
   if (typeof detail.from === "string" && typeof detail.to === "string") parts.push(`${detail.from} → ${detail.to}`);
@@ -16,16 +18,18 @@ function describe(detail: Record<string, unknown> | null): string | null {
   if (typeof detail.owner_email === "string") parts.push(`pemilik ${detail.owner_email}`);
   if (typeof detail.name === "string" && typeof detail.code === "string") parts.push(`${detail.name} (${detail.code})`);
   if (typeof detail.active === "boolean") parts.push(detail.active ? "diaktifkan" : "dinonaktifkan");
-  if (typeof detail.rateBps === "number") parts.push(`tarif ${detail.rateBps / 100}%`);
+  if (seeRate && typeof detail.rateBps === "number") parts.push(`tarif ${detail.rateBps / 100}%`);
+  if (detail.selfDecided === true) parts.push("diputuskan satu orang");
   if (typeof detail.effectiveFrom === "string") parts.push(`mulai ${detail.effectiveFrom}`);
-  if (typeof detail.month === "string" && typeof detail.commission === "number") parts.push(`${detail.month}: komisi Rp${detail.commission.toLocaleString("id-ID")}`);
-  if (typeof detail.key === "string") parts.push(`${detail.key}: ${String(detail.from ?? "bawaan")} → ${String(detail.to ?? "bawaan")}`);
+  if (seeRate && typeof detail.month === "string" && typeof detail.commission === "number") parts.push(`${detail.month}: komisi Rp${detail.commission.toLocaleString("id-ID")}`);
+  if (typeof detail.key === "string" && (seeRate || !detail.key.startsWith("commission_"))) parts.push(`${detail.key}: ${String(detail.from ?? "bawaan")} → ${String(detail.to ?? "bawaan")}`);
   if (typeof detail.sessions === "number") parts.push(`${detail.sessions} sesi ditutup`);
   return parts.length ? parts.join(" · ") : null;
 }
 
 export default async function PlatformActivityPage({ searchParams }: { searchParams: Promise<{ merchant?: string; before?: string; kind?: string }> }) {
-  await requirePlatformPermission("platform.activity.read");
+  const admin = await requirePlatformPermission("platform.activity.read");
+  const seeRate = hasPlatformPermission(admin.platformRole, "platform.finance.read");
   const params = await searchParams;
   const db = getDb();
   const merchant = params.merchant
@@ -57,7 +61,7 @@ export default async function PlatformActivityPage({ searchParams }: { searchPar
       ) : (
         <ol className="platform-activity platform-activity-full">
           {items.map((item) => {
-            const summary = describe(item.detail);
+            const summary = describe(item.detail, seeRate);
             return (
               <li key={item.id}>
                 <time dateTime={item.createdAt.toISOString()}>{formatDateTime(item.createdAt)}</time>

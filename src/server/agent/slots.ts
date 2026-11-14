@@ -63,9 +63,15 @@ export function fillSlots(text: string, facts: Record<string, Fact>): string {
   });
 }
 
-/** True when the model's own words contain a digit outside a slot. */
+
+/** The model's words with every slot replaced by "[angka]": what memory keeps, so no figure is stored. */
+export function scrubSlots(text: string): string {
+  return text.replace(SLOT, "[angka]");
+}
+
+/** True when the model's own words contain a digit outside a slot. The one name with a digit it may write is PB1: a Pajak answer without it would never pass. */
 export function hasLooseNumber(text: string): boolean {
-  return /\d/.test(text.replace(SLOT, ""));
+  return /\d/.test(text.replace(SLOT, "").replace(/\bPB1\b/gi, ""));
 }
 
 /** The text to show: slots filled, or a refusal when the model typed a number itself. */

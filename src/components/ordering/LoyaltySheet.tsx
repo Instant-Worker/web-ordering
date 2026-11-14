@@ -224,7 +224,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     >
         <header className="loyalty-sheet__header">
           <DialogTitle asChild>
-            <h2 id="loyalty-sheet-title">{step.kind === "code" && step.rejoin ? copy.loyalty.rejoin : text.title}</h2>
+            <h2>{step.kind === "code" && step.rejoin ? copy.loyalty.rejoin : text.title}</h2>
           </DialogTitle>
           <button ref={closeButtonRef} className="icon-button" type="button" onClick={close} aria-label={text.close}>
             <X size={21} aria-hidden="true" />

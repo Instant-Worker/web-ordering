@@ -171,7 +171,8 @@ export function flyToCart(from: HTMLElement, imageSrc: string | null) {
 
 /**
  * The cart bar's numbers, held at what they were while a dish is still in the air, so the count and the amount
- * move when the photo lands, not when the finger lifts. `note` is the screen reader line for the landing.
+ * move when the photo lands, not when the finger lifts. An empty cart has no bar to hold: the first dish shows its
+ * real numbers at once, never "0 item, Rp0" (#1389). `note` is the screen reader line for the landing.
  */
 export function useCartLanding(quantity: number, total: number, note: string) {
   const latest = useRef({ quantity, total });
@@ -198,7 +199,8 @@ export function useCartLanding(quantity: number, total: number, note: string) {
       window.clearTimeout(timer);
     };
   }, [note]);
-  return { quantity: held?.quantity ?? quantity, total: held?.total ?? total, announcement };
+  const shown = held && held.quantity > 0 ? held : { quantity, total };
+  return { quantity: shown.quantity, total: shown.total, announcement };
 }
 
 /** Rupiah amount that counts to its new value, so a changing total is noticed. */

@@ -76,7 +76,7 @@ describe("a test customer's row names the channel and links to delete (PM CRM, 2
 
   it("links each row to the customer's page with the erase section asked open", () => {
     const row = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/TestCustomers.tsx", "utf8");
-    expect(row).toMatch(/href=\{`\/admin\/m\/\$\{slug\}\/crm\/customers\/\$\{c\.id\}\?hapus=1#hapus-data`\}[^>]*aria-label=\{`Hapus pelanggan uji /);
+    expect(row).toMatch(/href=\{`\/admin\/m\/\$\{slug\}\/crm\/customers\/\$\{c\.id\}\?hapus=1#hapus-data`\}[^>]*aria-label=\{`Hapus data pelanggan uji /);
   });
 });
 

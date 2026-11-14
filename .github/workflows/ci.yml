@@ -45,12 +45,17 @@ concurrency:
   # overlap is already prevented where it matters — the deploy job carries its own
   # `deploy-servana` group and the build takes a `flock` — so serialising the whole run buys
   # nothing and can wedge the queue.
-  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}
+  # A push to `development` supersedes the one before it: only the newest commit is worth a full run,
+  # and the deploy job's own `deploy-servana` group plus the build `flock` still serialise the deploy.
+  # `main` keeps a group per commit and never cancels — a cancelled main deploy can leave the registry
+  # ahead of the running app.
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && github.ref != 'refs/heads/development' && format('-{0}', github.sha) || '' }}
   # A pull request may cancel its own earlier runs (a push supersedes them); a push to `main` may
   # not. Cancelling a main run can kill a deploy between pushing the image and restarting the
   # container, which leaves the registry ahead of the running app — the drift this pipeline exists
-  # to remove. Main pushes therefore queue behind each other instead of cancelling.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # to remove. Main pushes therefore queue behind each other instead of cancelling. Development
+  # pushes cancel: a superseded dev deploy is worth nothing, and the next push redeploys.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/development') }}
 
 env:
   CI: true
@@ -131,11 +136,12 @@ jobs:
 
   # Lint and typecheck: no database, no build output, ~60 s together. Kept in its own job so a
   # broken type never waits behind the five-minute test job, and so it uses a runner slot the fleet
-  # has spare.
+  # has spare. `light` carries it: `tsc --noEmit` peaks near 2.2 GB, inside the 4.6 GB unit cap, and
+  # the two `heavy` slots stay free for Test, Build and Deploy.
   quality:
     name: Lint and typecheck
     needs: [changes]
-    runs-on: [self-hosted, heavy]
+    runs-on: [self-hosted, light]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -477,12 +483,14 @@ jobs:
       && needs.report.result == 'success'
     runs-on: [self-hosted, heavy]
     timeout-minutes: 40
-    # Reads the merged pull request's labels to refuse a deploy the reviewer blocked, and lists the
-    # `do-not-merge` issues (the repository issues listing needs the Issues scope, #571).
+    # Reads the merged pull request's labels to refuse a deploy the reviewer blocked, lists the
+    # `do-not-merge` issues (the repository issues listing needs the Issues scope, #571), and reads
+    # this run's own job status so a cancelled run cannot push a tag (Actions scope).
     permissions:
       contents: read
       issues: read
       pull-requests: read
+      actions: read
     concurrency:
       group: deploy-servana
       # Two deploys must never overlap: a second build would repoint the registry tag while the first
@@ -490,6 +498,9 @@ jobs:
       cancel-in-progress: false
     env:
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+      # `scripts/deploy-coolify.sh` reads the run's own status before pushing and before deploying:
+      # a cancelled run must not push a tag or restart the app (2026-11-14, two builds raced on `:dev`).
+      GITHUB_TOKEN: ${{ github.token }}
       APP_UUID: ke4wbvhinavug5x1j9nrfzlr
       IMAGE: 127.0.0.1:5000/web-ordering:latest
       # Coolify project Web Ordering, environment `development`. Same script, same lock, its own app,

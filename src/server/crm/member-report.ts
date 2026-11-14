@@ -7,6 +7,7 @@ import { ledgerLabels, loyaltyWords } from "./labels";
 import { liveStampsOf } from "./live-stamps";
 import { readProgram } from "./program";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
+import { unformatNumber } from "@/lib/number-input";
 
 /*
  * The CRM "Laporan" tab: a filtered member list and the points ledger, on screen and as CSV (#99).
@@ -60,7 +61,7 @@ function parseDay(raw: string | undefined): string | undefined {
 
 /** A whole, non-negative amount; "100.000" as typed in Indonesia counts. */
 function parseAmount(raw: string | undefined): number | undefined {
-  const digits = raw?.replace(/[\s.]/g, "");
+  const digits = raw === undefined ? undefined : unformatNumber(raw);
   return digits && /^\d{1,13}$/.test(digits) ? Number(digits) : undefined;
 }
 

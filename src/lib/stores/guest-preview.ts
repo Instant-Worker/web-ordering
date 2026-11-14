@@ -1,3 +1,4 @@
+import { unformatNumber } from "@/lib/number-input";
 import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
 import { channelComboProblem, dineInModeOf, guestTiming, isPaymentTiming, type DineInMode, type PaymentTiming } from "@/lib/stores/channel-rules";
 import type { GuestPayment, OrderingAvailability, ServiceMode } from "@/types/ordering";
@@ -86,9 +87,9 @@ const CHANNEL_OF: Record<ServiceMode, PreviewChannel> = { DINE_IN: "dine_in", TA
 
 const isChannel = (value: string | undefined): value is PreviewChannel => value === "dine_in" || value === "takeaway";
 
-/** The same reading as `saveChannelAction`: dots and spaces dropped, then whole rupiah. */
+/** The same reading as `saveChannelAction`: `unformatNumber`, then whole rupiah ("2.5" is refused, not read as 25). */
 function readMinOrder(raw: string | undefined): number | null {
-  const text = (raw ?? "").replace(/[.\s]/g, "") || "0";
+  const text = unformatNumber(raw ?? "") || "0";
   return /^\d{1,12}$/.test(text) ? Number(text) : null;
 }
 

@@ -15,10 +15,17 @@ import { loadPaySetup, NOT_READY_TEXT, NOT_READY_TITLE, PAY_PROVIDER } from "../
 
 export const metadata = { title: "Servana Pay · Servana Studio" };
 
-const METHODS: Record<string, { name: string; hint: string }> = {
-  qris: { name: "QRIS", hint: "Tamu pindai dengan aplikasi bank atau e-wallet" },
-  va_bca: { name: "Virtual account BCA", hint: "Transfer ke nomor virtual" },
-};
+const BANKS: Record<string, string> = { bca: "BCA", bni: "BNI", bri: "BRI", mandiri: "Mandiri", permata: "Permata", maybank: "Maybank", cimb: "CIMB Niaga", bsi: "BSI", muamalat: "Muamalat", bnc: "BNC", ocbc: "OCBC", danamon: "Danamon" };
+
+/** What Studio calls a Pay method: QRIS, a virtual account per bank, three e-wallets and a card. */
+function methodText(method: string): { name: string; hint: string } {
+  if (method === "qris") return { name: "QRIS", hint: "Tamu pindai dengan aplikasi bank atau e-wallet" };
+  if (method === "card") return { name: "Kartu debit atau kredit", hint: "Tamu mengisi data kartu; Servana tidak menyimpannya (lihat docs/security/card-payments.md)" };
+  if (method.startsWith("va_")) return { name: `Virtual account ${BANKS[method.slice(3)] ?? method.slice(3).toUpperCase()}`, hint: "Tamu transfer ke nomor virtual dari aplikasi bank" };
+  const wallets: Record<string, string> = { ewallet_ovo: "OVO", ewallet_shopeepay: "ShopeePay", ewallet_dana: "DANA" };
+  if (wallets[method]) return { name: wallets[method], hint: "Tamu menyetujui pembayaran di aplikasi e-wallet" };
+  return { name: method, hint: "" };
+}
 
 export default async function PayStorePage({ params }: { params: Promise<{ merchant: string; store: string }> }) {
   const { merchant: slug, store: storeId } = await params;
@@ -75,7 +82,7 @@ export default async function PayStorePage({ params }: { params: Promise<{ merch
               {gateway.supported_methods.map((m) => {
                 const current = gateway.methods.find((x) => x.method === m.method && x.store_id === null);
                 const own = gateway.methods.find((x) => x.method === m.method && x.store_id === storeId);
-                const text = METHODS[m.method] ?? { name: m.method, hint: "" };
+                const text = methodText(m.method);
                 return (
                   <li key={m.method}>
                     <span>

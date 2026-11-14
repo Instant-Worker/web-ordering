@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Selectable, Transaction } from "kysely";
 import { sql } from "kysely";
-import { ProviderError } from "./adapter.ts";
+import { CardDeclinedError, ProviderError, type CardInput } from "./adapter.ts";
 import { CASHIER_PROVIDER } from "./adapters/cashier.ts";
 import { assertMerchant, type AuthClaims } from "./auth.ts";
 import type { DB, Payments } from "./db-types.ts";
@@ -52,12 +52,13 @@ export interface CreatePaymentInput {
   metadata: Record<string, string>;
 }
 
-export async function createPayment(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput) {
+/** `card` is passed apart from `input` on purpose: `input` is hashed for the idempotency key and stored, the card must be neither. */
+export async function createPayment(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput, card?: CardInput | false) {
   assertMerchant(claims, input.merchantId);
   const refused: { configId?: string; provider?: string } = {};
   const accepted: { configId?: string; provider?: string } = {};
   try {
-    const result = await createPaymentOnce(deps, claims, key, input, (configId, provider) => Object.assign(refused, { configId, provider }), (configId, provider) => Object.assign(accepted, { configId, provider }));
+    const result = await createPaymentOnce(deps, claims, key, input, card || undefined, (configId, provider) => Object.assign(refused, { configId, provider }), (configId, provider) => Object.assign(accepted, { configId, provider }));
     // A charge the gateway took ends a degraded episode; the health event is written once the payment is committed.
     if (accepted.configId && accepted.provider) await noteGatewayRecovered(deps, input.merchantId, accepted.configId, accepted.provider).catch((e: unknown) => console.error("health", e instanceof Error ? e.message : "unknown"));
     return result;
@@ -68,7 +69,7 @@ export async function createPayment(deps: Deps, claims: AuthClaims, key: string,
   }
 }
 
-async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput, onRefused: (configId: string, provider: string) => void, onAccepted: (configId: string, provider: string) => void) {
+async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, input: CreatePaymentInput, card: CardInput | undefined, onRefused: (configId: string, provider: string) => void, onAccepted: (configId: string, provider: string) => void) {
   return idempotent(deps, claims.sub, key, { route: "createPayment", body: input }, async (trx) => {
     const now = deps.now();
     const merchant = await trx.selectFrom("merchants").selectAll().where("merchant_id", "=", input.merchantId).executeTakeFirst();
@@ -96,6 +97,7 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
     const adapter = adapterFor(deps, chosen.provider);
     const cap = adapter.capabilities(cfg).methods.find((m) => m.method === input.method);
     if (!cap) throw new ApiError(422, "method_not_enabled", `${chosen.provider} cannot do ${input.method}`, "method");
+    if (input.method === "card" && !card) throw new ApiError(400, "invalid_request", "method card needs card", "card");
     const min = Math.max(chosen.min_amount ?? 0, cap.minAmount ?? 0);
     const max = Math.min(chosen.max_amount ?? Infinity, cap.maxAmount ?? Infinity);
     if (input.amount < min || input.amount > max) throw new ApiError(422, "amount_out_of_range", `Amount must be between ${min} and ${max === Infinity ? "no limit" : max}`, "amount");
@@ -124,16 +126,30 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
     await trx.insertInto("attempts").values({ attempt_id: attemptId, payment_id: paymentId, merchant_id: input.merchantId, provider_config_id: chosen.provider_config_id, provider: chosen.provider, provider_ref: providerRef, method: input.method, created_at: now, updated_at: now }).execute();
     // The gateway is asked inside the transaction: if it fails, nothing is written and the same key can be retried.
     let charge;
+    let unanswered = false;
     try {
-      charge = await adapter.createCharge(cfg, { providerRef, method: input.method, amount: input.amount, expireAt: acceptUntil, description: input.description, idempotencyKey: attemptId });
+      charge = await adapter.createCharge(cfg, { providerRef, method: input.method, amount: input.amount, expireAt: acceptUntil, description: input.description, metadata: input.metadata, idempotencyKey: attemptId, ...(card ? { card } : {}) });
     } catch (error) {
-      if (error instanceof ProviderError) {
-        if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
-        throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
+      // A card charge that may have gone through (no usable answer) is not rolled back: the attempt is kept, with no gateway id,
+      // so the money is never "unknown payment" and a retry with the same key replays this answer instead of charging again.
+      if (error instanceof ProviderError && error.outcomeUnknown) {
+        await trx.insertInto("audit_log").values({ audit_id: uuidv7(deps.now()), merchant_id: input.merchantId, actor: "system", action: "payment.charge_outcome_unknown", object_type: "payment", object_id: paymentId, detail: JSON.stringify({ method: input.method, provider_ref: providerRef }), created_at: deps.now() }).execute();
+        charge = { instruction: { kind: "card_processing" }, providerFee: null, providerTxnId: null };
+        unanswered = true;
+      } else {
+        // A declined card is the card's answer, not a gateway fault: its own code, and no mark against the gateway's health.
+        if (error instanceof CardDeclinedError) throw new ApiError(402, "card_declined", "The card was declined");
+        if (error instanceof ProviderError) {
+          // The gateway's own reason (a fixed sentence for cards, never card data) so an operator can see why a method fails.
+          console.error("gateway refused charge", chosen.provider, input.method, error.message);
+          if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
+          throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
+        }
+        throw error;
       }
-      throw error;
     }
-    if (chosen.provider_config_id) onAccepted(chosen.provider_config_id, chosen.provider);
+    // A charge that got no answer is not a sign the gateway recovered.
+    if (chosen.provider_config_id && !unanswered) onAccepted(chosen.provider_config_id, chosen.provider);
     const attempt = await trx.updateTable("attempts").set({ status: "pending", instruction: JSON.stringify(charge.instruction), provider_fee: charge.providerFee, provider_txn_id: charge.providerTxnId ?? null, updated_at: now }).where("attempt_id", "=", attemptId).returningAll().executeTakeFirstOrThrow();
     payment = await movePayment(deps, trx, payment, "pending");
     await emit(deps, trx, payment, "payment.pending");
@@ -354,7 +370,7 @@ export async function confirmCashier(deps: Deps, claims: AuthClaims, key: string
 export async function pollAttempt(deps: Deps, attemptId: string): Promise<void> {
   const attempt = await deps.db.selectFrom("attempts").selectAll().where("attempt_id", "=", attemptId).executeTakeFirstOrThrow();
   const cfg = attempt.provider_config_id ? await deps.db.selectFrom("provider_configs").selectAll().where("provider_config_id", "=", attempt.provider_config_id).executeTakeFirst() : undefined;
-  const snap = await adapterFor(deps, attempt.provider).getCharge(configOf(cfg ?? { environment: "sandbox", config: {} }), attempt.provider_ref, { providerTxnId: attempt.provider_txn_id });
+  const snap = await adapterFor(deps, attempt.provider).getCharge(configOf(cfg ?? { environment: "sandbox", config: {} }), attempt.provider_ref, { providerTxnId: attempt.provider_txn_id, method: attempt.method });
   if (snap.state === "paid" && snap.paidAmount !== null) {
     await confirmPaid(deps, { provider: attempt.provider, providerRef: attempt.provider_ref, paidAmount: snap.paidAmount, paidAt: snap.paidAt, source: "status_check" });
   }

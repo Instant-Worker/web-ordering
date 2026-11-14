@@ -16,6 +16,7 @@ describe("parseProposal", () => {
   it("turns percent into basis points and refuses nonsense", () => {
     expect(parseProposal({ rate: "2", effectiveFrom: "2026-12-01", note: " " })).toEqual({ rateBps: 200, effectiveFrom: "2026-12-01", note: null });
     expect(parseProposal({ rate: "1,5", effectiveFrom: "2026-12-01", note: "x" }).rateBps).toBe(150);
+    expect(parseProposal({ rate: "0", effectiveFrom: "2026-12-01", note: "" }).rateBps).toBe(0);
     for (const rate of ["", "abc", "100", "1.234", "-1"]) expect(() => parseProposal({ rate, effectiveFrom: "2026-12-01", note: "" })).toThrow(PlatformError);
     expect(() => parseProposal({ rate: "2", effectiveFrom: "besok", note: "" })).toThrow(PlatformError);
   });
@@ -78,6 +79,18 @@ describe.skipIf(!testDatabaseUrl)("commission agreements against PostgreSQL", ()
     await decideCommission(db, owner, open.id, "rejected", "terlalu rendah", NOW);
     await expect(decideCommission(db, owner, open.id, "approved", null, NOW)).rejects.toThrow("sudah diputuskan");
     expect(await effectiveRateBps(db, merchantId, "2026-12-20")).toEqual({ rateBps: 150, agreed: true });
+  });
+
+  it("lets an owner approve their own proposal and marks it as one person's decision; finance still cannot", async () => {
+    await proposeCommission(db, owner, merchantId, { rateBps: 0, effectiveFrom: "2026-12-15", note: null }, NOW);
+    const open = (await only()).find((r) => r.status === "proposed")!;
+    await expect(decideCommission(db, owner, open.id, "approved", null, NOW)).rejects.toThrow("orang lain");
+    await decideCommission(db, owner, open.id, "approved", "sepakat", NOW, true);
+    const done = (await only()).find((r) => r.id === open.id)!;
+    expect(done).toMatchObject({ status: "approved", rate_bps: 0, decision_note: "sepakat · satu orang", self_decided: true });
+    const audit = await db.selectFrom("platform_audit_log").select("detail").where("action", "=", "commission_approved").orderBy("id", "desc").executeTakeFirstOrThrow();
+    expect(audit.detail).toMatchObject({ id: open.id, selfDecided: true });
+    expect(await effectiveRateBps(db, merchantId, "2026-12-20")).toEqual({ rateBps: 0, agreed: true });
   });
 
   it("will not approve a proposal whose date passed or whose rate now exceeds the cap, and lets the proposer withdraw", async () => {
