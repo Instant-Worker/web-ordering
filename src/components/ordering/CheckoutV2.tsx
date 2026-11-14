@@ -43,12 +43,18 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, ban
   const { copy } = useOrder();
   const [sheet, setSheet] = useState(false);
   const guide = copy.checkoutV2.howToPay;
+  const rows = methodRows(channels);
+  // "Bayar sekarang" and "Nanti di toko" only mean something when the store offers both kinds.
+  const grouped = rows.some((r) => r.kind === "cashac") && rows.some((r) => r.kind !== "cashac");
   return (
     <div className="pay-v2" role="group" aria-labelledby={labelledBy}>
-      {methodRows(channels).map(({ channel, kind }) => {
+      {rows.map(({ channel, kind }, index) => {
         const Icon = kindIcons[kind];
+        const group = kind === "cashac" ? "later" : "now";
+        const heading = grouped && (index === 0 || (rows[index - 1].kind === "cashac" ? "later" : "now") !== group);
         return (
           <div className="pay-v2__item" key={channel}>
+            {heading ? <h3 className="pay-v2__group">{copy.checkoutV2.payGroups[group]}</h3> : null}
             <label className="pay-v2__row">
               <span className="pay-v2__icon" aria-hidden="true"><Icon size={20} /></span>
               <span className="pay-v2__text"><strong>{channel === "VIRTUAL_ACCOUNT" && banks.length === 1 ? `${copy.channelTitle[channel]} ${bankName(banks[0])}` : copy.channelTitle[channel]}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>

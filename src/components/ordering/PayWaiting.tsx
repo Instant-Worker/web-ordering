@@ -1,7 +1,7 @@
 "use client";
 
 import QRCode from "qrcode";
-import { Check, ChevronRight, CircleHelp, Copy, Download } from "lucide-react";
+import { Check, ChevronRight, CircleHelp, Copy, Download, Landmark } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PAY_BANK_NAMES, payMethodOf } from "@/lib/payments/pay-methods";
 import type { OrderingCopy } from "@/lib/ordering/copy";
@@ -129,6 +129,17 @@ function VaGuide({ words, total }: { words: Words; total: string }) {
   );
 }
 
+/** The method as a guest names it ("QRIS", "Virtual account BCA", "OVO"), or null when the code is not one Servana Pay takes. */
+export function payMethodName(method: string | null | undefined, words: Words, cardLabel: string): string | null {
+  if (!method) return null;
+  const code = payMethodOf(method) ?? method;
+  if (code === "qris") return words.methodQris;
+  if (code === "card") return cardLabel;
+  if (code.startsWith("va_")) return `${words.methodVa} ${((PAY_BANK_NAMES as Record<string, string>)[code.slice(3)] ?? code.slice(3).toUpperCase())}`;
+  if (code.startsWith("ewallet_")) return WALLET_NAMES[code.slice(8)] ?? code.slice(8).toUpperCase();
+  return null;
+}
+
 export type PayWaitingProps = {
   words: Words;
   storeName: string;
@@ -195,7 +206,7 @@ export function PayWaiting({ words, storeName, orderNo, orderLabel, total, provi
       {pay && isVa ? (
         <>
           <section className="pay-wait__card" aria-label={words.vaTitle(bank)}>
-            <h2 className="pay-wait__bank">{words.vaTitle(bank)}</h2>
+            <h2 className="pay-wait__bank pay-wait__title"><Landmark size={16} aria-hidden="true" /> {words.vaTitle(bank)}</h2>
             <CopyField label={words.vaNumber} value={token} shown={token.replace(/(\d{4})(?=\d)/g, "$1 ")} words={words} copyLabel={words.copyNumber} />
             <CopyField label={words.vaAmount} value={total.replace(/\D/g, "")} shown={total} words={words} copyLabel={words.copyAmount} />
             <p className="pay-wait__note">{words.vaWarn}</p>

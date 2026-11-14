@@ -280,6 +280,17 @@
   font-weight: 800;
 }
 
+/* The thin line that joins one step's number to the next. */
+.tenant-canvas .pay-wait__steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 28px;
+  bottom: -10px;
+  width: 2px;
+  background: color-mix(in srgb, var(--tenant-primary, #0b6477) 25%, transparent);
+}
+
 .tenant-canvas .pay-wait__status {
   margin: 0;
   display: flex;

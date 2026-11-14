@@ -514,6 +514,15 @@
   gap: 4px;
 }
 
+.tenant-canvas .pay-v2__group {
+  margin: 8px 0 0;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--tenant-muted-ink);
+}
+
 .tenant-canvas .pay-v2__guide {
   padding: 0 16px;
   font-size: 0.8125rem;
@@ -717,6 +726,17 @@
 
 .tenant-canvas .pay-result__card span {
   color: var(--tenant-muted-ink);
+}
+
+.tenant-canvas .pay-result__notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #f0dca0;
+  background: #fff6dd;
+  color: #6b4e00;
+  font-size: 0.8125rem;
+  line-height: 1.45;
 }
 
 .tenant-canvas .pay-result__actions {
