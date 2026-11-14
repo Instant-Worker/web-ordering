@@ -9,6 +9,7 @@ import { payClientFor, type PayPage, type PayPaymentRow, type PayRefundRow } fro
 import { HISTORY_RANGES, methodLabel, orderNumbers, parseRange, parseStatusFilter, rangeStart, refundable, STATUS_FILTERS, statusChip } from "@/server/payments/pay/history";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { completePayRefundAction, requestPayRefundAction } from "../pay/actions";
+import { NOT_READY_TEXT, NOT_READY_TITLE, payFailureKind } from "../pay/setup";
 
 export const metadata = { title: "Riwayat pembayaran · Servana Studio" };
 
@@ -16,10 +17,12 @@ const PAGE = 25;
 const stamp = (iso: string) => new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 type Loaded = { payments: PayPage<PayPaymentRow>; waiting: PayRefundRow[]; done: PayRefundRow[] };
+/** Why there is no history: the same three reasons, and the same words, as the Servana Pay tab (#1409). */
+type Failure = { kind: keyof typeof NOT_READY_TEXT };
 
-async function load(merchantId: string, range: ReturnType<typeof parseRange>, status: string, cursor: string | undefined): Promise<Loaded | null> {
+async function load(merchantId: string, range: ReturnType<typeof parseRange>, status: string, cursor: string | undefined): Promise<Loaded | Failure> {
   const pay = payClientFor(merchantId);
-  if (!pay) return null;
+  if (!pay) return { kind: "not_configured" };
   try {
     const [payments, waiting, done] = await Promise.all([
       pay.listPayments({ from: rangeStart(range, Date.now()), status: status || undefined, cursor, limit: PAGE }),
@@ -28,7 +31,7 @@ async function load(merchantId: string, range: ReturnType<typeof parseRange>, st
     ]);
     return { payments, waiting: waiting.data, done: done.data };
   } catch (error) {
-    if (error instanceof PaymentProviderError) return null;
+    if (error instanceof PaymentProviderError) return { kind: payFailureKind(error) };
     throw error;
   }
 }
@@ -45,7 +48,8 @@ export default async function PayHistoryPage({ params, searchParams }: { params:
   const allStores = (await accessibleStoreIds(db, access.merchantId, access.membershipId)) === null;
   const range = parseRange(query.range);
   const status = parseStatusFilter(query.status);
-  const data = allStores ? await load(access.merchantId, range, status, query.cursor) : null;
+  const loaded = allStores ? await load(access.merchantId, range, status, query.cursor) : null;
+  const data = loaded && "payments" in loaded ? loaded : null;
 
   const refs = data ? [...data.payments.data.map((p) => p.reference), ...[...data.waiting, ...data.done].map((r) => r.payment.reference)] : [];
   const orders = data ? await orderNumbers(db, access.merchantId, refs) : new Map<string, string>();
@@ -89,7 +93,9 @@ export default async function PayHistoryPage({ params, searchParams }: { params:
       {!allStores ? (
         <p className="studio-callout" role="note">Riwayat pembayaran online memuat semua toko, jadi hanya akun dengan akses ke semua toko yang bisa membukanya.</p>
       ) : !data ? (
-        <p className="studio-callout" role="note">Riwayat belum bisa dimuat. Servana Pay belum tersambung atau sedang tidak bisa dihubungi. Muat ulang sebentar lagi.</p>
+        <p className="studio-callout" role="note">
+          <strong>{NOT_READY_TITLE[(loaded as Failure).kind]}.</strong> {NOT_READY_TEXT[(loaded as Failure).kind]}
+        </p>
       ) : (
         <>
           <section className="studio-section" aria-labelledby="judul-riwayat">
