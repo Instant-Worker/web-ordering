@@ -506,6 +506,12 @@
   color: var(--crm-ink);
 }
 
+.crm-empty a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 /* ---------------------------------------------------------------- Customer page */
 
 .crm-profile {
@@ -2015,6 +2021,15 @@
   justify-content: center;
 }
 
+/* Off (nobody to send to, or WhatsApp not ready): flat and grey, not the teal of a live button (#1475). */
+.crm-sheet-send:disabled {
+  color: var(--crm-muted);
+  background: var(--crm-line);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
 .crm-ready-start {
   display: grid;
   gap: 6px;
@@ -2189,7 +2204,19 @@
   flex: 1;
   min-width: 0;
   min-height: 48px;
+  padding: 0 14px;
   font: inherit;
+  color: inherit;
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-line);
+  border-radius: var(--crm-radius);
+  transition: border-color var(--motion-fast) var(--crm-ease);
+}
+
+.crm-promo-ask input:focus-visible {
+  border-color: var(--crm-accent);
+  outline: 3px solid var(--crm-accent);
+  outline-offset: 2px;
 }
 
 /* "Mau kirim apa?" on Hari ini and Ringkasan (#544): the same field, plus the way to pick by hand. */
@@ -2529,6 +2556,29 @@ form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only,
   padding: 0;
   list-style: none;
   color: var(--crm-muted);
+}
+
+/* Pelanggan uji (#1475): the name and "Hapus data" are 44px targets on separate lines, so a tap on one never lands on the other. */
+.crm-test-row {
+  display: grid;
+  gap: 2px;
+  padding-block: 4px;
+}
+
+.crm-test-row + .crm-test-row {
+  border-top: 1px solid var(--crm-line);
+}
+
+.crm-test-row a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  justify-self: start;
+}
+
+.crm-test-row .crm-test-erase {
+  margin-top: 8px;
+  color: var(--crm-bad);
 }
 
 .crm-side-facts {

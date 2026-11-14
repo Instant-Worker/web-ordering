@@ -57,24 +57,25 @@ export function TestCustomers({ slug, customers, list }: { slug: string; custome
       {customers.length > 0 && (
         <ul className="crm-side-contact">
           {customers.map((c) => (
-            <li key={c.id}>
+            <li key={c.id} className="crm-test-row">
               <Link href={`/admin/m/${slug}/crm/customers/${c.id}`}>{c.name ?? "Tanpa nama"}</Link>
               {c.phone && (
                 <small>
-                  {" · "}
                   {c.phone}: {reach("whatsapp", c.phone, c.whatsappConsent)}
                 </small>
               )}
               {c.email && (
                 <small>
-                  {" · "}
                   {c.email}: {reach("email", c.email, c.emailConsent)}
                 </small>
               )}
-              {c.phone || c.email ? " · " : " "}
               {/* The erase form is on the customer's page (UU PDP): it frees the number and email too. */}
-              <Link href={`/admin/m/${slug}/crm/customers/${c.id}?hapus=1#hapus-data`} aria-label={`Hapus pelanggan uji ${c.name ?? "tanpa nama"}`}>
-                Hapus
+              <Link
+                href={`/admin/m/${slug}/crm/customers/${c.id}?hapus=1#hapus-data`}
+                className="crm-test-erase"
+                aria-label={`Hapus data pelanggan uji ${c.name ?? "tanpa nama"}`}
+              >
+                Hapus data
               </Link>
             </li>
           ))}
