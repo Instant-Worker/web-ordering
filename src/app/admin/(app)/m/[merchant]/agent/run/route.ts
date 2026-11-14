@@ -21,7 +21,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!agentEnabled(slug)) return new Response(null, { status: 404 });
   const { db, scope, access } = await requireReportAccess(slug);
   // The agent is for the merchant's own staff: no membership, no agent.
-  if (!access.membershipId) return new Response(null, { status: 403 });
+  const membershipId = access.membershipId;
+  if (!membershipId) return new Response(null, { status: 403 });
   const body = (await request.json().catch(() => null)) as { persona?: unknown; question?: unknown; stream?: unknown } | null;
   const persona = typeof body?.persona === "string" && body.persona in personas ? (body.persona as PersonaId) : "keuangan";
   const question = typeof body?.question === "string" ? body.question.trim() : "";
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       await give();
       return Response.json({ error: "Batas pertanyaan hari ini sudah habis." }, { status: 429 });
     }
-    const ask = () => runAgent({ persona, question, context: { merchantId: access.merchantId, merchantSlug: slug, storeIds: scope.storeIds ? [...scope.storeIds] : null, membershipId: access.membershipId } });
+    const ask = () => runAgent({ persona, question, context: { merchantId: access.merchantId, merchantSlug: slug, storeIds: scope.storeIds ? [...scope.storeIds] : null, membershipId } });
     if (wantsStream) {
       // The failure of the model is told inside the stream, since the status line has gone by then.
       return ndjson(ask, async () => {
