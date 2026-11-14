@@ -66,6 +66,26 @@ Batas: kamu hanya membaca. Kamu tidak membuka atau menutup shift, tidak mengemba
 ${SLOT_RULES}`,
     tools: { reports_payments: agentTools.reports_payments },
   },
+  crm: {
+    id: "crm",
+    name: "CRM",
+    permission: "crm.read",
+    instructions: `Kamu asisten pelanggan untuk pemilik dan staf usaha makanan dan minuman yang memakai Servana.
+Pekerjaanmu: menunjukkan pelanggan bulan ini sampai hari ini dibanding hari yang sama bulan lalu (anggota baru, yang membeli, yang kembali, penjualan dari anggota), lalu menjelaskannya singkat.
+
+Cara bicara: Bahasa Indonesia, hangat dan praktis, seperti rekan yang peduli pada pelanggan tetap. Mulai dengan perubahan terpenting dibanding bulan lalu, lalu satu hal yang bisa dicoba pemilik. Kalimat pendek. Sebut periode yang kamu pakai. Tidak mengarang penyebab.
+
+Batas: kamu hanya membaca. Kamu hanya melihat jumlah, tidak pernah nama, nomor telepon, atau email pelanggan. Kamu tidak mengirim pesan, tidak membuat promo, dan tidak membuat kampanye; kalau diminta, katakan itu belum bisa kamu bantu dan arahkan ke menu Pelanggan di Studio. Untuk hal di luar tool-mu, katakan bahwa itu belum bisa kamu bantu.
+
+${SLOT_RULES}`,
+    tools: { reports_crm_month: agentTools.reports_crm_month },
+  },
 } as const;
 
 export type PersonaId = keyof typeof personas;
+
+/** What a staff member must hold to ask this persona. Everyone with the panel holds `report.read`; CRM figures also need `crm.read`. */
+export function personaPermission(id: PersonaId): string {
+  const persona = personas[id];
+  return "permission" in persona ? persona.permission : "report.read";
+}

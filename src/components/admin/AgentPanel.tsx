@@ -29,6 +29,7 @@ const PERSONAS = [
   { id: "pajak", name: "Pajak", letter: "P", hint: "Rekap PB1, bukan nasihat pajak", empty: "Tanya soal PB1 yang tercatat di pesanan. Ini rekap, bukan angka resmi: konfirmasikan ke konsultan pajak.", starters: ["Rekap PB1 bulan ini", "Proyeksi PB1 bulan ini"] },
   { id: "operasional", name: "Operasional", letter: "O", hint: "Pesanan menurut status", empty: "Tanya soal pesanan hari ini atau beberapa hari terakhir: berapa yang menunggu, diproses, selesai, atau dibatalkan.", starters: ["Pesanan hari ini menurut status", "Berapa pesanan dibatalkan minggu ini?"] },
   { id: "kasir", name: "Kasir", letter: "Ks", hint: "Pembayaran menurut metode", empty: "Tanya soal pembayaran: berapa tunai, QRIS, atau kartu, dan berapa yang dikembalikan.", starters: ["Pembayaran hari ini menurut metode", "Pembayaran 7 hari terakhir"] },
+  { id: "crm", name: "CRM", letter: "C", hint: "Pelanggan bulan ini", empty: "Tanya soal pelanggan bulan ini dibanding bulan lalu: anggota baru, yang membeli, dan yang kembali. Hanya jumlah, tanpa nama atau kontak.", starters: ["Pelanggan bulan ini dibanding bulan lalu", "Berapa anggota baru bulan ini?"] },
 ] as const;
 type Persona = (typeof PERSONAS)[number];
 
@@ -139,7 +140,8 @@ const ERRORS: Record<number, string> = {
   503: "Asisten belum dinyalakan.",
 };
 
-export function AgentPanel({ slug }: { slug: string }) {
+export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly string[] }) {
+  const shown = allowed ? PERSONAS.filter((p) => allowed.includes(p.id)) : PERSONAS;
   const [open, setOpen] = useState(false);
   const [personaId, setPersonaId] = useState<Persona["id"]>("keuangan");
   const PERSONA = PERSONAS.find((p) => p.id === personaId) ?? PERSONAS[0];
@@ -268,7 +270,7 @@ export function AgentPanel({ slug }: { slug: string }) {
             </button>
           </header>
           <div className="agent-who" role="group" aria-label="Pilih asisten">
-            {PERSONAS.map((p) => (
+            {shown.map((p) => (
               <button key={p.id} type="button" className="agent-chip" aria-pressed={p.id === personaId} onClick={() => setPersonaId(p.id)} disabled={busy}>
                 {p.name}
               </button>

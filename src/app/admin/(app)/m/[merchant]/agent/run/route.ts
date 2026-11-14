@@ -2,7 +2,8 @@ import type { NextRequest } from "next/server";
 import { agentEnabled } from "@/server/agent/access";
 import { recentTurns, rememberTurn } from "@/server/agent/memory";
 import { AgentUnavailable } from "@/server/agent/model";
-import { personas, type PersonaId } from "@/server/agent/personas";
+import { hasPermission } from "@/server/auth/policy";
+import { personaPermission, personas, type PersonaId } from "@/server/agent/personas";
 import { runAgent } from "@/server/agent/run";
 import { chargeAgentQuestion, refundAgentQuestion } from "@/server/agent/quota";
 import { ndjson } from "@/server/agent/stream";
@@ -26,6 +27,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!membershipId) return new Response(null, { status: 403 });
   const body = (await request.json().catch(() => null)) as { persona?: unknown; question?: unknown; stream?: unknown } | null;
   const persona = typeof body?.persona === "string" && body.persona in personas ? (body.persona as PersonaId) : "keuangan";
+  // A persona may need more than the reports: CRM figures also need `crm.read` (checked before anything is charged).
+  if (!hasPermission(access, personaPermission(persona))) return Response.json({ error: "Akun ini belum boleh memakai asisten ini." }, { status: 403 });
   const question = typeof body?.question === "string" ? body.question.trim() : "";
   if (!question) return Response.json({ error: "Pertanyaan kosong." }, { status: 400 });
   const wantsStream = body?.stream === true;

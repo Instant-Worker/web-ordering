@@ -59,11 +59,11 @@ describe("csvHref", () => {
 });
 
 describe("AgentPanel", () => {
-  async function open() {
+  async function open(allowed?: string[]) {
     const host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    await act(async () => root!.render(createElement(AgentPanel, { slug: "a" })));
+    await act(async () => root!.render(createElement(AgentPanel, { slug: "a", allowed })));
     await act(async () => (document.querySelector(".agent-launch") as HTMLButtonElement).click());
   }
   const ask = async (text: string) => {
@@ -83,6 +83,13 @@ describe("AgentPanel", () => {
     expect(text).toContain("Omzet Rp12.500.000.");
     expect(document.querySelector<HTMLAnchorElement>(".agent-table a[download]")?.getAttribute("href")).toContain("table=sales");
     expect(document.querySelector(".agent-thinking")).toBeNull();
+  });
+
+  it("offers only the assistants the staff member may ask", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [] })));
+    await open(["keuangan", "pajak"]);
+    const names = [...document.querySelectorAll(".agent-who .agent-chip")].map((c) => c.textContent);
+    expect(names).toEqual(["Keuangan", "Pajak"]);
   });
 
   it("says in words that the quota is used up, and offers no table", async () => {
