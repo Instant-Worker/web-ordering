@@ -603,3 +603,35 @@
   background: color-mix(in srgb, var(--tenant-primary, #0b6477) 8%, white);
   font-weight: 700;
 }
+
+.tenant-canvas .data-notice {
+  position: fixed;
+  inset: auto 12px calc(12px + env(safe-area-inset-bottom));
+  z-index: 40;
+  max-width: 440px;
+  margin-inline: auto;
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: white;
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--tenant-ink, #213a57) 22%, transparent);
+}
+
+.tenant-canvas .data-notice h2 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.tenant-canvas .data-notice p {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--tenant-muted-ink);
+}
+
+.tenant-canvas .data-notice a {
+  color: var(--tenant-primary-strong);
+  font-weight: 700;
+}
