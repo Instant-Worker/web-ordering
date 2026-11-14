@@ -29,6 +29,12 @@ describe("every persona", () => {
     expect(Object.keys(personas.pajak.tools)).toEqual(["tax_pb1_recap", "tax_pb1_projection"]);
   });
 
+  it("Operasional reads order counts only and says what it cannot see (timing, queue, stock)", () => {
+    expect(Object.keys(personas.operasional.tools)).toEqual(["reports_orders_status"]);
+    expect(personas.operasional.instructions).toMatch(/tidak mengubah status pesanan/);
+    expect(personas.operasional.instructions).toMatch(/belum punya data waktu penyiapan/);
+  });
+
   it("holds only read tools: none of its tool ids writes, pays or refunds", () => {
     for (const p of all) {
       for (const id of Object.keys(p.tools)) expect(id).toMatch(/^(reports|facts|tax)_/);
