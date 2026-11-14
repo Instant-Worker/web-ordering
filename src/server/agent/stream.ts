@@ -1,0 +1,50 @@
+import type { AgentAnswer } from "./run";
+import type { ReportTable } from "./report-table";
+
+/*
+ * The answer of a run as a stream of events (AGT-00). The text is checked whole before any of it leaves, so a
+ * sentence the viewer reads has already passed the number check; the stream then hands it over sentence by
+ * sentence, tables first, so the panel can show them while the words arrive. It is not token streaming:
+ * a token cannot be shown before the check that the sentence has no number of the model's own.
+ */
+
+export type AgentEvent =
+  | { type: "status"; state: "thinking" }
+  | { type: "table"; table: ReportTable }
+  | { type: "text"; text: string }
+  | { type: "done"; persona: string; usage: AgentAnswer["usage"] }
+  | { type: "error"; error: string };
+
+/** Splits at sentence ends, keeping the mark; a text with none is one piece. */
+export function sentences(text: string): string[] {
+  return text.match(/[^.!?\n]+[.!?]*\s*/g)?.map((s) => s.trimEnd()).filter(Boolean) ?? [];
+}
+
+export function answerEvents(answer: AgentAnswer): AgentEvent[] {
+  return [
+    ...answer.tables.map((table): AgentEvent => ({ type: "table", table })),
+    ...sentences(answer.text).map((text): AgentEvent => ({ type: "text", text })),
+    { type: "done", persona: answer.persona, usage: answer.usage },
+  ];
+}
+
+/** One JSON object per line; `pause` spaces the sentences so the viewer can follow them. */
+export function ndjson(work: () => Promise<AgentAnswer>, onFail: () => Promise<AgentEvent>, pause = 40): Response {
+  const encoder = new TextEncoder();
+  const line = (event: AgentEvent) => encoder.encode(`${JSON.stringify(event)}\n`);
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(line({ type: "status", state: "thinking" }));
+      try {
+        for (const event of answerEvents(await work())) {
+          controller.enqueue(line(event));
+          if (event.type === "text" && pause > 0) await new Promise((r) => setTimeout(r, pause));
+        }
+      } catch {
+        controller.enqueue(line(await onFail()));
+      }
+      controller.close();
+    },
+  });
+  return new Response(body, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });
+}
