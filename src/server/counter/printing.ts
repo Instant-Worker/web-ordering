@@ -375,6 +375,7 @@ export async function queueKitchenTicketsForOrder(db: Kysely<DB>, storeId: strin
  * `pos_failed` stay for old orders (ADR-102).
  */
 const KITCHEN_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_counter", "partially_refunded"];
+const KITCHEN_NEVER_STATUS = ["cancelled", "expired", "refunded"];
 const KITCHEN_ORDER_STATUS = ["placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed"];
 
 /**
@@ -441,6 +442,11 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
     throw new CounterError("invalid_state", "Pesanan ini masuk dapur setelah lunas. Terima bayar dulu.", { reason: "awaits_payment" });
   }
   if (!reprint) {
+    // A first send never goes out for an order that ended or still waits for its online payment: the automatic
+    // paths (a verified payment, the schedule tick) run after a commit, and the order may have been cancelled since.
+    if (KITCHEN_NEVER_STATUS.includes(order.status) || (order.status === "pending_payment" && order.paymentStatus === "pending")) {
+      return { jobs: [] as PrintJobView[], unassignedItemIds: [] as string[], unroutedItemIds: [] as string[], heldUntil: null };
+    }
     if (held.kitchen_awaits_payment) return { jobs: [] as PrintJobView[], unassignedItemIds: [] as string[], unroutedItemIds: [] as string[], heldUntil: null };
     if (held.kitchen_release_at && held.kitchen_release_at.getTime() > origin.at.getTime()) {
       return { jobs: [] as PrintJobView[], unassignedItemIds: [] as string[], unroutedItemIds: [] as string[], heldUntil: held.kitchen_release_at };
