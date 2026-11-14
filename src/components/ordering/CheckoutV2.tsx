@@ -4,7 +4,7 @@ import { AlertCircle, Banknote, Check, Building2, CreditCard, QrCode, Smartphone
 import { useEffect, useRef, useState } from "react";
 import { PAY_BANK_NAMES } from "@/lib/payments/pay-methods";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
-import { methodRows, orderErrorAction, type MethodKind, type OrderErrorAction } from "@/lib/ordering/checkout-v2";
+import { methodRows, orderErrorAction, shownChannels, type MethodKind, type OrderErrorAction } from "@/lib/ordering/checkout-v2";
 import type { PaymentChannel } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
 
@@ -47,7 +47,7 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, ban
   const { copy } = useOrder();
   const [sheet, setSheet] = useState(false);
   // "Bayar sekarang" comes first, "Nanti di kasir" after it; each keeps the order Studio set.
-  const rows = [...methodRows(channels)].sort((a, b) => Number(a.kind === "cashac") - Number(b.kind === "cashac"));
+  const rows = methodRows(shownChannels(channels));
   // "Bayar sekarang" and "Nanti di toko" only mean something when the store offers both kinds.
   const grouped = rows.some((r) => r.kind === "cashac") && rows.some((r) => r.kind !== "cashac");
   return (

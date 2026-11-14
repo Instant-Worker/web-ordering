@@ -1,16 +1,7 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { checkoutLineTotals } from "@/lib/ordering/checkout-lines";
-import { getOrderingCopy } from "@/lib/ordering/copy";
 import type { CartLine } from "@/types/ordering";
 
-vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => ({ copy: getOrderingCopy("id"), locale: "id" }) }));
-vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => {} }) }));
-vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => {} }));
-
-const { CheckoutItems } = await import("@/components/ordering/CheckoutExperience");
-const copy = getOrderingCopy("id");
 
 /*
  * Checkout's line prices (#389): QA changed Nasi Goreng from Rp22.000 to Rp25.000 while the guest was on
@@ -36,21 +27,5 @@ describe("checkout line totals", () => {
 
   it("say nothing moved when the server agrees with the cart", () => {
     expect(checkoutLineTotals(lines, { signature: "s1", totals: [22_000, 12_000] }, "s1").changed).toBe(false);
-  });
-});
-
-describe("the checkout's item list", () => {
-  it("shows the server's line price and a note that prices were updated", () => {
-    const html = renderToStaticMarkup(createElement(CheckoutItems, { lines, totals: [25_000, 12_000], changed: true }));
-    expect(html).toContain("Rp25.000");
-    expect(html).not.toContain("Rp22.000");
-    expect(html).toContain(copy.linePricesUpdated);
-    expect(html).toContain('role="status"');
-  });
-
-  it("shows no note when nothing moved", () => {
-    const html = renderToStaticMarkup(createElement(CheckoutItems, { lines, totals: [22_000, 12_000], changed: false }));
-    expect(html).toContain("Rp22.000");
-    expect(html).not.toContain(copy.linePricesUpdated ?? "never");
   });
 });

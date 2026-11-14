@@ -24,7 +24,6 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { StaleTableQr } = await import("@/components/ordering/StaleTableQr");
-const { CartExperience } = await import("@/components/ordering/CartExperience");
 const { CheckoutExperience } = await import("@/components/ordering/CheckoutExperience");
 const { OrderProvider } = await import("@/components/ordering/OrderProvider");
 const { nostroFixtureMenu } = await import("@/lib/catalog/fixture");
@@ -49,10 +48,10 @@ const outcome = async (run: () => Promise<unknown>) => {
 const typeOf = (node: unknown) => (node as { type?: unknown } | null)?.type;
 
 describe("the guest pages on a dead table QR (#647)", () => {
-  it("stop on the notice at the menu, the cart, checkout and the store picker", async () => {
+  it("stop on the notice at the menu, checkout and the store picker; the cart is the checkout page now (ORD2-22)", async () => {
     page.current = { ...dead, entry: { canSwitchStore: true } };
     expect(typeOf(await MenuPage(params))).toBe(StaleTableQr);
-    expect(typeOf(await CartPage(params))).toBe(StaleTableQr);
+    expect(await outcome(() => CartPage(params))).toBe("redirect:/order/nostro-cafe/checkout");
     expect(typeOf(await CheckoutPage(params))).toBe(StaleTableQr);
     expect(typeOf(await StoresPage({ ...params, searchParams: Promise.resolve({}) }))).toBe(StaleTableQr);
   });
@@ -76,9 +75,8 @@ describe("the guest pages on a dead table QR (#647)", () => {
     expect(getOrderingCopy("id").orderError.table_unavailable).toBe(TABLE_UNAVAILABLE_MESSAGE);
   });
 
-  it("leave a live entry on the cart and checkout", async () => {
+  it("leave a live entry on checkout", async () => {
     page.current = { staleChoice: false, staleTable: false, needsStoreChoice: false };
-    expect(typeOf(await CartPage(params))).toBe(CartExperience);
     expect(typeOf(await CheckoutPage(params))).toBe(CheckoutExperience);
   });
 

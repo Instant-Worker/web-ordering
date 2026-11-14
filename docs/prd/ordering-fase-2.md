@@ -83,6 +83,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-17 | Logo Servana «Lengkung» (17a Studio, favicon, manifest, situs; 17b email, struk; 17c Counter; 17d WhatsApp) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-19 | Riwayat pesanan tamu di HP dan tampilan baru status pesanan | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
 | ORD2-20 | Nama dan nomor HP tamu di checkout bisa disembunyikan dari Studio | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
+| ORD2-22 | Keranjang dan checkout jadi satu halaman Pesanan | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
 | ORD2-21 | Redesain halaman checkout tamu (satu kolom, empat kartu) | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
 
 ### Urutan kerja yang disarankan
@@ -860,6 +861,10 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | Desain | `desain-status-riwayat/board.html` di folder bersama proyek (disetujui owner 14 Nov 2026). Belum ada papan Figcraft. |
 | Progres kode | Berjalan: `src/lib/ordering/order-history.ts`, `OrderHistoryExperience.tsx`, `OrderStatusArt.tsx`; tes `order-history.test.ts` dan `order-history-dom.test.ts`. |
 
+### ORD2-22. Keranjang dan checkout jadi satu halaman Pesanan
+
+Issue #1506, rencana `docs/plans/2026-11-14-1506-halaman-pesanan.md`. Keranjang dan checkout memuat barang dan total yang sama dua kali, jadi keduanya satu halaman di `/checkout`; `/cart` mengalihkan ke sana. Halaman memuat baris pesanan (jumlah, catatan, ubah pilihan, tambah menu, pasangan menu), mode layanan, data tamu, cara bayar, dan dock total. Cara bayar yang dipilih dari awal: channel online pertama, Bayar di kasir hanya bila itu satu-satunya (P1 audit klik). `order.checkout_started` kini menyala saat tamu mulai memilih atau mengisi, bukan saat halaman dibuka.
+
 ### ORD2-21. Redesain halaman checkout tamu
 
 Issue #1458. Mengikuti papan `desain-bayar/board-checkout`: satu kolom berisi kartu Pesanan Anda (dengan Ubah ke keranjang), Data Anda (nama dan nomor HP dengan label Wajib atau Opsional, sembunyi mengikuti ORD2-20), Cara bayar, Voucher atau kode promo (satu baris yang dibuka), dan Rincian. Dock bawah memuat total dan satu tombol. Chip meja di kepala. Warna lewat token merek; tidak ada gambar menu karena keranjang belum menyimpan foto.
@@ -922,6 +927,7 @@ Issue #1458. Mengikuti papan `desain-bayar/board-checkout`: satu kolom berisi ka
 | 6 Nov 2026 | Kartu ORD2-13: layar antrean berganti halaman bila nomor lebih dari yang muat, issue #919. |
 | 13 Nov 2026 | Kartu ORD2-12: animasi «tambah ke keranjang» lebih lambat dan melengkung (token `cartFly`), issue #1283. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (f) status, frame 12f, issue #947. |
+| 14 Nov 2026 | Kartu ORD2-22 (keranjang dan checkout jadi satu halaman), issue #1506. |
 | 14 Nov 2026 | Kartu ORD2-21 (redesain halaman checkout tamu), issue #1458. |
 | 14 Nov 2026 | Kartu ORD2-20 (nama dan nomor HP tamu di checkout bisa disembunyikan dari Studio), migrasi 0184. |
 | 14 Nov 2026 | Kartu ORD2-19 (riwayat pesanan tamu per brand di browser HP, ilustrasi dan gerak halaman status), issue #1438. Papan desain disetujui owner. |

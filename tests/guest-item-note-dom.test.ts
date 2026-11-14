@@ -20,7 +20,7 @@ vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () =>
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
 
 const { ItemSheet } = await import("@/components/ordering/ItemSheet");
-const { CartExperience } = await import("@/components/ordering/CartExperience");
+const { OrderItemsPage: CartExperience } = await import("./order-items-page");
 
 const tenant = getTenantBySlug("nostro-cafe")!;
 const menu = nostroFixtureMenu;
@@ -198,11 +198,5 @@ describe("the item note on the guest page", () => {
     order.value = context({}, [line]);
     show(createElement(CartExperience));
     expect(button(host, `Hapus catatan untuk ${dish.name}`)).toBeUndefined();
-  });
-
-  it("reads \"Lanjut\" on the cart's button, however the guest pays", () => {
-    order.value = context({}, [line]);
-    show(createElement(CartExperience));
-    expect(host.querySelector(".checkout-dock button")!.textContent).toBe("Lanjut");
   });
 });

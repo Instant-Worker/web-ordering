@@ -20,6 +20,7 @@ vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () =>
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
 vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => "closed" }));
 
+const { nostroFixtureMenu } = await import("@/lib/catalog/fixture");
 const { CheckoutExperience } = await import("@/components/ordering/CheckoutExperience");
 const copy = getOrderingCopy("id");
 const base = getTenantBySlug("nostro-cafe")!;
@@ -63,6 +64,7 @@ beforeEach(() => {
     tenant,
     cart: { tenantId: base.id, serviceMode: "TAKEAWAY", lines: [line] },
     copy,
+    menu: nostroFixtureMenu,
     locale: "id",
     entry: { storeId: "4e0d0000-0000-4000-8000-000000000101", storeCode: "TBT", table: null },
     orderingBlock: null,
@@ -94,16 +96,17 @@ describe("checkout after a refused total", () => {
     await act(async () => root!.render(createElement(CheckoutExperience)));
     await settle();
     await settle();
-    const items = () => host.querySelector(".checkout-items")!.textContent!;
+    const items = () => host.querySelector(".checkout-items-card")!.textContent!;
     expect(items()).toContain("Rp22.000");
     const send = host.querySelector<HTMLButtonElement>(".payment-dock button")!;
     expect(send.disabled).toBe(false);
     await act(async () => send.click());
-    await settle();
+    // The price counts up to its new value (AnimatedRupiah), so give it its time.
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 700))));
     expect(items()).toContain("Rp25.000");
     expect(items()).not.toContain("Rp22.000");
     // The moved line is marked, and the refused total's notice is the only one: no second "a price moved" (#450 review).
-    expect(host.querySelectorAll('.checkout-item[data-changed="true"]')).toHaveLength(1);
+    expect(host.querySelectorAll('.cart-line[data-changed="true"]')).toHaveLength(1);
     expect(host.querySelectorAll(".checkout-alert--notice")).toHaveLength(1);
     // And it is the refused total's own words, not the line list's (#493 review).
     expect(host.textContent).toContain(copy.priceChanged);
