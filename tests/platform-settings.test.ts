@@ -8,7 +8,7 @@ import { createMerchantAccount } from "@/server/onboarding/service";
 
 vi.mock("server-only", () => ({}));
 
-const { PLATFORM_SETTINGS, SettingError, changeSetting, displaySetting, getSetting, parseSettingValue } = await import("@/server/platform/settings");
+const { PLATFORM_SETTINGS, SettingError, changeSetting, displaySetting, getSetting, parseSettingValue, settingsVisibleTo } = await import("@/server/platform/settings");
 const { getWebQuotaStatus, chargeWebReply } = await import("@/server/robot/web-quota");
 
 describe("displaySetting", () => {
@@ -17,6 +17,18 @@ describe("displaySetting", () => {
     expect(displaySetting("commission_default_bps", 150)).toBe("1,5");
     expect(displaySetting("web_ai_quota_default", 5000)).toBe("5000");
     expect(parseSettingValue("commission_default_bps", displaySetting("commission_default_bps", 150))).toBe(150);
+  });
+});
+
+describe("settingsVisibleTo", () => {
+  const all = (Object.keys(PLATFORM_SETTINGS) as (keyof typeof PLATFORM_SETTINGS)[]).map((key) => ({ key }));
+
+  it("hides the commission rate and its cap from a role that may not read the rate", () => {
+    expect(settingsVisibleTo(all, false).map((s) => s.key)).toEqual(["wa_ai_quota_default", "web_ai_quota_default"]);
+  });
+
+  it("shows every setting to a role that may", () => {
+    expect(settingsVisibleTo(all, true)).toHaveLength(all.length);
   });
 });
 

@@ -45,6 +45,13 @@ export async function listSettings(db: Db) {
   }));
 }
 
+/** The commission settings are money terms: only a role that may read the rate sees them (ADR-114). */
+export const isCommissionSetting = (key: PlatformSettingKey) => key.startsWith("commission_");
+
+export function settingsVisibleTo<T extends { key: PlatformSettingKey }>(settings: readonly T[], canSeeRate: boolean): T[] {
+  return settings.filter((setting) => canSeeRate || !isCommissionSetting(setting.key));
+}
+
 /** How a stored value reads on screen: a rate in basis points shows as a percent ("1,5"), the rest as the number. */
 export function displaySetting(key: PlatformSettingKey, value: number): string {
   return PLATFORM_SETTINGS[key].percent ? (value / 100).toLocaleString("id-ID", { maximumFractionDigits: 2 }) : String(value);

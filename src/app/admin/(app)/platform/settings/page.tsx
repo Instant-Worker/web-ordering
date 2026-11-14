@@ -2,15 +2,18 @@ import { SlidersHorizontal } from "lucide-react";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { requirePlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { listSettings } from "@/server/platform/settings";
+import { hasPlatformPermission } from "@/server/auth/platform-roles";
+import { listSettings, settingsVisibleTo } from "@/server/platform/settings";
 import { platformSettingAction } from "../actions";
 import { formatDateTime } from "../format";
 
 export const metadata = { title: "Pengaturan · Konsol platform" };
 
 export default async function PlatformSettingsPage() {
-  await requirePlatformPermission("platform.settings.manage");
-  const settings = await listSettings(getDb());
+  const admin = await requirePlatformPermission("platform.settings.manage");
+  // The commission rate and its cap are for owner and finance; admin sees the quotas only (ADR-114).
+  const canSeeRate = hasPlatformPermission(admin.platformRole, "platform.finance.read");
+  const settings = settingsVisibleTo(await listSettings(getDb()), canSeeRate);
 
   return (
     <>
@@ -27,7 +30,7 @@ export default async function PlatformSettingsPage() {
           </span>
           <div>
             <h2 id="settings-title">Angka dasar</h2>
-            <p>Tombol Kembalikan memakai lagi angka bawaan. Komisi hanya bisa diubah oleh owner.</p>
+            <p>Tombol Kembalikan memakai lagi angka bawaan.{canSeeRate && " Komisi hanya bisa diubah oleh owner."}</p>
           </div>
         </header>
         <ul className="platform-people">
