@@ -6,7 +6,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { payClientFor, type PayPage, type PayPaymentRow, type PayRefundRow } from "@/server/payments/pay/client";
-import { HISTORY_RANGES, methodLabel, orderNumbers, parseRange, parseStatusFilter, rangeStart, refundable, STATUS_FILTERS, statusChip, withDeadline } from "@/server/payments/pay/history";
+import { HISTORY_RANGES, methodLabel, guestLeftPayments, LEFT_BY_GUEST_TEXT, orderNumbers, parseRange, parseStatusFilter, rangeStart, refundable, STATUS_FILTERS, statusChip, withDeadline } from "@/server/payments/pay/history";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { completePayRefundAction, requestPayRefundAction } from "../pay/actions";
 import { NOT_READY_TEXT, NOT_READY_TITLE, payFailureKind } from "../pay/setup";
@@ -57,6 +57,7 @@ export default async function PayHistoryPage({ params, searchParams }: { params:
   const refs = data ? [...data.payments.data.map((p) => p.reference), ...[...data.waiting, ...data.done].map((r) => r.payment.reference)] : [];
   const orders = data ? await orderNumbers(db, access.merchantId, refs) : new Map<string, string>();
   const order = (reference: string) => orders.get(reference) ?? "-";
+  const left = data ? await guestLeftPayments(db, access.merchantId, data.payments.data.map((p) => p.reference)) : new Set<string>();
 
   const rows: PaymentView[] = (data?.payments.data ?? []).map((p) => {
     const refunded = p.refunds.filter((r) => r.status === "succeeded").reduce((sum, r) => sum + r.amount, 0);
@@ -68,7 +69,7 @@ export default async function PayHistoryPage({ params, searchParams }: { params:
       amount: p.amount,
       paid: p.paid_amount ?? p.amount,
       chip: statusChip(p.status),
-      cancelText: p.cancel_reason_text,
+      cancelText: left.has(p.reference) ? LEFT_BY_GUEST_TEXT : p.cancel_reason_text,
       refunded,
       refundable: p.status === "paid" || p.status === "partially_refunded" ? refundable(p.paid_amount ?? p.amount, p.refunds) : 0,
       qris: p.method === "qris",
