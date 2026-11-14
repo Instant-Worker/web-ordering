@@ -810,6 +810,53 @@ export async function cancelGuestPayment(
   return answer(applied.outcome === "paid" || applied.outcome === "needs_review" ? "paid" : "nothing_pending");
 }
 
+/** An open payment nobody asked the gateway about for this long is checked by the sweep (a lost notification, a guest who left the page). */
+export const STALE_CHECK_MS = 60_000;
+
+/**
+ * Open payments still within their time that nobody has asked the gateway about lately: the guest closed the page and the
+ * notification was lost or late, so without this a paid order would wait for the kitchen until the payment's expiry (15
+ * minutes). The same claim as the status page (`status_checked_at`) keeps a poll and the sweep from both calling the gateway.
+ */
+async function reconcileOpenPayments(db: Kysely<DB>, deps: PaymentDeps, now: Date, limit: number, report: { checked: number; expired: number; paid: number; failed: number }) {
+  const stale = await db
+    .selectFrom("payments as p")
+    .innerJoin("orders as o", "o.id", "p.order_id")
+    .select(["p.id", "p.integration_id", "o.merchant_id"])
+    .where("p.status", "=", "pending")
+    .where("p.integration_id", "is not", null)
+    .where("p.device_id", "is", null)
+    // A card waiting for its details has no gateway payment to ask about yet.
+    .where((eb) => eb.or([eb("p.provider_token", "is", null), eb("p.provider_token", "not in", [CARD_WAITING, "card_sending"])]))
+    .where("p.expires_at", ">", now)
+    .where("p.created_at", "<=", new Date(now.getTime() - STALE_CHECK_MS))
+    .where((eb) => eb.or([eb("p.status_checked_at", "is", null), eb("p.status_checked_at", "<=", new Date(now.getTime() - STALE_CHECK_MS))]))
+    .orderBy("p.created_at")
+    .limit(limit)
+    .execute();
+  for (const row of stale) {
+    try {
+      const claimed = await db
+        .updateTable("payments")
+        .set({ status_checked_at: now })
+        .where("id", "=", row.id)
+        .where("status", "=", "pending")
+        .where((eb) => eb.or([eb("status_checked_at", "is", null), eb("status_checked_at", "<=", new Date(now.getTime() - STALE_CHECK_MS))]))
+        .executeTakeFirst();
+      if (Number(claimed.numUpdatedRows) !== 1) continue;
+      const gateway = await loadGatewayById(db, row.merchant_id, row.integration_id!, deps.providerFactory ?? defaultProviderFactory);
+      if (!gateway) continue;
+      report.checked += 1;
+      const outcome = await syncPayment(db, gateway, row.merchant_id, row.id, "status_check", now);
+      if (outcome === "paid") report.paid += 1;
+      if (outcome === "expired" || outcome === "ended") report.expired += 1;
+    } catch (error) {
+      report.failed += 1;
+      console.error(`payment ${row.id} could not be reconciled`, error);
+    }
+  }
+}
+
 /** Ends pending payments past their time, after one last check with the gateway. For a scheduler. */
 export async function sweepExpiredPayments(db: Kysely<DB>, deps: PaymentDeps = {}, now: Date = new Date(), limit = 50) {
   const due = await db
@@ -846,5 +893,6 @@ export async function sweepExpiredPayments(db: Kysely<DB>, deps: PaymentDeps = {
       console.error(`payment ${row.id} could not be checked for expiry`, error);
     }
   }
+  await reconcileOpenPayments(db, deps, now, limit, report);
   return report;
 }
