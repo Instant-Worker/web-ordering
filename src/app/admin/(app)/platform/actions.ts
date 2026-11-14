@@ -18,6 +18,7 @@ import {
   renameMerchant,
   setMerchantStatus,
   setPlatformStoreActive,
+  setPlatformStorePlan,
   type MerchantStatus,
 } from "@/server/platform/merchants";
 import {
@@ -141,6 +142,10 @@ export async function createStoreAction(merchantId: string, _state: ActionState,
       }),
     ),
   );
+}
+
+export async function storePlanAction(merchantId: string, storeId: string, plan: string): Promise<ActionState> {
+  return platformForm("store_plan_changed", (adminId) => setPlatformStorePlan(getDb(), adminId, merchantId, storeId, plan));
 }
 
 export async function storeActiveAction(merchantId: string, storeId: string, active: boolean): Promise<ActionState> {

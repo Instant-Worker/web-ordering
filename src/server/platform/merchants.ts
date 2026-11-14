@@ -221,6 +221,7 @@ interface PlatformStore {
   name: string;
   address: string | null;
   isActive: boolean;
+  plan: StorePlan;
   isPaused: boolean;
   channels: string[];
   tableCount: number;
@@ -270,6 +271,7 @@ export async function getPlatformMerchant(db: Kysely<DB>, slug: string, now = ne
         "s.name",
         "s.address",
         "s.is_active",
+        "s.plan",
         "ss.is_paused",
         "ss.paused_until",
         eb
@@ -339,6 +341,7 @@ export async function getPlatformMerchant(db: Kysely<DB>, slug: string, now = ne
       name: s.name,
       address: s.address,
       isActive: s.is_active,
+      plan: s.plan === "emas" ? "emas" : "silver",
       // A pause with an end time is over once it passes; nothing resets is_paused then.
       isPaused: isPausedNow(Boolean(s.is_paused), s.paused_until ? new Date(s.paused_until) : null, now),
       channels: (s.channels ?? []).sort(),
@@ -725,5 +728,25 @@ export async function setPlatformStoreActive(
     await trx.updateTable("stores").set({ is_active: active, updated_at: now }).where("id", "=", storeId).execute();
     await audit(trx, { merchantId, membershipId }, "stores", storeId, { is_active: store.is_active }, { is_active: active });
     await platformAudit(trx, adminId, { action: "store_active_changed", merchantId, storeId, detail: { active } }, now);
+  });
+}
+
+export const STORE_PLANS = ["silver", "emas"] as const;
+export type StorePlan = (typeof STORE_PLANS)[number];
+export const STORE_PLAN_LABEL: Record<StorePlan, string> = { silver: "Silver", emas: "Emas" };
+
+/** Moves a store to Silver or Emas. Emas carries the agent; billing is separate (ADM-05). Audited like any platform change. */
+export async function setPlatformStorePlan(db: Kysely<DB>, adminId: string, merchantId: string, storeId: string, plan: string, now = new Date()): Promise<void> {
+  checkMerchantId(merchantId);
+  if (!isUuid(storeId)) throw new PlatformError("Toko tidak ditemukan.");
+  if (!(STORE_PLANS as readonly string[]).includes(plan)) throw new PlatformError("Paket tidak dikenal.");
+  const membershipId = await ensureSupportMembership(db, adminId, merchantId, now);
+  await db.transaction().execute(async (trx) => {
+    const store = await trx.selectFrom("stores").select(["id", "plan"]).where("id", "=", storeId).where("merchant_id", "=", merchantId).where("deleted_at", "is", null).forUpdate().executeTakeFirst();
+    if (!store) throw new PlatformError("Toko tidak ditemukan.");
+    if (store.plan === plan) return;
+    await trx.updateTable("stores").set({ plan, updated_at: now }).where("id", "=", storeId).where("merchant_id", "=", merchantId).execute();
+    await audit(trx, { merchantId, membershipId }, "stores", storeId, { plan: store.plan }, { plan });
+    await platformAudit(trx, adminId, { action: "store_plan_changed", merchantId, storeId, detail: { from: store.plan, to: plan } }, now);
   });
 }
