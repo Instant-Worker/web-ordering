@@ -29,6 +29,15 @@ describe("Counter cart draft (#1395)", () => {
     s.setItem("servana.counter.cart.d1", "{nope");
     expect(loadCartDraft("d1", () => true, ["takeaway"], s)).toBeNull();
   });
+  it("refuses lines the cart code could not read, so a bad draft never blanks the till", () => {
+    const s = memory();
+    const good = line("a", "x");
+    const draft = (lines: unknown[]) => s.setItem("servana.counter.cart.d1", JSON.stringify({ lines, channel: "takeaway", tableId: "" }));
+    draft([{ ...good, note: undefined }, { ...good, picks: [null] }, { ...good, picks: [{ optionId: "o", qty: 1, picks: [{ optionId: 3 }] }] }, { ...good, price: "9" }, good]);
+    expect(loadCartDraft("d1", () => true, ["takeaway"], s)?.lines).toEqual([good]);
+    draft([{ ...good, picks: [{ optionId: "o", qty: 1, picks: [] }], price: 12_000 }]);
+    expect(loadCartDraft("d1", () => true, ["takeaway"], s)?.lines).toHaveLength(1);
+  });
   it("keeps carts of two devices apart", () => {
     const s = memory();
     saveCartDraft("d1", { lines: [line("a", "x")], channel: "takeaway", tableId: "" }, s);

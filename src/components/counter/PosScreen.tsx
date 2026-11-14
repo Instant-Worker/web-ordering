@@ -91,6 +91,7 @@ export function PosScreen() {
   );
 
   // A reload gives the cart back (#1395). Saving waits until the saved cart was read, or the empty first render would erase it.
+  // Read in render, not in an effect or an initializer: the snapshot is null on the first render, and an effect would flash an empty cart.
   const [draftRead, setDraftRead] = useState(false);
   if (!draftRead && snapshot && menu) {
     setDraftRead(true);
@@ -98,7 +99,8 @@ export function PosScreen() {
     if (draft) {
       setLines(draft.lines);
       setChannel(draft.channel);
-      setTableId(draft.tableId);
+      // A table that is gone from the snapshot is not restored: the order would name a table the till cannot see.
+      setTableId(snapshot.tables.some((t) => t.id === draft.tableId) ? draft.tableId : "");
     }
   }
   useEffect(() => {

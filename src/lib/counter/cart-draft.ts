@@ -1,5 +1,5 @@
 import type { Channel } from "./types";
-import type { CartLine } from "./cart";
+import type { CartLine, OptionPick } from "./cart";
 
 /*
  * The cashier's cart survives a reload of the page (#1395). It is kept in sessionStorage: gone when the tab or the
@@ -11,6 +11,17 @@ export interface CartDraft {
   lines: CartLine[];
   channel: Channel;
   tableId: string;
+}
+
+/** Every pick, nested ones too, has the shape `cart.ts` reads; anything else would throw on the next add to the cart. */
+function validPicks(value: unknown): value is OptionPick[] {
+  return (
+    Array.isArray(value) &&
+    value.every((p) => {
+      const pick = p as Partial<OptionPick> | null;
+      return Boolean(pick) && typeof pick!.optionId === "string" && Number.isInteger(pick!.qty) && pick!.qty! > 0 && validPicks(pick!.picks);
+    })
+  );
 }
 
 const key = (deviceId: string) => `servana.counter.cart.${deviceId}`;
@@ -40,7 +51,7 @@ export function loadCartDraft(deviceId: string, hasDish: (id: string) => boolean
     const value = JSON.parse(raw) as Partial<CartDraft>;
     if (!Array.isArray(value.lines)) return null;
     const lines = value.lines.filter(
-      (l): l is CartLine => Boolean(l) && typeof l.key === "string" && typeof l.dishId === "string" && Number.isInteger(l.qty) && l.qty > 0 && Array.isArray(l.picks) && hasDish(l.dishId),
+      (l): l is CartLine => Boolean(l) && typeof l.key === "string" && typeof l.dishId === "string" && Number.isInteger(l.qty) && l.qty > 0 && typeof l.note === "string" && (l.price === undefined || Number.isInteger(l.price)) && validPicks(l.picks) && hasDish(l.dishId),
     );
     if (lines.length === 0) return null;
     const channel = channels.find((c) => c === value.channel) ?? channels[0];
