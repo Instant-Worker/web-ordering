@@ -22,3 +22,9 @@ describe("name and phone shown at checkout (ORD2-20)", () => {
     expect(crossCheck(base({ show_name: true, require_name: true }))).toBeNull();
   });
 });
+
+describe("OTP message", () => {
+  it("names the switch that shows the phone field first", () => {
+    expect(crossCheck(base({ require_otp: true, require_phone: false }))).toMatch(/Tanyakan nomor HP di checkout/);
+  });
+});

@@ -43,7 +43,7 @@ async function withTestMode(page: OrderPage, token: string): Promise<OrderPage> 
   return {
     ...page,
     // No contact is asked: a test order keeps no number and earns no points.
-    tenant: { ...page.tenant, testMode: "on", guestPayment, contact: { nameRequired: false, phoneRequired: false } },
+    tenant: { ...page.tenant, testMode: "on", guestPayment, contact: { ...page.tenant.contact, nameRequired: false, phoneRequired: false } },
     ordering: page.tenant.serviceModes.length ? { mode: "order", open: true } : page.ordering,
   };
 }

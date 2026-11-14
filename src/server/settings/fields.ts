@@ -526,7 +526,7 @@ export function fromDb(key: SettingKey, value: unknown): SettingValue {
 export function crossCheck(values: SettingValues): string | null {
   if (values.require_name && values.show_name === false) return "Nama disembunyikan, jadi tidak bisa wajib. Matikan 'Wajib isi nama' atau tampilkan kolomnya.";
   if (values.require_phone && values.show_phone === false) return "Nomor HP disembunyikan, jadi tidak bisa wajib. Matikan 'Wajib isi nomor HP' atau tampilkan kolomnya.";
-  if (values.require_otp && !values.require_phone) return "OTP butuh nomor HP. Aktifkan 'Wajib isi nomor HP' dulu.";
+  if (values.require_otp && !values.require_phone) return "OTP butuh nomor HP. Nyalakan 'Tanyakan nomor HP di checkout' dan 'Wajib isi nomor HP' dulu.";
   if (!values.allow_guest && !values.require_phone && !values.require_email) {
     return "Tanpa pesan sebagai tamu, tamu perlu nomor HP atau email untuk masuk. Wajibkan salah satunya.";
   }
