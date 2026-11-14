@@ -35,18 +35,36 @@ export function answerEvents(answer: AgentAnswer): AgentEvent[] {
 export function ndjson(work: () => Promise<AgentAnswer>, onFail: () => Promise<AgentEvent>, pause = 40): Response {
   const encoder = new TextEncoder();
   const line = (event: AgentEvent) => encoder.encode(`${JSON.stringify(event)}\n`);
+  let gone = false;
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      controller.enqueue(line({ type: "status", state: "thinking" }));
-      try {
-        for (const event of answerEvents(await work())) {
+      const send = (event: AgentEvent) => {
+        if (gone) return;
+        try {
           controller.enqueue(line(event));
-          if (event.type === "text" && pause > 0) await new Promise((r) => setTimeout(r, pause));
+        } catch {
+          gone = true;
         }
+      };
+      send({ type: "status", state: "thinking" });
+      let answer: AgentAnswer;
+      try {
+        answer = await work();
       } catch {
-        controller.enqueue(line(await onFail()));
+        // Only a model that did not answer is a failure to give the unit back for (`onFail`); a viewer who left is not.
+        send(await onFail());
+        if (!gone) controller.close();
+        return;
       }
-      controller.close();
+      for (const event of answerEvents(answer)) {
+        send(event);
+        if (gone) break;
+        if (event.type === "text" && pause > 0) await new Promise((r) => setTimeout(r, pause));
+      }
+      if (!gone) controller.close();
+    },
+    cancel() {
+      gone = true;
     },
   });
   return new Response(body, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });
