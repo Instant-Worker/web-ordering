@@ -346,7 +346,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
             ))}
           </ul>
           {canPropose && (
-            <ActionForm action={proposeCommissionAction.bind(null, merchant.id)} className="admin-form platform-stack" confirm={(data) => (/^0+([.,]0*)?$/.test(String(data.get("rate") ?? "").trim()) ? "Tarif 0% berarti merchant ini tidak ditagih komisi sama sekali. Tetap usulkan?" : null)}>
+            <ActionForm action={proposeCommissionAction.bind(null, merchant.id)} className="admin-form platform-stack" confirmIf={{ field: "rate", pattern: "^0+([.,]0*)?$", message: "Tarif 0% berarti merchant ini tidak ditagih komisi sama sekali. Tetap usulkan?" }}>
               <ActionField name="rate" label="Tarif usulan (%)" hint="Misalnya 2 atau 1,5. Tidak boleh melebihi batas atas di Pengaturan." inputMode="decimal" autoComplete="off" required />
               <ActionField name="effectiveFrom" label="Berlaku mulai" hint="Hari ini atau sesudahnya." type="date" min={today} defaultValue={today} required />
               <ActionField name="note" label="Catatan perjanjian (opsional)" hint="Misalnya kesepakatan atau nomor dokumen." maxLength={500} autoComplete="off" />

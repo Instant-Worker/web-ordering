@@ -87,7 +87,7 @@ describe.skipIf(!testDatabaseUrl)("commission agreements against PostgreSQL", ()
     await expect(decideCommission(db, owner, open.id, "approved", null, NOW)).rejects.toThrow("orang lain");
     await decideCommission(db, owner, open.id, "approved", "sepakat", NOW, true);
     const done = (await only()).find((r) => r.id === open.id)!;
-    expect(done).toMatchObject({ status: "approved", rate_bps: 0, decision_note: "sepakat · satu orang" });
+    expect(done).toMatchObject({ status: "approved", rate_bps: 0, decision_note: "sepakat · satu orang", self_decided: true });
     const audit = await db.selectFrom("platform_audit_log").select("detail").where("action", "=", "commission_approved").orderBy("id", "desc").executeTakeFirstOrThrow();
     expect(audit.detail).toMatchObject({ id: open.id, selfDecided: true });
     expect(await effectiveRateBps(db, merchantId, "2026-12-20")).toEqual({ rateBps: 0, agreed: true });

@@ -108,7 +108,7 @@ export async function decideCommission(
       }
       if (row.rate_bps > (await getSetting(trx, "commission_cap_bps"))) throw new PlatformError("Tarif melebihi batas atas komisi saat ini. Tolak usulan ini.");
     }
-    await trx.updateTable("commission_agreements").set({ status: decision, decided_by: adminId, decided_at: now, decision_note: selfDecided ? [decisionNote, SELF_DECISION_NOTE].filter(Boolean).join(" · ") : decisionNote }).where("id", "=", agreementId).execute();
+    await trx.updateTable("commission_agreements").set({ status: decision, decided_by: adminId, decided_at: now, self_decided: selfDecided, decision_note: selfDecided ? [decisionNote, SELF_DECISION_NOTE].filter(Boolean).join(" · ") : decisionNote }).where("id", "=", agreementId).execute();
     await platformAudit(trx, adminId, { action: decision === "approved" ? "commission_approved" : "commission_rejected", merchantId: row.merchant_id, detail: { id: agreementId, rateBps: row.rate_bps, ...(selfDecided ? { selfDecided: true } : {}) } }, now);
   });
 }

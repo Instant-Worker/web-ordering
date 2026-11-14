@@ -16,7 +16,12 @@ interface ActionFormProps {
   children?: ReactNode;
   className?: string;
   /** Asks before submitting, for deletes. The question shows in the page, not in a browser dialog that a phone, a webview or a test runner may swallow (#1467). */
-  confirm?: string | ((data: FormData) => string | null);
+  confirm?: string;
+  /**
+   * Asks only when a field matches, for a question that some values need and others do not. It is data, not a function,
+   * because a server page cannot pass a function to this client component.
+   */
+  confirmIf?: { field: string; pattern: string; message: string };
   /** Clears the fields after a successful save, for "add" forms. */
   resetOnSave?: boolean;
   /** Shows "Tersimpan" after a successful save. Off for small buttons such as move up/down. */
@@ -34,6 +39,7 @@ export function ActionForm({
   children,
   className,
   confirm,
+  confirmIf,
   resetOnSave = false,
   announceSaved = true,
   ...rest
@@ -44,8 +50,7 @@ export function ActionForm({
   // What was typed when staff pressed the button, held while the question is on screen.
   const [asking, setAsking] = useState<FormData | null>(null);
   const yesRef = useRef<HTMLButtonElement>(null);
-  // `confirm` may be a function of what was typed, for a question that only some values need.
-  const question = (data: FormData) => (typeof confirm === "function" ? confirm(data) : (confirm ?? null));
+  const question = (data: FormData) => confirm ?? (confirmIf && new RegExp(confirmIf.pattern).test(String(data.get(confirmIf.field) ?? "").trim()) ? confirmIf.message : null);
 
   useEffect(() => {
     if (asking) yesRef.current?.focus();

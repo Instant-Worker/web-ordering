@@ -18,20 +18,13 @@ const action = async (_state: ActionState, data: FormData): Promise<ActionState>
   return { saved: 1 };
 };
 
-async function render(confirm: string | ((data: FormData) => string | null) = "Ubah kuota?") {
+async function render(props: { confirm?: string; confirmIf?: { field: string; pattern: string; message: string } } = { confirm: "Ubah kuota?" }) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      // `confirm` is a union, which makes the variadic children overload fail to typecheck, so children go in as props.
-      /* eslint-disable react/no-children-prop */
-      createElement(ActionForm, {
-        action,
-        confirm,
-        children: [createElement("input", { key: "i", name: "quota", defaultValue: "6000" }), createElement(SubmitButton, { key: "b", children: "Simpan" })],
-      }),
-      /* eslint-enable react/no-children-prop */
+      createElement(ActionForm, { action, ...props }, createElement("input", { key: "i", name: "quota", defaultValue: "6000" }), createElement(SubmitButton, { key: "b" }, "Simpan")),
     );
   });
   return host;
@@ -71,8 +64,8 @@ describe("ActionForm confirm", () => {
     expect(sent).toEqual([]);
   });
 
-  it("asks only for the values a question function names", async () => {
-    const host = await render((data) => (data.get("quota") === "0" ? "Nol berarti tanpa kuota. Lanjutkan?" : null));
+  it("asks only when the field matches the pattern", async () => {
+    const host = await render({ confirmIf: { field: "quota", pattern: "^0+$", message: "Nol berarti tanpa kuota. Lanjutkan?" } });
     await press(button(host, "Simpan"));
     expect(sent).toEqual(["6000"]);
     expect(host.textContent).not.toContain("Nol berarti");

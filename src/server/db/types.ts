@@ -161,6 +161,7 @@ export interface CommissionAgreements {
   proposed_at: Generated<Timestamp>;
   proposed_by: string;
   rate_bps: number;
+  self_decided: Generated<boolean>;
   status: Generated<string>;
 }
 
