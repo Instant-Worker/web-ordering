@@ -12,7 +12,7 @@ import type { PlacedOrder } from "@/types/ordering";
 import { CancelledOrder, PlacedOrderStatus } from "./OrderSuccessExperience";
 import { CardPay } from "./CardPay";
 import { useOrder } from "./OrderProvider";
-import { PayWaiting } from "./PayWaiting";
+import { PayWaiting, payMethodName } from "./PayWaiting";
 import { useMotionRouter } from "./RouteTransition";
 
 /** How often the page asks the server to check a payment that is still open. */
@@ -31,7 +31,7 @@ const CHECK_MS = 4_000;
  * the total, and the way on. `tone` only changes the colour; the words say what happened and never promise a refund or
  * that money was not taken, which only the gateway knows.
  */
-function PayEnded({ tone, title, lead, orderNo, orderLabel, total, totalLabel, actions }: { tone: "failed" | "expired"; title: string; lead: string; orderNo: string; orderLabel: string; total: string; totalLabel: string; actions: React.ReactNode }) {
+function PayEnded({ tone, title, lead, orderNo, orderLabel, rows, total, totalLabel, notice, actions }: { tone: "failed" | "expired"; title: string; lead: string; orderNo: string; orderLabel: string; rows: { label: string; value: string }[]; total: string; totalLabel: string; notice: string; actions: React.ReactNode }) {
   const Icon = tone === "expired" ? Clock : AlertCircle;
   return (
     <main className={`pay-result pay-result--${tone}`}>
@@ -42,8 +42,10 @@ function PayEnded({ tone, title, lead, orderNo, orderLabel, total, totalLabel, a
       </header>
       <section className="pay-result__card">
         <div><span>{orderLabel}</span><strong>{orderNo}</strong></div>
+        {rows.map((row) => <div key={row.label}><span>{row.label}</span><strong>{row.value}</strong></div>)}
         <div><span>{totalLabel}</span><strong>{total}</strong></div>
       </section>
+      <p className="pay-result__notice" role="note">{notice}</p>
       <div className="pay-result__actions">{actions}</div>
     </main>
   );
@@ -203,6 +205,12 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
       router.push(cart.lines.length ? `/order/${tenant.slug}/checkout` : `/order/${tenant.slug}/menu`);
     };
     const expired = order.status === "expired";
+    const method = payMethodName(order.payment?.method, copy.payWait, locale === "id" ? "Kartu" : "Card");
+    const limit = order.payment?.expiresAt ? new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(order.payment.expiresAt)) : null;
+    const rows = [
+      ...(method ? [{ label: copy.paymentEndedRows.method, value: method }] : []),
+      ...(expired && limit ? [{ label: copy.paymentEndedRows.deadline, value: limit }] : []),
+    ];
     return (
       <PayEnded
         tone={expired ? "expired" : "failed"}
@@ -210,11 +218,13 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
         lead={copy.paymentEndedBody}
         orderNo={order.orderNo}
         orderLabel={copy.orderNumber}
+        rows={rows}
         total={formatIdr(order.grandTotal)}
         totalLabel={copy.total}
+        notice={expired ? copy.paymentEndedNotice.expired : copy.paymentEndedNotice.failed(order.orderNo)}
         actions={
           <>
-            <button className="primary-button" type="button" onClick={again}>{copy.payAgain}</button>
+            <button className="primary-button" type="button" onClick={again}>{expired ? copy.payAgain : copy.tryAgain}</button>
             <button className="secondary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/menu`)}>{copy.checkoutV2.errorMenu}</button>
           </>
         }
