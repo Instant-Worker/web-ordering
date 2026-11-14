@@ -11,6 +11,8 @@ export type PaymentInstruction =
   | { kind: "redirect_url"; url: string; /** The same payment opened in the wallet app, when the gateway gives one. */ app_url?: string; expires_at?: string }
   | { kind: "snap_token"; token: string; client_key: string }
   | { kind: "deeplink"; url: string }
+  /** The gateway sent the payment request to the payer's wallet app (OVO): nothing to open, the payer approves it there. */
+  | { kind: "app_push"; wallet: string; expires_at?: string }
   | { kind: "payment_code"; code: string; outlet: string; expires_at: string }
   | { kind: "cashier" };
 
