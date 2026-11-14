@@ -9,7 +9,7 @@ import type { ReportTable } from "./report-table";
  */
 
 export type AgentEvent =
-  | { type: "status"; state: "thinking" }
+  | { type: "status"; state: "thinking"; persona?: string }
   | { type: "table"; table: ReportTable }
   | { type: "text"; text: string }
   | { type: "done"; persona: string; usage: AgentAnswer["usage"] }
@@ -32,7 +32,7 @@ export function answerEvents(answer: AgentAnswer): AgentEvent[] {
 }
 
 /** One JSON object per line; `pause` spaces the sentences so the viewer can follow them. */
-export function ndjson(work: () => Promise<AgentAnswer>, onFail: () => Promise<AgentEvent>, pause = 40): Response {
+export function ndjson(work: () => Promise<AgentAnswer>, onFail: () => Promise<AgentEvent>, pause = 40, persona?: string): Response {
   const encoder = new TextEncoder();
   const line = (event: AgentEvent) => encoder.encode(`${JSON.stringify(event)}\n`);
   let gone = false;
@@ -46,7 +46,8 @@ export function ndjson(work: () => Promise<AgentAnswer>, onFail: () => Promise<A
           gone = true;
         }
       };
-      send({ type: "status", state: "thinking" });
+      // The persona is told first, so a question sent to "Otomatis" shows who is answering before the answer comes.
+      send({ type: "status", state: "thinking", ...(persona ? { persona } : {}) });
       let answer: AgentAnswer;
       try {
         answer = await work();

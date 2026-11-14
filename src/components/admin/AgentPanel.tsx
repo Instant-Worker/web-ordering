@@ -16,7 +16,7 @@ import "./agent-panel.css";
 type Column = { key: string; label: string; type: "rupiah" | "integer" | "percent" | "date" | "text" };
 type Table = { id: string; estimate?: { method: string }; title: string; range: { from: string; to: string }; columns: Column[]; rows: Record<string, string | number | null>[]; totals?: Record<string, string | number | null>; sourceHref: string };
 type Event =
-  | { type: "status" }
+  | { type: "status"; persona?: string }
   | { type: "table"; table: Table }
   | { type: "text"; text: string }
   | { type: "done" }
@@ -25,6 +25,7 @@ type Pool = { quota: number; used: number; remaining: number; percent: number; s
 type Turn = { id: number; persona: Persona["id"]; question: string; sentences: string[]; tables: Table[]; state: "thinking" | "done" | "error"; error?: string };
 
 const PERSONAS = [
+  { id: "auto", name: "Otomatis", letter: "Au", hint: "Dipilihkan asisten yang cocok", empty: "Tanya apa saja soal usaha. Pertanyaan diarahkan ke asisten yang cocok, dan namanya tampil di jawabannya. Kuota dihitung di asisten itu.", starters: ["Bagaimana usaha saya hari ini?", "Berapa pembayaran tunai hari ini?"] },
   { id: "keuangan", name: "Keuangan", letter: "K", hint: "Penjualan dan angka harian", empty: "Tanya soal penjualan usaha ini. Angka diambil dari laporan Studio, bukan ditebak.", starters: ["Penjualan 7 hari terakhir", "Ringkasan hari ini"] },
   { id: "pajak", name: "Pajak", letter: "P", hint: "Rekap PB1, bukan nasihat pajak", empty: "Tanya soal PB1 yang tercatat di pesanan. Ini rekap, bukan angka resmi: konfirmasikan ke konsultan pajak.", starters: ["Rekap PB1 bulan ini", "Proyeksi PB1 bulan ini"] },
   { id: "operasional", name: "Operasional", letter: "O", hint: "Pesanan menurut status", empty: "Tanya soal pesanan hari ini atau beberapa hari terakhir: berapa yang menunggu, diproses, selesai, atau dibatalkan.", starters: ["Pesanan hari ini menurut status", "Berapa pesanan dibatalkan minggu ini?"] },
@@ -143,7 +144,7 @@ const ERRORS: Record<number, string> = {
 };
 
 export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly string[] }) {
-  const shown = allowed ? PERSONAS.filter((p) => allowed.includes(p.id)) : PERSONAS;
+  const shown = allowed ? PERSONAS.filter((p) => p.id === "auto" || allowed.includes(p.id)) : PERSONAS;
   const [open, setOpen] = useState(false);
   const [personaId, setPersonaId] = useState<Persona["id"]>("keuangan");
   const PERSONA = PERSONAS.find((p) => p.id === personaId) ?? PERSONAS[0];
@@ -199,7 +200,8 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
         const parsed = parseLines(buffer);
         buffer = parsed.rest;
         for (const event of parsed.events) {
-          if (event.type === "table") patch(id, (t) => ({ ...t, tables: [...t.tables, event.table] }));
+          if (event.type === "status" && event.persona) patch(id, (t) => ({ ...t, persona: event.persona as Persona["id"] }));
+          else if (event.type === "table") patch(id, (t) => ({ ...t, tables: [...t.tables, event.table] }));
           else if (event.type === "text") patch(id, (t) => ({ ...t, sentences: [...t.sentences, event.text] }));
           else if (event.type === "error") patch(id, (t) => ({ ...t, state: "error", error: event.error }));
           else if (event.type === "done") patch(id, (t) => ({ ...t, state: t.state === "error" ? "error" : "done" }));

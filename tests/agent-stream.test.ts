@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { sentences, answerEvents } = await import("@/server/agent/stream");
+const { sentences, answerEvents, ndjson } = await import("@/server/agent/stream");
 
 describe("the agent stream", () => {
+  it("tells the persona in the first event when it is given, so 'Otomatis' shows who answers", async () => {
+    const text = await ndjson(async () => ({ persona: "kasir", text: "Satu.", tables: [], usage: {} }) as never, async () => ({ type: "error", error: "x" }), 0, "kasir").text();
+    expect(JSON.parse(text.split("\n")[0])).toEqual({ type: "status", state: "thinking", persona: "kasir" });
+  });
+
   it("splits at sentence ends and keeps the marks", () => {
     expect(sentences("Penjualan naik. Pantau besok! Siap?")).toEqual(["Penjualan naik.", "Pantau besok!", "Siap?"]);
     expect(sentences("Tanpa tanda akhir")).toEqual(["Tanpa tanda akhir"]);
