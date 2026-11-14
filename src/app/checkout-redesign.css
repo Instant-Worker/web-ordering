@@ -1,0 +1,185 @@
+/*
+ * Guest checkout redesign (Figcraft/board-checkout): one column of cards (order, details, how to pay, voucher, breakdown) and a dock
+ * that sticks to the bottom with the total over the one action. Colours come from the store's brand tokens, so a merchant or
+ * store override carries through; durations and curves come from the v2 motion tokens in motion.css.
+ */
+
+.tenant-canvas .checkout-screen .checkout-section {
+  padding: 16px;
+  border-radius: 20px;
+  box-shadow: none;
+  border: 1px solid color-mix(in srgb, var(--tenant-primary) 10%, white);
+  background: white;
+}
+
+.tenant-canvas .checkout-screen .checkout-section__heading h2 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 800;
+  letter-spacing: 0;
+  color: var(--tenant-muted-ink);
+}
+
+.tenant-canvas .checkout-section__heading--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tenant-canvas .checkout-section__heading--row .text-button {
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--tenant-primary-strong);
+  font-weight: 800;
+}
+
+/* Order lines: name and choices on the left, the quantity in a chip on the right. */
+.tenant-canvas .checkout-screen .checkout-items {
+  margin-top: 4px;
+}
+
+.tenant-canvas .checkout-screen .checkout-item {
+  grid-template-columns: 1fr auto;
+  border-bottom: 1px dashed var(--border);
+}
+
+.tenant-canvas .checkout-screen .checkout-item > span {
+  min-width: 36px;
+  padding: 0 8px;
+  min-height: 28px;
+  border-radius: 999px;
+  color: var(--tenant-primary-strong);
+  background: color-mix(in srgb, var(--tenant-primary) 10%, white);
+}
+
+/* Details: each field is one bordered box, the label and its Wajib/Opsional badge on top, the value under it. */
+.tenant-canvas .checkout-data .text-field {
+  margin-top: 12px;
+  padding: 10px 14px 12px;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: white;
+  transition: border-color var(--motion-v2-instant) var(--ease-standard), box-shadow var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas .checkout-data .text-field:focus-within {
+  border-color: var(--tenant-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tenant-primary) 22%, transparent);
+}
+
+.tenant-canvas .checkout-data .text-field:has(input[aria-invalid="true"]) {
+  border-color: var(--danger);
+}
+
+.tenant-canvas .checkout-data .text-field > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.tenant-canvas .checkout-data .text-field__required {
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: var(--tenant-muted-ink);
+  background: color-mix(in srgb, var(--tenant-primary) 8%, white);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.tenant-canvas .checkout-data .text-field input {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.tenant-canvas .checkout-data .text-field input:focus-visible {
+  box-shadow: none;
+  outline: none;
+}
+
+/* The voucher is one quiet row until the guest wants it. */
+.tenant-canvas .checkout-voucher {
+  display: grid;
+  gap: 12px;
+}
+
+.tenant-canvas .checkout-voucher__title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.tenant-canvas .checkout-voucher:not(:has(.voucher-field)) {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.tenant-canvas .checkout-voucher__open {
+  min-height: 44px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  color: var(--tenant-primary-strong);
+  background: transparent;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.tenant-canvas .checkout-voucher__open:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
+  outline-offset: 2px;
+}
+
+/* The dock: the total over one full-width action, inside the thumb's reach. */
+.tenant-canvas .checkout-screen .payment-dock {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.tenant-canvas .checkout-screen .payment-dock > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.tenant-canvas .checkout-screen .payment-dock > div span {
+  color: var(--tenant-muted-ink);
+  font-size: 0.8125rem;
+}
+
+.tenant-canvas .checkout-screen .checkout-item .checkout-item__price {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+
+.tenant-canvas .checkout-screen .checkout-item[data-changed="true"] .checkout-item__price {
+  color: var(--notice-ink);
+  font-weight: 800;
+}
+
+.tenant-canvas .checkout-header__end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Back, title on the left, then the table and the language: the title is no longer centred between two 92px columns. */
+.tenant-canvas .checkout-screen .page-header {
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+}
+
+.tenant-canvas .checkout-screen .page-header h1 {
+  text-align: left;
+}

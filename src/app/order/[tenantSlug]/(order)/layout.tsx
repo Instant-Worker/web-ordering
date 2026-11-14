@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import "@/app/checkout-v2.css";
+import "@/app/checkout-redesign.css";
 import "@/app/history-v2.css";
 import "@/app/pay-wait.css";
 import { DataNotice } from "@/components/ordering/DataNotice";

@@ -45,7 +45,7 @@ export function PaymentIntro({ payment, scheduled = false }: { payment: GuestPay
     );
   }
   if (payment === "online") {
-    return <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.payOnlineTitle}</h2><p>{copy.payOnlineBody}</p></div>;
+    return <div className="checkout-section__heading"><h2 id="payment-method-heading">{copy.payMethodTitle}</h2></div>;
   }
   const Icon = payment === "bill" ? ReceiptText : Store;
   return (
