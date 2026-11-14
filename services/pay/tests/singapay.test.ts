@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSingapayAdapter } from "../src/adapters/singapay/adapter.ts";
+import { createSingapayAdapter, singapayCredentialsFromEnv } from "../src/adapters/singapay/adapter.ts";
 import { webhookStringToSign } from "../src/adapters/singapay/signature.ts";
 import type { SingapayHttpRequest, SingapayHttpResponse } from "../src/adapters/singapay/transport.ts";
 import { createApp } from "../src/app.ts";
@@ -180,6 +180,21 @@ describe.skipIf(!BASE_URL)("Singapay sandbox adapter and webhook", () => {
     await expect(sandbox.createCharge({ environment: "live", config: { accountId: "A" } }, request)).rejects.toThrow(/cannot charge a live merchant/);
     const live = createSingapayAdapter({ credentials: { ...CREDENTIALS, environment: "production" }, transport: calls.transport });
     await expect(live.createCharge({ environment: "sandbox", config: { accountId: "A" } }, request)).rejects.toThrow(/cannot charge a sandbox merchant/);
+  });
+
+  it("reads SINGAPAY_ENVIRONMENT: production is accepted, sandbox is the default, anything else is refused", () => {
+    const base = { SINGAPAY_CLIENT_ID: "a", SINGAPAY_CLIENT_SECRET: "b", SINGAPAY_API_KEY: "c" };
+    expect(singapayCredentialsFromEnv(base)?.environment).toBe("sandbox");
+    expect(singapayCredentialsFromEnv({ ...base, SINGAPAY_ENVIRONMENT: "production" })?.environment).toBe("production");
+    expect(() => singapayCredentialsFromEnv({ ...base, SINGAPAY_ENVIRONMENT: "prod" })).toThrow(/sandbox or production/);
+  });
+
+  it("production credentials send every call to the production host", async () => {
+    const calls = fakeSingapay();
+    const live = createSingapayAdapter({ credentials: { ...CREDENTIALS, environment: "production" }, transport: calls.transport });
+    await live.createCharge({ environment: "live", config: { accountId: "A" } }, { providerRef: "r", method: "qris", amount: 10_000, expireAt: new Date(), description: null, metadata: {}, idempotencyKey: "i" });
+    expect(calls.state.calls.length).toBeGreaterThan(0);
+    expect(calls.state.calls.every((c) => c.url.startsWith("https://payment-b2b.singapay.id/"))).toBe(true);
   });
 
   it("a live deployment never uses a sandbox gateway config", async () => {
