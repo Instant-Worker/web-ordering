@@ -24,7 +24,7 @@ async function render(confirm: string | ((data: FormData) => string | null) = "U
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      // `confirm` is a union, which makes the variadic children overload fail to typecheck; children go in as props here.
+      // `confirm` is a union, which makes the variadic children overload fail to typecheck, so children go in as props.
       /* eslint-disable react/no-children-prop */
       createElement(ActionForm, {
         action,

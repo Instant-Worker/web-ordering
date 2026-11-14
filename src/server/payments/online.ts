@@ -750,6 +750,9 @@ export async function checkOrderPayment(
   return latestPaymentSession(db, merchantId, orderId);
 }
 
+/** `provider_status` of a payment the guest closed by leaving its page; Studio reads it to say so. */
+export const GUEST_LEFT_PAYMENT = "servana:left_payment_page";
+
 /**
  * What a guest leaving the payment page ended with: `cancelled` (the payment is closed and the order with it),
  * `paid` (it settled first, so nothing is cancelled), `unavailable` (the gateway did not answer, so nothing changed and
@@ -796,7 +799,7 @@ export async function cancelGuestPayment(
   }
   const settled = status.state === "paid" || status.state === "review";
   // Still open at the gateway: Servana ends it here (the gateway lets it expire).
-  const closing: ProviderPaymentStatus = settled || ["cancelled", "failed", "expired"].includes(status.state) ? status : { ...status, state: "cancelled", rawStatus: "servana:left_payment_page" };
+  const closing: ProviderPaymentStatus = settled || ["failed", "expired"].includes(status.state) ? status : { ...status, state: "cancelled", rawStatus: GUEST_LEFT_PAYMENT };
   const applied = await applyProviderStatus(db, merchantId, payment.id, closing, "status_check", now, { note: "guest left the payment page" });
   await afterPaid(db, applied, payment.id, "status_check", now, merchantId);
   await refundAfterCommit(db, gateway, applied, now);

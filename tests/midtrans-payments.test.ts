@@ -37,6 +37,7 @@ const { handleMidtransNotification } = await import("@/server/payments/midtrans/
 const { midtransSignature } = await import("@/server/payments/midtrans/signature");
 const { countPendingRefunds, listPendingRefunds, markRefunded } = await import("@/server/payments/refunds");
 const { applyProviderStatus, cancelGuestPayment, checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
+const { guestLeftPayments } = await import("@/server/payments/pay/history");
 const { guestStatusView } = await import("@/lib/ordering/status-view");
 const { payFirstRule } = await import("@/server/payments/methods");
 const { getPublicGateway, publicGatewayState } = await import("@/server/payments/gateway");
@@ -610,7 +611,10 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
 
     expect(await cancelGuestPayment(db, MERCHANT, order.id, deps(), NOON)).toMatchObject({ outcome: "cancelled" });
     expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", payment_status: "unpaid" });
-    expect((await paymentsOf(order.id))[0]).toMatchObject({ status: "cancelled" });
+    expect((await paymentsOf(order.id))[0]).toMatchObject({ status: "cancelled", provider_status: "servana:left_payment_page" });
+    // Studio can tell it from a timeout.
+    expect([...(await guestLeftPayments(db, MERCHANT, [paymentId]))]).toEqual([paymentId]);
+    expect((await guestLeftPayments(db, randomUUID(), [paymentId])).size).toBe(0);
     expect(midtrans.statusCalls).not.toContain(paymentId);
     // Nothing is open any more: a second tap, or a second tab, is a no-op.
     expect(await cancelGuestPayment(db, MERCHANT, order.id, deps(), NOON)).toMatchObject({ outcome: "nothing_pending" });
