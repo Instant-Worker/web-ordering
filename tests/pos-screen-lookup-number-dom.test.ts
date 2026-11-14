@@ -21,6 +21,7 @@ const OWN = "+6281300001111";
 const posted: Record<string, unknown>[] = [];
 const snapshot = {
   cashier: { permissions: [] as string[] },
+  device: { id: "dev1", code: "K1", name: "Kasir 1" },
   channels: ["takeaway", "dine_in"],
   tables: [{ id: "t1", code: "M1", area: null, capacity: 4, session: null }],
   store: { id: "s1", code: "TBT", name: "Uji", timezone: "Asia/Jakarta", merchant: { id: "m1", name: "Uji", slug: "uji" } },
@@ -84,6 +85,8 @@ const { PosScreen } = await import("@/components/counter/PosScreen");
 let root: Root | null = null;
 let host: HTMLElement;
 beforeEach(() => {
+  // The cart is kept per device across reloads (#1395); every case starts from an empty one.
+  window.sessionStorage.clear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
