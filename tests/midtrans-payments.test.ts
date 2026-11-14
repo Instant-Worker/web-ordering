@@ -1425,6 +1425,41 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       expect(refund.reason).toBe(`${ENDED} Refund otomatis tidak dijawab gateway. Cek dulu di dashboard gateway apakah dananya sudah kembali sebelum mengembalikan manual.`);
     });
 
+    it("asks again for a refund the gateway did not answer, with the same key, once and only for an hour", async () => {
+      midtrans.refundAnswer = () => ({ status: 503, body: null });
+      const { order, paymentId } = await endedOrder();
+      expect(await settleLate(paymentId, order.grandTotal, LATER)).toMatchObject({ outcome: "needs_refund" });
+      const [first] = await refundsOf(order.id);
+      expect(first.reason).toContain("tidak dijawab gateway");
+      const calls = midtrans.refundCalls.length;
+      // Too soon: left alone.
+      await sweepExpiredPayments(db, deps(), new Date(LATER.getTime() + 60_000));
+      expect(midtrans.refundCalls.length).toBe(calls);
+      // The gateway answers now: the same refund row is the key, and it succeeds.
+      midtrans.refundAnswer = null;
+      await sweepExpiredPayments(db, deps(), new Date(LATER.getTime() + 6 * 60_000));
+      const [after] = await refundsOf(order.id);
+      expect(after).toMatchObject({ status: "succeeded" });
+      expect(midtrans.refundCalls.length).toBeGreaterThan(calls);
+      // (Other refunds left unanswered by earlier tests are asked for too; this one is asked once, under its own id.)
+      expect(midtrans.refundCalls.slice(calls).filter((call) => call.idempotencyKey === first.id)).toHaveLength(1);
+      // Done: a later sweep asks for nothing.
+      const done = midtrans.refundCalls.length;
+      await sweepExpiredPayments(db, deps(), new Date(LATER.getTime() + 20 * 60_000));
+      expect(midtrans.refundCalls.length).toBe(done);
+    });
+
+    it("leaves a refund still unanswered an hour after it was written to staff, with the note", async () => {
+      midtrans.refundAnswer = () => ({ status: 503, body: null });
+      const { order, paymentId } = await endedOrder();
+      await settleLate(paymentId, order.grandTotal, LATER);
+      const calls = midtrans.refundCalls.length;
+      await sweepExpiredPayments(db, deps(), new Date(LATER.getTime() + 61 * 60_000));
+      expect(midtrans.refundCalls.length).toBe(calls);
+      expect((await refundsOf(order.id))[0]).toMatchObject({ status: "pending" });
+      expect((await refundsOf(order.id))[0].reason).toContain("Cek dulu di dashboard gateway");
+    });
+
     it("sends only the replacement order to the kitchen when the guest ordered again and the first payment settles late", async () => {
       const { order: first, paymentId } = await endedOrder();
       // "Bayar lagi": the same cart, a new order, paid at once.
