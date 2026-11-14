@@ -63,6 +63,19 @@
   color: var(--danger);
 }
 
+.admin-confirm {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+}
+
+.admin-confirm p {
+  margin: 0;
+}
+
 .admin-button {
   min-height: 44px;
   padding: 0 18px;
