@@ -11,6 +11,7 @@ const PLATFORM_ACTIONS = {
   merchant_opened: "Membuka merchant pertama kali",
   store_created: "Menambah toko",
   store_active_changed: "Mengubah status toko",
+  store_plan_changed: "Mengubah paket toko",
   owner_invited: "Mengundang pemilik",
   platform_admin_invited: "Mengundang admin platform",
   platform_admin_invite_revoked: "Membatalkan undangan admin platform",

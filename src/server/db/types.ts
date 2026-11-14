@@ -2631,6 +2631,7 @@ export interface Stores {
   merchant_id: string;
   name: string;
   phone: string | null;
+  plan: Generated<string>;
   timezone: Generated<string>;
   updated_at: Generated<Timestamp>;
 }

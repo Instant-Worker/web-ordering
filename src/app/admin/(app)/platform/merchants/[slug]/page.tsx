@@ -11,7 +11,7 @@ import { getWebQuotaStatus } from "@/server/robot/web-quota";
 import { openQuotaRequest } from "@/server/robot/quota";
 import { effectiveRateBps, formatRate, jakartaDate, listCommission } from "@/server/platform/commission";
 import { listPlatformActivity } from "@/server/platform/audit";
-import { MERCHANT_STATUSES, getPlatformMerchant } from "@/server/platform/merchants";
+import { MERCHANT_STATUSES, STORE_PLAN_LABEL, getPlatformMerchant } from "@/server/platform/merchants";
 import { takeawayOrderUrl } from "@/server/stores/qr";
 import { CHANNEL_NAMES } from "../../../m/[merchant]/stores/labels";
 import {
@@ -25,6 +25,7 @@ import {
   renameMerchantAction,
   resetWaAiQuotaAction,
   storeActiveAction,
+  storePlanAction,
 } from "../../actions";
 import { MERCHANT_STATUS_LABEL, MERCHANT_STATUS_TONE, formatAgo, formatDate, formatDateTime } from "../../format";
 
@@ -116,6 +117,9 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
             <li key={store.id} className="studio-card" data-inactive={!store.isActive}>
               <div className="studio-card-top">
                 <h3>{store.name}</h3>
+                <span className="studio-chip" data-tone={store.plan === "emas" ? "primary" : undefined}>
+                  {STORE_PLAN_LABEL[store.plan]}
+                </span>
                 {!store.isActive ? (
                   <span className="studio-chip">Nonaktif</span>
                 ) : store.isPaused ? (
@@ -163,6 +167,16 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
                     Pesan bawa pulang
                   </a>
                 )}
+{canManage && (
+                <ActionForm
+                  action={storePlanAction.bind(null, merchant.id, store.id, store.plan === "emas" ? "silver" : "emas")}
+                  confirm={store.plan === "emas" ? `Turunkan ${store.name} ke Silver? Asisten (agent) berhenti untuk merchant ini kalau tidak ada toko Emas lain.` : undefined}
+                  announceSaved={false}
+                  className="platform-inline-form"
+                >
+                  <SubmitButton variant={store.plan === "emas" ? "danger" : "primary"}>{store.plan === "emas" ? "Turunkan ke Silver" : "Jadikan Emas"}</SubmitButton>
+                </ActionForm>
+)}
 {canManage && (
                 <ActionForm
                   action={storeActiveAction.bind(null, merchant.id, store.id, !store.isActive)}

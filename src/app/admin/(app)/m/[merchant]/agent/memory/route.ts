@@ -11,7 +11,7 @@ import { requireReportAccess } from "../../_reports/access";
 export const dynamic = "force-dynamic";
 
 async function member(slug: string) {
-  if (!agentEnabled(slug)) return null;
+  if (!(await agentEnabled(slug))) return null;
   const { db, access } = await requireReportAccess(slug);
   return access.membershipId ? { db, merchantId: access.merchantId, membershipId: access.membershipId, may: (persona: string) => persona in personas && hasPermission(access, personaPermission(persona as PersonaId)) } : null;
 }

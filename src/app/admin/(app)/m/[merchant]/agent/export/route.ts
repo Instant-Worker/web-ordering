@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest, { params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
   // The switch first: a merchant without the agent costs no query.
-  if (!agentEnabled(slug)) return new Response(null, { status: 404 });
+  if (!(await agentEnabled(slug))) return new Response(null, { status: 404 });
   const { db, scope, stores, access } = await requireReportAccess(slug);
   if (!(await consumeRate(db, "agent_export", access.merchantId))) return Response.json({ error: "Terlalu banyak unduhan. Coba lagi nanti." }, { status: 429 });
   const query = request.nextUrl.searchParams;

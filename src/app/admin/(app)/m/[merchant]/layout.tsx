@@ -99,7 +99,7 @@ export default async function MerchantLayout({
         )}
         {children}
       </div>
-      {agentEnabled(slug) && access.membershipId && hasPermission(access, "report.read") ? <AgentPanel slug={slug} allowed={(Object.keys(personas) as PersonaId[]).filter((id) => hasPermission(access, personaPermission(id)))} /> : null}
+      {(await agentEnabled(slug)) && access.membershipId && hasPermission(access, "report.read") ? <AgentPanel slug={slug} allowed={(Object.keys(personas) as PersonaId[]).filter((id) => hasPermission(access, personaPermission(id)))} /> : null}
     </div>
   );
 }
