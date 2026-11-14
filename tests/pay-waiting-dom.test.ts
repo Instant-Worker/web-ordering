@@ -59,6 +59,19 @@ describe("the waiting-for-payment page", () => {
     expect(host.textContent).toContain("Cari permintaan pembayaran");
   });
 
+  it("reads the Order catalog codes the server sends (ovo, dana, shopeepay), not only Pay's own", async () => {
+    for (const [method, name] of [["ovo", "OVO"], ["dana", "DANA"], ["shopeepay", "ShopeePay"]]) {
+      await show({ method, token: "t", redirectUrl: "https://app.example/pay" });
+      expect(host.querySelector("a.primary-button")?.textContent).toContain(`Buka ${name} dan bayar`);
+      expect(host.querySelector(".pay-wait__pills")?.textContent).toContain(name);
+      act(() => root?.unmount());
+      root = null;
+      host.replaceChildren();
+    }
+    await show({ method: "va_bca", token: "123" });
+    expect(host.textContent).toContain("BCA Virtual Account");
+  });
+
   it("says the time ran out once it has", async () => {
     await show({ expiresAt: new Date(Date.now() - 1000).toISOString() });
     expect(host.textContent).toContain(words.deadlineOver);

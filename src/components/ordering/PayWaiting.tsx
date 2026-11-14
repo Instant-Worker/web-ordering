@@ -3,7 +3,7 @@
 import QRCode from "qrcode";
 import { Check, ChevronRight, CircleHelp, Copy, Download } from "lucide-react";
 import { useEffect, useState } from "react";
-import { PAY_BANK_NAMES } from "@/lib/payments/pay-methods";
+import { PAY_BANK_NAMES, payMethodOf } from "@/lib/payments/pay-methods";
 import type { OrderingCopy } from "@/lib/ordering/copy";
 
 type Words = OrderingCopy["payWait"];
@@ -141,13 +141,15 @@ export type PayWaitingProps = {
  */
 export function PayWaiting({ words, storeName, orderNo, orderLabel, total, provider, method, token, redirectUrl, expiresAt, deadline, resume }: PayWaitingProps) {
   const left = useCountdown(expiresAt);
-  const isVa = !!method?.startsWith("va_");
-  const isWallet = !!method?.startsWith("ewallet_");
-  const isQr = !method || method === "qris";
-  const bank = isVa ? ((PAY_BANK_NAMES as Record<string, string>)[method!.slice(3)] ?? method!.slice(3).toUpperCase()) : "";
-  const wallet = isWallet ? (WALLET_NAMES[method!.slice(8)] ?? method!.slice(8).toUpperCase()) : "";
+  // `method` is the Order catalog code the guest chose (`qris`, `va_bca`, `ovo`); Pay's own code (`ewallet_ovo`) is read too.
+  const code = method ? (payMethodOf(method) ?? method) : "qris";
+  const isVa = code.startsWith("va_");
+  const isWallet = code.startsWith("ewallet_");
+  const isQr = code === "qris";
+  const bank = isVa ? ((PAY_BANK_NAMES as Record<string, string>)[code.slice(3)] ?? code.slice(3).toUpperCase()) : "";
+  const wallet = isWallet ? (WALLET_NAMES[code.slice(8)] ?? code.slice(8).toUpperCase()) : "";
   const pay = provider === "servana_pay" && !!token;
-  const methodLabel = isVa ? words.methodVa : isWallet ? wallet : words.methodQris;
+  const methodLabel = isVa ? words.methodVa : isWallet ? wallet : isQr ? words.methodQris : "";
   const canOpen = !!redirectUrl?.startsWith("https://");
 
   return (
@@ -155,7 +157,7 @@ export function PayWaiting({ words, storeName, orderNo, orderLabel, total, provi
       <header className="pay-wait__head">
         <div className="pay-wait__pills">
           <span>{storeName}</span>
-          {provider === "servana_pay" ? <span>{methodLabel}</span> : null}
+          {provider === "servana_pay" && methodLabel ? <span>{methodLabel}</span> : null}
         </div>
         <h1 className="pay-wait__no" aria-label={`${orderLabel} ${orderNo}`}>{orderNo}</h1>
         <p className="pay-wait__total-label">{isVa ? words.exactLabel : words.totalLabel}</p>
