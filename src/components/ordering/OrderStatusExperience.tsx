@@ -2,8 +2,9 @@
 
 import { AlertCircle, Clock, ReceiptText, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ServingLoader } from "@/components/motion/ServingLoader";
-import { checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
+import { cancelPayment, checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
 import { formatIdr } from "@/lib/ordering/cart";
 import { browserStore, rememberOrder } from "@/lib/ordering/order-history";
 import { openPayment } from "@/lib/ordering/snap";
@@ -12,8 +13,10 @@ import type { PlacedOrder } from "@/types/ordering";
 import { CancelledOrder, PlacedOrderStatus } from "./OrderSuccessExperience";
 import { CardPay } from "./CardPay";
 import { useOrder } from "./OrderProvider";
+import { PayLeaveGuard, type PayLeaveKind, type PayLeaveResult } from "./PayLeaveGuard";
 import { PayWaiting, payMethodName } from "./PayWaiting";
 import { useMotionRouter } from "./RouteTransition";
+import { payMethodOf } from "@/lib/payments/pay-methods";
 
 /** How often the page asks the server to check a payment that is still open. */
 const CHECK_MS = 4_000;
@@ -54,6 +57,8 @@ function PayEnded({ tone, title, lead, orderNo, orderLabel, rows, total, totalLa
 export function OrderStatusExperience({ orderId }: { orderId: string }) {
   const { tenant, placedOrder, cart, copy, locale, clearCart, restartCheckout } = useOrder();
   const router = useMotionRouter();
+  const nextRouter = useRouter();
+  const routerReplace = (href: string) => nextRouter.replace(href);
   const [order, setOrder] = useState<PlacedOrder | null>(placedOrder?.id === orderId ? placedOrder : null);
   const [missing, setMissing] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -144,7 +149,28 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
         setPageFailed(true);
       }
     };
+    // A Servana Pay payment (QR, virtual account, e-wallet, card) is cancelled when the guest confirms leaving it.
+    const code = payment?.method ? (payMethodOf(payment.method) ?? payment.method) : "qris";
+    const leaveKind: PayLeaveKind = code.startsWith("va_") ? "va" : code.startsWith("ewallet_") || ["dana", "ovo", "shopeepay"].includes(code) ? "wallet" : code === "card" ? "card" : "qr";
+    const walletName = ({ dana: "DANA", ovo: "OVO", shopeepay: "ShopeePay" } as Record<string, string>)[code.replace(/^ewallet_/, "")] ?? code.replace(/^ewallet_/, "").toUpperCase();
+    const guarded = tenant.onlinePayment?.provider === "servana_pay" && !!payment?.token;
+    const leave = async (): Promise<PayLeaveResult> => {
+      const result = await cancelPayment(tenant.slug, orderId);
+      if (!result.ok) return "failed";
+      // Paid first: the page shows the paid order. Cancelled: the guest is sent to checkout, so the ended page never flashes.
+      if (result.value.outcome === "paid") {
+        setOrder(result.value.order);
+        return "paid";
+      }
+      return "cancelled";
+    };
+    const left = () => {
+      restartCheckout();
+      routerReplace(cart.lines.length ? `/order/${tenant.slug}/checkout` : `/order/${tenant.slug}/menu`);
+    };
     return (
+      <>
+      {guarded ? <PayLeaveGuard words={copy.payWait.leave} kind={leaveKind} wallet={walletName} onLeave={leave} onLeft={left} /> : null}
       <PayWaiting
         words={copy.payWait}
         storeName={tenant.name}
@@ -164,6 +190,7 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
           <CardPay orderId={order.id} token={payment.token} redirectUrl={payment.redirectUrl} total={formatIdr(order.grandTotal)} onSent={() => void check()} />
         ) : null}
       </PayWaiting>
+      </>
     );
   }
 
@@ -205,6 +232,8 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
       router.push(cart.lines.length ? `/order/${tenant.slug}/checkout` : `/order/${tenant.slug}/menu`);
     };
     const expired = order.status === "expired";
+    // The guest cancelled it on the payment page (and came back to the link): said as it was, not as a failure.
+    const cancelledByGuest = !expired && order.payment?.status === "cancelled";
     const method = payMethodName(order.payment?.method, copy.payWait, locale === "id" ? "Kartu" : "Card");
     const limit = order.payment?.expiresAt ? new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(order.payment.expiresAt)) : null;
     const rows = [
@@ -214,8 +243,8 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
     return (
       <PayEnded
         tone={expired ? "expired" : "failed"}
-        title={expired ? copy.paymentEndedTitle.expired : copy.paymentEndedTitle.failed}
-        lead={copy.paymentEndedBody}
+        title={expired ? copy.paymentEndedTitle.expired : cancelledByGuest ? copy.paymentEndedTitle.cancelled : copy.paymentEndedTitle.failed}
+        lead={cancelledByGuest ? copy.paymentCancelledBody : copy.paymentEndedBody}
         orderNo={order.orderNo}
         orderLabel={copy.orderNumber}
         rows={rows}
