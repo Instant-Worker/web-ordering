@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { getOrderInterpreter } from "@/server/ai/order-agent";
 import { runCrmTick } from "@/server/crm-bridge";
 import { cronAuthorized } from "@/server/crm-bridge/cron";
+import { withDeadline } from "@/server/crm-bridge/deadline";
 import { configuredSender } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { refreshDueMenuBooks } from "@/server/order/wa/menu-book-store";
@@ -10,6 +11,15 @@ import { getObjectStorage } from "@/server/storage/object-storage";
 import { captureServerError, isFlagEnabled, systemActor, trackServer, withServerSpan } from "@/server/telemetry/posthog";
 
 const CRM_JOB = systemActor("crm");
+
+// A tick answers within a minute (the deploy check waits 60s): each step has its own limit, and the menu book,
+// which draws pictures and writes to storage, runs after the answer. One menu-book pass runs at a time.
+const CRM_STEP_MS = 25_000;
+const WA_QUEUE_STEP_MS = 15_000;
+// A pass that stalls (storage sending headers, then nothing) must not keep the flag set: after this the next tick may start another.
+const MENU_BOOK_PASS_MS = 120_000;
+// Per process, not a global lock: a pass is idempotent (keyed by the menu's hash), so two instances drawing at once is harmless.
+let menuBooksRunning = false;
 
 // Runs CRM background work (ADR-019): the order relay, point holds and expiry, campaigns,
 // automations, message delivery and the nightly scores. A scheduler calls it every minute with
@@ -27,7 +37,7 @@ export async function POST(request: NextRequest) {
   let report: Awaited<ReturnType<typeof runCrmTick>> | null = null;
   if (crmOn) {
     try {
-      report = await withServerSpan("crm.background_tick", () => runCrmTick(db));
+      report = await withServerSpan("crm.background_tick", () => withDeadline("crm tick", CRM_STEP_MS, () => runCrmTick(db)));
     } catch (error) {
       captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "crm" } });
       errors.push(`crm: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
@@ -36,8 +46,13 @@ export async function POST(request: NextRequest) {
 
   // The order conversation (ADR-090): what the webhook left unread or unsent, and the 90-day clean-up of its text.
   try {
-    const queue = await withServerSpan("crm.wa_order_queue", () => runWaOrderQueue(db, { env: process.env, interpreter: getOrderInterpreter(process.env), sender: configuredSender() }));
-    await pruneWaOrderMessages(db, new Date());
+    const queue = await withServerSpan("crm.wa_order_queue", () =>
+      withDeadline("wa order queue", WA_QUEUE_STEP_MS, async () => {
+        const result = await runWaOrderQueue(db, { env: process.env, interpreter: getOrderInterpreter(process.env), sender: configuredSender() });
+        await pruneWaOrderMessages(db, new Date());
+        return result;
+      }),
+    );
     // Every failed conversation counts, so the scheduler's alerting sees the damage and not only that the step failed.
     for (const message of queue.errors.slice(0, 20)) errors.push(`wa_order: ${message}`);
   } catch (error) {
@@ -46,11 +61,15 @@ export async function POST(request: NextRequest) {
   }
 
   // The daily menu book of each WhatsApp store (ROB-14): from 06:00 local time, drawn only when the menu changed.
-  try {
-    await withServerSpan("crm.menu_book_refresh", () => refreshDueMenuBooks(db, getObjectStorage(), new Date()));
-  } catch (error) {
-    captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "menu_book" } });
-    errors.push(`menu_book: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+  // It runs after the answer, so slow storage or drawing cannot hold the tick; the next tick starts another pass once this one ends.
+  // Its failures go to Sentry and to the menu_books row (Studio shows it), not to this tick's `errors`.
+  if (!menuBooksRunning) {
+    menuBooksRunning = true;
+    void withServerSpan("crm.menu_book_refresh", () => withDeadline("menu book pass", MENU_BOOK_PASS_MS, () => refreshDueMenuBooks(db, getObjectStorage(), new Date())))
+      .catch((error) => captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "menu_book" } }))
+      .finally(() => {
+        menuBooksRunning = false;
+      });
   }
 
   if (!report) return Response.json(crmOn ? { errors } : { skipped: "crm-background-jobs is off", errors }, { status: errors.length ? 500 : 200 });
