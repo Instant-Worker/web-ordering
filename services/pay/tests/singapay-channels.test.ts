@@ -21,7 +21,7 @@ interface Wallet { id: number; ref: string; amount: number; vendor: string; stat
 function fakeSingapay() {
   const vas = new Map<string, Va>();
   const wallets = new Map<string, Wallet>();
-  const state = { calls: [] as SingapayHttpRequest[], next: 100, statusDown: false };
+  const state = { calls: [] as SingapayHttpRequest[], next: 100, statusDown: false, vaWord: "paid" };
   const transport = async (req: SingapayHttpRequest): Promise<SingapayHttpResponse> => {
     state.calls.push(req);
     const url = new URL(req.url);
@@ -35,7 +35,7 @@ function fakeSingapay() {
     }
     if (req.method === "GET" && url.pathname.includes("/va-transactions/")) {
       const ref = url.searchParams.get("merchant_reff_no");
-      const rows = [...vas.values()].filter((v) => v.ref === ref && v.paid).map((v) => ({ transaction_id: `T${v.id}`, merchant_reff_no: v.ref, va_number: v.number, status: "paid", amount: { value: v.amount, currency: "IDR" }, processed_timestamp: String(v.processedAt) }));
+      const rows = [...vas.values()].filter((v) => v.ref === ref && v.paid).map((v) => ({ transaction_id: `T${v.id}`, merchant_reff_no: v.ref, va_number: v.number, status: state.vaWord, amount: { value: v.amount, currency: "IDR" }, processed_timestamp: String(v.processedAt) }));
       return { status: 200, body: { status: 200, success: true, data: rows } };
     }
     const vaMatch = /\/virtual-accounts\/[^/]+\/([^/]+)$/.exec(url.pathname);
@@ -175,6 +175,19 @@ describe.skipIf(!BASE_URL)("Singapay virtual account", () => {
     expect(await post(notice)).toMatchObject({ body: { outcome: "duplicate" } });
     const charges = await w.db.selectFrom("ledger_entries").select("amount").where("payment_id", "=", p.id).where("entry_type", "=", "charge").execute();
     expect(charges).toHaveLength(1);
+  });
+
+  it("reads a VA payment whichever status word the list uses, and a payment time in seconds as seconds", async () => {
+    const p = await create({ method: "va_bca", amount: 54_500 });
+    sg.state.vaWord = "success";
+    sg.payVa(p.attempt.provider_ref, 1_700_000_000);
+    try {
+      const snap = await w.deps.adapters.singapay.getCharge({ environment: "sandbox", config: { accountId: "A" } }, p.attempt.provider_ref, { providerTxnId: p.attempt.provider_txn_id, method: "va_bca" });
+      expect(snap).toMatchObject({ state: "paid", paidAmount: 54_500 });
+      expect(snap.paidAt?.toISOString()).toBe("2023-11-14T22:13:20.000Z");
+    } finally {
+      sg.state.vaWord = "paid";
+    }
   });
 
   it("keeps the amount Singapay reports: a VA paid short is not a full payment", async () => {

@@ -269,10 +269,14 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
     const rows = Array.isArray((list.body as { data?: unknown } | null)?.data) ? ((list.body as { data: unknown[] }).data as Record<string, unknown>[]) : [];
     // Only a payment made into this payment's own virtual account counts.
     const mine = rows.filter((row) => str(row.merchant_reff_no) === providerRef);
-    const paid = mine.find((row) => row.status === "paid");
+    // The list may use the status API's word ("success") or the webhook's ("paid"); singapayState reads both.
+    const paid = mine.find((row) => singapayState(str(row.status)) === "paid");
     if (paid) {
+      // The docs say epoch milliseconds; a value under 1e12 can only be seconds, and read as milliseconds it would be 1970,
+      // which the late-payment check would take as "paid in time".
       const at = Number(paid.processed_timestamp);
-      return { ...empty(providerRef), state: "paid", paidAmount: rupiahOf(paid.amount), paidAt: Number.isFinite(at) && at > 0 ? new Date(at) : null };
+      const ms = Number.isFinite(at) && at > 0 ? (at < 1e12 ? at * 1000 : at) : null;
+      return { ...empty(providerRef), state: "paid", paidAmount: rupiahOf(paid.amount), paidAt: ms === null ? null : new Date(ms) };
     }
     const response = await call(cfg, "GET", `/api/v1.0/virtual-accounts/${acct}/${encodeURIComponent(txn)}`, "virtual account");
     if (response.status === 404) return { ...empty(providerRef), state: "not_found" };
