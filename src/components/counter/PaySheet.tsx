@@ -715,7 +715,7 @@ function QrisPanel({
     return (
       <div className="c-field" role="note">
         <strong>QRIS {rupiah(amount)}</strong>
-        <p className="c-muted">Buat kode, lalu tunjukkan layar ini ke tamu. Status lunas hanya dari konfirmasi Midtrans, bukan dari layar tamu.</p>
+        <p className="c-muted">Buat kode, lalu tunjukkan layar ini ke tamu. Status lunas hanya dari konfirmasi penyedia pembayaran, bukan dari layar tamu.</p>
         {qris ? (
           <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={onLeave}>
             Ganti cara bayar
@@ -742,7 +742,7 @@ function QrisPanel({
         ) : qris.status === "pending" ? (
           <>
             <strong className="c-qris-wait">Menunggu tamu membayar {rupiah(qris.amount)}</strong>
-            <p className="c-muted">Tunjukkan layar ini ke tamu, atau putar tablet. Status lunas hanya dari konfirmasi Midtrans, bukan dari layar tamu.</p>
+            <p className="c-muted">Tunjukkan layar ini ke tamu, atau putar tablet. Status lunas hanya dari konfirmasi penyedia pembayaran, bukan dari layar tamu.</p>
             {mmss ? <p className="c-muted">Kode berlaku 15 menit · sisa {mmss}</p> : null}
           </>
         ) : (
@@ -851,7 +851,7 @@ export function ReceiptNote({
     };
   }, [next]);
 
-  const paidBy = qris ? "QRIS lunas, dikonfirmasi Midtrans. " : "";
+  const paidBy = qris ? "QRIS lunas, sudah dikonfirmasi. " : "";
   if (state.printError) {
     return (
       <p className="c-error" role="alert">
