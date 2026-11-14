@@ -14,7 +14,7 @@ import "./agent-panel.css";
  */
 
 type Column = { key: string; label: string; type: "rupiah" | "integer" | "percent" | "date" | "text" };
-type Table = { id: string; title: string; range: { from: string; to: string }; columns: Column[]; rows: Record<string, string | number | null>[]; totals?: Record<string, string | number | null>; sourceHref: string };
+type Table = { id: string; estimate?: { method: string }; title: string; range: { from: string; to: string }; columns: Column[]; rows: Record<string, string | number | null>[]; totals?: Record<string, string | number | null>; sourceHref: string };
 type Event =
   | { type: "status" }
   | { type: "table"; table: Table }
@@ -24,8 +24,8 @@ type Event =
 type Turn = { id: number; persona: Persona["id"]; question: string; sentences: string[]; tables: Table[]; state: "thinking" | "done" | "error"; error?: string };
 
 const PERSONAS = [
-  { id: "keuangan", name: "Keuangan", letter: "K", hint: "Penjualan dan angka harian", starters: ["Penjualan 7 hari terakhir", "Ringkasan hari ini"] },
-  { id: "pajak", name: "Pajak", letter: "P", hint: "Rekap PB1, bukan nasihat pajak", starters: ["Rekap PB1 bulan ini"] },
+  { id: "keuangan", name: "Keuangan", letter: "K", hint: "Penjualan dan angka harian", empty: "Tanya soal penjualan usaha ini. Angka diambil dari laporan Studio, bukan ditebak.", starters: ["Penjualan 7 hari terakhir", "Ringkasan hari ini"] },
+  { id: "pajak", name: "Pajak", letter: "P", hint: "Rekap PB1, bukan nasihat pajak", empty: "Tanya soal PB1 yang tercatat di pesanan. Ini rekap, bukan angka resmi: konfirmasikan ke konsultan pajak.", starters: ["Rekap PB1 bulan ini", "Proyeksi PB1 bulan ini"] },
 ] as const;
 type Persona = (typeof PERSONAS)[number];
 
@@ -67,7 +67,8 @@ function DataTable({ table, slug }: { table: Table; slug: string }) {
   const href = csvHref(slug, table);
   const numeric = (c: Column) => c.type === "rupiah" || c.type === "integer" || c.type === "percent";
   return (
-    <div className="agent-table">
+    <div className={table.estimate ? "agent-table agent-est" : "agent-table"}>
+      {table.estimate ? <span className="agent-est-badge">ESTIMASI</span> : null}
       <div className="agent-table-bar">
         <b>{table.title}</b>
         {href ? (
@@ -112,6 +113,7 @@ function DataTable({ table, slug }: { table: Table; slug: string }) {
           </tbody>
         </table>
       </div>
+      {table.estimate ? <p className="agent-meta">{table.estimate.method}</p> : null}
       <p className="agent-meta">
         {table.range.from} sampai {table.range.to} · <a href={table.sourceHref}>Buka di Studio</a>
       </p>
@@ -233,7 +235,7 @@ export function AgentPanel({ slug }: { slug: string }) {
           <div className="agent-msgs" role="log" aria-live="polite" aria-label="Percakapan dengan asisten">
             {turns.length === 0 ? (
               <div className="agent-empty">
-                <p>Tanya soal penjualan usaha ini. Angka diambil dari laporan Studio, bukan ditebak.</p>
+                <p>{PERSONA.empty}</p>
                 <div className="agent-chips">
                   {PERSONA.starters.map((s) => (
                     <button key={s} type="button" className="agent-chip" onClick={() => void ask(s)} disabled={busy}>

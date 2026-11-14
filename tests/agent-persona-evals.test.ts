@@ -22,10 +22,11 @@ describe("every persona", () => {
     }
   });
 
-  it("Pajak sends the owner to a tax consultant and says it makes no projection yet", () => {
+  it("Pajak sends the owner to a tax consultant and gives a projection only as an estimate", () => {
     expect(personas.pajak.instructions).toMatch(/konsultan pajak/);
     expect(personas.pajak.instructions).toMatch(/bukan angka resmi/);
-    expect(Object.keys(personas.pajak.tools)).toEqual(["tax_pb1_recap"]);
+    expect(personas.pajak.instructions).toMatch(/selalu kamu sebut estimasi/);
+    expect(Object.keys(personas.pajak.tools)).toEqual(["tax_pb1_recap", "tax_pb1_projection"]);
   });
 
   it("holds only read tools: none of its tool ids writes, pays or refunds", () => {

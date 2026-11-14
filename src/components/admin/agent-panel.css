@@ -331,3 +331,21 @@
   background: var(--studio-primary-soft, #e0f0f2);
   font-weight: 700;
 }
+
+.agent-est {
+  padding: 12px;
+  border: 2px dashed #7a4a00;
+  border-radius: 16px;
+  background: #fff9ec;
+}
+.agent-est-badge {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #7a4a00;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
