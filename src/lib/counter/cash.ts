@@ -1,6 +1,6 @@
 import { PRICE_MAX_RUPIAH } from "@/lib/menu/price-input";
 
-/** The most cash the till takes in one payment: Rp100 juta, the same ceiling as a price. Above it a typo, not a payment (#1391). */
+/** The most cash the till takes in one payment: Rp100 juta, the same ceiling as a price. Above it a typo, not a payment (#1394). */
 export const TENDERED_MAX_RUPIAH = PRICE_MAX_RUPIAH;
 
 /** Why this "Uang diterima" cannot be taken, or null. The server refuses the same amounts. */

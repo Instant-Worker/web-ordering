@@ -15,7 +15,7 @@ describe("Opening cash on Buka shift (#1390)", () => {
   });
 });
 
-describe("Uang diterima on a cash payment (#1391)", () => {
+describe("Uang diterima on a cash payment (#1394)", () => {
   it("takes up to the ceiling and refuses above it, in the till and on the server", () => {
     expect(tenderedProblem(TENDERED_MAX_RUPIAH)).toBeNull();
     expect(tenderedProblem(99_999_999_999)).toMatch(/paling banyak Rp100\.000\.000/);
