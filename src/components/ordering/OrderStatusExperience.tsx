@@ -1,19 +1,17 @@
 "use client";
 
-import QRCode from "qrcode";
-import { AlertCircle, ChevronRight, Clock, ReceiptText, XCircle } from "lucide-react";
+import { AlertCircle, Clock, ReceiptText, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
 import { formatIdr } from "@/lib/ordering/cart";
-import { formatPickup } from "@/lib/ordering/pickup";
 import { browserStore, rememberOrder } from "@/lib/ordering/order-history";
 import { openPayment } from "@/lib/ordering/snap";
 import { guestStatusView } from "@/lib/ordering/status-view";
 import type { PlacedOrder } from "@/types/ordering";
-import { CancelledOrder, OrderBill, PlacedOrderStatus } from "./OrderSuccessExperience";
-import { PAY_BANK_NAMES } from "@/lib/payments/pay-methods";
+import { CancelledOrder, PlacedOrderStatus } from "./OrderSuccessExperience";
 import { useOrder } from "./OrderProvider";
+import { PayWaiting } from "./PayWaiting";
 import { useMotionRouter } from "./RouteTransition";
 
 /** How often the page asks the server to check a payment that is still open. */
@@ -27,32 +25,6 @@ const CHECK_MS = 4_000;
  * the order over after its payment time (`pay_at_counter`), it shows the order with "pay at the
  * cashier", as for an order paid at the counter.
  */
-const bankLabel = (method: string) => (PAY_BANK_NAMES as Record<string, string>)[method.replace(/^va_/, "")] ?? method;
-
-/** The QRIS of a Servana Pay payment, drawn here; the server alone decides it is paid, and this page keeps asking it. */
-function PayQr({ qrString, label, hint, save }: { qrString: string; label: string; hint: string; save: string }) {
-  const [drawn, setDrawn] = useState<{ text: string; url: string } | null>(null);
-  useEffect(() => {
-    let live = true;
-    QRCode.toDataURL(qrString, { margin: 1, width: 360, errorCorrectionLevel: "M" })
-      .then((url) => live && setDrawn({ text: qrString, url }))
-      .catch(() => live && setDrawn(null));
-    return () => {
-      live = false;
-    };
-  }, [qrString]);
-  return (
-    <section className="success-card" aria-label={label}>
-      {drawn && drawn.text === qrString ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={drawn.url} alt={label} width={280} height={280} style={{ margin: "0 auto", maxWidth: "100%", height: "auto", background: "#fff" }} />
-      ) : null}
-      <p>{hint}</p>
-      {drawn && drawn.text === qrString ? <a className="secondary-button" href={drawn.url} download="qris.png">{save}</a> : null}
-    </section>
-  );
-}
-
 /**
  * The page of an order whose payment ended (PAY-13 design): a coloured head with the reason, a card with the order and
  * the total, and the way on. `tone` only changes the colour; the words say what happened and never promise a refund or
@@ -73,40 +45,6 @@ function PayEnded({ tone, title, lead, orderNo, orderLabel, total, totalLabel, a
       </section>
       <div className="pay-result__actions">{actions}</div>
     </main>
-  );
-}
-
-/** A virtual account's number to copy, or a wallet's link to open the app: what the guest does next, with the steps below it. */
-function PayInstruction({ method, token, redirectUrl, total, copy, bankName }: { method: string; token: string; redirectUrl: string | null; total: string; copy: ReturnType<typeof useOrder>["copy"]; bankName: string }) {
-  const [copied, setCopied] = useState(false);
-  const words = copy.payInstruction;
-  const isVa = method.startsWith("va_");
-  const steps = isVa ? words.vaSteps(bankName) : words.walletSteps;
-  return (
-    <section className="success-card pay-instruction" aria-label={isVa ? words.vaLabel(bankName) : words.walletLabel}>
-      {isVa ? (
-        <>
-          <div><span>{words.vaLabel(bankName)}</span><strong className="pay-instruction__number">{token}</strong></div>
-          <button
-            className="secondary-button"
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(token).then(() => {
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 2000);
-              }, () => undefined);
-            }}
-          >
-            {copied ? words.copied : words.copy}
-          </button>
-          <div><span>{words.amount}</span><strong>{total}</strong></div>
-        </>
-      ) : redirectUrl?.startsWith("https://") ? (
-        <a className="primary-button" href={redirectUrl}>{words.openApp}</a>
-      ) : null}
-      <h2 className="pay-instruction__title">{words.howTitle}</h2>
-      <ol>{steps.map((step) => <li key={step}>{step}</li>)}</ol>
-    </section>
   );
 }
 
@@ -204,26 +142,20 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
       }
     };
     return (
-      <main className="success-screen">
-        <ServingLoader scene="wok" label={copy.paymentWaitingTitle} />
-        <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
-        <p className="success-screen__lead">{copy.paymentWaitingBody}</p>
-        <section className="success-card" aria-label={copy.yourItems}>
-          <OrderBill order={order} copy={copy} totalLabel={copy.total} />
-          {deadline ? <div><span>{copy.orderStatusLabel}</span><strong>{copy.payBefore(deadline)}</strong></div> : null}
-          {order.pickup ? <div><span>{copy.pickup.label}</span><strong>{formatPickup(order.pickup.at, order.pickup.timeZone, locale)}</strong></div> : null}
-        </section>
-        {pageFailed ? <p className="checkout-alert" role="alert">{copy.paymentPageFailed}</p> : null}
-        {payment?.token && tenant.onlinePayment?.provider === "servana_pay" && payment.method && payment.method !== "qris" ? (
-          <PayInstruction method={payment.method} token={payment.token} redirectUrl={payment.redirectUrl} total={formatIdr(order.grandTotal)} copy={copy} bankName={bankLabel(payment.method)} />
-        ) : null}
-        {payment?.token && tenant.onlinePayment?.provider === "servana_pay" && (!payment.method || payment.method === "qris") ? <PayQr qrString={payment.token} label={copy.payQrLabel(formatIdr(order.grandTotal))} hint={copy.payQrHint} save={copy.payQrSave} /> : null}
-        {payment?.token && tenant.onlinePayment?.provider === "midtrans" ? (
-          <button className="primary-button" type="button" onClick={() => void resume()} disabled={opening} aria-busy={opening}>
-            {opening ? copy.openingPayment : copy.resumePayment} <ChevronRight size={19} aria-hidden="true" />
-          </button>
-        ) : null}
-      </main>
+      <PayWaiting
+        words={copy.payWait}
+        storeName={tenant.name}
+        orderNo={order.orderNo}
+        orderLabel={copy.orderNumber}
+        total={formatIdr(order.grandTotal)}
+        provider={tenant.onlinePayment?.provider ?? ""}
+        method={payment?.method}
+        token={payment?.token}
+        redirectUrl={payment?.redirectUrl}
+        expiresAt={payment?.expiresAt}
+        deadline={deadline}
+        resume={{ label: opening ? copy.openingPayment : copy.resumePayment, busy: opening, failed: pageFailed ? copy.paymentPageFailed : null, onResume: () => void resume() }}
+      />
     );
   }
 
