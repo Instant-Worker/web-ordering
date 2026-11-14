@@ -463,6 +463,7 @@ components:
         kind: { type: string, enum: [qr_string, va_number, redirect_url, snap_token, deeplink, payment_code, cashier] }
         value: { type: string }
         url: { type: string }
+        app_url: { type: string, description: The same payment opened in the wallet app, when the gateway gives one. }
         bank: { type: string }
         number: { type: string }
         token: { type: string }

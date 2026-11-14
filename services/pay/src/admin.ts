@@ -188,7 +188,7 @@ export async function startGatewayTest(deps: Deps, claims: AuthClaims, merchantI
   const expireAt = new Date(now.getTime() + TEST_EXPIRES_SECONDS * 1000);
   let charge;
   try {
-    charge = await adapter.createCharge(cfg, { providerRef, method, amount: TEST_AMOUNT, expireAt, description: "Servana Pay test", idempotencyKey: testId });
+    charge = await adapter.createCharge(cfg, { providerRef, method, amount: TEST_AMOUNT, expireAt, description: "Servana Pay test", metadata: {}, idempotencyKey: testId });
   } catch (error) {
     if (error instanceof ProviderError) throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the test charge");
     throw error;

@@ -125,7 +125,7 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
     // The gateway is asked inside the transaction: if it fails, nothing is written and the same key can be retried.
     let charge;
     try {
-      charge = await adapter.createCharge(cfg, { providerRef, method: input.method, amount: input.amount, expireAt: acceptUntil, description: input.description, idempotencyKey: attemptId });
+      charge = await adapter.createCharge(cfg, { providerRef, method: input.method, amount: input.amount, expireAt: acceptUntil, description: input.description, metadata: input.metadata, idempotencyKey: attemptId });
     } catch (error) {
       if (error instanceof ProviderError) {
         if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
@@ -354,7 +354,7 @@ export async function confirmCashier(deps: Deps, claims: AuthClaims, key: string
 export async function pollAttempt(deps: Deps, attemptId: string): Promise<void> {
   const attempt = await deps.db.selectFrom("attempts").selectAll().where("attempt_id", "=", attemptId).executeTakeFirstOrThrow();
   const cfg = attempt.provider_config_id ? await deps.db.selectFrom("provider_configs").selectAll().where("provider_config_id", "=", attempt.provider_config_id).executeTakeFirst() : undefined;
-  const snap = await adapterFor(deps, attempt.provider).getCharge(configOf(cfg ?? { environment: "sandbox", config: {} }), attempt.provider_ref, { providerTxnId: attempt.provider_txn_id });
+  const snap = await adapterFor(deps, attempt.provider).getCharge(configOf(cfg ?? { environment: "sandbox", config: {} }), attempt.provider_ref, { providerTxnId: attempt.provider_txn_id, method: attempt.method });
   if (snap.state === "paid" && snap.paidAmount !== null) {
     await confirmPaid(deps, { provider: attempt.provider, providerRef: attempt.provider_ref, paidAmount: snap.paidAmount, paidAt: snap.paidAt, source: "status_check" });
   }

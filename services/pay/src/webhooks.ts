@@ -59,7 +59,7 @@ export async function handleSingapayWebhook(deps: Deps, cfg: SingapayWebhookConf
   if (notice.kind === "ignored") return ok("ignored");
 
   // One delivery per transaction and status; a repeat that was already finished changes nothing.
-  const dedupeKey = `qris:${notice.transactionId}:paid`;
+  const dedupeKey = `${notice.source}:${notice.transactionId}:paid`;
   await deps.db.insertInto("webhook_events_in").values({ webhook_event_id: uuidv7(now), provider: "singapay", dedupe_key: dedupeKey, headers_redacted: JSON.stringify(present), body_redacted: redacted, verified: true, received_at: now }).onConflict((oc) => oc.doNothing()).execute();
   const event = await deps.db.selectFrom("webhook_events_in").select(["webhook_event_id", "processed_at"]).where("provider", "=", "singapay").where("dedupe_key", "=", dedupeKey).executeTakeFirstOrThrow();
   if (event.processed_at) return ok("duplicate");
@@ -73,9 +73,10 @@ export async function handleSingapayWebhook(deps: Deps, cfg: SingapayWebhookConf
 
   try {
     const txn = attempt.provider_txn_id ?? notice.transactionId;
-    if (!attempt.provider_txn_id) await deps.db.updateTable("attempts").set({ provider_txn_id: txn }).where("attempt_id", "=", attempt.attempt_id).where("provider_txn_id", "is", null).execute();
+    // A VA's own id was kept when it was made; only a QRIS or e-wallet answer that lost its id takes the webhook's.
+    if (!attempt.provider_txn_id && notice.source !== "va") await deps.db.updateTable("attempts").set({ provider_txn_id: txn }).where("attempt_id", "=", attempt.attempt_id).where("provider_txn_id", "is", null).execute();
     const config = attempt.provider_config_id ? await deps.db.selectFrom("provider_configs").selectAll().where("provider_config_id", "=", attempt.provider_config_id).executeTakeFirst() : undefined;
-    const snap = await adapterFor(deps, "singapay").getCharge(configOf(config ?? { environment: "sandbox", config: {} }), attempt.provider_ref, { providerTxnId: txn });
+    const snap = await adapterFor(deps, "singapay").getCharge(configOf(config ?? { environment: "sandbox", config: {} }), attempt.provider_ref, { providerTxnId: txn, method: attempt.method });
     if (snap.state !== "paid" || snap.paidAmount === null) {
       // The webhook says paid but the gateway's own answer does not (yet): nothing is confirmed, and 503 makes
       // Singapay deliver it again. The delivery stays unfinished so the retry is checked again.

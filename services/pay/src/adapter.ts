@@ -8,7 +8,7 @@
 export type PaymentInstruction =
   | { kind: "qr_string"; value: string; expires_at?: string }
   | { kind: "va_number"; bank: string; number: string; expires_at: string }
-  | { kind: "redirect_url"; url: string }
+  | { kind: "redirect_url"; url: string; /** The same payment opened in the wallet app, when the gateway gives one. */ app_url?: string; expires_at?: string }
   | { kind: "snap_token"; token: string; client_key: string }
   | { kind: "deeplink"; url: string }
   | { kind: "payment_code"; code: string; outlet: string; expires_at: string }
@@ -46,6 +46,8 @@ export interface ChargeInput {
   /** When the gateway should expire the charge: Pay's `accept_until`, not the time the guest sees. */
   expireAt: Date;
   description: string | null;
+  /** What the client sent with the payment. An adapter reads only the keys it needs (e-wallet: `customer_phone`). */
+  metadata: Record<string, string>;
   idempotencyKey: string;
 }
 
@@ -98,7 +100,7 @@ export interface ProviderAdapter {
   capabilities(cfg: ProviderConfig): ProviderCapabilities;
   createCharge(cfg: ProviderConfig, input: ChargeInput): Promise<ChargeResult>;
   /** `hint.providerTxnId` is what `createCharge` returned, for gateways that look a charge up by their own id. */
-  getCharge(cfg: ProviderConfig, providerRef: string, hint?: { providerTxnId: string | null }): Promise<ChargeSnapshot>;
+  getCharge(cfg: ProviderConfig, providerRef: string, hint?: { providerTxnId: string | null; /** The Servana method of the charge (qris, va_bca, ...), for gateways that look each method up differently. */ method?: string }): Promise<ChargeSnapshot>;
   /** Only called when `capabilities().cancel === "api"`. */
   cancelCharge?(cfg: ProviderConfig, providerRef: string): Promise<ChargeSnapshot>;
   /** Only called when the capabilities allow the refund. */
