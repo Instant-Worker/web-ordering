@@ -460,7 +460,8 @@ components:
       required: [kind]
       description: How the payer pays, in one shape for every gateway.
       properties:
-        kind: { type: string, enum: [qr_string, va_number, redirect_url, snap_token, deeplink, payment_code, cashier] }
+        kind: { type: string, enum: [qr_string, va_number, redirect_url, snap_token, deeplink, payment_code, app_push, cashier] }
+        wallet: { type: string, description: The wallet that received the payment request (app_push). }
         value: { type: string }
         url: { type: string }
         app_url: { type: string, description: The same payment opened in the wallet app, when the gateway gives one. }

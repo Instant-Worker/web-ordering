@@ -284,6 +284,8 @@ export class PayPaymentProvider implements PaymentProvider {
     description?: string;
     /** The payer's phone, for the wallets that ask for it (OVO). Kept in Pay's payment metadata, never logged here. */
     phone?: string | null;
+    /** The payer's name: BCA needs one for its virtual account. */
+    name?: string | null;
   }) {
     assertRupiah(input.amountRupiah);
     const payMethod = payMethodOf(input.method);
@@ -301,7 +303,7 @@ export class PayPaymentProvider implements PaymentProvider {
           Math.max(60, Math.round(input.expiryMinutes * 60)),
         ),
         ...(input.description ? { description: input.description } : {}),
-        ...(input.phone ? { metadata: { customer_phone: input.phone } } : {}),
+        ...(input.phone || input.name ? { metadata: { ...(input.phone ? { customer_phone: input.phone } : {}), ...(input.name ? { customer_name: input.name.slice(0, 200) } : {}) } } : {}),
       },
       // One Pay payment per our payment id: a retry returns the first answer.
       `order-payment:${input.providerPaymentId}`,
@@ -321,11 +323,13 @@ export class PayPaymentProvider implements PaymentProvider {
       method,
       expiryMinutes: input.expiryMinutes,
       phone: input.customer?.phone ?? null,
+      name: input.customer?.firstName ?? null,
     });
     // The guest page opens a gateway page from a token or link. What it needs goes in `token`: a QR string
     // (QRIS, PAY-08b), the account number of a virtual account, or the wallet's link (PAY-13). Which of the
     // three it is follows from the method of the payment.
-    const token = text(instruction.token) ?? text(instruction.value) ?? text(instruction.number) ?? text(instruction.url);
+    // An app push (OVO) has nothing to show but the wallet's name; the guest page tells them to approve it in the app.
+    const token = text(instruction.token) ?? text(instruction.value) ?? text(instruction.number) ?? text(instruction.url) ?? (instruction.kind === "app_push" ? text(instruction.wallet) : null);
     if (!token)
       throw new PaymentProviderError(
         "Servana Pay gave no payment instruction",

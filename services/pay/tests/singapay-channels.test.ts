@@ -47,6 +47,8 @@ function fakeSingapay() {
       const body = JSON.parse(req.body!);
       const t: Wallet = { id: ++state.next, ref: body.merchant_reff_no, amount: body.amount, vendor: body.ewallet_vendor, status: "open" };
       wallets.set(String(t.id), t);
+      // OVO pushes the request to the payer's app and answers with no link, in status awaiting_push.
+      if (t.vendor === "EWALLET_OVO") return { status: 200, body: { response_code: "SP-0000", data: { id: t.id, merchant_reff_no: t.ref, status: "awaiting_push", status_computed: "open", total_amount: t.amount, checkout_url: null } } };
       return { status: 200, body: { response_code: "SP-0000", data: { id: t.id, merchant_reff_no: t.ref, status: "open", status_computed: "open", total_amount: t.amount, checkout_url: `https://pay.example/c/${t.id}`, checkout_url_app: `dana://checkout/${t.id}` } } };
     }
     const wMatch = /\/ewallet-native\/[^/]+\/inquiry-status\/(\d+)$/.exec(url.pathname);
@@ -153,6 +155,13 @@ describe.skipIf(!BASE_URL)("Singapay virtual account", () => {
     expect(sent.expired_at).toMatch(/^\d{13}$/);
     expect(p.res.body.instruction).toMatchObject({ kind: "va_number", bank: "bni", number: expect.stringMatching(/^\d{16}$/) });
     expect(p.attempt.provider_txn_id).toMatch(/^01VA/);
+  });
+
+  it("sends the payer's name (BCA refuses a virtual account without one), or Pelanggan when there is none", async () => {
+    await create({ method: "va_bca", amount: 30_000, metadata: { customer_name: "Dewi" } });
+    await create({ method: "va_bca", amount: 30_000 });
+    const sent = sg.state.calls.filter((c) => c.method === "POST" && c.url.includes("/virtual-accounts/")).map((c) => JSON.parse(c.body!)).slice(-2);
+    expect(sent.map((b) => b.name)).toEqual(["Dewi", "Pelanggan"]);
   });
 
   it("refuses an amount under Singapay's Rp10.000 minimum before calling Singapay", async () => {
@@ -262,6 +271,8 @@ describe.skipIf(!BASE_URL)("Singapay e-wallet", () => {
     expect(withPhone.res.status).toBe(201);
     const sent = sg.state.calls.filter((c) => c.url.endsWith("/ewallet-native/create-order")).map((c) => JSON.parse(c.body!)).at(-1);
     expect(sent).toMatchObject({ ewallet_vendor: "EWALLET_OVO", customer_phone: "081234567890" });
+    // No link comes back: the payer approves it in the OVO app, so the instruction says so instead of failing.
+    expect(withPhone.res.body.instruction).toMatchObject({ kind: "app_push", wallet: "ovo" });
   });
 
   it("refuses a method Singapay does not do (GoPay, card)", async () => {
