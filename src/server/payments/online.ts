@@ -11,7 +11,7 @@ import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type Prov
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { revalidateLateOrder } from "@/server/order/late-payment";
 import { EXPIRY_GRACE_MS, closeMismatchEvents, keptAmount, lockOrderForPayment, takeOrderStock, voucherHoldUntil } from "./settlement";
-import { refundThroughGateway } from "./auto-refund";
+import { refundThroughGateway, retryUnansweredRefunds } from "./auto-refund";
 
 export { EXPIRY_GRACE_MS,   } from "./settlement";
 
@@ -894,5 +894,7 @@ export async function sweepExpiredPayments(db: Kysely<DB>, deps: PaymentDeps = {
     }
   }
   await reconcileOpenPayments(db, deps, now, limit, report);
+  // A late payment's refund the gateway never answered is asked for again, with the same key (auto-refund.ts).
+  await retryUnansweredRefunds(db, deps, now).catch((error: unknown) => captureServerError(error, { service: "order", tags: { area: "payments", job: "refund_retry" } }));
   return report;
 }

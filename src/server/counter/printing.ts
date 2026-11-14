@@ -408,6 +408,9 @@ export async function releaseScheduledKitchenTickets(db: Kysely<DB>, now: Date =
           .where("id", "=", order.id)
           .where("kitchen_released_at", "is", null)
           .where("kitchen_awaits_payment", "=", false)
+          // The list above was read before this transaction: an order cancelled since takes no ingredients and prints nothing.
+          .where("status", "in", KITCHEN_ORDER_STATUS)
+          .where("payment_status", "in", KITCHEN_PAYMENT)
           .returning("id")
           .executeTakeFirst();
         if (!claimed) return;
