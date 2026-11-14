@@ -276,7 +276,8 @@ describe.skipIf(!BASE_URL)("Singapay e-wallet", () => {
 
   it("OVO needs the payer's phone and sends it to Singapay", async () => {
     const without = await create({ method: "ewallet_ovo", amount: 25_000 });
-    expect(without.res.status).toBe(502);
+    expect(without.res.status).toBe(422);
+    expect(without.res.body.error?.code).toBe("phone_invalid");
     const withPhone = await create({ method: "ewallet_ovo", amount: 25_000, metadata: { customer_phone: "081234567890" } });
     expect(withPhone.res.status).toBe(201);
     const sent = sg.state.calls.filter((c) => c.url.endsWith("/ewallet-native/create-order")).map((c) => JSON.parse(c.body!)).at(-1);
