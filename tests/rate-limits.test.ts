@@ -23,6 +23,7 @@ describe("rate rules", () => {
 
   it("counts buzzer changes per order as well as per address, and bounds a queue screen's polling (ORD2-13b)", () => {
     expect(rateRule("guest_buzzer_order")).toEqual({ limit: 12, windowMs: 10 * 60 * 1000 });
+    expect(rateRule("payment_manual_check_order")).toEqual({ limit: 6, windowMs: 10 * 60 * 1000 });
     // One screen polling every 5 seconds asks 120 times in 10 minutes.
     expect(rateRule("queue_display_ip").limit).toBeGreaterThan(120 * 5);
     // Wrong or revoked tokens are held far below a working screen's polling (ADR-104).

@@ -131,6 +131,11 @@ export interface PaymentProvider {
   /** `providerTransactionId` is the `QrisCharge` one; a gateway that looks up by our id ignores it. */
   getStatus(providerPaymentId: string, providerTransactionId?: string | null): Promise<ProviderPaymentStatus>;
   /**
+   * Optional capability: like getStatus, but the gateway itself is asked now instead of a stored answer (the guest's
+   * "Saya sudah bayar"). A gateway without it answers with getStatus. Paid only on the answer, never on the guest's word.
+   */
+  refreshStatus?(providerPaymentId: string, providerTransactionId?: string | null): Promise<ProviderPaymentStatus>;
+  /**
    * Optional capability: a QRIS charge whose QR the counter shows (#154). A gateway without it
    * cannot take QRIS at the counter. The charge is paid only when getStatus or a verified
    * notification says so, never from this answer.

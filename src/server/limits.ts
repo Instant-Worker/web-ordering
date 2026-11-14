@@ -24,6 +24,7 @@ export type RateKind =
   | "otp_send_ip"
   | "otp_verify_ip"
   | "payment_check_ip"
+  | "payment_manual_check_order"
   | "card_attempt_ip"
   | "card_attempt_order"
   | "guest_feedback_ip"
@@ -110,6 +111,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // The status page asks every few seconds while a guest pays; a cafe of guests paying at once stays
   // well under this. The gateway itself is asked at most once per payment per few seconds.
   if (kind === "payment_check_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
+  // "Saya sudah bayar" asks the gateway on demand: a few presses per order are a worried guest, more is a loop on one order id.
+  if (kind === "payment_manual_check_order") return { limit: 6, windowMs: 10 * 60 * 1000 };
   // A guest rates an order once, so this only stops one address flooding the form; a cafe whose
   // guests share its Wi-Fi still rates every order of a busy hour.
   if (kind === "guest_feedback_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };

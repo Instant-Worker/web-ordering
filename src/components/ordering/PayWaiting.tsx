@@ -1,8 +1,8 @@
 "use client";
 
 import QRCode from "qrcode";
-import { Check, ChevronRight, CircleHelp, Copy, Download, Landmark } from "lucide-react";
-import { useEffect, useState } from "react";
+import { AlertCircle, Check, ChevronRight, CircleHelp, Copy, Download, Landmark } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { PAY_BANK_NAMES, payMethodOf } from "@/lib/payments/pay-methods";
 import type { OrderingCopy } from "@/lib/ordering/copy";
 
@@ -140,6 +140,53 @@ export function payMethodName(method: string | null | undefined, words: Words, c
   return null;
 }
 
+/** How long "Saya sudah bayar" waits after an answer that was not "paid", so it is not pressed in a loop. */
+export const CHECK_COOLDOWN_SECONDS = 15;
+
+/** What one press came to; "paid" and "ended" change the page itself, so the button has nothing to say for them. */
+export type ManualCheckAnswer = "paid" | "ended" | "pending" | "failed" | "limited";
+
+/**
+ * "Saya sudah bayar": asks the server to check with the gateway now, for a guest who paid and sees the page still waiting.
+ * It only asks. The page changes when the server says the payment arrived, never because this was pressed.
+ */
+export function ManualCheck({ words, orderNo, onCheck }: { words: Words["check"]; orderNo: string; onCheck: () => Promise<ManualCheckAnswer> }) {
+  const [phase, setPhase] = useState<"idle" | "checking" | "pending" | "failed" | "limited">("idle");
+  const [wait, setWait] = useState(0);
+  const busy = useRef(false);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = window.setTimeout(() => setWait((seconds) => seconds - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [wait]);
+  const blocked = phase === "checking" || wait > 0;
+  async function press() {
+    if (busy.current || blocked) return;
+    busy.current = true;
+    setPhase("checking");
+    const answer = await onCheck();
+    busy.current = false;
+    if (answer === "paid" || answer === "ended") return setPhase("idle");
+    setPhase(answer);
+    setWait(answer === "limited" ? 0 : CHECK_COOLDOWN_SECONDS);
+  }
+  const label = phase === "checking" ? words.checking : wait > 0 ? words.again(wait) : words.button;
+  return (
+    <section className="pay-wait__card pay-wait__check">
+      <button type="button" className="secondary-button" aria-disabled={blocked || undefined} aria-busy={phase === "checking" || undefined} onClick={() => void press()}>
+        {label}
+      </button>
+      {phase === "idle" ? <p className="pay-wait__hint">{words.hint}</p> : null}
+      <div role="status" aria-live="polite" className="pay-wait__check-note">
+        {phase === "checking" ? <p className="checkout-alert checkout-alert--notice">{words.checkingNote}</p> : null}
+        {phase === "pending" ? <p className="checkout-alert checkout-alert--notice"><AlertCircle size={17} aria-hidden="true" />{words.notYet(orderNo)}</p> : null}
+        {phase === "failed" ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{words.failed}</p> : null}
+        {phase === "limited" ? <p className="checkout-alert checkout-alert--notice"><AlertCircle size={17} aria-hidden="true" />{words.limited}</p> : null}
+      </div>
+    </section>
+  );
+}
+
 export type PayWaitingProps = {
   words: Words;
   storeName: string;
@@ -157,6 +204,8 @@ export type PayWaitingProps = {
   children?: React.ReactNode;
   /** The card method's name in the pill. */
   cardLabel?: string;
+  /** "Saya sudah bayar": asks the server to check the payment now. Shown for QRIS, virtual account and e-wallet while time is left. */
+  onCheck?: () => Promise<ManualCheckAnswer>;
   /** Midtrans only: reopens its payment page. */
   resume?: { label: string; busy: boolean; failed: string | null; onResume: () => void };
 };
@@ -166,7 +215,7 @@ export type PayWaitingProps = {
  * and e-wallet. A coloured head with the total and the time left, a card with what to do, and a numbered guide. It
  * only shows; the order page keeps asking the server, which alone says the payment arrived (ADR-034).
  */
-export function PayWaiting({ words, storeName, orderNo, orderLabel, total, provider, method, token, redirectUrl, expiresAt, deadline, resume, children, cardLabel }: PayWaitingProps) {
+export function PayWaiting({ words, storeName, orderNo, orderLabel, total, provider, method, token, redirectUrl, expiresAt, deadline, resume, children, cardLabel, onCheck }: PayWaitingProps) {
   const left = useCountdown(expiresAt);
   // `method` is the Order catalog code the guest chose (`qris`, `va_bca`, `ovo`); Pay's own code (`ewallet_ovo`) is read too.
   const code = method ? (payMethodOf(method) ?? method) : "qris";
@@ -236,6 +285,8 @@ export function PayWaiting({ words, storeName, orderNo, orderLabel, total, provi
       ) : null}
 
       {pay && isCard ? <section className="pay-wait__card">{children}</section> : null}
+
+      {pay && !isCard && onCheck && left !== null ? <ManualCheck words={words.check} orderNo={orderNo} onCheck={onCheck} /> : null}
 
       {provider === "midtrans" && token && resume ? (
         <section className="pay-wait__card">

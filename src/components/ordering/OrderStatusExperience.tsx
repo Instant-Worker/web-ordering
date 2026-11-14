@@ -3,7 +3,7 @@
 import { AlertCircle, Clock, ReceiptText, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader } from "@/components/motion/ServingLoader";
-import { cancelPayment, checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
+import { cancelPayment, checkPayment, fetchOrder, refreshPayment } from "@/lib/ordering/guest-order";
 import { formatIdr } from "@/lib/ordering/cart";
 import { browserStore, rememberOrder } from "@/lib/ordering/order-history";
 import { openPayment } from "@/lib/ordering/snap";
@@ -13,7 +13,7 @@ import { CancelledOrder, PlacedOrderStatus } from "./OrderSuccessExperience";
 import { CardPay } from "./CardPay";
 import { useOrder } from "./OrderProvider";
 import { PayLeaveGuard, type PayLeaveKind, type PayLeaveResult } from "./PayLeaveGuard";
-import { PayWaiting, payMethodName } from "./PayWaiting";
+import { PayWaiting, payMethodName, type ManualCheckAnswer } from "./PayWaiting";
 import { useMotionRouter } from "./RouteTransition";
 import { payMethodOf } from "@/lib/payments/pay-methods";
 
@@ -74,6 +74,15 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
       if (plain) setOrder(plain);
       else setMissing(true);
     }
+  }, [tenant.slug, orderId]);
+
+  // "Saya sudah bayar": the server asks the gateway now. The order it answers with is what the page shows, so a payment
+  // the gateway has settled turns the page by itself; nothing here decides that.
+  const checkNow = useCallback(async (): Promise<ManualCheckAnswer> => {
+    const result = await refreshPayment(tenant.slug, orderId);
+    if (!result.ok) return result.error.code === "rate_limited" ? "limited" : "failed";
+    setOrder(result.value.order);
+    return result.value.outcome === "paid" ? "paid" : result.value.outcome === "pending" ? "pending" : "ended";
   }, [tenant.slug, orderId]);
 
   // Only an order still waiting for its online payment is checked with the gateway. One the counter
@@ -189,6 +198,7 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
         expiresAt={payment?.expiresAt}
         deadline={deadline}
         cardLabel={copy.cardPay.title}
+        onCheck={guarded ? checkNow : undefined}
         resume={{ label: opening ? copy.openingPayment : copy.resumePayment, busy: opening, failed: pageFailed ? copy.paymentPageFailed : null, onResume: () => void resume() }}
       >
         {payment?.method === "card" && payment.token && tenant.onlinePayment?.provider === "servana_pay" ? (
