@@ -165,6 +165,25 @@ describe("the v2 payment picker", () => {
   });
 });
 
+describe("a store with one way to pay", () => {
+  it("says it in one sentence, with no radio, and sends that channel", async () => {
+    await mount(undefined, ["QRIS"]);
+    await settle();
+    expect(host.querySelector(".pay-v2__row, input[name='payment-channel']")).toBeNull();
+    expect(host.querySelector(".pay-v2__only")!.textContent).toBe("Bayar dengan QRIS");
+    await send();
+    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "QRIS" }));
+  });
+
+  it("names Bayar di kasir as it is, and CASHAC stays on when it is the only one", async () => {
+    await mount(undefined, ["CASHAC"]);
+    await settle();
+    expect(host.querySelector(".pay-v2__only")!.textContent).toBe("Bayar di kasir");
+    await send();
+    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "CASHAC" }));
+  });
+});
+
 describe("the v2 order error", () => {
   it("takes focus, says what happened and sends the same order again from \"Coba lagi\"", async () => {
     await mount("network");

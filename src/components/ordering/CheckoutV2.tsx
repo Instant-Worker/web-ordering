@@ -50,6 +50,12 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, ban
   const rows = methodRows(shownChannels(channels));
   // "Bayar sekarang" and "Nanti di toko" only mean something when the store offers both kinds.
   const grouped = rows.some((r) => r.kind === "cashac") && rows.some((r) => r.kind !== "cashac");
+  const title = (channel: PaymentChannel) => (channel === "VIRTUAL_ACCOUNT" && banks.length === 1 ? `${copy.channelTitle[channel]} ${bankName(banks[0])}` : copy.channelTitle[channel]);
+  // One way to pay is not a choice: say it in a sentence, already selected (the checkout sends the first shown channel).
+  if (rows.length === 1) {
+    const { channel, kind } = rows[0];
+    return <p className="pay-v2__only" data-channel={channel}>{kind === "cashac" ? title(channel) : copy.checkoutV2.payOnly(title(channel))}</p>;
+  }
   return (
     <div className="pay-v2" role="group" aria-labelledby={labelledBy}>
       {rows.map(({ channel, kind }, index) => {
@@ -61,7 +67,7 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, ban
             {heading ? <h3 className="pay-v2__group">{copy.checkoutV2.payGroups[group]}</h3> : null}
             <label className="pay-v2__row">
               <span className="pay-v2__icon" aria-hidden="true"><Icon size={20} /></span>
-              <span className="pay-v2__text"><strong>{channel === "VIRTUAL_ACCOUNT" && banks.length === 1 ? `${copy.channelTitle[channel]} ${bankName(banks[0])}` : copy.channelTitle[channel]}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
+              <span className="pay-v2__text"><strong>{title(channel)}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
               <input type="radio" name="payment-channel" checked={selected === channel} onChange={() => onSelect(channel)} />
             </label>
             {channel === "VIRTUAL_ACCOUNT" && selected === channel && bank && banks.length > 1 ? (
