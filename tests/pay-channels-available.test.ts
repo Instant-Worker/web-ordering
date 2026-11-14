@@ -9,7 +9,7 @@ vi.mock("@/server/payments/providers", async () => {
 const { availablePayChannels } = await import("@/server/payments/pay-channels");
 
 describe("channels available on Servana Pay", () => {
-  it("offers QRIS, virtual account, e-wallet, card and Bayar di kasir", async () => {
-    expect([...(await availablePayChannels({} as never, "m"))].sort()).toEqual(["card", "ewallet", "pay_at_counter", "qris", "virtual_account"]);
+  it("offers QRIS, virtual account, e-wallet and Bayar di kasir, and not card (owner, 14 Nov 2026)", async () => {
+    expect([...(await availablePayChannels({} as never, "m"))].sort()).toEqual(["ewallet", "pay_at_counter", "qris", "virtual_account"]);
   });
 });
