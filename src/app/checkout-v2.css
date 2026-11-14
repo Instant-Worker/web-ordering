@@ -785,3 +785,43 @@
 .tenant-canvas .card-pay__field small {
   color: var(--danger, #b3261e);
 }
+
+/* Checkout's warning for an order of this phone still waiting for payment: the text, then Continue (main) and Cancel. */
+.tenant-canvas .pending-pay {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: start;
+  border: 1px solid var(--tenant-primary);
+}
+
+.tenant-canvas .pending-pay > svg {
+  margin-top: 2px;
+  color: var(--tenant-primary);
+}
+
+.tenant-canvas .pending-pay h2 {
+  font-size: 1.0625rem;
+  line-height: 1.3;
+}
+
+.tenant-canvas .pending-pay p {
+  margin-top: 4px;
+  font-size: 0.875rem;
+}
+
+.tenant-canvas .pending-pay__actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tenant-canvas .pending-pay__actions .primary-button,
+.tenant-canvas .pending-pay__actions .secondary-button {
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}

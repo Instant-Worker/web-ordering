@@ -437,6 +437,17 @@ const id = {
       failed: "Pembayaran belum bisa dibatalkan. Periksa koneksi, lalu coba lagi.",
     },
   },
+  /** Shown on checkout when this phone still has an order of this brand waiting for payment. */
+  pendingPay: {
+    title: (orderNo: string) => `Pesanan ${orderNo} masih menunggu bayar`,
+    body: "Lanjutkan untuk membayarnya, atau batalkan bila mau memesan ulang atau ganti cara bayar.",
+    resume: "Lanjutkan",
+    resumeLabel: (orderNo: string) => `Lanjutkan pembayaran pesanan ${orderNo}`,
+    cancel: "Batalkan",
+    cancelLabel: (orderNo: string) => `Batalkan pembayaran pesanan ${orderNo}`,
+    busy: "Membatalkan…",
+    failed: "Pembayaran belum bisa dibatalkan. Periksa koneksi, lalu coba lagi.",
+  },
   dataNotice: {
     title: "Kami memakai data kunjungan Anda",
     body: "Untuk memperbaiki menu dan cara memesan. Tidak memuat nama atau nomor HP Anda. Rinciannya ada di",
@@ -1317,6 +1328,16 @@ const en: OrderingCopy = {
       retry: "Try again",
       failed: "We couldn't cancel the payment. Check your connection, then try again.",
     },
+  },
+  pendingPay: {
+    title: (orderNo: string) => `Order ${orderNo} is still waiting for payment`,
+    body: "Continue to pay it, or cancel it if you want to order again or pay another way.",
+    resume: "Continue",
+    resumeLabel: (orderNo: string) => `Continue paying order ${orderNo}`,
+    cancel: "Cancel",
+    cancelLabel: (orderNo: string) => `Cancel the payment of order ${orderNo}`,
+    busy: "Cancelling…",
+    failed: "We couldn't cancel the payment. Check your connection, then try again.",
   },
   dataNotice: {
     title: "We use data about your visit",

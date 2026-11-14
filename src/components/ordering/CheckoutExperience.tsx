@@ -17,6 +17,7 @@ import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
 import type { CartLine, OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
+import { PendingPayNotice } from "./PendingPayNotice";
 import { PickedOptions } from "./PickedOptions";
 import { OrderErrorV2, PaymentMethodsV2 } from "./CheckoutV2";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
@@ -834,6 +835,7 @@ export function CheckoutExperience() {
   return (
     <div className="checkout-screen">
       <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.back()} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.checkoutTitle}</h1><span className="checkout-header__end">{entry.table ? <span className="service-chip table-chip">{copy.tableLabel} {entry.table.code}</span> : null}<LanguageToggle /></span></header>
+      <PendingPayNotice />
       <section className="checkout-section" aria-labelledby="order-summary-heading">
         <div className="checkout-section__heading checkout-section__heading--row"><h2 id="order-summary-heading">{copy.yourOrder}</h2><button className="text-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/cart`)}>{copy.editOrder}</button></div>
         {/* The refused total's own notice already says a price moved; the marked line shows which one. */}
