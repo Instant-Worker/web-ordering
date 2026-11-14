@@ -112,6 +112,19 @@ describe("AgentPanel", () => {
     expect(csvHref("a", { ...TABLE, id: "pb1:2026-11-01:2026-11-07" } as never)).toBe("/admin/m/a/agent/export?table=pb1&from=2026-11-01&to=2026-11-07");
   });
 
+  it("draws an estimate as an ESTIMASI card with its method, and the empty text follows the persona", async () => {
+    const est = { ...TABLE, id: "pb1proj:2026-11-01:2026-11-11", estimate: { method: "Rata-rata hari selesai." } };
+    vi.stubGlobal("fetch", vi.fn(async () => stream([`${JSON.stringify({ type: "table", table: est })}\n`, `${JSON.stringify({ type: "done" })}\n`])));
+    await open();
+    expect(document.querySelector(".agent-empty")?.textContent).toContain("laporan Studio");
+    await act(async () => (Array.from(document.querySelectorAll<HTMLButtonElement>(".agent-who button")).find((b) => b.textContent === "Pajak")!).click());
+    expect(document.querySelector(".agent-empty")?.textContent).toContain("konsultan pajak");
+    await ask("Proyeksi PB1");
+    expect(document.querySelector(".agent-est-badge")?.textContent).toBe("ESTIMASI");
+    expect(document.querySelector(".agent-est")?.textContent).toContain("Rata-rata hari selesai.");
+    expect(csvHref("a", est as never)).toBeNull();
+  });
+
   it("names the input and the log for a screen reader", async () => {
     await open();
     expect(document.querySelector("label[for=agent-q]")?.textContent).toContain("Pertanyaan");
