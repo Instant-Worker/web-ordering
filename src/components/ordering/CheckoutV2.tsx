@@ -21,20 +21,24 @@ const bankName = (code: string) => (PAY_BANK_NAMES as Record<string, string>)[co
 function BankSheet({ banks, bank, onPick, onClose }: { banks: readonly string[]; bank: string | undefined; onPick: (bank: string) => void; onClose: () => void }) {
   const { copy } = useOrder();
   const words = copy.checkoutV2.bankSheet;
+  const [draft, setDraft] = useState(bank ?? banks[0]);
   // Portaled to the canvas, not drawn in place: inside the form it sits in a stacking context under the bottom bar (z-index 35).
   return (
     <Dialog onClose={onClose} scrimClassName="sheet-backdrop" className="bank-sheet" container={document.querySelector<HTMLElement>(".tenant-canvas")}>
       <DialogTitle asChild><h2>{words.title}</h2></DialogTitle>
+      <p className="bank-sheet__hint">{words.hint}</p>
       <ul className="bank-sheet__list">
         {banks.map((code) => (
           <li key={code}>
-            <button type="button" className="bank-sheet__row" aria-pressed={code === bank} onClick={() => { onPick(code); onClose(); }}>
+            <button type="button" className="bank-sheet__row" aria-pressed={code === draft} onClick={() => setDraft(code)}>
+              <span className="bank-sheet__badge" aria-hidden="true">{bankName(code).slice(0, 3)}</span>
               <span>{bankName(code)}</span>
-              {code === bank ? <Check size={18} aria-hidden="true" /> : null}
+              {code === draft ? <Check size={18} aria-hidden="true" /> : null}
             </button>
           </li>
         ))}
       </ul>
+      <button type="button" className="primary-button bank-sheet__confirm" onClick={() => { onPick(draft); onClose(); }}>{words.use(bankName(draft))}</button>
     </Dialog>
   );
 }
@@ -43,7 +47,8 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, ban
   const { copy } = useOrder();
   const [sheet, setSheet] = useState(false);
   const guide = copy.checkoutV2.howToPay;
-  const rows = methodRows(channels);
+  // "Bayar sekarang" comes first, "Nanti di kasir" after it; each keeps the order Studio set.
+  const rows = [...methodRows(channels)].sort((a, b) => Number(a.kind === "cashac") - Number(b.kind === "cashac"));
   // "Bayar sekarang" and "Nanti di toko" only mean something when the store offers both kinds.
   const grouped = rows.some((r) => r.kind === "cashac") && rows.some((r) => r.kind !== "cashac");
   return (

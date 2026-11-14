@@ -577,7 +577,7 @@
   max-height: 80dvh;
   padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
   overflow-y: auto;
-  z-index: 101;
+  z-index: 120; /* in front of the data notice (40) and the bottom bar (35) */
   border-radius: 24px 24px 0 0;
   background: white;
 }
@@ -587,32 +587,57 @@
   font-size: 1.0625rem;
 }
 
+.tenant-canvas .bank-sheet__hint {
+  margin: -6px 0 12px;
+  font-size: 0.8125rem;
+  color: var(--tenant-muted-ink);
+}
+
 .tenant-canvas .bank-sheet__list {
-  margin: 0;
+  margin: 0 0 16px;
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .tenant-canvas .bank-sheet__row {
   width: 100%;
-  min-height: 52px;
+  min-height: 56px;
   padding: 0 12px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: white;
   font: inherit;
+  font-weight: 700;
+  text-align: left;
   cursor: pointer;
 }
 
-.tenant-canvas .bank-sheet__row[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--tenant-primary, #0b6477) 8%, white);
-  font-weight: 700;
+.tenant-canvas .bank-sheet__row > span:nth-child(2) { flex: 1; }
+
+.tenant-canvas .bank-sheet__badge {
+  min-width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tenant-primary, #0b6477) 10%, white);
+  color: var(--tenant-primary-strong);
+  font-size: 0.6875rem;
+  font-weight: 800;
 }
+
+.tenant-canvas .bank-sheet__row[aria-pressed="true"] {
+  border: 2px solid var(--tenant-primary, #0b6477);
+  background: color-mix(in srgb, var(--tenant-primary, #0b6477) 8%, white);
+}
+
+.tenant-canvas .bank-sheet__confirm { width: 100%; }
 
 .tenant-canvas .data-notice {
   position: fixed;
@@ -690,6 +715,7 @@
 
 .tenant-canvas .pay-result__head h1 {
   margin: 12px 0 0;
+  font-family: var(--font-display), Georgia, serif;
   font-size: 1.5rem;
   line-height: 1.2;
 }
@@ -810,3 +836,11 @@
 .tenant-canvas .card-pay__field small {
   color: var(--danger, #b3261e);
 }
+
+/* The data notice sits at the bottom of this page, which has no dock: leave room so it never covers the way on. */
+.tenant-canvas:has(.data-notice) .pay-result { padding-bottom: 240px; }
+
+/* A link styled as a button is not underlined. */
+.tenant-canvas a.primary-button,
+.tenant-canvas a.secondary-button,
+.tenant-canvas a.history-chip { text-decoration: none; }

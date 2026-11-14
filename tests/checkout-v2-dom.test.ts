@@ -130,13 +130,13 @@ describe("the v2 payment picker", () => {
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "VIRTUAL_ACCOUNT" }));
   });
 
-  it("draws Bayar di kasir where Studio put it and sends CASHAC when it is chosen", async () => {
+  it("draws Bayar sekarang before Nanti di kasir and sends CASHAC when it is chosen", async () => {
     await mount();
     (order.value as { tenant: typeof tenant }).tenant = { ...tenant, paymentChannels: ["CASHAC", "QRIS"] };
     await act(async () => root!.render(createElement(CheckoutExperience)));
     await settle();
-    expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["Bayar di kasir", "QRIS"]);
-    await act(async () => host.querySelector<HTMLInputElement>(".pay-v2__row input")!.click());
+    expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["QRIS", "Bayar di kasir"]);
+    await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
     await send();
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "CASHAC" }));
   });
