@@ -71,6 +71,17 @@ export async function orderNumbers(db: Kysely<DB>, merchantId: string, reference
   return new Map(rows.map((r) => [r.id, r.order_no ?? (r.table_session_id ? "Tagihan meja" : "-")]));
 }
 
+/**
+ * The rupiah staff typed for a refund, or null when it is not a whole number of at least Rp1 (empty, zero, negative, text, decimal).
+ * Digits only, so a minus sign is refused here instead of being stripped into a positive amount.
+ */
+export function parseRefundAmount(raw: string): number | null {
+  const text = raw.trim();
+  if (!/^\d{1,15}$/.test(text)) return null;
+  const amount = Number(text);
+  return amount >= 1 ? amount : null;
+}
+
 /** What is wrong with a refund note, or null. A note is a transfer reference: nine digits in a row is an account or phone number, which Servana does not keep. */
 export function noteProblem(note: string): string | null {
   if (note.length > 200) return "Catatan terlalu panjang (maksimal 200 huruf).";

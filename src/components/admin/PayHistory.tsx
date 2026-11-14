@@ -2,11 +2,11 @@
 
 import { X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { Select } from "@/components/ui/Select";
 import type { ActionState } from "./action-state";
-import { ActionForm, SubmitButton } from "./ActionForm";
+import { ActionForm, ActionStateContext, SubmitButton } from "./ActionForm";
 
 /** The Servana Pay history and manual refund queue of Studio (design board 13 Nov 2026, "Studio Servana Pay"). */
 
@@ -113,11 +113,22 @@ export function PaymentRows({ rows, canRefund, slug, refund }: { rows: PaymentVi
 
 const REASONS = ["Pesanan dibatalkan", "Salah pesanan", "Bayar dua kali", "Pesanan tidak bisa dibuat", "Lainnya"];
 
+/** Calls `onSaved` once per saved answer of the surrounding form. */
+function RenewKey({ onSaved }: { onSaved: () => void }) {
+  const { saved } = useContext(ActionStateContext);
+  const seen = useRef(saved);
+  useEffect(() => {
+    if (saved && saved !== seen.current) onSaved();
+    seen.current = saved;
+  });
+  return null;
+}
+
 function PaymentDialog({ row, canRefund, action, onClose }: { row: PaymentView; canRefund: boolean; action: Action; onClose: () => void }) {
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState(String(row.refundable));
-  // One key for this open dialog: a second tap on "Ajukan refund" is the same refund, not another one.
-  const [key] = useState(() => crypto.randomUUID());
+  // One key per request: a double tap on "Ajukan refund" is the same refund. It is renewed after each saved refund, so the next one is a new request.
+  const [key, setKey] = useState(() => crypto.randomUUID());
   const amountId = useId();
   const reasonId = useId();
   const canAsk = canRefund && row.refundable > 0;
@@ -134,9 +145,10 @@ function PaymentDialog({ row, canRefund, action, onClose }: { row: PaymentView; 
       {canAsk ? (
         <ActionForm action={action} className="studio-modal-form" aria-label={`Refund pembayaran ${row.order}`}>
           <input type="hidden" name="key" value={key} />
+          <RenewKey onSaved={() => setKey(crypto.randomUUID())} />
           <input type="hidden" name="reason" value={reason} />
           <label htmlFor={amountId}>Jumlah refund</label>
-          <input id={amountId} name="amount" inputMode="numeric" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} aria-describedby={`${amountId}-hint`} />
+          <input id={amountId} name="amount" inputMode="numeric" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} aria-describedby={`${amountId}-hint`} />
           <small id={`${amountId}-hint`} className="admin-muted">Paling banyak {rupiah(row.refundable)}.</small>
           <span id={reasonId}>Alasan</span>
           <Select value={reason} onValueChange={setReason} options={REASONS.map((r) => ({ value: r, label: r }))} placeholder="Pilih alasan" aria-labelledby={reasonId} className="studio-select" contentClassName="studio-select-list" itemClassName="studio-select-item" />
