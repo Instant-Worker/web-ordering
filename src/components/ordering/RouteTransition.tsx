@@ -16,13 +16,15 @@ export function useMotionRouter() {
     window.setTimeout(() => router.push(href), FADE_MS);
   }, [router]);
 
+  const replace = useCallback((href: string) => router.replace(href), [router]);
+
   const back = useCallback(() => {
     if (prefersReducedMotion()) return router.back();
     document.documentElement.dataset.routeTransition = "leaving";
     window.setTimeout(() => router.back(), FADE_MS);
   }, [router]);
 
-  return { push, back };
+  return { push, replace, back };
 }
 
 export function RouteTransition() {
