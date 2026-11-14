@@ -53,7 +53,13 @@ describe("Servana Pay provider", () => {
     const { calls, provider } = fake(() => ({ status: 201, body: { payment_id: "p3", instruction: { kind: "redirect_url", url: "https://pay.example/c/1" } } }));
     const session = await provider.createCheckout({ providerPaymentId: PAYMENT, amountRupiah: 45000, currency: "IDR", items: [], methods: ["ovo"], expiryMinutes: 15, finishUrl: null, customer: { firstName: "Sari", phone: "081234567890" } });
     expect(session).toMatchObject({ token: "https://pay.example/c/1", redirectUrl: "https://pay.example/c/1" });
-    expect(JSON.parse(calls.find((c) => c.url.endsWith("/payments"))!.body!)).toMatchObject({ method: "ewallet_ovo", metadata: { customer_phone: "081234567890" } });
+    expect(JSON.parse(calls.find((c) => c.url.endsWith("/payments"))!.body!)).toMatchObject({ method: "ewallet_ovo", metadata: { customer_phone: "081234567890", customer_name: "Sari" } });
+  });
+
+  it("takes an OVO push with no link as a payment to approve in the app (PAY-13)", async () => {
+    const { provider } = fake(() => ({ status: 201, body: { payment_id: "p4", instruction: { kind: "app_push", wallet: "ovo" } } }));
+    const session = await provider.createCheckout({ providerPaymentId: PAYMENT, amountRupiah: 45000, currency: "IDR", items: [], methods: ["ovo"], expiryMinutes: 15, finishUrl: null, customer: { firstName: null, phone: "081234567890" } });
+    expect(session).toMatchObject({ token: "ovo", redirectUrl: "" });
   });
 
   it("refuses a method Pay cannot take, without calling Pay", async () => {

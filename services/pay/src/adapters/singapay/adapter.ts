@@ -204,6 +204,8 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
       max_usage: 1,
       merchant_reff_no: input.providerRef,
       expired_at: String(input.expireAt.getTime()),
+      // BCA refuses a virtual account without a name (422); the other banks show it too. A guest who gave none shows as "Pelanggan".
+      name: (str(input.metadata.customer_name) ?? "Pelanggan").slice(0, 200),
     });
     if (response.status !== 200 && response.status !== 201) throw failure(response, "virtual account");
     const data = dataOf(response);
@@ -233,6 +235,11 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
     const url = str(data?.checkout_url);
     const appUrl = str(data?.checkout_url_app);
     const id = data?.id;
+    const hasId = typeof id === "number" || typeof id === "string";
+    // OVO sends the payment request to the payer's app and gives no link (status awaiting_push): nothing to open.
+    if (vendor === "EWALLET_OVO" && !url && !appUrl && hasId) {
+      return { instruction: { kind: "app_push", wallet: "ovo", expires_at: input.expireAt.toISOString() }, providerFee: null, providerTxnId: String(id) };
+    }
     if (!(url || appUrl) || (typeof id !== "number" && typeof id !== "string")) throw new ProviderError("Singapay e-wallet charge answered without a link or an id", false);
     return { instruction: { kind: "redirect_url", url: url ?? appUrl!, ...(appUrl && url ? { app_url: appUrl } : {}), expires_at: input.expireAt.toISOString() }, providerFee: null, providerTxnId: String(id) };
   }
