@@ -59,7 +59,7 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   resolve_build_args "$BUILD_ARG_KEYS" "$OPTIONAL_BUILD_ARG_KEYS"
   # The Sentry release is the commit. The build plugin names the uploaded release with it and bakes it
   # into the app, so events and source maps agree (.git is not in the build context to read it from).
-  BUILD_ARGS+=(--build-arg "SENTRY_RELEASE=$(git rev-parse HEAD)")
+  BUILD_ARGS+=(--build-arg "SENTRY_RELEASE=$(git rev-parse HEAD)" --build-arg "APP_COMMIT=$(git rev-parse HEAD)")
   echo "== build args: $(build_arg_names)"
   docker build "${BUILD_ARGS[@]}" -t "$IMAGE" .
   docker push "$IMAGE"
