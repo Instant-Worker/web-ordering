@@ -8,7 +8,7 @@ import { formatDateTime } from "../format";
 export const metadata = { title: "Aktivitas · Konsol platform" };
 
 /** A short, safe summary of an entry's detail: names and statuses, never tokens. */
-/** `seeRate` is false for a role that may not read commission terms (ADR-114): admin sees that a rate changed, not the number. */
+/** `seeRate` is false for a role that may not read commission terms (ADR-114): admin sees that a rate changed, not the number or the commission amount. */
 function describe(detail: Record<string, unknown> | null, seeRate: boolean): string | null {
   if (!detail) return null;
   const parts: string[] = [];
@@ -21,7 +21,7 @@ function describe(detail: Record<string, unknown> | null, seeRate: boolean): str
   if (seeRate && typeof detail.rateBps === "number") parts.push(`tarif ${detail.rateBps / 100}%`);
   if (detail.selfDecided === true) parts.push("diputuskan satu orang");
   if (typeof detail.effectiveFrom === "string") parts.push(`mulai ${detail.effectiveFrom}`);
-  if (typeof detail.month === "string" && typeof detail.commission === "number") parts.push(`${detail.month}: komisi Rp${detail.commission.toLocaleString("id-ID")}`);
+  if (seeRate && typeof detail.month === "string" && typeof detail.commission === "number") parts.push(`${detail.month}: komisi Rp${detail.commission.toLocaleString("id-ID")}`);
   if (typeof detail.key === "string" && (seeRate || !detail.key.startsWith("commission_"))) parts.push(`${detail.key}: ${String(detail.from ?? "bawaan")} → ${String(detail.to ?? "bawaan")}`);
   if (typeof detail.sessions === "number") parts.push(`${detail.sessions} sesi ditutup`);
   return parts.length ? parts.join(" · ") : null;

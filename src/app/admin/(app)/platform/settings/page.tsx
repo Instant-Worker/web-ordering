@@ -34,7 +34,7 @@ export default async function PlatformSettingsPage() {
           </span>
           <div>
             <h2 id="settings-title">Angka dasar</h2>
-            <p>Tombol Kembalikan memakai lagi angka bawaan.{can.seeRate && " Komisi hanya bisa diubah oleh owner."}</p>
+            <p>{settings.some((setting) => setting.editable) && "Tombol Kembalikan memakai lagi angka bawaan."}{can.seeRate && " Komisi hanya bisa diubah oleh owner."}</p>
           </div>
         </header>
         <ul className="platform-people">
