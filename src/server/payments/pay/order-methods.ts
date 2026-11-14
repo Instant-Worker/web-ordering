@@ -16,6 +16,6 @@ export async function ensureOrderMethod(db: Kysely<DB>, merchantId: string, payM
   await db
     .insertInto("merchant_payment_methods")
     .values({ merchant_id: merchantId, payment_method_code: code, integration_id: gateway?.integrationId ?? null, is_enabled: true })
-    .onConflict((oc) => oc.columns(["merchant_id", "payment_method_code"]).doUpdateSet({ is_enabled: true }))
+    .onConflict((oc) => oc.columns(["merchant_id", "payment_method_code"]).doUpdateSet({ is_enabled: true, integration_id: gateway?.integrationId ?? null }))
     .execute();
 }

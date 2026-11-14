@@ -1047,8 +1047,11 @@ async function paymentMethodsFor(
   gateway: PaymentGateway,
   /** The guest's own pick inside the channel; it goes first when the store offers it, and is ignored otherwise. */
   chosen: string | null = null,
+  /** The payer's number: OVO sends its payment request to it, so without one the gateway cannot start the payment. */
+  phone: string | null = null,
 ) {
   if (!paymentChannel) throw invalid("Pilih metode pembayaran.", "paymentChannel");
+  if (paymentChannel === "OVO" && !phone) throw invalid("Nomor HP wajib diisi untuk membayar dengan OVO.", "customerPhone");
   const codes = (await loadMethodOffers(db, merchantId, storeId, channel))
     .filter((offer) => paymentChannelOf[offer.code] === paymentChannel && gateway.canTake(offer.code) && amountInRange(offer.range, total))
     .map((offer) => offer.code);
@@ -1452,7 +1455,7 @@ async function resumeOnlineOrder(
     });
   }
   const gateway = await activeGateway(db, merchantId, options);
-  const methods = await paymentMethodsFor(db, merchantId, entry.storeId, input.channel, input.paymentChannel, totals.grandTotal, gateway, input.paymentMethod);
+  const methods = await paymentMethodsFor(db, merchantId, entry.storeId, input.channel, input.paymentChannel, totals.grandTotal, gateway, input.paymentMethod, member?.phone ?? input.customerPhone);
   await openPayment(
     db,
     gateway,
@@ -1563,7 +1566,7 @@ async function placeNewGuestOrder(
   }
   // Checked before anything is saved, so a guest who picked a method this store cannot take keeps their cart.
   const gateway = online ? await activeGateway(db, merchant.id, options) : null;
-  const methods = gateway ? await paymentMethodsFor(db, merchant.id, storeId, input.channel, input.paymentChannel, totals.grandTotal, gateway, input.paymentMethod) : [];
+  const methods = gateway ? await paymentMethodsFor(db, merchant.id, storeId, input.channel, input.paymentChannel, totals.grandTotal, gateway, input.paymentMethod, member?.phone ?? input.customerPhone) : [];
   const expiryMinutes = online ? await paymentTimeout(db, storeId) : 0;
 
   // Guests share addresses (cafe Wi-Fi, mobile carriers), so the per-address limit is loose; this
