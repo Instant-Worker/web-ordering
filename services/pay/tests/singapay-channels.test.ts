@@ -174,13 +174,6 @@ describe.skipIf(!BASE_URL)("Singapay virtual account", () => {
     expect(sg.state.calls.length).toBe(before);
   });
 
-  it("reads Singapay's own amount and phone refusals as 422 reasons, not as a gateway fault", () => {
-    expect(refusalOf(422, "The amount must be at least 1500")).toBe("amount_too_low");
-    expect(refusalOf(422, "Nominal melebihi batas")).toBe("amount_too_high");
-    expect(refusalOf(400, "customer_phone is invalid")).toBe("phone_invalid");
-    expect(refusalOf(500, "The amount must be at least 1500")).toBeUndefined();
-    expect(refusalOf(422, "Something else")).toBeUndefined();
-  });
 
   it("confirms from the bank payment Singapay reports, not from the webhook body, and only once", async () => {
     const p = await create({ method: "va_bca", amount: 54_500 });
@@ -289,5 +282,17 @@ describe.skipIf(!BASE_URL)("Singapay e-wallet", () => {
   it("refuses a method Singapay does not do (GoPay)", async () => {
     const adapter = createSingapayAdapter({ credentials: CREDENTIALS, transport: sg.transport });
     await expect(adapter.createCharge({ environment: "sandbox", config: { accountId: "A" } }, { providerRef: "r", method: "ewallet_gopay", amount: 10_000, expireAt: new Date(), description: null, metadata: {}, idempotencyKey: "i" })).rejects.toThrow(/cannot do/);
+  });
+});
+
+describe("Singapay refusal reasons", () => {
+  it("reads Singapay's own amount and phone refusals as 422 reasons, not as a gateway fault", () => {
+    expect(refusalOf(422, "The amount must be at least 1500")).toBe("amount_too_low");
+    expect(refusalOf(422, "Nominal melebihi batas")).toBe("amount_too_high");
+    expect(refusalOf(400, "customer_phone is invalid")).toBe("phone_invalid");
+    expect(refusalOf(500, "The amount must be at least 1500")).toBeUndefined();
+    expect(refusalOf(422, "Nominal lebih dari batas")).toBe("amount_too_high");
+    expect(refusalOf(422, "Amount must be between 1000 and 20000000")).toBeUndefined();
+    expect(refusalOf(422, "Something else")).toBeUndefined();
   });
 });

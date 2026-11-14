@@ -109,9 +109,13 @@ const dataOf = (response: SingapayHttpResponse) => ((response.body ?? {}) as Rec
  */
 export function refusalOf(status: number, message: string | null): ProviderRefusal | undefined {
   if (!message || (status !== 400 && status !== 422)) return undefined;
-  if (/\b(min(imum|imal)?|too (low|small)|terlalu (kecil|rendah)|at least|lebih dari|kurang dari)\b/i.test(message) && /(amount|nominal|jumlah)/i.test(message)) return "amount_too_low";
-  if (/\b(max(imum|imal)?|too (high|large|big)|terlalu (besar|tinggi)|exceed|melebihi)\b/i.test(message) && /(amount|nominal|jumlah)/i.test(message)) return "amount_too_high";
-  if (/(phone|msisdn|handphone|nomor ?hp|no\.? ?hp)/i.test(message)) return "phone_invalid";
+  const about = /(amount|nominal|jumlah)/i.test(message);
+  const low = about && /\b(min(imum|imal)?|too (low|small)|terlalu (kecil|rendah)|at least|kurang dari)\b/i.test(message);
+  const high = about && /\b(max(imum|imal)?|too (high|large|big)|terlalu (besar|tinggi)|exceed|melebihi|lebih dari)\b/i.test(message);
+  // A message that names both limits ("between X and Y") does not say which one this amount broke.
+  if (low && !high) return "amount_too_low";
+  if (high && !low) return "amount_too_high";
+  if (!low && !high && /(phone|msisdn|handphone|nomor ?hp|no\.? ?hp)/i.test(message)) return "phone_invalid";
   return undefined;
 }
 
