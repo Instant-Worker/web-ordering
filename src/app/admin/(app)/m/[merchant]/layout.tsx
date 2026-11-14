@@ -7,6 +7,7 @@ import { StudioNav } from "@/components/admin/StudioNav";
 import { StudioTelemetry } from "@/components/admin/StudioTelemetry";
 import { brandCssVars } from "@/lib/brand/palette";
 import { agentEnabled } from "@/server/agent/access";
+import { personaPermission, personas, type PersonaId } from "@/server/agent/personas";
 import { hasPermission } from "@/server/auth/policy";
 import { getMerchantAccess, requireMerchant } from "@/server/auth/session";
 import { getBrand } from "@/server/brand/brand";
@@ -98,7 +99,7 @@ export default async function MerchantLayout({
         )}
         {children}
       </div>
-      {agentEnabled(slug) && access.membershipId && hasPermission(access, "report.read") ? <AgentPanel slug={slug} /> : null}
+      {agentEnabled(slug) && access.membershipId && hasPermission(access, "report.read") ? <AgentPanel slug={slug} allowed={(Object.keys(personas) as PersonaId[]).filter((id) => hasPermission(access, personaPermission(id)))} /> : null}
     </div>
   );
 }

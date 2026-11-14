@@ -27,7 +27,7 @@ describe("the quota route", () => {
   });
   it("gives the pool of every persona of the session's merchant", async () => {
     const body = (await (await GET(new Request("http://x"), ctx)).json()) as { items: { persona: string; remaining: number }[] };
-    expect(body.items.map((i) => i.persona).sort()).toEqual(["kasir", "keuangan", "operasional", "pajak"]);
+    expect(body.items.map((i) => i.persona).sort()).toEqual(["crm", "kasir", "keuangan", "operasional", "pajak"]);
     expect(status).toHaveBeenCalledWith({}, "m1", "keuangan");
   });
 });

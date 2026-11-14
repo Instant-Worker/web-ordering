@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { personas, SLOT_RULES } = await import("@/server/agent/personas");
+const { personas, personaPermission, SLOT_RULES } = await import("@/server/agent/personas");
 
 /*
  * Guards on what every persona is told and may call (AGT-00 unit 7). They read the definitions, not a model: a
@@ -33,6 +33,14 @@ describe("every persona", () => {
     expect(Object.keys(personas.kasir.tools)).toEqual(["reports_payments"]);
     expect(personas.kasir.instructions).toMatch(/tidak mengembalikan uang/);
     expect(personas.kasir.instructions).toMatch(/belum punya data selisih kas/);
+  });
+
+  it("CRM needs crm.read, sees counts only and does not message customers", () => {
+    expect(personaPermission("crm")).toBe("crm.read");
+    expect(personaPermission("keuangan")).toBe("report.read");
+    expect(Object.keys(personas.crm.tools)).toEqual(["reports_crm_month"]);
+    expect(personas.crm.instructions).toMatch(/tidak pernah nama, nomor telepon, atau email/);
+    expect(personas.crm.instructions).toMatch(/tidak mengirim pesan/);
   });
 
   it("Operasional reads order counts only and says what it cannot see (timing, queue, stock)", () => {

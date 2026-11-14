@@ -12,8 +12,9 @@ const recent = vi.fn();
 const remember = vi.fn();
 vi.mock("@/server/agent/memory", () => ({ recentTurns: (...a: unknown[]) => recent(...a), rememberTurn: (...a: unknown[]) => remember(...a) }));
 vi.mock("@/server/agent/access", () => ({ agentEnabled: () => true }));
+let held = new Set(["report.read"]);
 vi.mock("@/app/admin/(app)/m/[merchant]/_reports/access", () => ({
-  requireReportAccess: async () => ({ db: {}, scope: { storeIds: null }, access: { merchantId: "m1", membershipId: "u1" } }),
+  requireReportAccess: async () => ({ db: {}, scope: { storeIds: null }, access: { merchantId: "m1", membershipId: "u1", permissions: held } }),
 }));
 
 const { POST } = await import("@/app/admin/(app)/m/[merchant]/agent/run/route");
@@ -23,12 +24,22 @@ const ask = (extra: object = {}) => POST(new Request("http://x/agent/run", { met
 describe("POST agent/run", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    held = new Set(["report.read"]);
     charge.mockResolvedValue("2026-11-01");
     refund.mockResolvedValue(undefined);
     recent.mockResolvedValue([{ role: "user", content: "kemarin?" }]);
     remember.mockResolvedValue(undefined);
     rate.mockResolvedValue(true);
     runAgent.mockResolvedValue({ text: "ok", tables: [], usage: {} });
+  });
+
+  it("refuses the CRM persona to staff without crm.read before charging anything, and lets staff with it through", async () => {
+    const res = await ask({ persona: "crm" });
+    expect(res.status).toBe(403);
+    expect(charge).not.toHaveBeenCalled();
+    held = new Set(["report.read", "crm.read"]);
+    expect((await ask({ persona: "crm" })).status).toBe(200);
+    expect(charge).toHaveBeenCalledWith({}, "m1", "crm");
   });
 
   it("answers 429 with the monthly pool empty and does not touch the daily cap", async () => {
