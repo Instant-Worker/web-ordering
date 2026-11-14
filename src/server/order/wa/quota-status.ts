@@ -2,6 +2,7 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { platformAudit } from "@/server/platform/audit";
 import { getSetting } from "@/server/platform/settings";
+import { unformatNumber } from "@/lib/number-input";
 
 /**
  * What Studio shows of the quota and what a Servana admin may do to it (ADR-090, part d2). Reading never writes:
@@ -64,7 +65,7 @@ export class QuotaResetError extends Error {
 
 export function parseQuota(value: unknown): number | null {
   if (value === null || value === undefined || String(value).trim() === "") return null;
-  const text = String(value).trim().replace(/[.\s]/g, "");
+  const text = unformatNumber(String(value));
   if (!/^\d{1,7}$/.test(text) || Number(text) > MAX_QUOTA) throw new QuotaResetError(`Kuota: angka bulat 0 sampai ${MAX_QUOTA.toLocaleString("id-ID")}.`, "quota");
   return Number(text);
 }

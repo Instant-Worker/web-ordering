@@ -53,6 +53,7 @@ import { consumeRate, consumeRateOnce } from "@/server/limits";
 import { aiAssistEnabled, trackAiUse } from "@/server/telemetry/staff";
 import { crmStoreScope } from "./_lib/access";
 import { promoSenderOffText, senderOffMessage } from "./_lib/campaign-status";
+import { unformatNumber } from "@/lib/number-input";
 
 class InputError extends Error {}
 
@@ -73,9 +74,9 @@ function optionalUuid(formData: FormData, name: string): string | null {
   return value;
 }
 
-/** A whole number typed by staff; "Rp 25.000" and "25.000" both read as 25000. */
+/** A whole number typed by staff; "Rp 25.000" and "25.000" both read as 25000, "2.5" is refused (#1411). */
 function whole(formData: FormData, name: string, label: string, fallback?: number): number {
-  const raw = text(formData, name).replace(/^rp\s*/i, "").replace(/[.\s]/g, "");
+  const raw = unformatNumber(text(formData, name));
   if (!raw) {
     if (fallback !== undefined) return fallback;
     throw new InputError(`${label} wajib diisi.`);
@@ -175,7 +176,7 @@ export async function saveTiersAction(slug: string, _prev: ActionState, formData
       .map((rawId, index) => ({
         id: rawId && existing.has(rawId) ? rawId : null,
         name: String(formData.getAll("name")[index] ?? "").trim(),
-        minSpend: Number(String(formData.getAll("minSpend")[index] ?? "").replace(/[.\s]/g, "")),
+        minSpend: Number(unformatNumber(String(formData.getAll("minSpend")[index] ?? ""))),
         earnMultiplier: Number(String(formData.getAll("earnMultiplier")[index] ?? "").replace(",", ".")),
         benefits: String(formData.getAll("benefits")[index] ?? "").trim() || null,
         color: String(formData.getAll("color")[index] ?? "#8a8f98"),
@@ -475,8 +476,8 @@ export async function saveSegmentAction(slug: string, _prev: ActionState, formDa
       inactiveForDays: text(formData, "inactiveForDays"),
       minOrders: text(formData, "minOrders"),
       maxOrders: text(formData, "maxOrders"),
-      minSpent: text(formData, "minSpent").replace(/[.\s]/g, ""),
-      minPoints: text(formData, "minPoints").replace(/[.\s]/g, ""),
+      minSpent: unformatNumber(text(formData, "minSpent")),
+      minPoints: unformatNumber(text(formData, "minPoints")),
       joinedWithinDays: text(formData, "joinedWithinDays"),
       birthdayMonth: text(formData, "birthdayMonth"),
       tierIds: formData.getAll("tierIds").map(String),

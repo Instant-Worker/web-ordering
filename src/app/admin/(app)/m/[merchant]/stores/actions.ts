@@ -36,6 +36,7 @@ import { parsePreorderForm } from "@/server/order/preorder";
 import { StoreError, parseTableInput, updateTable } from "@/server/stores/tables";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { StudioAction } from "@/lib/telemetry/events";
+import { unformatNumber } from "@/lib/number-input";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 
@@ -168,7 +169,7 @@ export async function saveChannelAction(slug: string, _prev: ActionState, formDa
   return run("channel_saved", slug, "store.write", async (actor, can) => {
     const channel = field(formData, "channel") as OwnChannel;
     if (!OWN_CHANNELS.includes(channel)) throw new InputError("Cara pesan tidak dikenal.");
-    const minText = field(formData, "minOrderAmount").replace(/[.\s]/g, "") || "0";
+    const minText = unformatNumber(field(formData, "minOrderAmount")) || "0";
     if (!/^\d{1,12}$/.test(minText)) throw new InputError("Minimal pesanan diisi angka rupiah tanpa koma.");
     await saveStoreChannel(getDb(), actor, storeId(formData), {
       channel,

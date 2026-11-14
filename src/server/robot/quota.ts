@@ -4,6 +4,7 @@ import { getQuotaStatus } from "@/server/order/wa/quota-status";
 import type { DB } from "@/server/db/types";
 import { RobotSettingsError } from "./settings";
 import { getWebQuotaStatus } from "./web-quota";
+import { unformatNumber } from "@/lib/number-input";
 
 /**
  * The quota of Kak Servi per branch (ROB-01c, ADR-107). The merchant total is `wa_ai_quota` (ADR-090); a branch may
@@ -54,7 +55,7 @@ export async function listStoreQuotas(db: Kysely<DB>, merchantId: string, channe
 
 /** One cap from the form: empty clears it, otherwise a whole number from 0. */
 export function parseCap(value: unknown): number | null {
-  const text = typeof value === "string" ? value.trim().replace(/[.\s]/g, "") : null;
+  const text = typeof value === "string" ? unformatNumber(value) : null;
   if (text === "") return null;
   if (text === null || !/^\d{1,7}$/.test(text) || Number(text) > MAX_STORE_QUOTA) {
     throw new RobotSettingsError(`Batas cabang: angka bulat 0 sampai ${MAX_STORE_QUOTA.toLocaleString("id-ID")}, atau kosong.`, "cap", "input");
