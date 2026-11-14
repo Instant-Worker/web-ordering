@@ -72,6 +72,17 @@ export async function orderNumbers(db: Kysely<DB>, merchantId: string, reference
   return new Map(rows.map((r) => [r.id, r.order_no ?? (r.table_session_id ? "Tagihan meja" : "-")]));
 }
 
+/**
+ * The rupiah staff typed for a refund, or null when it is not a whole number of at least Rp1 (empty, zero, negative, text, decimal).
+ * Digits only, so a minus sign is refused here instead of being stripped into a positive amount.
+ */
+export function parseRefundAmount(raw: string): number | null {
+  const text = raw.trim();
+  if (!/^\d{1,15}$/.test(text)) return null;
+  const amount = Number(text);
+  return amount >= 1 ? amount : null;
+}
+
 /** What Studio says about a payment the guest closed by leaving its page. */
 export const LEFT_BY_GUEST_TEXT = "Dibatalkan tamu: keluar dari halaman bayar.";
 

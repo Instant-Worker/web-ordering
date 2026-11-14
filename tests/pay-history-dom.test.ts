@@ -53,6 +53,30 @@ describe("payment detail", () => {
   });
 });
 
+describe("refund key", () => {
+  it("keeps the typed minus for the server to refuse, and uses a new key after each saved refund", async () => {
+    const keys: string[] = [];
+    let saved = 0;
+    const refund = async (_slug: string, _id: string, _state: unknown, form: FormData) => {
+      keys.push(String(form.get("key")));
+      return { saved: ++saved };
+    };
+    act(() => root.render(createElement(PaymentRows, { rows: [paid], canRefund: true, slug: "s", refund })));
+    await tap("Rincian pembayaran A-214");
+    const amount = document.querySelector<HTMLInputElement>("input[name=amount]")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(amount, "-5000");
+      amount.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(amount.value).toBe("-5000");
+    const submit = () => act(async () => void document.querySelector<HTMLButtonElement>(".admin-button-danger")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    await submit();
+    await submit();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+});
+
 describe("manual refund queue", () => {
   const rows = [
     { id: "r1", order: "A-209", amount: 31_000, paid: 31_000, when: "13 Nov 12.30", done: null },

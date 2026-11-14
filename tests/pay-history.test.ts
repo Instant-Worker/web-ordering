@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const { PayPaymentProvider } = await import("@/server/payments/pay/client");
-const { methodLabel, noteProblem, parseRange, parseStatusFilter, rangeStart, refundable, statusChip, withDeadline } = await import("@/server/payments/pay/history");
+const { methodLabel, noteProblem, parseRefundAmount, parseRange, parseStatusFilter, rangeStart, refundable, statusChip, withDeadline } = await import("@/server/payments/pay/history");
 type PayHttpRequest = import("@/server/payments/pay/client").PayHttpRequest;
 
 /* PAY-07 D2: what Studio's payment history and manual refund queue read from Pay and how they label it. */
@@ -89,5 +89,13 @@ describe("history survives what Pay sends back (#1449)", () => {
   it("gives up on a call that never answers, as a retryable Pay error", async () => {
     await expect(withDeadline(new Promise(() => {}), 10)).rejects.toMatchObject({ retryable: true });
     await expect(withDeadline(Promise.resolve(1), 10)).resolves.toBe(1);
+  });
+});
+
+describe("refund amount", () => {
+  it("takes whole rupiah of at least 1 and refuses zero, negative, text, decimals and empty", () => {
+    expect(parseRefundAmount("5000")).toBe(5000);
+    expect(parseRefundAmount(" 8000 ")).toBe(8000);
+    for (const bad of ["", "0", "-5000", "+5000", "abc", "5.5", "5,000", "1e3", "99999999999999999"]) expect(parseRefundAmount(bad), bad).toBeNull();
   });
 });

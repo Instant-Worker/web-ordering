@@ -11,7 +11,7 @@ import type { StoreMethodMode } from "@/components/admin/PayStoreMethodSelect";
 import { payClientFor, type PayPaymentProvider, type PayTest, type PayTestState } from "@/server/payments/pay/client";
 import { ensureOrderMethod } from "@/server/payments/pay/order-methods";
 import { PAY_PROVIDER } from "./setup";
-import { noteProblem, REFUND_REASONS } from "@/server/payments/pay/history";
+import { noteProblem, parseRefundAmount, REFUND_REASONS } from "@/server/payments/pay/history";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
@@ -36,6 +36,7 @@ function explain(error: PaymentProviderError): string {
     const left = /(\d+)/.exec(message ?? "")?.[1];
     return left ? `Jumlah melebihi sisa yang bisa dikembalikan: Rp${Number(left).toLocaleString("id-ID")}.` : "Jumlah melebihi sisa yang bisa dikembalikan.";
   }
+  if (code === "idempotency_key_reused" || code === "invalid_idempotency_key") return "Pengajuan ini bentrok dengan pengajuan sebelumnya. Tutup rincian, buka lagi, lalu coba lagi.";
   if (code === "refund_not_manual") return "Refund ini tidak menunggu transfer manual.";
   if (status === undefined || status >= 500 || code === "provider_unavailable") return "Gateway atau Servana Pay sedang tidak bisa dihubungi. Coba lagi sebentar lagi.";
   return message ?? "Servana Pay menolak permintaan.";
@@ -156,11 +157,11 @@ async function requireAllStores(merchantId: string, membershipId: string | null)
 
 /** "Ajukan refund" on a paid payment. The idempotency key comes from the open dialog, so a double tap is one refund. */
 export async function requestPayRefundAction(slug: string, paymentId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  const amount = Number(String(formData.get("amount") ?? "").replace(/\D/g, ""));
+  const amount = parseRefundAmount(String(formData.get("amount") ?? ""));
   const reason = String(formData.get("reason") ?? "");
   const key = String(formData.get("key") ?? "");
-  if (!Number.isSafeInteger(amount) || amount < 1) return { error: "Isi jumlah refund dalam rupiah.", field: "amount" };
-  if (!(REFUND_REASONS as readonly string[]).includes(reason)) return { error: "Pilih alasan refund.", field: "reason" };
+  if (amount === null) return { error: "Isi jumlah refund dengan angka rupiah, minimal Rp1." };
+  if (!(REFUND_REASONS as readonly string[]).includes(reason)) return { error: "Pilih alasan refund." };
   if (!/^[0-9a-f-]{36}$/.test(key) || !/^[0-9a-f-]{36}$/.test(paymentId)) return { error: "Pembayaran tidak ditemukan." };
   return run("pay_refund_requested", slug, "payment.config", async (pay, merchantId, membershipId) => {
     await requireAllStores(merchantId, membershipId);
