@@ -60,6 +60,13 @@ describe("POST agent/run", () => {
     expect(await res.json()).not.toHaveProperty("remember");
   });
 
+  it("still answers when reading the history fails", async () => {
+    recent.mockRejectedValue(new Error("no table"));
+    expect((await ask()).status).toBe(200);
+    expect(runAgent.mock.calls[0][0].history).toEqual([]);
+    expect(refund).not.toHaveBeenCalled();
+  });
+
   it("still answers when remembering fails", async () => {
     remember.mockRejectedValue(new Error("db"));
     expect((await ask()).status).toBe(200);

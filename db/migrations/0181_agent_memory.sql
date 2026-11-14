@@ -13,4 +13,4 @@ CREATE TABLE agent_memory (
   FOREIGN KEY (merchant_id, membership_id) REFERENCES memberships(merchant_id, id) ON DELETE CASCADE
 );
 CREATE INDEX agent_memory_member_idx ON agent_memory (merchant_id, membership_id, created_at DESC);
-CREATE INDEX agent_memory_created_idx ON agent_memory (created_at);
+CREATE INDEX agent_memory_purge_idx ON agent_memory (merchant_id, created_at);

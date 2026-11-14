@@ -281,7 +281,7 @@ export function AgentPanel({ slug }: { slug: string }) {
             </button>
             {remembered ? (
               <div className="agent-mem-list">
-                {remembered.length === 0 ? <p>Tidak ada yang diingat. Angka tidak pernah disimpan.</p> : <p>Pertanyaan terakhir Anda, disimpan 90 hari tanpa angka:</p>}
+                {remembered.length === 0 ? <p>Tidak ada yang diingat.</p> : <p>Pertanyaan terakhir Anda, disimpan 90 hari. Angka dari jawaban tidak disimpan:</p>}
                 <ul>
                   {remembered.map((r, i) => (
                     <li key={i}>{r.question}</li>

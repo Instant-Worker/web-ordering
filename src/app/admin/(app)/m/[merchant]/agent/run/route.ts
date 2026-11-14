@@ -39,7 +39,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return Response.json({ error: "Batas pertanyaan hari ini sudah habis." }, { status: 429 });
     }
     const ask = async () => {
-      const history = await recentTurns(db, access.merchantId, membershipId, persona);
+      // Memory completes an answer; failing to read it must not cost the answer.
+      const history = await recentTurns(db, access.merchantId, membershipId, persona).catch(() => []);
       const answer = await runAgent({ persona, question, history, context: { merchantId: access.merchantId, merchantSlug: slug, storeIds: scope.storeIds ? [...scope.storeIds] : null, membershipId } });
       // Remembering is a courtesy: a failure here must not lose an answer that was made.
       await rememberTurn(db, { merchantId: access.merchantId, membershipId, persona, question: question.slice(0, 1000), answer: answer.remember }).catch(() => undefined);
