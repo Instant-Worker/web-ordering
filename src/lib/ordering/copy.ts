@@ -392,6 +392,12 @@ const id = {
   payBefore: (time: string) => `Bayar sebelum pukul ${time}`,
   resumePayment: "Lanjutkan pembayaran",
   payQrLabel: (total: string) => `Kode QR untuk membayar ${total}`,
+  dataNotice: {
+    title: "Kami memakai data kunjungan Anda",
+    body: "Untuk memperbaiki menu dan cara memesan. Tidak memuat nama atau nomor HP Anda. Rinciannya ada di",
+    privacy: "kebijakan privasi",
+    ok: "Mengerti",
+  },
   payQrSave: "Simpan QR",
   payInstruction: {
     vaLabel: (bank: string) => `Nomor virtual account ${bank}`,
@@ -1174,6 +1180,12 @@ const en: OrderingCopy = {
   payBefore: (time: string) => `Pay before ${time}`,
   resumePayment: "Continue payment",
   payQrLabel: (total: string) => `QR code to pay ${total}`,
+  dataNotice: {
+    title: "We use data about your visit",
+    body: "To improve the menu and how ordering works. It holds no name or phone number. Details are in the",
+    privacy: "privacy policy",
+    ok: "Got it",
+  },
   payQrSave: "Save QR",
   payInstruction: {
     vaLabel: (bank: string) => `${bank} virtual account number`,
