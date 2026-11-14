@@ -401,6 +401,7 @@ async function place(db: Kysely<DB>, slug: string, entry: { kind: "chosen"; stor
     expectedGrandTotal: draft.shownTotal ?? 0,
     voucherCode: null,
     paymentChannel: null,
+    paymentMethod: null,
     formAnswers: {},
     storeId: draft.storeId,
     scheduledFor: null,

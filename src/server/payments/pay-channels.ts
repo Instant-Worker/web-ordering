@@ -9,8 +9,8 @@ import { PaymentConfigError } from "./methods";
 
 /*
  * Which payment channels a store offers guests and in what order (PAY-10a, issue #1274). Only QRIS
- * (through the merchant's gateway) and Bayar di kasir exist today; the others are listed as not
- * available and cannot be switched on.
+ * and Bayar di kasir exist since PAY-10; a virtual account and the wallets follow the gateway (PAY-13); card is listed as
+ * not available and cannot be switched on.
  */
 
 type Db = Kysely<DB> | Transaction<DB>;
@@ -20,6 +20,9 @@ export async function availablePayChannels(db: Db, merchantId: string): Promise<
   const available = new Set<PayChannel>(["pay_at_counter"]);
   const gateway = await isGatewayOn(db, merchantId);
   if (gateway && gatewayCanTake(gateway.providerCode, "qris")) available.add("qris");
+  // Servana Pay (Singapay): a virtual account and the wallets are real channels now (PAY-13). Card stays off until it is built.
+  if (gateway && gatewayCanTake(gateway.providerCode, "va_bca")) available.add("virtual_account");
+  if (gateway && gatewayCanTake(gateway.providerCode, "dana")) available.add("ewallet");
   return available;
 }
 

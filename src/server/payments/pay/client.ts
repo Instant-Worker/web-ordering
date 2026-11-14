@@ -11,6 +11,7 @@ import {
   type RefundRequest,
   type RefundResult,
 } from "@/lib/integrations/payment-provider";
+import { orderCodeOfPayMethod, payMethodOf } from "@/lib/payments/pay-methods";
 import { payConfigFromEnv, type PayConfig } from "./config";
 
 /*
@@ -281,8 +282,12 @@ export class PayPaymentProvider implements PaymentProvider {
     method: string;
     expiryMinutes: number;
     description?: string;
+    /** The payer's phone, for the wallets that ask for it (OVO). Kept in Pay's payment metadata, never logged here. */
+    phone?: string | null;
   }) {
     assertRupiah(input.amountRupiah);
+    const payMethod = payMethodOf(input.method);
+    if (!payMethod) throw new PaymentProviderError(`Servana Pay cannot take ${input.method}`, false);
     const response = await this.call(
       "POST",
       "/payments",
@@ -290,12 +295,13 @@ export class PayPaymentProvider implements PaymentProvider {
         merchant_id: this.merchantId,
         reference: input.providerPaymentId,
         amount: input.amountRupiah,
-        method: input.method,
+        method: payMethod,
         expires_in: Math.min(
           86_400,
           Math.max(60, Math.round(input.expiryMinutes * 60)),
         ),
         ...(input.description ? { description: input.description } : {}),
+        ...(input.phone ? { metadata: { customer_phone: input.phone } } : {}),
       },
       // One Pay payment per our payment id: a retry returns the first answer.
       `order-payment:${input.providerPaymentId}`,
@@ -314,10 +320,12 @@ export class PayPaymentProvider implements PaymentProvider {
       amountRupiah: input.amountRupiah,
       method,
       expiryMinutes: input.expiryMinutes,
+      phone: input.customer?.phone ?? null,
     });
-    // The guest page opens a gateway page from a token or link; a QR instruction has neither, so the
-    // QR goes in `token` for the page that draws it (PAY-08b).
-    const token = text(instruction.token) ?? text(instruction.value);
+    // The guest page opens a gateway page from a token or link. What it needs goes in `token`: a QR string
+    // (QRIS, PAY-08b), the account number of a virtual account, or the wallet's link (PAY-13). Which of the
+    // three it is follows from the method of the payment.
+    const token = text(instruction.token) ?? text(instruction.value) ?? text(instruction.number) ?? text(instruction.url);
     if (!token)
       throw new PaymentProviderError(
         "Servana Pay gave no payment instruction",
@@ -384,7 +392,8 @@ export class PayPaymentProvider implements PaymentProvider {
       state: payState(status, text(payment.substatus)),
       transactionId: text(payment.payment_id),
       grossAmountRupiah: rupiah(payment.amount),
-      methodCode: text(payment.method),
+      // Pay's `ewallet_dana` is Order's `dana`; a code Order does not know is kept as it came.
+      methodCode: text(payment.method) ? (orderCodeOfPayMethod(text(payment.method)!) ?? text(payment.method)) : null,
       paymentType: text(payment.method),
       rawStatus: status,
       fraudStatus: null,
