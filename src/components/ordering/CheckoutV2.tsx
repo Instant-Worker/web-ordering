@@ -46,7 +46,6 @@ function BankSheet({ banks, bank, onPick, onClose }: { banks: readonly string[];
 export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, banks = [], bank, onBank }: { channels: readonly PaymentChannel[]; selected: PaymentChannel | undefined; onSelect: (channel: PaymentChannel) => void; labelledBy: string; banks?: readonly string[]; bank?: string; onBank?: (bank: string) => void }) {
   const { copy } = useOrder();
   const [sheet, setSheet] = useState(false);
-  const guide = copy.checkoutV2.howToPay;
   // "Bayar sekarang" comes first, "Nanti di kasir" after it; each keeps the order Studio set.
   const rows = [...methodRows(channels)].sort((a, b) => Number(a.kind === "cashac") - Number(b.kind === "cashac"));
   // "Bayar sekarang" and "Nanti di toko" only mean something when the store offers both kinds.
@@ -70,12 +69,6 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, ban
                 <span>{copy.checkoutV2.bankSheet.row}: <strong>{bankName(bank)}</strong></span>
                 <span aria-hidden="true">{copy.checkoutV2.bankSheet.change} ›</span>
               </button>
-            ) : null}
-            {selected === channel ? (
-              <details className="pay-v2__guide">
-                <summary>{guide.summary}</summary>
-                <ol>{guide.steps[channel].map((step) => <li key={step}>{step}</li>)}</ol>
-              </details>
             ) : null}
           </div>
         );

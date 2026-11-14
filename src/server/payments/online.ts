@@ -750,6 +750,63 @@ export async function checkOrderPayment(
   return latestPaymentSession(db, merchantId, orderId);
 }
 
+/**
+ * What a guest leaving the payment page ended with: `cancelled` (the payment is closed and the order with it),
+ * `paid` (it settled first, so nothing is cancelled), `unavailable` (the gateway did not answer, so nothing changed and
+ * the guest may try again), or `nothing_pending` (no open payment: already ended, or never one).
+ */
+export type GuestCancelOutcome = "cancelled" | "paid" | "unavailable" | "nothing_pending";
+
+/**
+ * The guest chose to leave the page of a payment still open (QR, virtual account, e-wallet): the gateway is asked to
+ * cancel it, so the code cannot be paid after the guest has gone. The gateway's answer is applied, so a payment that
+ * settled a moment ago stays paid and is never cancelled. A gateway that cannot cancel (or still reports it open) is
+ * left to expire on its own: Servana stops waiting here, and a settlement that still arrives goes the late-payment way
+ * (flagged for a refund, never sent to the kitchen). Only the guest's own payment is touched, never a counter QRIS.
+ */
+export async function cancelGuestPayment(
+  db: Kysely<DB>,
+  merchantId: string,
+  orderId: string,
+  deps: PaymentDeps = {},
+  now: Date = new Date(),
+): Promise<{ outcome: GuestCancelOutcome; session: GuestPaymentSession | null }> {
+  const answer = async (outcome: GuestCancelOutcome) => ({ outcome, session: await latestPaymentSession(db, merchantId, orderId) });
+  const payment = await db
+    .selectFrom("payments as p")
+    .innerJoin("orders as o", "o.id", "p.order_id")
+    .select(["p.id", "p.integration_id"])
+    .where("o.id", "=", orderId)
+    .where("o.merchant_id", "=", merchantId)
+    .where("o.status", "=", "pending_payment")
+    .where("p.status", "=", "pending")
+    .where("p.integration_id", "is not", null)
+    .where("p.device_id", "is", null)
+    .executeTakeFirst();
+  if (!payment?.integration_id) return answer("nothing_pending");
+  let gateway: PaymentGateway | null;
+  let status: ProviderPaymentStatus;
+  try {
+    gateway = await loadGatewayById(db, merchantId, payment.integration_id, deps.providerFactory ?? defaultProviderFactory);
+    if (!gateway) return answer("unavailable");
+    status = gateway.provider.cancel ? await gateway.provider.cancel(payment.id) : await gateway.provider.getStatus(payment.id);
+  } catch (error) {
+    if (!(error instanceof PaymentProviderError && error.retryable)) captureServerError(error, { service: "order", tags: { area: "payments", payment_id: payment.id } });
+    return answer("unavailable");
+  }
+  const settled = status.state === "paid" || status.state === "review";
+  // Still open at the gateway: Servana ends it here (the gateway lets it expire).
+  const closing: ProviderPaymentStatus = settled || ["cancelled", "failed", "expired"].includes(status.state) ? status : { ...status, state: "cancelled", rawStatus: "servana:left_payment_page" };
+  const applied = await applyProviderStatus(db, merchantId, payment.id, closing, "status_check", now, { note: "guest left the payment page" });
+  await afterPaid(db, applied, payment.id, "status_check", now, merchantId);
+  await refundAfterCommit(db, gateway, applied, now);
+  if (applied.outcome === "ended" || applied.outcome === "expired") {
+    trackServer("order.payment_ended", { order_id: applied.orderId, payment_id: payment.id, status: "cancelled", source: "status_check" }, paymentActor(payment.id, merchantId, applied.storeId));
+    return answer("cancelled");
+  }
+  return answer(applied.outcome === "paid" || applied.outcome === "needs_review" ? "paid" : "nothing_pending");
+}
+
 /** Ends pending payments past their time, after one last check with the gateway. For a scheduler. */
 export async function sweepExpiredPayments(db: Kysely<DB>, deps: PaymentDeps = {}, now: Date = new Date(), limit = 50) {
   const due = await db

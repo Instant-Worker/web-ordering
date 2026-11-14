@@ -523,31 +523,6 @@
   color: var(--tenant-muted-ink);
 }
 
-.tenant-canvas .pay-v2__guide {
-  padding: 0 16px;
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-
-.tenant-canvas .pay-v2__guide summary {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-}
-
-.tenant-canvas .pay-v2__guide summary:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
-  outline-offset: 2px;
-}
-
-.tenant-canvas .pay-v2__guide ol {
-  margin: 0 0 12px;
-  padding-left: 20px;
-  display: grid;
-  gap: 4px;
-}
-
 .tenant-canvas .pay-v2__bank {
   min-height: 48px;
   margin-top: 8px;

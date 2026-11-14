@@ -110,11 +110,8 @@ describe("the v2 payment picker", () => {
     await settle();
     expect(host.querySelectorAll(".pay-v2__group, .pay-v2__row[data-off]")).toHaveLength(0);
     expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["QRIS", "Virtual account"]);
-    // Only the chosen card carries the "Cara bayar" guide (once), closed until the guest opens it.
-    const guides = [...host.querySelectorAll<HTMLDetailsElement>(".pay-v2__guide")];
-    expect(guides).toHaveLength(1);
-    expect(guides.every((g) => !g.open && g.querySelector("summary")!.textContent === "Cara bayar")).toBe(true);
-    expect(guides[0]!.querySelectorAll("li")).toHaveLength(3);
+    // The step guide lives on the payment page only, never on the picker.
+    expect(host.querySelector(".pay-v2__guide, details")).toBeNull();
   });
 
   it("picks the first method on, and a tap on another only changes which channel is sent", async () => {

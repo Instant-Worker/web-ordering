@@ -166,6 +166,18 @@ export function checkPayment(merchantSlug: string, orderId: string) {
   );
 }
 
+/**
+ * The guest confirmed leaving the page of an open payment: the server cancels it at the gateway and answers with the
+ * order. `cancelled` and `paid` are final; a failure (`unavailable`, network) means the payment is still open.
+ */
+export function cancelPayment(merchantSlug: string, orderId: string) {
+  return post<{ outcome: "cancelled" | "paid" | "nothing_pending"; order: PlacedOrder }>(
+    `/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}/payment/cancel`,
+    {},
+    (json) => json as { outcome: "cancelled" | "paid" | "nothing_pending"; order: PlacedOrder },
+  );
+}
+
 /** "Ubah" on the status page: the server checks the range, the holder of the number, the status and the three changes. */
 export function changeBuzzer(merchantSlug: string, orderId: string, buzzerNumber: string) {
   return post<PlacedOrder>(

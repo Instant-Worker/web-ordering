@@ -36,7 +36,7 @@ const { MidtransPaymentProvider } = await import("@/server/payments/midtrans/ada
 const { handleMidtransNotification } = await import("@/server/payments/midtrans/notify");
 const { midtransSignature } = await import("@/server/payments/midtrans/signature");
 const { countPendingRefunds, listPendingRefunds, markRefunded } = await import("@/server/payments/refunds");
-const { applyProviderStatus, checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
+const { applyProviderStatus, cancelGuestPayment, checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
 const { guestStatusView } = await import("@/lib/ordering/status-view");
 const { payFirstRule } = await import("@/server/payments/methods");
 const { getPublicGateway, publicGatewayState } = await import("@/server/payments/gateway");
@@ -601,6 +601,22 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect((await paymentsOf(order.id))[0]).toMatchObject({ verified_via: "status_check" });
     // Another merchant cannot check it.
     expect(await checkOrderPayment(db, randomUUID(), order.id, deps())).toBeNull();
+  });
+
+  it("cancels the open payment when the guest confirms leaving the payment page", async () => {
+    const { result } = await place();
+    const order = result.order;
+    const paymentId = order.payment!.paymentId;
+
+    expect(await cancelGuestPayment(db, MERCHANT, order.id, deps(), NOON)).toMatchObject({ outcome: "cancelled" });
+    expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", payment_status: "unpaid" });
+    expect((await paymentsOf(order.id))[0]).toMatchObject({ status: "cancelled" });
+    expect(midtrans.statusCalls).not.toContain(paymentId);
+    // Nothing is open any more: a second tap, or a second tab, is a no-op.
+    expect(await cancelGuestPayment(db, MERCHANT, order.id, deps(), NOON)).toMatchObject({ outcome: "nothing_pending" });
+    // Another merchant cannot cancel it.
+    expect(await cancelGuestPayment(db, randomUUID(), order.id, deps(), NOON)).toMatchObject({ outcome: "nothing_pending" });
+    expect(kitchen.calls).toEqual([]);
   });
 
   it("expires an unpaid order after the payment time, and still accepts a payment that arrives late", async () => {
