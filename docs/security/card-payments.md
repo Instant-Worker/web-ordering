@@ -13,9 +13,13 @@ API kartu Singapay (`POST /api/v2.0/card/{account}/payment`) meminta nomor kartu
 - Tidak masuk hash kunci idempotensi: Pay menghitung hash dari badan permintaan tanpa kartu, karena hash nomor kartu bisa ditebak.
 - Tidak masuk log, Sentry, atau PostHog. Pesan galat Singapay untuk panggilan kartu tidak diteruskan (kalimat tetap dan kode status saja), karena pesannya bisa mengulang nomor kartu. Pesan validasi Pay tidak pernah memuat nilai yang ditolak.
 - Kolom kartu di peramban: `autocomplete` mati, tidak disimpan di localStorage, dan dihapus dari state setelah dikirim.
-- Pembatasan laju per alamat dan per pesanan pada pengiriman kartu.
+- Pembatasan laju ada di route kartu Order (per alamat dan per pesanan; PR bagian Order). Pay sendiri tidak punya pembatas pada `POST /v1/payments`: ia hanya menerima klien terautentikasi, yaitu server Order. Percobaan kartu dari luar harus lewat Order.
 - Pembayaran dianggap lunas hanya dari pengecekan status server ke Singapay, bukan dari halaman 3-D Secure atau pengalihan peramban.
 - Hanya kartu uji sandbox Singapay yang dipakai dalam tes dan QA. Jangan pernah memakai kartu asli di dev.
+
+## Penagihan yang hasilnya tidak diketahui
+
+Bila Singapay tidak menjawab (timeout, koneksi putus, 5xx, atau jawaban 200 tanpa id), kartu mungkin sudah ditagih. Pay tidak membatalkan transaksi dan tidak mengulang: pembayaran dan percobaannya tetap tercatat (tanpa id Singapay), instruksinya `card_processing`, dan satu baris `audit_log` `payment.charge_outcome_unknown` ditulis. Kunci idempotensi yang sama membalas jawaban itu, bukan menagih lagi. Pembayaran tidak pernah dianggap lunas tanpa id (statusnya tetap menunggu sampai kedaluwarsa). Operator mencocokkan baris itu dengan dasbor Singapay berdasarkan `provider_ref` (`merchant_reff_no`); bila uang masuk, kembalikan lewat dasbor Singapay.
 
 ## Yang tetap menjadi tugas operator (SAQ D)
 

@@ -111,6 +111,8 @@ export class ProviderError extends Error {
   constructor(
     message: string,
     readonly retryable: boolean,
+    /** The gateway may have taken the money although no usable answer came back (a card charge that timed out). Never retried; Pay records the attempt for reconciliation instead of rolling it back. */
+    readonly outcomeUnknown = false,
   ) {
     super(message);
     this.name = "ProviderError";

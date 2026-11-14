@@ -20,7 +20,7 @@ const card = {
 };
 
 function fakeCards() {
-  const state = { calls: [] as SingapayHttpRequest[], next: 500, threeDs: true, decline: false, echoCardInError: false, paid: new Set<string>(), cancelled: new Set<string>() };
+  const state = { calls: [] as SingapayHttpRequest[], next: 500, threeDs: true, decline: false, timeout: false, echoCardInError: false, paid: new Set<string>(), cancelled: new Set<string>() };
   const refs = new Map<string, string>();
   const transport = async (req: SingapayHttpRequest): Promise<SingapayHttpResponse> => {
     state.calls.push(req);
@@ -28,6 +28,7 @@ function fakeCards() {
     if (url.pathname.endsWith("/access-token/b2b")) return { status: 200, body: { data: { access_token: "tok", expires_in: 3600 } } };
     if (req.method === "POST" && url.pathname.endsWith("/payment")) {
       const body = JSON.parse(req.body!);
+      if (state.timeout) throw new Error("timeout");
       if (state.echoCardInError) return { status: 422, body: { error: { message: `card_number ${body.card_number} is invalid` } } };
       const id = ++state.next;
       refs.set(String(id), body.merchant_reff_no);
@@ -144,5 +145,26 @@ describe.skipIf(!BASE_URL)("Singapay card", () => {
     expect(await adapter.refund!(cfg, { providerRef: "r", providerTxnId: "777", amount: 54_500, reason: "x", idempotencyKey: "k" })).toMatchObject({ outcome: "succeeded" });
     expect(sg.state.calls.at(-1)).toMatchObject({ method: "PATCH" });
     expect(sg.state.calls.at(-1)!.url).toMatch(/\/card\/A\/cancel\/777$/);
+  });
+
+  it("keeps a card charge that got no answer: recorded for reconciliation, pending, and not charged again on a retry", async () => {
+    sg.state.timeout = true;
+    const body = { ...paymentBody({ method: "card" }), card };
+    const first = await w.call("POST", "/v1/payments", { body, key: "card-timeout" });
+    sg.state.timeout = false;
+    expect(first.status).toBe(201);
+    expect(first.body.instruction).toEqual({ kind: "card_processing" });
+    const attempt = await w.db.selectFrom("attempts").selectAll().where("payment_id", "=", first.body.payment_id).executeTakeFirstOrThrow();
+    expect(attempt).toMatchObject({ status: "pending", provider_txn_id: null });
+    const audit = await w.db.selectFrom("audit_log").selectAll().where("object_id", "=", first.body.payment_id).where("action", "=", "payment.charge_outcome_unknown").execute();
+    expect(audit).toHaveLength(1);
+    const before = sg.state.calls.filter((c) => c.url.endsWith("/payment")).length;
+    const again = await w.call("POST", "/v1/payments", { body, key: "card-timeout" });
+    expect(again.status).toBe(200);
+    expect(sg.state.calls.filter((c) => c.url.endsWith("/payment")).length).toBe(before);
+    // With no gateway id there is nothing to look up, so it is never marked paid.
+    w.clock.now = new Date(w.clock.now.getTime() + 10_000);
+    expect((await w.call("GET", `/v1/payments/${first.body.payment_id}?refresh=true`)).body.status).toBe("pending");
+    expect(JSON.stringify(await w.db.selectFrom("audit_log").selectAll().execute())).not.toContain(PAN);
   });
 });

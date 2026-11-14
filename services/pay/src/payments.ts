@@ -129,11 +129,18 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
     try {
       charge = await adapter.createCharge(cfg, { providerRef, method: input.method, amount: input.amount, expireAt: acceptUntil, description: input.description, metadata: input.metadata, idempotencyKey: attemptId, ...(card ? { card } : {}) });
     } catch (error) {
-      if (error instanceof ProviderError) {
-        if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
-        throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
+      // A card charge that may have gone through (no usable answer) is not rolled back: the attempt is kept, with no gateway id,
+      // so the money is never "unknown payment" and a retry with the same key replays this answer instead of charging again.
+      if (error instanceof ProviderError && error.outcomeUnknown) {
+        await trx.insertInto("audit_log").values({ audit_id: uuidv7(deps.now()), merchant_id: input.merchantId, actor: "system", action: "payment.charge_outcome_unknown", object_type: "payment", object_id: paymentId, detail: JSON.stringify({ method: input.method, provider_ref: providerRef }), created_at: deps.now() }).execute();
+        charge = { instruction: { kind: "card_processing" }, providerFee: null, providerTxnId: null };
+      } else {
+        if (error instanceof ProviderError) {
+          if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
+          throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
+        }
+        throw error;
       }
-      throw error;
     }
     if (chosen.provider_config_id) onAccepted(chosen.provider_config_id, chosen.provider);
     const attempt = await trx.updateTable("attempts").set({ status: "pending", instruction: JSON.stringify(charge.instruction), provider_fee: charge.providerFee, provider_txn_id: charge.providerTxnId ?? null, updated_at: now }).where("attempt_id", "=", attemptId).returningAll().executeTakeFirstOrThrow();

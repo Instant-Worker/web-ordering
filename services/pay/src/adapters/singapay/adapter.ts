@@ -250,11 +250,23 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
   }
 
   /** The card call's own failure: a fixed sentence plus the status, never Singapay's message, which could repeat card data. */
-  const cardFailure = (response: SingapayHttpResponse, what: string) =>
-    new ProviderError(`Singapay card ${what} answered ${response.status}`, response.status >= 500 || response.status === 408 || response.status === 429);
+  const cardFailure = (response: SingapayHttpResponse, what: string, unknown = false) =>
+    new ProviderError(`Singapay card ${what} answered ${response.status}`, !unknown && (response.status >= 500 || response.status === 408 || response.status === 429), unknown);
 
   async function createCard(cfg: ProviderConfig, input: ChargeInput, card: CardInput): Promise<ChargeResult> {
-    const response = await call(cfg, "POST", `/api/v2.0/card/${account(cfg.config)}/payment`, "card payment", {
+    let response: SingapayHttpResponse;
+    try {
+      response = await cardCall(cfg, input, card);
+    } catch (error) {
+      // No answer at all (timeout, dropped connection): the card may have been charged, so this is not a clean refusal.
+      if (error instanceof ProviderError && error.retryable) throw new ProviderError("Singapay card payment did not answer; the charge may have gone through", false, true);
+      throw error;
+    }
+    return readCard(response, input);
+  }
+
+  const cardCall = (cfg: ProviderConfig, input: ChargeInput, card: CardInput) =>
+    call(cfg, "POST", `/api/v2.0/card/${account(cfg.config)}/payment`, "card payment", {
       amount: input.amount,
       merchant_reff_no: input.providerRef,
       card_number: card.number,
@@ -271,12 +283,15 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
       customer_postal_code: card.billing.postalCode,
       customer_country: card.billing.country,
     });
-    if (response.status !== 200 && response.status !== 201) throw cardFailure(response, "payment");
+
+  function readCard(response: SingapayHttpResponse, input: ChargeInput): ChargeResult {
+    // A server error or a timeout may have come after the charge: unknown, never retried. A 4xx refused it.
+    if (response.status !== 200 && response.status !== 201) throw cardFailure(response, "payment", response.status >= 500 || response.status === 408);
     const data = dataOf(response);
     const rawId = data?.id;
     const id = typeof rawId === "number" ? String(rawId) : str(rawId);
     // The card may have been charged but the answer is unusable: not retryable, a retry would charge it twice.
-    if (!id) throw new ProviderError("Singapay card payment answered without an id", false);
+    if (!id) throw new ProviderError("Singapay card payment answered without an id", false, true);
     if (data?.status === "failed") throw new ProviderError("Singapay card payment was declined", false);
     const url = str(data?.payment_url);
     if (data?.action === "redirect" || data?.requires_3ds === true) {
@@ -287,13 +302,16 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
   }
 
   async function cardStatus(cfg: ProviderConfig, providerRef: string, txn: string | null | undefined): Promise<ChargeSnapshot> {
-    if (!txn || !/^\d{1,18}$/.test(txn)) throw new ProviderError("Singapay status needs the transaction id returned when the card was charged", false);
+    // A charge whose answer never arrived has no id to look up: it stays pending and the operator reconciles it (docs/security/card-payments.md).
+    if (!txn) return empty(providerRef);
+    if (!/^\d{1,18}$/.test(txn)) throw new ProviderError("Singapay status needs the transaction id returned when the card was charged", false);
     const response = await call(cfg, "GET", `/api/v2.0/card/${account(cfg.config)}/inquiry-status/${txn}`, "card status");
     if (response.status === 404) return { ...empty(providerRef), state: "not_found" };
     if (response.status !== 200) throw cardFailure(response, "status");
     const data = dataOf(response);
     if (!data || String(data.id) !== txn) throw new ProviderError("Singapay card status answered for another transaction", false);
-    if (str(data.merchant_reff_no) !== providerRef) throw new ProviderError("Singapay card status answered for another payment", false);
+    // The reference comes back on the transaction when Singapay sends it; an answer without one is taken by its id alone, which matched above.
+    if (str(data.merchant_reff_no) && str(data.merchant_reff_no) !== providerRef) throw new ProviderError("Singapay card status answered for another payment", false);
     const status = str(data.status_computed) ?? str(data.status);
     // Refunded and cancelled card payments are no longer a payment that stands.
     const state = status === "cancelled" || status === "refunded" ? "cancelled" : singapayState(status);
