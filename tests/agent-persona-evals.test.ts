@@ -49,6 +49,14 @@ describe("every persona", () => {
     expect(personaPermission("owner")).toBe("report.read");
   });
 
+  it("Onboarding reads menu counts only, never writes or invents, and sends documents to Studio's Impor menu", () => {
+    expect(personaPermission("onboarding")).toBe("menu.read");
+    expect(Object.keys(personas.onboarding.tools)).toEqual(["reports_menu_status"]);
+    expect(personas.onboarding.instructions).toMatch(/tidak pernah mengarang nama hidangan, harga, atau foto/);
+    expect(personas.onboarding.instructions).toMatch(/Impor menu/);
+    expect(personas.onboarding.instructions).toMatch(/tidak ada yang tersimpan sebelum pemilik menekan simpan/);
+  });
+
   it("Operasional reads order counts only and says what it cannot see (timing, queue, stock)", () => {
     expect(Object.keys(personas.operasional.tools)).toEqual(["reports_orders_status"]);
     expect(personas.operasional.instructions).toMatch(/tidak mengubah status pesanan/);
