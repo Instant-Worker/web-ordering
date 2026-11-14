@@ -232,6 +232,8 @@ function ServerCheckout({
   const total = quote?.grandTotal ?? getCartTotal(cart.lines);
   const paymentChannels = online
     ? tenant.paymentChannels.filter((channel) => {
+        // OVO asks the payer's number, so it is not offered until the guest has given one (or is signed in with theirs).
+        if (channel === "OVO" && !signedIn && !customerPhone.trim()) return false;
         const ranges = tenant.paymentLimits?.[channel];
         return !ranges || ranges.some((range) => amountInRange(range, total));
       })
@@ -242,6 +244,10 @@ function ServerCheckout({
     track("order.payment_channel_selected", { channel });
     setChosenChannel(channel);
   };
+  // The bank for a virtual account: the first the store offers until the guest picks another in the sheet.
+  const banks = tenant.paymentBanks ?? [];
+  const [chosenBank, setChosenBank] = useState<string | undefined>();
+  const bank = chosenBank && banks.includes(chosenBank) ? chosenBank : banks[0];
   // A scheduled pickup, offered only for takeaway at a store that takes them; a slot the latest quote no longer has is dropped.
   const preorder = serviceMode === "TAKEAWAY" ? (quote?.preorder ?? null) : null;
   const [pickupMode, setPickupMode] = useState<"now" | "later">("now");
@@ -350,6 +356,7 @@ function ServerCheckout({
       customerPhone,
       expectedGrandTotal: quote.grandTotal,
       paymentChannel: online ? selectedChannel : undefined,
+      paymentMethod: online && selectedChannel === "VIRTUAL_ACCOUNT" && bank ? `va_${bank}` : undefined,
       scheduledFor: slotAt ?? undefined,
       formAnswers,
       buzzerNumber: buzzerRules ? buzzer : undefined,
@@ -491,7 +498,7 @@ function ServerCheckout({
           <>
             <PaymentIntro payment="online" />
             {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}
-            <PaymentMethodsV2 channels={paymentChannels} selected={selectedChannel} labelledBy="payment-method-heading" onSelect={chooseChannel} />
+            <PaymentMethodsV2 channels={paymentChannels} selected={selectedChannel} labelledBy="payment-method-heading" onSelect={chooseChannel} banks={banks} bank={bank} onBank={setChosenBank} />
           </>
         ) : (
           <PaymentIntro payment={asked} scheduled={scheduled} />

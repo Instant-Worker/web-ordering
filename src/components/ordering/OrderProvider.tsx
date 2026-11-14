@@ -98,6 +98,8 @@ interface PlaceOrderInput {
   customerPhone: string;
   expectedGrandTotal: number;
   paymentChannel?: PaymentChannel;
+  /** The exact bank or wallet inside the channel, when the guest picked one (`va_bca`). */
+  paymentMethod?: string;
   formAnswers?: Record<string, string>;
   /** A pickup slot from the quote, for a scheduled takeaway order. */
   scheduledFor?: string;
@@ -428,7 +430,7 @@ export function OrderProvider({
     if (!serviceMode) return { ok: false as const, error: { code: "channel_unavailable", message: "" } };
     // Another payment method is another payment page, so it is a new checkout; the unpaid one simply runs out.
     // Another pickup time is another order too: a slot refused as gone is not resent under the old key.
-    const signature = `${cartSignature(serviceMode, cart.lines)}|${input.paymentChannel ?? ""}|${input.scheduledFor ?? ""}`;
+    const signature = `${cartSignature(serviceMode, cart.lines)}|${input.paymentChannel ?? ""}|${input.paymentMethod ?? ""}|${input.scheduledFor ?? ""}`;
     if (attemptRef.current?.signature !== signature) {
       attemptRef.current = { signature, key: crypto.randomUUID() };
       // Saved before sending, so a reload while the answer is on its way resends under the same key.
@@ -450,6 +452,7 @@ export function OrderProvider({
       expectedGrandTotal: input.expectedGrandTotal,
       voucherCode,
       paymentChannel: input.paymentChannel,
+      paymentMethod: input.paymentMethod,
       formAnswers: input.formAnswers,
       scheduledFor: input.scheduledFor,
       buzzerNumber: input.buzzerNumber,
