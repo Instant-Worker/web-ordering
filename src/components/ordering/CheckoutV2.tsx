@@ -21,8 +21,9 @@ const bankName = (code: string) => (PAY_BANK_NAMES as Record<string, string>)[co
 function BankSheet({ banks, bank, onPick, onClose }: { banks: readonly string[]; bank: string | undefined; onPick: (bank: string) => void; onClose: () => void }) {
   const { copy } = useOrder();
   const words = copy.checkoutV2.bankSheet;
+  // Portaled to the canvas, not drawn in place: inside the form it sits in a stacking context under the bottom bar (z-index 35).
   return (
-    <Dialog onClose={onClose} scrimClassName="sheet-backdrop" className="bank-sheet">
+    <Dialog onClose={onClose} scrimClassName="sheet-backdrop" className="bank-sheet" container={document.querySelector<HTMLElement>(".tenant-canvas")}>
       <DialogTitle asChild><h2>{words.title}</h2></DialogTitle>
       <ul className="bank-sheet__list">
         {banks.map((code) => (
@@ -59,10 +60,12 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, ban
                 <span aria-hidden="true">{copy.checkoutV2.bankSheet.change} ›</span>
               </button>
             ) : null}
-            <details className="pay-v2__guide">
-              <summary>{guide.summary}</summary>
-              <ol>{guide.steps[channel].map((step) => <li key={step}>{step}</li>)}</ol>
-            </details>
+            {selected === channel ? (
+              <details className="pay-v2__guide">
+                <summary>{guide.summary}</summary>
+                <ol>{guide.steps[channel].map((step) => <li key={step}>{step}</li>)}</ol>
+              </details>
+            ) : null}
           </div>
         );
       })}
