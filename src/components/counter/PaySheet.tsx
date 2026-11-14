@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
 import { nationalPhone } from "@/lib/counter/receipt";
-import { cardDetailsReady, methodRangeProblem, quickCash } from "@/lib/counter/cash";
+import { cardDetailsReady, methodRangeProblem, quickCash, tenderedProblem } from "@/lib/counter/cash";
 import type { PaymentMethod } from "@/lib/counter/types";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
 import { MemberPanel } from "./MemberPanel";
@@ -150,6 +150,7 @@ export function PaySheet({
   const amount = split && amountText ? Math.min(parseRupiah(amountText), outstanding) : outstanding;
   const tendered = method?.type === "cash" ? (tenderedText ? parseRupiah(tenderedText) : amount) : 0;
   const change = method?.type === "cash" ? tendered - amount : 0;
+  const tenderedTooHigh = method?.type === "cash" ? tenderedProblem(tendered) : null;
   // The Studio range for this method, QRIS included; the payment that clears the bill may go below the minimum.
   const range = methodRangeProblem(qrisSelected ? snapshot?.counterQris : method, amount, outstanding);
   const rangeProblem = range ? `Metode ini ${range.kind === "max" ? "maksimal" : "minimal"} ${rupiah(range.limit)} per pembayaran.` : null;
@@ -167,7 +168,7 @@ export function PaySheet({
     Boolean(method) &&
     amount > 0 &&
     !rangeProblem &&
-    (method?.type === "cash" ? tendered >= amount : cardDetailsReady({ reference, last4, terminalPicked: Boolean(terminal), terminalCount: terminals.length }));
+    (method?.type === "cash" ? tendered >= amount && !tenderedTooHigh : cardDetailsReady({ reference, last4, terminalPicked: Boolean(terminal), terminalCount: terminals.length }));
 
   async function send(p: Pending) {
     setBusy(true);
@@ -567,7 +568,8 @@ export function PaySheet({
                   ))}
                 </div>
               ) : null}
-              {tendered > amount ? (
+              {tenderedTooHigh ? <p className="c-error" role="alert">{tenderedTooHigh}</p> : null}
+              {tendered > amount && !tenderedTooHigh ? (
                 <div className="c-change" aria-live="polite">
                   <span>Kembalian</span>
                   <span>{rupiah(change)}</span>
