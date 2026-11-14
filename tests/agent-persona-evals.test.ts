@@ -22,9 +22,15 @@ describe("every persona", () => {
     }
   });
 
+  it("Pajak sends the owner to a tax consultant and says it makes no projection yet", () => {
+    expect(personas.pajak.instructions).toMatch(/konsultan pajak/);
+    expect(personas.pajak.instructions).toMatch(/bukan angka resmi/);
+    expect(Object.keys(personas.pajak.tools)).toEqual(["tax_pb1_recap"]);
+  });
+
   it("holds only read tools: none of its tool ids writes, pays or refunds", () => {
     for (const p of all) {
-      for (const id of Object.keys(p.tools)) expect(id).toMatch(/^(reports|facts)_/);
+      for (const id of Object.keys(p.tools)) expect(id).toMatch(/^(reports|facts|tax)_/);
     }
   });
 });

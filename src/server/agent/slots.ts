@@ -63,9 +63,12 @@ export function fillSlots(text: string, facts: Record<string, Fact>): string {
   });
 }
 
-/** True when the model's own words contain a digit outside a slot. */
+/** The one name with a digit the model may write: the tax is called PB1, and a Pajak answer without it would never pass. */
+const TERMS = /\bPB1\b/gi;
+
+/** True when the model's own words contain a digit outside a slot (and outside the name PB1). */
 export function hasLooseNumber(text: string): boolean {
-  return /\d/.test(text.replace(SLOT, ""));
+  return /\d/.test(text.replace(SLOT, "").replace(TERMS, ""));
 }
 
 /** The text to show: slots filled, or a refusal when the model typed a number itself. */

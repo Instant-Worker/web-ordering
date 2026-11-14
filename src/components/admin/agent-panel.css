@@ -315,3 +315,19 @@
     transform: translateY(-2px);
   }
 }
+
+.agent-who {
+  display: flex;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--studio-surface, #fff);
+  border-bottom: 1px solid var(--studio-border-strong, #c9dcdf);
+}
+.agent-who .agent-chip {
+  min-height: 36px;
+}
+.agent-who .agent-chip[aria-pressed="true"] {
+  border-color: var(--studio-primary, #0b6477);
+  background: var(--studio-primary-soft, #e0f0f2);
+  font-weight: 700;
+}

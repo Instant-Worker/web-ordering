@@ -21,9 +21,13 @@ type Event =
   | { type: "text"; text: string }
   | { type: "done" }
   | { type: "error"; error: string };
-type Turn = { id: number; question: string; sentences: string[]; tables: Table[]; state: "thinking" | "done" | "error"; error?: string };
+type Turn = { id: number; persona: Persona["id"]; question: string; sentences: string[]; tables: Table[]; state: "thinking" | "done" | "error"; error?: string };
 
-const PERSONA = { id: "keuangan", name: "Keuangan", letter: "K", hint: "Penjualan dan angka harian" };
+const PERSONAS = [
+  { id: "keuangan", name: "Keuangan", letter: "K", hint: "Penjualan dan angka harian", starters: ["Penjualan 7 hari terakhir", "Ringkasan hari ini"] },
+  { id: "pajak", name: "Pajak", letter: "P", hint: "Rekap PB1, bukan nasihat pajak", starters: ["Rekap PB1 bulan ini"] },
+] as const;
+type Persona = (typeof PERSONAS)[number];
 
 /** Parses a stream of JSON lines; a half line waits for the rest. */
 export function parseLines(buffer: string): { events: Event[]; rest: string } {
@@ -54,6 +58,7 @@ export function cellText(column: Column, value: string | number | null | undefin
 export function csvHref(slug: string, table: Table): string | null {
   const [kind, ...rest] = table.id.split(":");
   if (kind === "sales") return `/admin/m/${slug}/agent/export?table=sales&from=${table.range.from}&to=${table.range.to}`;
+  if (kind === "pb1") return `/admin/m/${slug}/agent/export?table=pb1&from=${table.range.from}&to=${table.range.to}`;
   if (kind === "daily" && rest[0]) return `/admin/m/${slug}/agent/export?table=daily&date=${rest[0]}`;
   return null;
 }
@@ -114,10 +119,10 @@ function DataTable({ table, slug }: { table: Table; slug: string }) {
   );
 }
 
-function Avatar({ small }: { small?: boolean }) {
+function Avatar({ small, persona }: { small?: boolean; persona: Persona }) {
   return (
     <span className={small ? "agent-av agent-av-s" : "agent-av"} aria-hidden="true">
-      {PERSONA.letter}
+      {persona.letter}
     </span>
   );
 }
@@ -131,6 +136,8 @@ const ERRORS: Record<number, string> = {
 
 export function AgentPanel({ slug }: { slug: string }) {
   const [open, setOpen] = useState(false);
+  const [personaId, setPersonaId] = useState<Persona["id"]>("keuangan");
+  const PERSONA = PERSONAS.find((p) => p.id === personaId) ?? PERSONAS[0];
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
@@ -147,7 +154,7 @@ export function AgentPanel({ slug }: { slug: string }) {
 
   async function ask(text: string) {
     const id = ++counter.current;
-    setTurns((all) => [...all, { id, question: text, sentences: [], tables: [], state: "thinking" }]);
+    setTurns((all) => [...all, { id, persona: personaId, question: text, sentences: [], tables: [], state: "thinking" }]);
     setBusy(true);
     const controller = new AbortController();
     abort.current = controller;
@@ -200,12 +207,12 @@ export function AgentPanel({ slug }: { slug: string }) {
     <>
       <button type="button" className="agent-launch" onClick={() => setOpen(true)}>
         <Sparkles size={18} aria-hidden="true" />
-        <span>Tanya {PERSONA.name}</span>
+        <span>Tanya asisten</span>
       </button>
       {open ? (
         <Dialog onClose={() => setOpen(false)} scrimClassName="agent-scrim" className="agent-panel" describedBy="agent-hint">
           <header className="agent-head">
-            <Avatar />
+            <Avatar persona={PERSONA} />
             <div>
               <DialogTitle asChild>
                 <h2>{PERSONA.name}</h2>
@@ -216,12 +223,19 @@ export function AgentPanel({ slug }: { slug: string }) {
               <X size={20} aria-hidden="true" />
             </button>
           </header>
+          <div className="agent-who" role="group" aria-label="Pilih asisten">
+            {PERSONAS.map((p) => (
+              <button key={p.id} type="button" className="agent-chip" aria-pressed={p.id === personaId} onClick={() => setPersonaId(p.id)} disabled={busy}>
+                {p.name}
+              </button>
+            ))}
+          </div>
           <div className="agent-msgs" role="log" aria-live="polite" aria-label="Percakapan dengan asisten">
             {turns.length === 0 ? (
               <div className="agent-empty">
                 <p>Tanya soal penjualan usaha ini. Angka diambil dari laporan Studio, bukan ditebak.</p>
                 <div className="agent-chips">
-                  {["Penjualan 7 hari terakhir", "Ringkasan hari ini"].map((s) => (
+                  {PERSONA.starters.map((s) => (
                     <button key={s} type="button" className="agent-chip" onClick={() => void ask(s)} disabled={busy}>
                       {s}
                     </button>
@@ -233,7 +247,7 @@ export function AgentPanel({ slug }: { slug: string }) {
               <div key={turn.id} className="agent-turn">
                 <p className="agent-me">{turn.question}</p>
                 <div className="agent-ag">
-                  <Avatar small />
+                  <Avatar small persona={PERSONAS.find((p) => p.id === turn.persona) ?? PERSONAS[0]} />
                   <div className="agent-bub">
                     {turn.state === "thinking" && turn.sentences.length === 0 && turn.tables.length === 0 ? (
                       <p className="agent-thinking">
@@ -242,7 +256,7 @@ export function AgentPanel({ slug }: { slug: string }) {
                           <span />
                           <span />
                         </span>
-                        {PERSONA.name} sedang mengambil data…
+                        {(PERSONAS.find((p) => p.id === turn.persona) ?? PERSONAS[0]).name} sedang mengambil data…
                       </p>
                     ) : null}
                     {turn.tables.map((table) => (
