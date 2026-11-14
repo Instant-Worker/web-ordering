@@ -89,11 +89,10 @@ Yang ada sekarang:
 - Keputusan uang di Pay: `underpaid`, `late_payment`, `duplicate_payment` selalu refund otomatis dan dicatat di ledger.
 - Anomali shift kasir (void, diskon, hitung kas) di `src/server/anomaly/shifts.ts`.
 
-Yang belum ada. Singapay tidak mengirim `fraud_status` seperti Midtrans, dan Pay tidak pernah mengisi substatus `review`, jadi jalur "tahan untuk ditinjau" di Order (`state: review`) belum pernah terpicu untuk Singapay. Usulan sinyal, semuanya dihitung dari data Pay dan Order sendiri:
+Peringatan fraud (#1492, keputusan pemilik: hanya peringatan, tanpa menahan pembayaran). Singapay tidak mengirim `fraud_status` seperti Midtrans, dan Pay tidak pernah mengisi substatus `review`, jadi sinyal dihitung dari data Order sendiri (`src/server/payments/fraud-signals.ts`, dijalankan oleh tick pembayaran tiap menit):
 
-1. Kecepatan gagal: banyak payment `failed` atau `expired` dari satu IP, satu nomor HP, atau satu kartu (card testing) dalam jendela pendek.
-2. Banyak order `pending_payment` terbuka dari satu perangkat (menahan voucher dan nomor buzzer).
-3. Rasio refund otomatis tinggi per merchant (tanda pembayaran terlambat atau kurang bayar berulang).
-4. Jumlah dari gateway tidak cocok berulang pada satu payment.
+1. `failed_payments_per_phone`: 3 payment `failed` dari satu nomor dalam satu jam (card testing, kartu curian).
+2. `open_orders_per_phone`: 4 order menunggu bayar dari satu nomor dalam satu jam (menahan voucher dan nomor buzzer).
+3. `auto_refunds_per_merchant`: 3 refund otomatis untuk satu merchant dalam sehari (pembayaran terlambat atau kode ditutup yang terus dibayar, atau setelan gateway rusak).
 
-Sinyal ditampilkan ke staf (Studio) dan admin platform sebagai peringatan, tanpa memblokir otomatis pada tahap pertama. **Keputusan pemilik:** tahap pertama hanya peringatan, atau juga tahan pembayaran (substatus `review`) pada ambang tertentu.
+Tiap sinyal menjadi peringatan Sentry dan event PostHog `order.payment_fraud_signal`, sekali per subjek per jam. Nomor HP tidak pernah dikirim, hanya hash pendek. Tes order tidak dihitung. Belum ada: tampilan di Studio atau admin platform, dan sinyal per IP (IP tidak disimpan di order). Keduanya langkah lanjutan.

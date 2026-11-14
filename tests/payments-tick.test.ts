@@ -30,6 +30,7 @@ vi.mock("@/server/payments/pay/cashier", () => ({
     return { checked: 0, done: 0, retry: 0, failed: 0, skipped: 0 };
   },
 }));
+vi.mock("@/server/payments/fraud-signals", () => ({ reportFraudSignals: async () => [] }));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
 
 const { POST } = await import("@/app/api/internal/payments/tick/route");
