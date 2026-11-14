@@ -250,7 +250,7 @@ function ConfirmSheet({
         <Icon size={26} />
       </span>
       <DialogTitle asChild>
-        <h2 id="table-confirm-title">{copy.tableService.confirmTitle[type](tableCode)}</h2>
+        <h2>{copy.tableService.confirmTitle[type](tableCode)}</h2>
       </DialogTitle>
       <p id="table-confirm-body">{copy.tableService.confirmBody[type]}</p>
       <div className="confirm-sheet__actions">

@@ -74,7 +74,7 @@ export function DemoPaymentSheet({ channel, total, onClose }: { channel: Payment
         <span className="payment-sheet__icon" aria-hidden="true"><Icon size={31} /></span>
         <p className="eyebrow">{copy.demoPayment}</p>
         <DialogTitle asChild>
-          <h2 id="payment-demo-heading">{copy.channelTitle[channel]}</h2>
+          <h2>{copy.channelTitle[channel]}</h2>
         </DialogTitle>
         <p className="payment-sheet__amount">{formatIdr(total)}</p>
 
