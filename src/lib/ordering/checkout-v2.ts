@@ -46,8 +46,10 @@ export function shownChannels(active: readonly PaymentChannel[]): PaymentChannel
  */
 export type OrderErrorAction = "cart" | "retry" | "menu" | "none";
 
-const CART_CODES = new Set(["unavailable", "invalid_choice", "below_minimum", "qty_limit"]);
-const RETRY_CODES = new Set(["network", "other", "server_error", "rate_limited", "payment_unavailable", "payment_in_progress", "payment_page"]);
+/** Gateway refusals the server explains in the guest's words (the amount, the phone number, the gateway); the message names the fix. */
+export const PAYMENT_FAILURE_CODES = ["payment_below_minimum", "payment_above_maximum", "payment_phone_invalid", "payment_refused"];
+const CART_CODES = new Set(["unavailable", "invalid_choice", "below_minimum", "qty_limit", "payment_below_minimum", "payment_above_maximum"]);
+const RETRY_CODES = new Set(["network", "other", "server_error", "rate_limited", "payment_unavailable", "payment_timeout", "payment_in_progress", "payment_page"]);
 const MENU_CODES = new Set([
   "closed", "paused", "view_only", "channel_unavailable", "table_unavailable", "store_unavailable", "store_changed", "table_changed",
   "mode_changed", "mode_unavailable", "online_payment_unavailable", "no_payment", "form_unavailable",

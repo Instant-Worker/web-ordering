@@ -7,6 +7,7 @@ import { firstDishOverLimit } from "@/lib/ordering/dish-limit";
 import { GUEST_ITEM_NOTE_MAX, GUEST_MAX_DEPTH, GUEST_MAX_QTY, GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 import type { PaymentLineItem } from "@/lib/integrations/payment-provider";
 import { amountInRange } from "@/lib/ordering/cart";
+import { paymentFailureMessage, type PaymentFailure } from "@/lib/payments/failure";
 import { retryOnDeadlock } from "@/server/db/retry";
 import type { DB } from "@/server/db/types";
 import { loadCatalog, type Catalog } from "@/server/counter/catalog";
@@ -84,6 +85,11 @@ export type GuestOrderErrorCode =
   | "no_payment"
   | "payment_method_unavailable"
   | "payment_unavailable"
+  | "payment_below_minimum"
+  | "payment_above_maximum"
+  | "payment_phone_invalid"
+  | "payment_timeout"
+  | "payment_refused"
   | "payment_in_progress"
   | "unavailable"
   | "invalid_choice"
@@ -115,6 +121,11 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   no_payment: 409,
   payment_method_unavailable: 409,
   payment_unavailable: 502,
+  payment_below_minimum: 422,
+  payment_above_maximum: 422,
+  payment_phone_invalid: 422,
+  payment_timeout: 503,
+  payment_refused: 502,
   payment_in_progress: 409,
   unavailable: 409,
   invalid_choice: 422,
@@ -1052,9 +1063,17 @@ async function paymentMethodsFor(
 ) {
   if (!paymentChannel) throw invalid("Pilih metode pembayaran.", "paymentChannel");
   if (paymentChannel === "OVO" && !phone) throw invalid("Nomor HP wajib diisi untuk membayar dengan OVO.", "customerPhone");
-  const codes = (await loadMethodOffers(db, merchantId, storeId, channel))
-    .filter((offer) => paymentChannelOf[offer.code] === paymentChannel && gateway.canTake(offer.code) && amountInRange(offer.range, total))
-    .map((offer) => offer.code);
+  const offered = (await loadMethodOffers(db, merchantId, storeId, channel)).filter((offer) => paymentChannelOf[offer.code] === paymentChannel && gateway.canTake(offer.code));
+  const codes = offered.filter((offer) => amountInRange(offer.range, total)).map((offer) => offer.code);
+  // The channel is offered but no method of it takes this total: say which side, with the number, instead of "not available".
+  if (!codes.length && offered.length) {
+    const mins = offered.map((offer) => offer.range.min);
+    const maxes = offered.map((offer) => offer.range.max);
+    const min = mins.every((m) => m !== null) ? Math.min(...(mins as number[])) : null;
+    const max = maxes.every((m) => m !== null) ? Math.max(...(maxes as number[])) : null;
+    if (min !== null && total < min) throw failureError({ reason: "below_minimum", min }, total, offered[0].code);
+    if (max !== null && total > max) throw failureError({ reason: "above_maximum", max }, total, offered[0].code);
+  }
   const rows = codes.length
     ? await db
         .selectFrom("merchant_payment_methods")
@@ -1173,6 +1192,20 @@ async function activeGateway(db: Kysely<DB>, merchantId: string, options: PlaceG
   throw new GuestOrderError("online_payment_unavailable", "Pembayaran online belum tersedia di cabang ini.");
 }
 
+const FAILURE_CODE = {
+  below_minimum: "payment_below_minimum",
+  above_maximum: "payment_above_maximum",
+  phone_invalid: "payment_phone_invalid",
+  method_unavailable: "payment_method_unavailable",
+  timeout: "payment_timeout",
+  refused: "payment_refused",
+} as const;
+
+/** The guest's error for a payment that could not be opened: the Indonesian message and the numbers the page needs. */
+function failureError(failure: PaymentFailure, amount: number, method: string | null, extra: Record<string, unknown> = {}): GuestOrderError {
+  return new GuestOrderError(FAILURE_CODE[failure.reason], paymentFailureMessage(failure, { amount, method }), { amount, method, min: failure.min, max: failure.max, ...extra });
+}
+
 /** Opens (or returns) the order's online payment, reporting a gateway failure in the guest's terms. */
 async function openPayment(db: Kysely<DB>, gateway: PaymentGateway, input: Parameters<typeof startPayment>[2], now: Date): Promise<GuestPaymentSession> {
   try {
@@ -1181,7 +1214,9 @@ async function openPayment(db: Kysely<DB>, gateway: PaymentGateway, input: Param
     if (error instanceof OnlinePaymentError) {
       throw error.code === "payment_in_progress"
         ? new GuestOrderError("payment_in_progress", "Pembayaran sedang disiapkan. Coba lagi sebentar lagi.", { orderId: input.orderId })
-        : new GuestOrderError("payment_unavailable", "Pembayaran belum bisa dibuka. Belum ada uang yang ditarik. Coba lagi.", { orderId: input.orderId });
+        : error.failure
+          ? failureError(error.failure, input.amount, input.methods[0]?.code ?? null, { orderId: input.orderId })
+          : new GuestOrderError("payment_unavailable", "Pembayaran belum bisa dibuka. Belum ada uang yang ditarik. Coba lagi.", { orderId: input.orderId });
     }
     throw error;
   }

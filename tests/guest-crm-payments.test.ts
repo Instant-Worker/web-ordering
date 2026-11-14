@@ -404,7 +404,7 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
       const items = [{ dishId: kopi, qty: 2, note: null, options: [] }];
       const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items, customerName: "Rani", expectedGrandTotal: 40_000, paymentChannel: "QRIS", voucherCode: member.code });
       midtrans.snapDown = true;
-      await expect(placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { providerFactory, memberToken: member.token })).rejects.toMatchObject({ code: "payment_unavailable" });
+      await expect(placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { providerFactory, memberToken: member.token })).rejects.toMatchObject({ code: "payment_timeout" });
       midtrans.snapDown = false;
       // The guest taps again ten minutes later; the payment opens then and runs for the store's timeout.
       const { order } = await placeGuestOrder(db, SLUG, TAKEAWAY, input, minutes(10), { providerFactory, memberToken: member.token });
@@ -463,7 +463,7 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
       const items = [{ dishId: kopi, qty: 2, note: null, options: [] }];
       const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items, customerName: "Rani", expectedGrandTotal: 40_000, paymentChannel: "QRIS", voucherCode: member.code });
       midtrans.snapDown = true;
-      await expect(placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { providerFactory, memberToken: member.token })).rejects.toMatchObject({ code: "payment_unavailable" });
+      await expect(placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { providerFactory, memberToken: member.token })).rejects.toMatchObject({ code: "payment_timeout" });
       // The order is saved waiting for payment with its voucher held, and has no open payment to end.
       const order = await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).executeTakeFirstOrThrow();
       expect(await redemptions(order.id)).toEqual([{ status: "held", discount_amount: "10000" }]);

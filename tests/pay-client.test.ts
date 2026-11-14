@@ -78,6 +78,26 @@ describe("Servana Pay provider", () => {
     expect(await provider.getStatus(PAYMENT)).toMatchObject({ state: "paid", transactionId: "p1", grossAmountRupiah: 25000, methodCode: "qris" });
   });
 
+  it("asks Pay to ask the gateway now for a manual check, by Pay's own id, and reads the answer", async () => {
+    const { calls, provider } = fake((req) =>
+      req.url.includes("?refresh=true")
+        ? { status: 200, body: { payment_id: "p1", reference: PAYMENT, status: "paid", amount: 25000, method: "qris" } }
+        : { status: 200, body: { data: [{ payment_id: "p1", reference: PAYMENT, status: "pending", amount: 25000, method: "qris" }] } });
+    expect(await provider.refreshStatus(PAYMENT)).toMatchObject({ state: "paid", transactionId: "p1", grossAmountRupiah: 25000, methodCode: "qris" });
+    const paths = calls.filter((c) => !c.url.endsWith("/auth/token")).map((c) => `${c.method} ${c.url.replace(config.baseUrl, "")}`);
+    expect(paths[0]).toMatch(/^GET \/payments\?/);
+    expect(paths[1]).toBe("GET /payments/p1?refresh=true");
+    // A plain status read never asks the gateway.
+    expect((await provider.getStatus(PAYMENT)).state).toBe("pending");
+  });
+
+  it("says not_found for a manual check Pay has no payment for, and marks a Pay refusal by its status", async () => {
+    const none = fake(() => ({ status: 200, body: { data: [] } }));
+    expect((await none.provider.refreshStatus(PAYMENT)).state).toBe("not_found");
+    const down = fake((req) => (req.url.includes("?refresh=true") ? { status: 503, body: {} } : { status: 200, body: { data: [{ payment_id: "p1", reference: PAYMENT, status: "pending", amount: 25000, method: "qris" }] } }));
+    await expect(down.provider.refreshStatus(PAYMENT)).rejects.toMatchObject({ retryable: true });
+  });
+
   it("says not_found when Pay has no payment for the reference, and ignores another reference", async () => {
     const { provider } = fake(() => ({ status: 200, body: { data: [{ payment_id: "x", reference: "other", amount: 1, status: "paid" }] } }));
     expect((await provider.getStatus(PAYMENT)).state).toBe("not_found");

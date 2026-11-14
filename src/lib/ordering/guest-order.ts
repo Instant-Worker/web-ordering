@@ -167,6 +167,19 @@ export function checkPayment(merchantSlug: string, orderId: string) {
 }
 
 /**
+ * "Saya sudah bayar": the server asks the gateway now. `paid` and `ended` come with the order as it now stands;
+ * `pending` means the gateway has not seen the payment yet. A failure (`unavailable`, `rate_limited`, network) changes nothing.
+ */
+export type ManualCheckResult = { outcome: "paid" | "pending" | "ended" | "nothing_pending"; order: PlacedOrder };
+export function refreshPayment(merchantSlug: string, orderId: string) {
+  return post<ManualCheckResult>(
+    `/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}/payment/refresh`,
+    {},
+    (json) => json as unknown as ManualCheckResult,
+  );
+}
+
+/**
  * The guest confirmed leaving the page of an open payment: the server cancels it at the gateway and answers with the
  * order. `cancelled` and `paid` are final; a failure (`unavailable`, network) means the payment is still open.
  */

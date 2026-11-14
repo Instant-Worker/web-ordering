@@ -351,3 +351,22 @@
   min-height: 48px;
   width: 100%;
 }
+
+/* "Saya sudah bayar": a second, quiet action under the instructions; the first one stays the way to pay. */
+.tenant-canvas .pay-wait__check .secondary-button {
+  width: 100%;
+  min-height: 48px;
+}
+
+.tenant-canvas .pay-wait__check .secondary-button[aria-disabled="true"] {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.tenant-canvas .pay-wait__check-note:empty {
+  display: none;
+}
+
+.tenant-canvas .pay-wait__check-note .checkout-alert {
+  margin: 0;
+}

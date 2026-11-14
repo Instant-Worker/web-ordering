@@ -1,4 +1,4 @@
-import { CardDeclinedError, ProviderError, type CardInput, type ChargeInput, type ChargeResult, type ChargeSnapshot, type ChargeState, type ProviderAdapter, type ProviderConfig } from "../../adapter.ts";
+import { CardDeclinedError, ProviderError, type ProviderRefusal, type CardInput, type ChargeInput, type ChargeResult, type ChargeSnapshot, type ChargeState, type ProviderAdapter, type ProviderConfig } from "../../adapter.ts";
 import { dateStamp, tokenSignature } from "./signature.ts";
 import type { SingapayHttpResponse, SingapayTransport } from "./transport.ts";
 
@@ -103,11 +103,27 @@ export function singapayState(status: string | null): ChargeState {
 const str = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
 const dataOf = (response: SingapayHttpResponse) => ((response.body ?? {}) as Record<string, unknown>).data as Record<string, unknown> | undefined;
 
+/**
+ * Reads a 400 or 422 reason from Singapay's own words. Singapay's error texts are not documented: the patterns below are an
+ * assumption to confirm against a real sandbox refusal. An answer that matches none stays a plain refusal.
+ */
+export function refusalOf(status: number, message: string | null): ProviderRefusal | undefined {
+  if (!message || (status !== 400 && status !== 422)) return undefined;
+  const about = /(amount|nominal|jumlah)/i.test(message);
+  const low = about && /\b(min(imum|imal)?|too (low|small)|terlalu (kecil|rendah)|at least|kurang dari)\b/i.test(message);
+  const high = about && /\b(max(imum|imal)?|too (high|large|big)|terlalu (besar|tinggi)|exceed|melebihi|lebih dari)\b/i.test(message);
+  // A message that names both limits ("between X and Y") does not say which one this amount broke.
+  if (low && !high) return "amount_too_low";
+  if (high && !low) return "amount_too_high";
+  if (!low && !high && /(phone|msisdn|handphone|nomor ?hp|no\.? ?hp)/i.test(message)) return "phone_invalid";
+  return undefined;
+}
+
 function failure(response: SingapayHttpResponse, what: string): ProviderError {
   const error = ((response.body ?? {}) as Record<string, unknown>).error as Record<string, unknown> | undefined;
   const message = str(error?.message);
   const retryable = response.status >= 500 || response.status === 408 || response.status === 429;
-  return new ProviderError(`Singapay ${what} answered ${response.status}${message ? `: ${message.slice(0, 200)}` : ""}`, retryable);
+  return new ProviderError(`Singapay ${what} answered ${response.status}${message ? `: ${message.slice(0, 200)}` : ""}`, retryable, false, refusalOf(response.status, message));
 }
 
 /** The host comes from the merchant's provider config row; the credentials decide which environment this deployment may serve. */
@@ -225,7 +241,7 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
 
   async function createEwallet(cfg: ProviderConfig, input: ChargeInput, vendor: string): Promise<ChargeResult> {
     const phone = str(input.metadata.customer_phone);
-    if (vendor === "EWALLET_OVO" && !phone) throw new ProviderError("OVO needs the payer's phone number", false);
+    if (vendor === "EWALLET_OVO" && !phone) throw new ProviderError("OVO needs the payer's phone number", false, false, "phone_invalid");
     const response = await call(cfg, "POST", "/api/v2.0/ewallet-native/create-order", "e-wallet charge", {
       account_id: account(cfg.config),
       amount: input.amount,

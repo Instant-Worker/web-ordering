@@ -97,7 +97,7 @@ function failure(
   return new PaymentProviderError(
     `Servana Pay ${what} failed (${response.status}${code ? ` ${code}` : ""})`,
     response.status >= 500 || response.status === 429,
-    { status: response.status, code, message: text(error.message) },
+    { status: response.status, code, message: text(error.message), details: obj(error.details) },
   );
 }
 
@@ -207,6 +207,34 @@ export function payClientFor(merchantId: string, timeoutMs?: number): PayPayment
   return config
     ? new PayPaymentProvider(config, merchantId, fetchPayTransport(timeoutMs))
     : null;
+}
+
+/** The contract status of one Pay payment row, or `not_found` when Pay has none for the reference. */
+function statusOf(providerPaymentId: string, payment: Record<string, unknown> | null): ProviderPaymentStatus {
+  if (!payment) {
+    return {
+      providerPaymentId,
+      state: "not_found",
+      transactionId: null,
+      grossAmountRupiah: null,
+      methodCode: null,
+      paymentType: null,
+      rawStatus: null,
+      fraudStatus: null,
+    };
+  }
+  const status = text(payment.status);
+  return {
+    providerPaymentId,
+    state: payState(status, text(payment.substatus)),
+    transactionId: text(payment.payment_id),
+    grossAmountRupiah: rupiah(payment.amount),
+    // Pay's `ewallet_dana` is Order's `dana`; a code Order does not know is kept as it came.
+    methodCode: text(payment.method) ? (orderCodeOfPayMethod(text(payment.method)!) ?? text(payment.method)) : null,
+    paymentType: text(payment.method),
+    rawStatus: status,
+    fraudStatus: null,
+  };
 }
 
 export class PayPaymentProvider implements PaymentProvider {
@@ -392,31 +420,20 @@ export class PayPaymentProvider implements PaymentProvider {
   }
 
   async getStatus(providerPaymentId: string): Promise<ProviderPaymentStatus> {
-    const payment = await this.find(providerPaymentId);
-    if (!payment) {
-      return {
-        providerPaymentId,
-        state: "not_found",
-        transactionId: null,
-        grossAmountRupiah: null,
-        methodCode: null,
-        paymentType: null,
-        rawStatus: null,
-        fraudStatus: null,
-      };
-    }
-    const status = text(payment.status);
-    return {
-      providerPaymentId,
-      state: payState(status, text(payment.substatus)),
-      transactionId: text(payment.payment_id),
-      grossAmountRupiah: rupiah(payment.amount),
-      // Pay's `ewallet_dana` is Order's `dana`; a code Order does not know is kept as it came.
-      methodCode: text(payment.method) ? (orderCodeOfPayMethod(text(payment.method)!) ?? text(payment.method)) : null,
-      paymentType: text(payment.method),
-      rawStatus: status,
-      fraudStatus: null,
-    };
+    return statusOf(providerPaymentId, await this.find(providerPaymentId));
+  }
+
+  /**
+   * Asks Servana Pay to ask the gateway right now (`?refresh=true`; Pay allows it once every few seconds per payment),
+   * for the guest's "Saya sudah bayar". Pay's own poller asks every 10 seconds to a minute; this is the same question on demand.
+   */
+  async refreshStatus(providerPaymentId: string): Promise<ProviderPaymentStatus> {
+    const found = await this.find(providerPaymentId);
+    const id = text(found?.payment_id);
+    if (!id) return statusOf(providerPaymentId, found);
+    const response = await this.call("GET", `/payments/${encodeURIComponent(id)}?refresh=true`);
+    if (response.status !== 200) throw failure(response, "status refresh");
+    return statusOf(providerPaymentId, obj(response.body));
   }
 
   async cancel(providerPaymentId: string): Promise<ProviderPaymentStatus> {

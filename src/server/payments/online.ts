@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
+import { classifyPaymentFailure, type PaymentFailure } from "@/lib/payments/failure";
 import { PaymentProviderError, type GuestCard, type PaymentLineItem, type ProviderPaymentStatus } from "@/lib/integrations/payment-provider";
 import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
 import { commitOrderLoyalty, holdOrderVouchersForPayment, releaseOrderLoyalty } from "@/server/crm-bridge/holds";
@@ -51,6 +52,8 @@ export class OnlinePaymentError extends Error {
   constructor(
     readonly code: "payment_unavailable" | "payment_in_progress",
     message: string,
+    /** Why the gateway did not open it, when that is something a guest can act on (a total under the minimum, a wrong phone number). */
+    readonly failure?: PaymentFailure,
   ) {
     super(message);
     this.name = "OnlinePaymentError";
@@ -193,8 +196,11 @@ export async function startPayment(db: Kysely<DB>, gateway: PaymentGateway, inpu
     await db.updateTable("payments").set({ status: "failed" }).where("id", "=", paymentId).where("status", "=", "pending").execute();
     if (!(error instanceof PaymentProviderError)) throw error;
     console.error(`payment ${paymentId} for order ${input.orderId} was not opened: ${error.message}`);
-    if (!error.retryable) captureServerError(error, { service: "order", tags: { area: "payments", order_id: input.orderId, payment_id: paymentId } });
-    throw new OnlinePaymentError("payment_unavailable", error.message);
+    const failure = classifyPaymentFailure(error, input.amount);
+    // A total under the minimum or a wrong phone number is the guest's to fix, not a gateway fault worth an alert.
+    const guestFault = failure.reason === "below_minimum" || failure.reason === "above_maximum" || failure.reason === "phone_invalid";
+    if (!error.retryable && !guestFault) captureServerError(error, { service: "order", tags: { area: "payments", order_id: input.orderId, payment_id: paymentId } });
+    throw new OnlinePaymentError("payment_unavailable", error.message, failure);
   }
   trackServer("order.payment_started", { order_id: input.orderId, payment_id: paymentId, provider: gateway.provider.provider, total_rupiah: input.amount }, paymentActor(paymentId, input.merchantId, input.storeId));
   return (await latestPaymentSession(db, input.merchantId, input.orderId))!;
@@ -748,6 +754,63 @@ export async function checkOrderPayment(
     }
   }
   return latestPaymentSession(db, merchantId, orderId);
+}
+
+/**
+ * What the guest's "Saya sudah bayar" ended with: `paid` (the gateway says it settled), `pending` (not yet), `ended`
+ * (it failed, expired or was cancelled), `unavailable` (the gateway did not answer, nothing changed) or `nothing_pending`
+ * (no open payment of the guest's to ask about: already ended, a card, or never one).
+ */
+export type ManualCheckOutcome = "paid" | "pending" | "ended" | "unavailable" | "nothing_pending";
+
+/**
+ * The guest says they paid: the gateway is asked now, not from the answer it stored (`refreshStatus`; a gateway without it
+ * is asked as the status page asks), and the answer goes through the same `syncPayment` as a notification, so only the
+ * gateway's word, its amount and its status can mark the order paid. The browser sends nothing that decides it. It never
+ * opens, cancels or ends a payment by itself. Only the guest's own open payment is asked about, never a counter QRIS or a
+ * card that has no gateway payment yet.
+ */
+export async function checkPaymentNow(
+  db: Kysely<DB>,
+  merchantId: string,
+  orderId: string,
+  deps: PaymentDeps = {},
+  now: Date = new Date(),
+): Promise<{ outcome: ManualCheckOutcome; session: GuestPaymentSession | null }> {
+  const answer = async (outcome: ManualCheckOutcome) => ({ outcome, session: await latestPaymentSession(db, merchantId, orderId) });
+  const payment = await db
+    .selectFrom("payments as p")
+    .innerJoin("orders as o", "o.id", "p.order_id")
+    .leftJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
+    .select(["p.id", "p.integration_id", "p.created_at", "p.provider_token", "mpm.payment_method_code as method"])
+    .where("o.id", "=", orderId)
+    .where("o.merchant_id", "=", merchantId)
+    .where("p.status", "=", "pending")
+    .where("p.integration_id", "is not", null)
+    .where("p.device_id", "is", null)
+    .executeTakeFirst();
+  if (!payment?.integration_id || payment.method === "card" || payment.provider_token === CARD_WAITING || payment.provider_token === "card_sending") return answer("nothing_pending");
+  let outcome: ManualCheckOutcome;
+  try {
+    const gateway = await loadGatewayById(db, merchantId, payment.integration_id, deps.providerFactory ?? defaultProviderFactory);
+    if (!gateway) return answer("unavailable");
+    // The status page's own claim also moves on, so the poll does not ask again a moment after this.
+    await db.updateTable("payments").set({ status_checked_at: now }).where("id", "=", payment.id).execute();
+    const status = gateway.provider.refreshStatus ? await gateway.provider.refreshStatus(payment.id) : await gateway.provider.getStatus(payment.id);
+    const applied = await applyProviderStatus(db, merchantId, payment.id, status, "status_check", now);
+    await afterPaid(db, applied, payment.id, "status_check", now, merchantId);
+    await refundAfterCommit(db, gateway, applied, now);
+    outcome = applied.outcome === "paid" || applied.outcome === "needs_review" ? "paid" : applied.outcome === "ended" || applied.outcome === "expired" ? "ended" : "pending";
+  } catch (error) {
+    if (!(error instanceof PaymentProviderError && error.retryable)) captureServerError(error, { service: "order", tags: { area: "payments", payment_id: payment.id } });
+    outcome = "unavailable";
+  }
+  trackServer(
+    "order.pay_manual_check",
+    { order_id: orderId, payment_id: payment.id, method: payment.method, outcome, seconds_open: Math.max(0, Math.round((now.getTime() - payment.created_at.getTime()) / 1000)) },
+    paymentActor(payment.id, merchantId),
+  );
+  return answer(outcome);
 }
 
 /** `provider_status` of a payment the guest closed by leaving its page; Studio reads it to say so. */

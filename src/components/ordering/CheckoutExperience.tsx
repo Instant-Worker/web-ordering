@@ -4,7 +4,7 @@ import { AlertCircle, ArrowLeft, ChevronRight, Banknote, Building2, CalendarCloc
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
-import { amountInRange, formatIdr, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { amountInRange, formatIdr, limitItems, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { checkoutButtonText, checkoutMode, paymentAsked } from "@/lib/ordering/checkout-mode";
 import { shownChannels } from "@/lib/ordering/checkout-v2";
 import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-lines";
@@ -21,6 +21,7 @@ import { AnimatedRupiah } from "./motion";
 import { OrderItems } from "./OrderItems";
 import { PendingPayNotice } from "./PendingPayNotice";
 import { OrderErrorV2, PaymentMethodsV2 } from "./CheckoutV2";
+import { PAYMENT_FAILURE_CODES } from "@/lib/ordering/checkout-v2";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
 import { OrderFormFields, formErrors, type FormErrors } from "./OrderFormFields";
 import { checkBuzzer } from "@/lib/ordering/buzzer";
@@ -244,6 +245,9 @@ function ServerCheckout({
         return !ranges || ranges.some((range) => amountInRange(range, total));
       })
     : [];
+  // A channel left out only because of the total says so, with the number, so the guest knows what to change (#1513).
+  const limitItemsText = online ? limitItems(tenant.paymentChannels, tenant.paymentLimits, total, paymentChannels, (channel) => copy.channelTitle[channel], copy.payLimitItem) : "";
+  const limitNote = limitItemsText ? copy.payLimitNote(limitItemsText) : "";
   // The card on top is the one ticked until the guest picks another (shownChannels), so nothing is chosen out of sight.
   const firstShown = shownChannels(paymentChannels)[0];
   const [chosenChannel, setChosenChannel] = useState<PaymentChannel | undefined>(firstShown);
@@ -318,7 +322,7 @@ function ServerCheckout({
   const failureText = (error: OrderFailure) => {
     if (error.code === "payment_page") return copy.paymentPageFailed;
     if (error.code === "voucher_unavailable" && error.details?.reason === "number_erased") return copy.orderError.voucher_number_erased;
-    const specific = ["unavailable", "invalid_choice", "below_minimum", "qty_limit"].includes(error.code) && locale === "id" && error.message;
+    const specific = ["unavailable", "invalid_choice", "below_minimum", "qty_limit", ...PAYMENT_FAILURE_CODES].includes(error.code) && locale === "id" && error.message;
     const text = specific || copy.orderError[error.code as keyof typeof copy.orderError] || copy.orderError.other;
     // A pause or closed day can carry the merchant's note for guests; it is shown as written.
     const note = (error.code === "paused" || error.code === "closed") && typeof error.details?.message === "string" ? error.details.message : "";
@@ -634,6 +638,7 @@ function ServerCheckout({
             <PaymentIntro payment="online" />
             {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}
             <PaymentMethodsV2 channels={paymentChannels} selected={selectedChannel} labelledBy="payment-method-heading" onSelect={chooseChannel} banks={banks} bank={bank} onBank={setChosenBank} />
+            {limitNote ? <p className="checkout-caption" role="status">{limitNote}</p> : null}
           </>
         ) : (
           <PaymentIntro payment={asked} scheduled={scheduled} />

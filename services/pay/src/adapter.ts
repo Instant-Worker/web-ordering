@@ -106,6 +106,9 @@ export interface RefundResult {
   message: string | null;
 }
 
+/** Why a gateway refused a charge when the fault is in what the payer asked for, not in the gateway: Pay answers 422 for these. */
+export type ProviderRefusal = "amount_too_low" | "amount_too_high" | "phone_invalid";
+
 /** A gateway call that failed. `retryable` says whether trying again can help. */
 export class ProviderError extends Error {
   constructor(
@@ -113,6 +116,8 @@ export class ProviderError extends Error {
     readonly retryable: boolean,
     /** The gateway may have taken the money although no usable answer came back (a card charge that timed out). Never retried; Pay records the attempt for reconciliation instead of rolling it back. */
     readonly outcomeUnknown = false,
+    /** Set when the gateway refused because of the amount or the phone number, so Pay can tell the client which. */
+    readonly refusal?: ProviderRefusal,
   ) {
     super(message);
     this.name = "ProviderError";
