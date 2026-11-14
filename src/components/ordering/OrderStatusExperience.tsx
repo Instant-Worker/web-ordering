@@ -2,7 +2,6 @@
 
 import { AlertCircle, Clock, ReceiptText, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ServingLoader } from "@/components/motion/ServingLoader";
 import { cancelPayment, checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
 import { formatIdr } from "@/lib/ordering/cart";
@@ -57,8 +56,6 @@ function PayEnded({ tone, title, lead, orderNo, orderLabel, rows, total, totalLa
 export function OrderStatusExperience({ orderId }: { orderId: string }) {
   const { tenant, placedOrder, cart, copy, locale, clearCart, restartCheckout } = useOrder();
   const router = useMotionRouter();
-  const nextRouter = useRouter();
-  const routerReplace = (href: string) => nextRouter.replace(href);
   const [order, setOrder] = useState<PlacedOrder | null>(placedOrder?.id === orderId ? placedOrder : null);
   const [missing, setMissing] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -174,7 +171,7 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
     };
     const left = () => {
       restartCheckout();
-      routerReplace(cart.lines.length ? `/order/${tenant.slug}/checkout` : `/order/${tenant.slug}/menu`);
+      router.replace(cart.lines.length ? `/order/${tenant.slug}/checkout` : `/order/${tenant.slug}/menu`);
     };
     return (
       <>
