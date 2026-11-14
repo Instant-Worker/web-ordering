@@ -865,6 +865,8 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 Issue #1506, rencana `docs/plans/2026-11-14-1506-halaman-pesanan.md`. Keranjang dan checkout memuat barang dan total yang sama dua kali, jadi keduanya satu halaman di `/checkout`; `/cart` mengalihkan ke sana. Halaman memuat baris pesanan (jumlah, catatan, ubah pilihan, tambah menu, pasangan menu), mode layanan, data tamu, cara bayar, dan dock total. Cara bayar yang dipilih dari awal: channel online pertama, Bayar di kasir hanya bila itu satu-satunya (P1 audit klik). `order.checkout_started` kini menyala saat tamu mulai memilih atau mengisi, bukan saat halaman dibuka.
 
+P6 (catatan baris): catatan di halaman Pesanan tersimpan otomatis saat fokus keluar dari editor; Escape atau Batal membuang.
+
 ### ORD2-21. Redesain halaman checkout tamu
 
 Issue #1458. Mengikuti papan `desain-bayar/board-checkout`: satu kolom berisi kartu Pesanan Anda (dengan Ubah ke keranjang), Data Anda (nama dan nomor HP dengan label Wajib atau Opsional, sembunyi mengikuti ORD2-20), Cara bayar, Voucher atau kode promo (satu baris yang dibuka), dan Rincian. Dock bawah memuat total dan satu tombol. Chip meja di kepala. Warna lewat token merek; tidak ada gambar menu karena keranjang belum menyimpan foto.

@@ -45,11 +45,13 @@ export function OrderItems({ linePrices, priceNoticeShown }: { linePrices: { tot
    * Closes the note editor and puts focus back on the line's note button. When the saved note makes the
    * line the same as another one, the two merge and this line is gone, so focus goes to the twin's (#500 review).
    */
-  function closeNoteEdit(lineId: string, save: boolean) {
+  function closeNoteEdit(lineId: string, save: boolean, refocus = true) {
+    if (!noteEdit) return;
     const targetId = save && noteEdit ? (noteTwin(cart.lines, lineId, noteEdit.text)?.id ?? lineId) : lineId;
-    if (save && noteEdit) updateLineNote(lineId, noteEdit.text);
+    if (save) updateLineNote(lineId, noteEdit.text);
     setNoteEdit(null);
-    window.requestAnimationFrame(() => document.getElementById(`note-edit-${targetId}`)?.focus());
+    // Closing by blur leaves focus where the guest put it (another line's button, say).
+    if (refocus) window.requestAnimationFrame(() => document.getElementById(`note-edit-${targetId}`)?.focus());
   }
 
   // Let a removed line fold away before it leaves the cart.
@@ -135,15 +137,33 @@ export function OrderItems({ linePrices, priceNoticeShown }: { linePrices: { tot
                       </button>
                     ) : null}
                     {noteEdit?.lineId === line.id ? (
-                      <div className="cart-line__note-editor">
+                      <div
+                        className="cart-line__note-editor"
+                        // Focus leaving the editor saves the note; moving between its field and buttons does not.
+                        onBlur={(event) => {
+                          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeNoteEdit(line.id, true, false);
+                        }}
+                      >
                         <NoteField
                           id={`note-${line.id}`}
                           value={noteEdit.text}
                           onChange={(text) => setNoteEdit({ lineId: line.id, text })}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                              event.stopPropagation();
+                              closeNoteEdit(line.id, false);
+                            }
+                          }}
                           autoFocus
                         />
                         <div className="cart-line__note-actions">
-                          <button className="secondary-button" type="button" onClick={() => closeNoteEdit(line.id, false)}>
+                          <button
+                            className="secondary-button"
+                            type="button"
+                            // Keep focus in the editor on press, so the blur does not save what Batal discards.
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => closeNoteEdit(line.id, false)}
+                          >
                             {copy.cancelNote}
                           </button>
                           <button className="primary-button" type="button" onClick={() => closeNoteEdit(line.id, true)}>
