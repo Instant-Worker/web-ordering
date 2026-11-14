@@ -7,6 +7,7 @@ import { ServingLoader } from "@/components/motion/ServingLoader";
 import { checkPayment, fetchOrder } from "@/lib/ordering/guest-order";
 import { formatIdr } from "@/lib/ordering/cart";
 import { formatPickup } from "@/lib/ordering/pickup";
+import { browserStore, rememberOrder } from "@/lib/ordering/order-history";
 import { openPayment } from "@/lib/ordering/snap";
 import { guestStatusView } from "@/lib/ordering/status-view";
 import type { PlacedOrder } from "@/types/ordering";
@@ -87,6 +88,15 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
       window.clearInterval(timer);
     };
   }, [waiting, missing, check]);
+
+  // A status link opened on this phone (after a payment page, or an old link) joins the phone's history.
+  const orderNo = order?.orderNo;
+  const placedAt = order?.placedAt;
+  useEffect(() => {
+    if (!orderNo) return;
+    const at = placedAt ? Date.parse(placedAt) : Number.NaN;
+    rememberOrder(browserStore(), { id: orderId, slug: tenant.slug, brand: tenant.name, orderNo, at: Number.isFinite(at) ? at : Date.now() }, Date.now());
+  }, [orderId, orderNo, placedAt, tenant.slug, tenant.name]);
 
   // Paid: this cart has become an order, so it is emptied (once).
   const paid = order?.paymentStatus === "paid";

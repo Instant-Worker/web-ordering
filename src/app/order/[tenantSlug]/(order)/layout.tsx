@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import "@/app/checkout-v2.css";
+import "@/app/history-v2.css";
 import { LoyaltySheet } from "@/components/ordering/LoyaltySheet";
 import { OrderProvider } from "@/components/ordering/OrderProvider";
 import { OrderToast } from "@/components/ordering/OrderToast";

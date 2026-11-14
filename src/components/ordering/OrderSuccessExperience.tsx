@@ -18,6 +18,7 @@ import { PickedOptions } from "./PickedOptions";
 import { BuzzerLine } from "./BuzzerLine";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
+import { artForStatus, OrderArt } from "./OrderStatusArt";
 import { WinCampaignCard } from "./WinCampaignCard";
 
 const FINAL = new Set(["completed", "cancelled", "refunded"]);
@@ -100,7 +101,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
   return (
     <main className="success-screen success-screen--status">
       <div className="success-screen__head">
-      <span className="success-screen__seal" aria-hidden="true"><CheckCircle2 size={46} /></span>
+      {artForStatus(order.status) ? <OrderArt kind={artForStatus(order.status)!} key={artForStatus(order.status)} /> : <span className="success-screen__seal" aria-hidden="true"><CheckCircle2 size={46} /></span>}
       <p className="eyebrow">{copy.orderReceived}</p>
       <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
       <p className="success-screen__lead">

@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowUpRight, CalendarClock, ChevronDown, Globe, Instagram, 
 import { reservationCopy } from "@/lib/ordering/reservation-copy";
 import { brandLinks, type BrandLinkKind } from "@/lib/brand/links";
 import { backLink } from "@/lib/ordering/back-link";
+import { HistoryButton } from "./OrderHistoryExperience";
 import { LoyaltyButton } from "./LoyaltySheet";
 import { LanguageToggle, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
@@ -83,6 +84,7 @@ export function MenuHeader({ reservationHref = null }: { reservationHref?: strin
                 {reservationCopy(locale).menuLink}
               </a>
             ) : null}
+            <HistoryButton />
             <LoyaltyButton />
           </span>
         </div>

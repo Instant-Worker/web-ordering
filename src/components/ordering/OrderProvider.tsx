@@ -1,5 +1,6 @@
 "use client";
 
+import { browserStore, rememberOrder } from "@/lib/ordering/order-history";
 import {
   createContext,
   useCallback,
@@ -455,6 +456,7 @@ export function OrderProvider({
     });
     if (result.ok) {
       setPlacedOrder(result.value);
+      rememberOrder(browserStore(), { id: result.value.id, slug: tenant.slug, brand: tenant.name, orderNo: result.value.orderNo, at: Date.now() }, Date.now());
       // Waiting for payment: the same key brings this order back if the guest pays it later, and the
       // cart and its voucher stay, so a retry prices the same order again.
       if (result.value.status !== "pending_payment") {
@@ -465,7 +467,7 @@ export function OrderProvider({
       }
     }
     return result;
-  }, [cart, cartKey, entry.modeId, entry.storeId, entry.table?.id, tenant.serviceModes, tenant.slug, voucherCode]);
+  }, [cart, cartKey, entry.modeId, entry.storeId, entry.table?.id, tenant.serviceModes, tenant.slug, tenant.name, voucherCode]);
 
   const clearPlacedOrder = useCallback(() => setPlacedOrder(null), []);
 
