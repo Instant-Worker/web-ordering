@@ -24,11 +24,12 @@ async function render() {
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      createElement(ActionForm, {
-        action,
-        confirm: "Ubah kuota?",
-        children: [createElement("input", { key: "i", name: "quota", defaultValue: "6000" }), createElement(SubmitButton, { key: "b", children: "Simpan" })],
-      }),
+      createElement(
+        ActionForm,
+        { action, confirm: "Ubah kuota?" },
+        createElement("input", { key: "i", name: "quota", defaultValue: "6000" }),
+        createElement(SubmitButton, { key: "b" }, "Simpan"),
+      ),
     );
   });
   return host;
