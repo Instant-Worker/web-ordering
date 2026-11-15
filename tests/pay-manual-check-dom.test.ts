@@ -40,7 +40,7 @@ const press = async () => {
 describe("ManualCheck", () => {
   it("as the main action (QRIS, virtual account) is the primary button with both ways out under it", async () => {
     const onLeave = vi.fn();
-    await act(async () => root.render(createElement(ManualCheck, { words, orderNo: "A-123", onCheck: async () => "pending", main: true, onLeave })));
+    await act(async () => root.render(createElement(ManualCheck, { words, orderNo: "A-123", onCheck: async (): Promise<"pending"> => "pending", main: true, onLeave })));
     expect(button().className).toContain("primary-button");
     const links = [...host.querySelectorAll<HTMLButtonElement>(".pay-wait__check-links button")];
     expect(links.map((b) => b.textContent)).toEqual(["Ganti cara bayar", "Batalkan pesanan"]);
