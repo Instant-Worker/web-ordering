@@ -422,7 +422,7 @@ const id = {
     walletTitle: (wallet: string) => `Cara bayar dengan ${wallet}`,
     walletOpen: (wallet: string) => `Buka ${wallet} dan bayar`,
     walletHint: (wallet: string) => `Aplikasi ${wallet} terbuka dengan tagihan yang sudah terisi.`,
-    walletSteps: (wallet: string, total: string) => [`Ketuk Buka ${wallet} dan bayar. Aplikasi terbuka di halaman konfirmasi.`, `Cek nominal ${total} dan nama cabang.`, "Konfirmasi dengan PIN atau sidik jari.", "Kembali ke halaman ini. Pesanan berganti sendiri setelah pembayaran diterima."],
+    walletSteps: (wallet: string, total: string) => [`Ketuk Buka aplikasi ${wallet}. Aplikasi terbuka di halaman konfirmasi.`, `Cek nominal ${total} dan nama cabang.`, "Konfirmasi dengan PIN atau sidik jari.", "Kembali ke halaman ini. Pesanan berganti sendiri setelah pembayaran diterima."],
     walletPushSteps: (wallet: string, total: string) => [`Buka aplikasi ${wallet}.`, `Cari permintaan pembayaran dari kami dan cek nominal ${total}.`, "Setujui permintaan itu. Halaman ini berganti sendiri setelah pembayaran diterima."],
     walletWarn: (wallet: string) => `Belum terbuka? Pastikan aplikasi ${wallet} sudah terpasang dan kamu masuk, lalu ketuk tombol lagi.`,
     /** "Saya sudah bayar": asks the server to check with the gateway now. It never says the order is paid; the page changes by itself when the gateway says so. */
@@ -1339,7 +1339,7 @@ const en: OrderingCopy = {
     walletTitle: (wallet: string) => `How to pay with ${wallet}`,
     walletOpen: (wallet: string) => `Open ${wallet} and pay`,
     walletHint: (wallet: string) => `${wallet} opens with the bill already filled in.`,
-    walletSteps: (wallet: string, total: string) => [`Tap Open ${wallet} and pay. The app opens on the confirmation page.`, `Check the amount ${total} and the shop name.`, "Confirm with your PIN or fingerprint.", "Come back to this page. The order updates by itself once the payment is received."],
+    walletSteps: (wallet: string, total: string) => [`Tap Open the ${wallet} app. The app opens on the confirmation page.`, `Check the amount ${total} and the shop name.`, "Confirm with your PIN or fingerprint.", "Come back to this page. The order updates by itself once the payment is received."],
     walletPushSteps: (wallet: string, total: string) => [`Open the ${wallet} app.`, `Find the payment request from us and check the amount ${total}.`, "Approve it. This page updates by itself once the payment is received."],
     walletWarn: (wallet: string) => `Didn't open? Make sure ${wallet} is installed and you're signed in, then tap the button again.`,
     check: {
