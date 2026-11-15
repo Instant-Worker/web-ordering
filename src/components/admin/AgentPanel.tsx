@@ -1,6 +1,7 @@
 "use client";
 
-import { Sparkles, X } from "lucide-react";
+import { Maximize2, Sparkles, X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { AGENT_OPEN_EVENT, type AgentOpenDetail } from "@/lib/agent/persona-cards";
@@ -273,8 +274,8 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
           void loadPools();
         }}
       >
-        <Sparkles size={18} aria-hidden="true" />
-        <span>Tanya asisten</span>
+        <Sparkles size={22} aria-hidden="true" />
+        <span className="agent-launch-text">Tanya asisten</span>
       </button>
       {open ? (
         <Dialog onClose={() => setOpen(false)} scrimClassName="agent-scrim" className="agent-panel" describedBy="agent-hint">
@@ -292,6 +293,9 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
                 <span className="agent-sr"> bulan ini, sisa {pool.remaining}</span>
               </p>
             ) : null}
+            <Link className="agent-close" href={`/admin/m/${slug}/agent`} aria-label="Buka halaman Agen" onClick={() => setOpen(false)}>
+              <Maximize2 size={18} aria-hidden="true" />
+            </Link>
             <button type="button" className="agent-close" aria-label="Tutup asisten" onClick={() => setOpen(false)}>
               <X size={20} aria-hidden="true" />
             </button>
