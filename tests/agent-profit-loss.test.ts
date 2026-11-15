@@ -11,8 +11,8 @@ const { factsFromTable, narration } = await import("@/server/agent/slots");
 describe("the profit and loss table", () => {
   const filter = { from: "2026-11-01", to: "2026-11-15" } as never;
   const scope = { merchantId: "m", storeIds: null };
-  const costs = { rent: 0, salary: 0, utilities: 0, marketing: 0, other: 0 };
-  const column = { storeId: null, name: "Semua", gross: 1_000_000, discounts: 100_000, refunds: 20_000, net: 880_000, foodCost: 300_000, grossProfit: 580_000, costs: { ...costs, rent: 200_000 }, opex: 200_000, operatingProfit: 380_000, costedSales: 900_000, itemSales: 1_000_000, coverageBp: 9_000 };
+  const costs = { rent: 0, salaries: 0, utilities: 0, marketing: 0, other: 0 };
+  const column = { storeId: null, name: "Semua", gross: 1_000_000, discounts: 100_000, refunds: 20_000, net: 880_000, foodCost: 300_000, grossProfit: 580_000, costs: { ...costs, rent: 200_000, salaries: 50_000 }, opex: 250_000, operatingProfit: 330_000, costedSales: 900_000, itemSales: 1_000_000, coverageBp: 9_000 };
 
   it("lists the page's lines in order, with costs negative and coverage as a percent", async () => {
     profitAndLoss.mockResolvedValue({ all: column, stores: [] });
@@ -21,7 +21,10 @@ describe("the profit and loss table", () => {
     expect(table.rows.map((r) => r.key).slice(0, 4)).toEqual(["gross", "discounts", "refunds", "net"]);
     expect(byKey.discounts.amount).toBe(-100_000);
     expect(byKey.foodCost.amount).toBe(-300_000);
-    expect(byKey.operatingProfit.amount).toBe(380_000);
+    expect(byKey.cost_rent.amount).toBe(-200_000);
+    expect(byKey.cost_salaries).toMatchObject({ label: "Gaji", amount: -50_000 });
+    expect(byKey.cost_utilities).toBeUndefined();
+    expect(byKey.operatingProfit.amount).toBe(330_000);
     expect(byKey.coverage.share).toBe(90);
     expect(table.sourceHref).toBe("/admin/m/kedai/profit?from=2026-11-01&to=2026-11-15");
   });
@@ -42,8 +45,9 @@ describe("the profit and loss table", () => {
     profitAndLoss.mockResolvedValue({ all: column, stores: [] });
     const table = { ...(await buildProfitLossTable({} as never, scope, "kedai", filter)), ref: "t1" };
     const facts = factsFromTable(table, "t1");
-    expect(narration("Laba operasional {{fact:t1.rows.8.amount}}.", facts)).toContain("Rp380.000");
-    expect(() => narration("Laba operasional 380000.", facts)).toThrow();
+    const at = table.rows.findIndex((r) => r.key === "operatingProfit");
+    expect(narration(`Laba operasional {{fact:t1.rows.${at}.amount}}.`, facts)).toContain("Rp330.000");
+    expect(() => narration("Laba operasional 330000.", facts)).toThrow();
   });
 
   it("is an empty table with no column to show", async () => {
