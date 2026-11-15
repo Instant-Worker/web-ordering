@@ -17,6 +17,7 @@ describe("the agent stream", () => {
 
   it("never cuts inside a filled figure: the dots of Rp12.500.000 and 1.250 stay in one piece", () => {
     expect(sentences("Omzet Rp12.500.000. Besok pantau.")).toEqual(["Omzet Rp12.500.000.", "Besok pantau."]);
+    expect(sentences("Saya ambil data dulu.Periode 2026-11-09 sampai 2026-11-15.")).toEqual(["Saya ambil data dulu.", "Periode 2026-11-09 sampai 2026-11-15."]);
     expect(sentences("Ada 1.250 pesanan dari 7 hari.")).toEqual(["Ada 1.250 pesanan dari 7 hari."]);
     expect(sentences("Satu.\n\nDua.")).toEqual(["Satu.", "Dua."]);
   });
