@@ -54,7 +54,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
   const fallback = canAct && (await onlinePaymentFallback(getDb(), access.merchantId));
   // Ingredients below zero at any branch this person manages (#455).
   const minus = hasPermission(access, "stock.manage") ? await negativeStockStores(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId }) : [];
-  const agentOn = Boolean(access.membershipId) && (await agentEnabled(slug));
+  const agentOn = Boolean(access.membershipId) && hasPermission(access, "report.read") && (await agentEnabled(slug));
   const stores = performance.stores;
   const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} cabang` : "";
 
