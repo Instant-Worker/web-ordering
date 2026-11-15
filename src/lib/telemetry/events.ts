@@ -159,6 +159,7 @@ export type EventCatalog = {
   "studio.platform_admin_joined": { new_account: boolean };
   "studio.password_reset_used": Record<string, never>;
   "studio.password_reset_asked": { limited: boolean };
+  "studio.password_reset_mail_failed": Record<string, never>;
 } & StudioActionEvents & CrmActionEvents & CounterEvents & SystemEvents & PlatformEvents;
 
 /** Studio form actions: one event each, `studio.<action>`, all with {@link StaffActionProps}. */

@@ -148,6 +148,7 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | `studio.platform_admin_joined` | `new_account` | Someone became a platform admin through an invite link. |
 | `studio.password_reset_used` | none | Someone set a new password with a link from a platform admin. |
 | `studio.password_reset_asked` | `limited` | Someone asked for a password link on the "Lupa kata sandi" page. `limited` is true when the address asked too often; the event never says whether the address has an account. |
+| `studio.password_reset_mail_failed` | none | The reset link for a real account could not be emailed (email off, no public https address, or the provider refused). Never carries the address or whether it was asked for. |
 
 Studio form actions, each sent as `studio.<action>`:
 

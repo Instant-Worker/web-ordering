@@ -47,13 +47,15 @@ export async function forgotPasswordAction(_state: ForgotState, formData: FormDa
       try {
         const reset = await requestSelfPasswordReset(db, email);
         if (!reset) return;
-        await sendResetEmail(configuredSender(), {
+        const sent = await sendResetEmail(configuredSender(), {
           tokenHash: hashSessionToken(reset.token),
           to: reset.email,
           fullName: reset.fullName,
           token: reset.token,
           minutes: SELF_RESET_TTL_MS / 60_000,
         });
+        // Server side only, no address: tells the team that email is off or failing while the page still says "cek email".
+        if (!sent) trackServer("studio.password_reset_mail_failed", {}, ANONYMOUS);
       } catch (error) {
         // Only the error's name: the message could hold the address or the link.
         console.warn(`forgot password: ${error instanceof Error ? error.name : "error"}`);
