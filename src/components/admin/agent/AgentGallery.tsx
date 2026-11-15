@@ -19,15 +19,14 @@ export function openAgent(detail: AgentOpenDetail) {
 }
 
 function AgentCard({ card, state }: { card: PersonaCard; state: "on" | "no" }) {
-  const nameId = useId();
   return (
     <li className="agent-card" data-state={state}>
       <PersonaAvatar card={card} size={64} />
-      <h3 id={nameId}>{card.name}</h3>
+      <h3>{card.name}</h3>
       <p className="agent-card-field">{card.field}</p>
       {state === "no" ? <span className="agent-card-pill">Nonaktif</span> : null}
       <p className="agent-card-about">{card.about}</p>
-      <button type="button" className="agent-card-button" disabled={state === "no"} aria-labelledby={nameId} onClick={() => openAgent({ persona: card.id })}>
+      <button type="button" className="agent-card-button" disabled={state === "no"} onClick={() => openAgent({ persona: card.id })}>
         {state === "no" ? "Tidak aktif" : `Chat dengan ${card.name}`}
       </button>
     </li>

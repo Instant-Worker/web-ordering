@@ -170,10 +170,12 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
       if (detail.persona && shownIds.current.includes(detail.persona)) setPersonaId(detail.persona);
       if (detail.question) setQuestion(detail.question);
       setOpen(true);
+      void loadPoolsRef.current();
     };
     window.addEventListener(AGENT_OPEN_EVENT, onOpen as EventListener);
     return () => window.removeEventListener(AGENT_OPEN_EVENT, onOpen as EventListener);
   }, []);
+  const loadPoolsRef = useRef<() => Promise<void>>(async () => {});
   const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const counter = useRef(0);
@@ -184,6 +186,7 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
     const body = res?.ok ? ((await res.json().catch(() => null)) as { items?: (Pool & { persona: string })[] } | null) : null;
     if (body?.items) setPools(Object.fromEntries(body.items.map((i) => [i.persona, i])));
   }
+  loadPoolsRef.current = loadPools;
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: "end" });
