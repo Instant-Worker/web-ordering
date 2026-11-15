@@ -7,7 +7,9 @@ vi.mock("server-only", () => ({}));
 let current: Kysely<DB>;
 vi.mock("@/server/db/client", () => ({ getDb: () => current }));
 const { agentEnabled, agentOverride } = await import("@/server/agent/access");
-const { setPlatformStorePlan } = await import("@/server/platform/merchants");
+const { setPlatformStorePlan, setPlatformAgentSwitch } = await import("@/server/platform/merchants");
+const { setStudioAgentSwitch } = await import("@/server/agent/studio-switch");
+const { agentState } = await import("@/server/agent/access");
 
 /* The agent belongs to the Emas plan (ADR-120): a merchant has it when an active store is on Emas, or the environment names it. */
 describe("agentOverride", () => {
@@ -56,5 +58,32 @@ describe.skipIf(!testDatabaseUrl)("the agent switch against PostgreSQL", () => {
     await expect(setPlatformStorePlan(db, admin, a.merchantId, a.storeIds[0], "platinum")).rejects.toThrow("Paket tidak dikenal.");
     await expect(setPlatformStorePlan(db, admin, a.merchantId, b.storeIds[0], "emas")).rejects.toThrow("Toko tidak ditemukan.");
     expect((await db.selectFrom("stores").select("plan").where("id", "=", b.storeIds[0]).executeTakeFirstOrThrow()).plan).toBe("silver");
+  });
+
+  it("needs both switches: either the platform or the merchant turning it off turns the agent off, and the reason says which", async () => {
+    await db.updateTable("stores").set({ plan: "emas" }).where("id", "=", a.storeIds[0]).execute();
+    const admin = (await db.insertInto("users").values({ email: "switch-admin@example.com", full_name: "Admin", password_hash: "x" } as never).returning("id").executeTakeFirstOrThrow()).id;
+    expect(await agentState("pln-a", {})).toEqual({ enabled: true });
+
+    await setStudioAgentSwitch(db, { merchantId: a.merchantId, membershipId: null }, false);
+    expect(await agentState("pln-a", {})).toEqual({ enabled: false, reason: "store_off" });
+    expect(await agentEnabled("pln-a", { AGENT_MERCHANT_SLUGS: "pln-a" })).toBe(false);
+
+    await setPlatformAgentSwitch(db, admin, a.merchantId, false);
+    expect(await agentState("pln-a", {})).toEqual({ enabled: false, reason: "admin_off" });
+
+    await setStudioAgentSwitch(db, { merchantId: a.merchantId, membershipId: null }, true);
+    expect(await agentEnabled("pln-a", {})).toBe(false);
+    await setPlatformAgentSwitch(db, admin, a.merchantId, true);
+    expect(await agentEnabled("pln-a", {})).toBe(true);
+  });
+
+  it("leaves the other merchant alone and writes the platform change to the audit log", async () => {
+    const admin = (await db.selectFrom("users").select("id").where("email", "=", "switch-admin@example.com").executeTakeFirstOrThrow()).id;
+    await setPlatformAgentSwitch(db, admin, a.merchantId, false);
+    expect(await agentEnabled("pln-b", { AGENT_MERCHANT_SLUGS: "pln-b" })).toBe(true);
+    const log = await db.selectFrom("platform_audit_log").select(["action", "merchant_id"]).where("action", "=", "agent_admin_switched").where("merchant_id", "=", a.merchantId).execute();
+    expect(log.length).toBeGreaterThanOrEqual(1);
+    await setPlatformAgentSwitch(db, admin, a.merchantId, true);
   });
 });

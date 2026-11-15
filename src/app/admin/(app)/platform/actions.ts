@@ -18,7 +18,7 @@ import {
   renameMerchant,
   setMerchantStatus,
   setPlatformStoreActive,
-  setPlatformStorePlan,
+  setPlatformAgentSwitch, setPlatformStorePlan,
   type MerchantStatus,
 } from "@/server/platform/merchants";
 import {
@@ -142,6 +142,10 @@ export async function createStoreAction(merchantId: string, _state: ActionState,
       }),
     ),
   );
+}
+
+export async function agentSwitchAction(merchantId: string, enabled: boolean): Promise<ActionState> {
+  return platformForm("agent_admin_switched", (adminId) => setPlatformAgentSwitch(getDb(), adminId, merchantId, enabled));
 }
 
 export async function storePlanAction(merchantId: string, storeId: string, plan: string): Promise<ActionState> {

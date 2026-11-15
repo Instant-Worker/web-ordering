@@ -25,6 +25,7 @@ import {
   renameMerchantAction,
   resetWaAiQuotaAction,
   storeActiveAction,
+  agentSwitchAction,
   storePlanAction,
 } from "../../actions";
 import { MERCHANT_STATUS_LABEL, MERCHANT_STATUS_TONE, formatAgo, formatDate, formatDateTime } from "../../format";
@@ -101,6 +102,33 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
           {merchant.statusChangedAt && ` (${formatDateTime(merchant.statusChangedAt)})`}
         </p>
       )}
+
+      <section className="studio-section" aria-labelledby="agent-title">
+        <header>
+          <div>
+            <h2 id="agent-title">Asisten (agent)</h2>
+            <p>
+              Saklar pusat. Asisten berjalan bila saklar ini dan saklar merchant di Studio sama-sama aktif, dan merchant punya toko Emas.
+              Saklar merchant: {merchant.agentStudioEnabled ? "aktif" : "nonaktif"}.
+            </p>
+          </div>
+        </header>
+        <p className="studio-card-meta">
+          <span className="studio-chip" data-tone={merchant.agentAdminEnabled ? "success" : "warning"}>
+            {merchant.agentAdminEnabled ? "Aktif dari pusat" : "Dimatikan dari pusat"}
+          </span>
+        </p>
+        {canManage && (
+          <ActionForm
+            action={agentSwitchAction.bind(null, merchant.id, !merchant.agentAdminEnabled)}
+            confirm={merchant.agentAdminEnabled ? `Matikan asisten untuk ${merchant.name}? Staf tidak bisa menyalakannya lagi dari Studio.` : undefined}
+            announceSaved={false}
+            className="platform-inline-form"
+          >
+            <SubmitButton variant={merchant.agentAdminEnabled ? "danger" : "primary"}>{merchant.agentAdminEnabled ? "Matikan dari pusat" : "Nyalakan dari pusat"}</SubmitButton>
+          </ActionForm>
+        )}
+      </section>
 
       <section className="studio-section" aria-labelledby="stores-title">
         <header>
