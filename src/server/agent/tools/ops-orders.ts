@@ -3,10 +3,11 @@ import { sql, type Kysely } from "kysely";
 import { getDb } from "@/server/db/client";
 import type { DB } from "@/server/db/types";
 import { orderStatusLabel } from "@/lib/reports/labels";
-import { ORDER_STATUSES, parseReportFilter, type ReportFilter } from "@/server/reports/filters";
+import { ORDER_STATUSES, type ReportFilter } from "@/server/reports/filters";
 import { listReportStores, ordersWhere, todayFor, type ReportScope } from "@/server/reports/scope";
 import { reportTable, reportTableSchema, type ReportTable } from "../report-table";
 import { defineAgentTool } from "../tool";
+import { agentFilter } from "./range";
 import { salesInput } from "./sales";
 
 /** How many orders sit in each status in the range, from the same orders Studio's order list shows. Test orders are left out. */
@@ -41,9 +42,6 @@ export const opsOrdersTool = defineAgentTool({
     const db = getDb();
     const scope: ReportScope = { merchantId: context.merchantId, storeIds: context.storeIds };
     const stores = await listReportStores(db, scope);
-    const query = new URLSearchParams();
-    if (input.from) query.set("from", input.from);
-    if (input.to) query.set("to", input.to);
-    return buildOpsOrdersTable(db, scope, context.merchantSlug, parseReportFilter(query, todayFor(stores, null)));
+    return buildOpsOrdersTable(db, scope, context.merchantSlug, agentFilter(input, todayFor(stores, null)));
   },
 });

@@ -147,8 +147,8 @@ describe("AgentPanel", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/quota") ? Response.json({ items: [pool("keuangan", 62, "ok", 380), pool("pajak", 100, "out", 0)] }) : stream([]))));
     await open();
     await tick();
-    expect(document.querySelector(".agent-pool")?.textContent).toContain("Kuota Keuangan: 62% terpakai");
-    expect(document.querySelector(".agent-pool .agent-sr")?.textContent).toContain("sisa 380 dari 1000");
+    expect(document.querySelector(".agent-pool")?.textContent).toContain("Kuota Keuangan: 620 dari 1000 pertanyaan");
+    expect(document.querySelector(".agent-pool .agent-sr")?.textContent).toContain("sisa 380");
     await act(async () => (Array.from(document.querySelectorAll<HTMLButtonElement>(".agent-who button")).find((b) => b.textContent === "Pajak")!).click());
     expect(document.querySelector(".agent-pool")?.getAttribute("data-state")).toBe("out");
   });
