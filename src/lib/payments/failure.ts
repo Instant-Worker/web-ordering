@@ -31,6 +31,8 @@ export function classifyPaymentFailure(error: PaymentProviderError, amount: numb
   }
   if (detail.code === "phone_invalid") return { reason: "phone_invalid" };
   if (detail.code === "method_not_enabled") return { reason: "method_unavailable" };
+  // The gateway answered and said no: asking again will not help, so it is never "no answer".
+  if (detail.code === "provider_refused") return { reason: "refused" };
   return { reason: error.retryable ? "timeout" : "refused" };
 }
 

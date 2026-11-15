@@ -396,7 +396,8 @@ export function createSingapayAdapter(opts: { credentials: SingapayCredentials; 
     id: "singapay",
     capabilities: () => ({
       methods: [
-        { method: "qris", minAmount: 1 },
+        // QRIS takes no order under Rp1.000 (owner, 15 Nov 2026; Singapay refused Rp100 and took Rp1.000 in the dev sandbox, #1520).
+        { method: "qris", minAmount: 1_000 },
         ...Object.entries(SINGAPAY_VA_BANKS).map(([bank, max]) => ({ method: `va_${bank.toLowerCase()}`, minAmount: 10_000, maxAmount: max })),
         ...Object.keys(SINGAPAY_EWALLETS).map((method) => ({ method, minAmount: 1_000, maxAmount: 20_000_000 })),
         { method: "card", minAmount: 10_000 },
