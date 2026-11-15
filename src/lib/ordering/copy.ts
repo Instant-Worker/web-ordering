@@ -422,7 +422,7 @@ const id = {
     walletTitle: (wallet: string) => `Cara bayar dengan ${wallet}`,
     walletOpen: (wallet: string) => `Buka aplikasi ${wallet}`,
     walletHint: (wallet: string) => `Aplikasi ${wallet} terbuka dengan tagihan yang sudah terisi.`,
-    walletSteps: (wallet: string, total: string) => [`Ketuk Buka ${wallet} dan bayar. Aplikasi terbuka di halaman konfirmasi.`, `Cek nominal ${total} dan nama cabang.`, "Konfirmasi dengan PIN atau sidik jari.", "Kembali ke halaman ini. Pesanan berganti sendiri setelah pembayaran diterima."],
+    walletSteps: (wallet: string, total: string) => [`Ketuk Buka aplikasi ${wallet}. Aplikasi terbuka di halaman konfirmasi.`, `Cek nominal ${total} dan nama cabang.`, "Konfirmasi dengan PIN atau sidik jari.", "Kembali ke halaman ini. Pesanan berganti sendiri setelah pembayaran diterima."],
     walletPushSteps: (wallet: string, total: string) => [`Buka aplikasi ${wallet}.`, `Cari permintaan pembayaran dari kami dan cek nominal ${total}.`, "Setujui permintaan itu. Halaman ini berganti sendiri setelah pembayaran diterima."],
     walletWarn: (wallet: string) => `Belum terbuka? Pastikan aplikasi ${wallet} sudah terpasang dan kamu masuk, lalu ketuk tombol lagi.`,
     /** "Saya sudah bayar": asks the server to check with the gateway now. It never says the order is paid; the page changes by itself when the gateway says so. */
@@ -436,6 +436,8 @@ const id = {
       retry: "Coba lagi",
       failed: "Belum bisa memeriksa. Pembayaranmu tidak terpengaruh. Periksa koneksi, lalu coba lagi.",
       limited: "Terlalu sering mengecek. Coba lagi beberapa menit lagi; halaman tetap berganti sendiri.",
+      change: "Ganti cara bayar",
+      cancel: "Batalkan pesanan",
     },
     /** Asked when the guest goes back from a payment still open: the payment is cancelled, so it can no longer be paid. */
     leave: {
@@ -556,6 +558,7 @@ const id = {
   phonePlaceholder: "Opsional, misalnya 0812…",
   phoneHint: "Poin dari pesanan ini masuk ke nomor ini.",
   phoneReceiptHint: "Struk dikirim ke WhatsApp nomor ini setelah pesanan dibayar.",
+  addContact: "Tambah nama dan nomor HP untuk poin dan struk",
   rememberContact: "Ingat nama dan nomor saya",
   rememberContactHint: "Disimpan hanya di perangkat ini, tidak dikirim ke mana pun. Hilang kalau centang dilepas. Jangan centang di HP bersama.",
   phoneReceiptHintBill: "Struk bill meja dikirim ke WhatsApp setelah bill lunas, ke nomor pertama yang diisi di meja ini.",
@@ -1337,7 +1340,7 @@ const en: OrderingCopy = {
     walletTitle: (wallet: string) => `How to pay with ${wallet}`,
     walletOpen: (wallet: string) => `Open the ${wallet} app`,
     walletHint: (wallet: string) => `${wallet} opens with the bill already filled in.`,
-    walletSteps: (wallet: string, total: string) => [`Tap Open ${wallet} and pay. The app opens on the confirmation page.`, `Check the amount ${total} and the shop name.`, "Confirm with your PIN or fingerprint.", "Come back to this page. The order updates by itself once the payment is received."],
+    walletSteps: (wallet: string, total: string) => [`Tap Open the ${wallet} app. The app opens on the confirmation page.`, `Check the amount ${total} and the shop name.`, "Confirm with your PIN or fingerprint.", "Come back to this page. The order updates by itself once the payment is received."],
     walletPushSteps: (wallet: string, total: string) => [`Open the ${wallet} app.`, `Find the payment request from us and check the amount ${total}.`, "Approve it. This page updates by itself once the payment is received."],
     walletWarn: (wallet: string) => `Didn't open? Make sure ${wallet} is installed and you're signed in, then tap the button again.`,
     check: {
@@ -1350,6 +1353,8 @@ const en: OrderingCopy = {
       retry: "Try again",
       failed: "Couldn't check right now. Your payment is not affected. Check your connection and try again.",
       limited: "Too many checks. Try again in a few minutes; this page still updates by itself.",
+      change: "Change payment method",
+      cancel: "Cancel order",
     },
     leave: {
       title: (place: string) => `Leave the ${place}?`,
@@ -1465,6 +1470,7 @@ const en: OrderingCopy = {
   phonePlaceholder: "Optional, e.g. 0812…",
   phoneHint: "Points from this order go to this number.",
   phoneReceiptHint: "We'll send the receipt to this WhatsApp number once the order is paid.",
+  addContact: "Add your name and phone number for points and receipt",
   rememberContact: "Remember my name and number",
   rememberContactHint: "Kept only on this device and never sent anywhere. Untick to remove it. Do not tick on a shared phone.",
   phoneReceiptHintBill: "The table bill receipt goes to WhatsApp once the bill is paid, to the first number given at this table.",

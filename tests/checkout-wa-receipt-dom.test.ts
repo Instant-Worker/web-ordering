@@ -90,6 +90,8 @@ async function render({ whatsAppReceipt, ...tenant }: Record<string, unknown>, l
   };
   await act(async () => root!.render(createElement(CheckoutExperience)));
   await settle();
+  const fold = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-controls") === "checkout-data-fields");
+  if (fold) await act(async () => fold.click());
 }
 
 describe("checkout's line about the WhatsApp struk", () => {
