@@ -1,11 +1,9 @@
-import { SlidersHorizontal } from "lucide-react";
-import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { requireAnyPlatformPermission } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { hasPlatformPermission } from "@/server/auth/platform-roles";
 import { waGuardConfig } from "@/server/crm/wa-guard";
 import { listSettingHistory, listSettings, settingsFor, type SettingGroup } from "@/server/platform/settings";
-import { platformSettingAction } from "../actions";
+import { ConfigForm, type ConfigRow } from "./ConfigForm";
 import { formatDateTime } from "../format";
 
 export const metadata = { title: "Konfigurasi · Konsol platform" };
@@ -45,6 +43,29 @@ export default async function PlatformSettingsPage() {
   const settings = settingsFor(await listSettings(db), can);
   const history = new Map(await Promise.all(settings.filter((s) => s.changed).map(async (s) => [s.key, await listSettingHistory(db, s.key)] as const)));
   const groups = GROUPS.filter((group) => settings.some((setting) => setting.group === group.id));
+  const rows: ConfigRow[] = settings.map((setting) => ({
+    key: setting.key,
+    group: setting.group,
+    label: setting.label,
+    initial: setting.switch ? String(setting.value) : setting.shown,
+    defaultShown: setting.percent ? `${setting.defaultShown}%` : setting.switch ? (setting.risky ? (setting.default ? "jalan" : "dijeda") : setting.default ? "hidup" : "mati") : setting.default.toLocaleString("id-ID"),
+    min: setting.percent ? setting.min / 100 : setting.min,
+    max: setting.percent ? setting.max / 100 : setting.max,
+    percent: setting.percent,
+    switch: Boolean(setting.switch),
+    risky: Boolean(setting.risky),
+    editable: setting.editable,
+    changed: setting.changed,
+    source: SOURCE[setting.source],
+    updatedAt: setting.updatedAt ? formatDateTime(setting.updatedAt) : null,
+    history: (history.get(setting.key) ?? []).map((entry) => ({
+      at: formatDateTime(entry.changed_at),
+      by: entry.changed_by ?? "Sistem",
+      from: entry.old_value === null ? "bawaan" : String(entry.old_value),
+      to: entry.new_value === null ? "bawaan" : String(entry.new_value),
+      reason: entry.reason,
+    })),
+  }));
 
   return (
     <>
@@ -66,97 +87,7 @@ export default async function PlatformSettingsPage() {
         </nav>
       </header>
 
-      {groups.map((group) => (
-        <section key={group.id} id={group.id} className="studio-section" aria-labelledby={`${group.id}-title`}>
-          <header>
-            <span className="studio-icon-tile" aria-hidden="true">
-              <SlidersHorizontal size={20} />
-            </span>
-            <div>
-              <h2 id={`${group.id}-title`}>{group.title}</h2>
-              <p>{group.note}</p>
-            </div>
-          </header>
-          <ul className="platform-people">
-            {settings
-              .filter((setting) => setting.group === group.id)
-              .map((setting) => {
-                const bawaan = setting.percent ? `${setting.defaultShown}%` : setting.switch ? (setting.default ? "hidup" : "mati") : setting.default.toLocaleString("id-ID");
-                const shown = setting.percent ? `${setting.shown}%` : setting.switch ? (setting.value ? "Hidup" : "Mati") : setting.shown;
-                const log = history.get(setting.key) ?? [];
-                return (
-                  <li key={setting.key}>
-                    <p>
-                      <small className="admin-muted">
-                        {SOURCE[setting.source]}
-                        {setting.changed && setting.updatedAt ? ` · ${formatDateTime(setting.updatedAt)}` : ""}
-                      </small>
-                    </p>
-                    {!setting.editable ? (
-                      <p>
-                        <strong>{setting.label}</strong>
-                        <br />
-                        <span>{shown}</span>
-                        <br />
-                        <small className="admin-muted">Hanya dibaca. Bawaan {bawaan}.</small>
-                      </p>
-                    ) : (
-                      <ActionForm
-                        action={platformSettingAction.bind(null, setting.key)}
-                        className="admin-form platform-stack"
-                        confirmIf={setting.risky ? { field: "value", pattern: "^0$", message: `${setting.label} akan dijeda untuk semua merchant sampai dinyalakan lagi. Lanjutkan?` } : undefined}
-                      >
-                        {setting.switch ? (
-                          <label>
-                            {setting.label}
-                            <select name="value" defaultValue={String(setting.value)}>
-                              <option value="1">{setting.risky ? "Jalan" : "Hidup"}</option>
-                              <option value="0">{setting.risky ? "Dijeda" : "Mati"}</option>
-                            </select>
-                            <small className="admin-muted">Bawaan {bawaan}.</small>
-                          </label>
-                        ) : (
-                          <ActionField
-                            name="value"
-                            label={setting.label}
-                            hint={`Bawaan ${bawaan}. Antara ${setting.percent ? `${(setting.min / 100).toLocaleString("id-ID")} dan ${(setting.max / 100).toLocaleString("id-ID")}%` : `${setting.min.toLocaleString("id-ID")} dan ${setting.max.toLocaleString("id-ID")}`}.`}
-                            inputMode={setting.percent ? "decimal" : "numeric"}
-                            autoComplete="off"
-                            defaultValue={setting.shown}
-                          />
-                        )}
-                        {setting.risky && (
-                          <ActionField name="reason" label="Alasan (wajib)" hint="Tertulis di riwayat, misalnya: gangguan di penyedia pembayaran." maxLength={300} autoComplete="off" />
-                        )}
-                        <span className="platform-actions">
-                          <SubmitButton variant={setting.risky ? "danger" : "quiet"}>Simpan</SubmitButton>
-                          {setting.changed && (
-                            <SubmitButton variant="quiet" name="intent" value="reset">
-                              Kembalikan ke bawaan
-                            </SubmitButton>
-                          )}
-                        </span>
-                      </ActionForm>
-                    )}
-                    {log.length > 0 && (
-                      <details>
-                        <summary>Riwayat</summary>
-                        <ol>
-                          {log.map((entry, index) => (
-                            <li key={index}>
-                              {formatDateTime(entry.changed_at)} · {entry.changed_by ?? "Sistem"}: {entry.old_value ?? "bawaan"} menjadi {entry.new_value ?? "bawaan"}
-                              {entry.reason ? ` (${entry.reason})` : ""}
-                            </li>
-                          ))}
-                        </ol>
-                      </details>
-                    )}
-                  </li>
-                );
-              })}
-          </ul>
-        </section>
-      ))}
+      <ConfigForm groups={groups} rows={rows} />
 
       {can.manage && (
         <section id="deploy" className="studio-section" aria-labelledby="deploy-title">
