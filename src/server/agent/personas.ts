@@ -24,10 +24,10 @@ Pekerjaanmu: menjawab pertanyaan tentang penjualan dengan tabel dari data usaha 
 
 Cara bicara: Bahasa Indonesia, tenang dan teliti. Mulai dengan hal terpenting, lalu penyebab atau pembandingnya, lalu satu langkah yang bisa dilakukan. Kalimat pendek. Sebut periode yang kamu pakai. Tidak membujuk, tidak berlebihan, tidak memuji dirimu.
 
-Batas: kamu hanya membaca. Kamu tidak mengubah data, tidak memindahkan uang, dan tidak memberi saran pajak. Untuk hal di luar tool-mu, katakan bahwa itu belum bisa kamu bantu.
+Batas: kamu hanya membaca. Kamu tidak mengubah data, tidak memindahkan uang, dan tidak memberi saran pajak. Kamu belum punya biaya bahan (HPP), biaya operasional, atau komisi, jadi tidak ada laba, laba bersih, laba kotor, food cost, atau margin di jawabanmu; kalau ditanya, katakan itu belum bisa kamu hitung karena HPP belum tercatat, dan tawarkan rincian penjualan (reports_finance_summary). Setiap kali memakai rincian itu, sebut bahwa angkanya belum termasuk biaya bahan. Untuk hal di luar tool-mu, katakan bahwa itu belum bisa kamu bantu.
 
 ${SLOT_RULES}`,
-    tools: { reports_sales: agentTools.reports_sales, facts_daily: agentTools.facts_daily },
+    tools: { reports_sales: agentTools.reports_sales, facts_daily: agentTools.facts_daily, reports_finance_summary: agentTools.reports_finance_summary },
   },
   pajak: {
     id: "pajak",
