@@ -37,8 +37,16 @@ const shownValue = (row: ConfigRow, value: string) => (row.switch ? switchWord(r
  * for each kill switch that is being changed (#1541). The server checks every value again.
  */
 export function ConfigForm({ groups, rows }: { groups: ConfigGroup[]; rows: ConfigRow[] }) {
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((row) => [row.key, row.initial])));
+  const fresh = (list: ConfigRow[]) => Object.fromEntries(list.map((row) => [row.key, row.initial]));
+  const [values, setValues] = useState<Record<string, string>>(() => fresh(rows));
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  // A save or a reset makes the page ask the server again: start from what is in force now, not from what was typed.
+  const [seen, setSeen] = useState(rows);
+  if (seen !== rows) {
+    setSeen(rows);
+    setValues(fresh(rows));
+    setReasons({});
+  }
   const [query, setQuery] = useState("");
   const searchId = useId();
   const changes = rows.filter((row) => row.editable && values[row.key] !== row.initial);
@@ -161,7 +169,7 @@ export function ConfigForm({ groups, rows }: { groups: ConfigGroup[]; rows: Conf
       <SaveBar
         changes={changes.map((row) => ({ key: row.key, label: row.label, from: shownValue(row, row.initial), to: shownValue(row, values[row.key] ?? row.initial) }))}
         onCancel={() => {
-          setValues(Object.fromEntries(rows.map((row) => [row.key, row.initial])));
+          setValues(fresh(rows));
           setReasons({});
         }}
       />

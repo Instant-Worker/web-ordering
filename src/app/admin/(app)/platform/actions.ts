@@ -186,7 +186,7 @@ export async function platformConfigAction(_state: ActionState, formData: FormDa
     const admin = await requirePlatformAdmin();
     const can = (permission: PlatformPermission) => hasPlatformPermission(admin.platformRole, permission);
     const reset = field(formData, "reset");
-    const jobs: { key: PlatformSettingKey; value: number | null; reason: string }[] = [];
+    const jobs: { key: PlatformSettingKey; value: number | null; reason: string; rank: number }[] = [];
     for (const setting of await listSettings(getDb())) {
       const raw = formData.get(`v.${setting.key}`);
       const resetting = reset === setting.key;
@@ -195,11 +195,15 @@ export async function platformConfigAction(_state: ActionState, formData: FormDa
         throw new SettingError(isCommissionSetting(setting.key) ? "Komisi hanya bisa diubah oleh owner." : "Saklar ini hanya bisa diubah oleh owner.");
       }
       if (isRiskySetting(setting.key) && !field(formData, `r.${setting.key}`).trim()) throw new SettingError(`${setting.label}: tulis alasannya dulu.`);
-      jobs.push({ key: setting.key, value: resetting ? null : parseSettingValue(setting.key, raw), reason: field(formData, `r.${setting.key}`) });
+      const value = resetting ? null : parseSettingValue(setting.key, raw);
+      // The default rate may not pass the cap, so a form that moves both goes in an order that stays valid: a higher cap and a lower default first.
+      const delta = (value ?? setting.default) - setting.value;
+      const rank = (setting.key === "commission_cap_bps" && delta > 0) || (setting.key === "commission_default_bps" && delta < 0) ? 0 : 1;
+      jobs.push({ key: setting.key, value, reason: field(formData, `r.${setting.key}`), rank });
     }
     if (reset && !isSettingKey(reset)) throw new SettingError("Pengaturan tidak dikenal.");
     if (jobs.length === 0) throw new SettingError("Belum ada yang berubah.");
-    for (const job of jobs) await changeSetting(getDb(), adminId, job.key, job.value, job.reason);
+    for (const job of jobs.sort((a, b) => a.rank - b.rank)) await changeSetting(getDb(), adminId, job.key, job.value, job.reason);
   });
 }
 
