@@ -11,6 +11,7 @@ describe("routePersona", () => {
     ["Seberapa siap menu saya?", "onboarding"],
     ["Berapa pesanan dibatalkan minggu ini?", "operasional"],
     ["Berapa pesanan siap saji sekarang?", "operasional"],
+    ["Pesanan 90 hari terakhir menurut status", "operasional"],
     ["Pembayaran QRIS hari ini", "kasir"],
     ["Penjualan 7 hari terakhir", "keuangan"],
     ["Bagaimana usaha saya hari ini?", "owner"],
