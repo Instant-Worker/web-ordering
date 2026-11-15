@@ -271,8 +271,8 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
             </div>
             {pool ? (
               <p className="agent-pool" data-state={pool.state}>
-                Kuota {poolPersona.name}: {pool.percent}% terpakai
-                <span className="agent-sr">, sisa {pool.remaining} dari {pool.quota} pertanyaan bulan ini</span>
+                Kuota {poolPersona.name}: {pool.used} dari {pool.quota} pertanyaan
+                <span className="agent-sr"> bulan ini, sisa {pool.remaining}</span>
               </p>
             ) : null}
             <button type="button" className="agent-close" aria-label="Tutup asisten" onClick={() => setOpen(false)}>
