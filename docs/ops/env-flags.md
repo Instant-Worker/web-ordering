@@ -18,15 +18,25 @@ Agentic thread, not touched here).
 | `COUNTER_LIVE_PORT` | Local port of that socket, default 3901 | `src/lib/counter/live-port.ts` | keep | Infrastructure. |
 | `TRUSTED_PROXY_HOPS` | How many proxies append to `X-Forwarded-For` | `src/server/http/client-ip.ts` | keep | Security; default 1 fits Coolify. |
 | `CRM_MESSAGE_SENDER` | `off` stops the fake sender in development | `src/server/crm/providers/index.ts` | keep | Development only; production is already off without credentials. |
-| `EMAIL_RECEIPTS` | Platform master switch for struk by email (`on`) | `src/server/crm/receipt-email.ts` | move | Per-merchant switch already exists in Studio; the platform switch belongs in Servana Admin. |
-| `EMAIL_DAILY_LIMIT`, `EMAIL_RECEIPT_RESERVE` | Daily email budget (Resend free plan), struk reserve | `src/server/crm/email-budget.ts` | move | Platform limits; Admin setting when the plan changes. |
 | `WA_PROMO_DAILY_LIMIT`, `WA_PROMO_WARMUP`, `WA_PROMO_GAP_SECONDS`, `WA_PROMO_HOURS` | Anti-ban guards for WhatsApp promos | `src/server/crm/wa-guard.ts` | keep | Merchants must not change these (ADR-071); empty means the owner's defaults. Four variables nobody sets; could be one Admin page later. |
-| `AI_DAILY_LIMIT_PER_MERCHANT` | AI calls per merchant per day, default 100 | `src/server/limits.ts` | move | ADM-06 already plans per-merchant quotas that admin can top up. |
 | `AI_MENU_MODEL`, `AI_TEXT_MODEL`, `AI_ORDER_MODEL` | Model names per AI feature | `src/server/ai/*` | keep | Changing a model is a deploy-level choice. `AI_ORDER_MODEL` empty turns the WhatsApp order chat off. |
 | `AI_ANTHROPIC_BASE_URL` | Alternative API address (Kenari) | `src/server/ai/*`, `src/server/agent/model.ts` | keep | Was missing from `.env.example`; added. |
 | `SINGAPAY_ENVIRONMENT` | `sandbox` (default) or `production` for the web app's own Singapay config | `src/server/payments/singapay/config.ts` | keep | Was missing from `.env.example`; added. See the Singapay row below. |
 | `PAY_ENVIRONMENT` | `sandbox` or `live` for Servana Pay | `services/pay/src/mode.ts` | keep | Safety gate: production Pay refuses to start without `live`. |
-| `AGENT_MERCHANT_SLUGS`, `AGENT_DAILY_LIMIT_PER_MERCHANT`, `AI_AGENT_MODEL` | Agent override list, daily limit, model | `src/server/agent/*`, `src/server/limits.ts` | agent | The Agentic thread is replacing the slug list with the admin switch. Leave them. |
+| `AGENT_MERCHANT_SLUGS`, `AI_AGENT_MODEL` | Agent override list, model | `src/server/agent/*` | agent | The Agentic thread is replacing the slug list with the admin switch. Leave them. |
+
+## Removed (2026-11-15, #1541)
+
+The owner filled these in Admin > Konfigurasi and the variables were unset on Coolify, so the code no
+longer reads them. The value in force is the `platform_settings` row, else the code's default.
+
+| Variable | Now |
+| --- | --- |
+| `EMAIL_RECEIPTS` | `email_receipts_enabled` (1 = on) |
+| `EMAIL_DAILY_LIMIT` | `email_daily_limit` (default 100) |
+| `EMAIL_RECEIPT_RESERVE` | `email_receipt_reserve` (default 30) |
+| `AI_DAILY_LIMIT_PER_MERCHANT` | `ai_daily_limit_per_merchant` (default 100) |
+| `AGENT_DAILY_LIMIT_PER_MERCHANT` | `agent_daily_limit_per_merchant` (default 200) |
 
 ## PostHog flags (not environment variables)
 

@@ -8,7 +8,7 @@ type Db = Kysely<DB> | Transaction<DB>;
  * The settings an admin may change (ADM-06). Each has a default, a range and a label; a setting with no row uses its
  * default, so "reset to default" is deleting the row. Commission is in basis points (200 = 2%): integers only.
  */
-type SettingMeta = { label: string; default: number; min: number; max: number; percent: boolean; group: SettingGroup; switch?: true; risky?: true; env?: string };
+type SettingMeta = { label: string; default: number; min: number; max: number; percent: boolean; group: SettingGroup; switch?: true; risky?: true };
 export type SettingGroup = "email" | "ai" | "agent" | "kill" | "komisi";
 
 export const PLATFORM_SETTINGS = {
@@ -16,12 +16,12 @@ export const PLATFORM_SETTINGS = {
   commission_cap_bps: { label: "Batas atas komisi (%)", default: 1000, min: 0, max: 10000, percent: true, group: "komisi" },
   wa_ai_quota_default: { label: "Kuota awal AI order WhatsApp per merchant per bulan", default: 5000, min: 0, max: 1_000_000, percent: false, group: "ai" },
   web_ai_quota_default: { label: "Kuota awal AI chat web per merchant per bulan", default: 5000, min: 0, max: 1_000_000, percent: false, group: "ai" },
-  // Moved from the environment (#1541). `env` is the variable that still answers while no row is set, and goes away in the last step.
-  email_receipts_enabled: { label: "Struk lewat email untuk semua merchant", default: 0, min: 0, max: 1, percent: false, group: "email", switch: true, env: "EMAIL_RECEIPTS" },
-  email_daily_limit: { label: "Batas email per hari untuk seluruh platform", default: 100, min: 1, max: 1_000_000, percent: false, group: "email", env: "EMAIL_DAILY_LIMIT" },
-  email_receipt_reserve: { label: "Jatah email per hari yang disisihkan untuk struk", default: 30, min: 0, max: 1_000_000, percent: false, group: "email", env: "EMAIL_RECEIPT_RESERVE" },
-  ai_daily_limit_per_merchant: { label: "Batas panggilan AI Studio per merchant per hari", default: 100, min: 1, max: 1_000_000, percent: false, group: "ai", env: "AI_DAILY_LIMIT_PER_MERCHANT" },
-  agent_daily_limit_per_merchant: { label: "Batas pertanyaan agent per merchant per hari", default: 200, min: 1, max: 1_000_000, percent: false, group: "agent", env: "AGENT_DAILY_LIMIT_PER_MERCHANT" },
+  // Moved from the environment (#1541); the variables are gone, so a row or the default answers.
+  email_receipts_enabled: { label: "Struk lewat email untuk semua merchant", default: 0, min: 0, max: 1, percent: false, group: "email", switch: true },
+  email_daily_limit: { label: "Batas email per hari untuk seluruh platform", default: 100, min: 1, max: 1_000_000, percent: false, group: "email" },
+  email_receipt_reserve: { label: "Jatah email per hari yang disisihkan untuk struk", default: 30, min: 0, max: 1_000_000, percent: false, group: "email" },
+  ai_daily_limit_per_merchant: { label: "Batas panggilan AI Studio per merchant per hari", default: 100, min: 1, max: 1_000_000, percent: false, group: "ai" },
+  agent_daily_limit_per_merchant: { label: "Batas pertanyaan agent per merchant per hari", default: 200, min: 1, max: 1_000_000, percent: false, group: "agent" },
   // Kill switches (#1541): 1 runs, 0 pauses. They sit next to the PostHog flags of the same name and either one off pauses the job. Owner only, with a reason.
   kill_studio_ai: { label: "Asisten AI di Studio", default: 1, min: 0, max: 1, percent: false, group: "kill", switch: true, risky: true },
   kill_crm_jobs: { label: "Tugas latar CRM", default: 1, min: 0, max: 1, percent: false, group: "kill", switch: true, risky: true },
@@ -43,31 +43,18 @@ export async function getSetting(db: Db, key: PlatformSettingKey): Promise<numbe
   return row?.value ?? PLATFORM_SETTINGS[key].default;
 }
 
-type Env = Record<string, string | undefined>;
-
-/** What the old environment variable says, or null when it is unset or not a value this setting accepts (a typo never changes a limit). */
-function envSetting(key: PlatformSettingKey, env: Env): number | null {
-  const setting: SettingMeta = PLATFORM_SETTINGS[key];
-  const raw = setting.env ? env[setting.env]?.trim() : undefined;
-  if (!raw) return null;
-  if (key === "email_receipts_enabled") return raw.toLowerCase() === "on" ? 1 : 0;
-  const value = /^\d{1,9}$/.test(raw) ? Number(raw) : NaN;
-  return value >= setting.min && value <= setting.max ? value : null;
-}
-
-/** A row an admin set, else the old environment variable, else the default. While no row is set nothing changes from before. */
-export async function getEffectiveSetting(db: Db, key: PlatformSettingKey, env: Env = process.env): Promise<number> {
+/** A row an admin set, else the default. */
+export async function getEffectiveSetting(db: Db, key: PlatformSettingKey): Promise<number> {
   const row = await db.selectFrom("platform_settings").select("value").where("key", "=", key).executeTakeFirst();
-  return row?.value ?? envSetting(key, env) ?? PLATFORM_SETTINGS[key].default;
+  return row?.value ?? PLATFORM_SETTINGS[key].default;
 }
 
-export async function listSettings(db: Db, env: Env = process.env) {
+export async function listSettings(db: Db) {
   const rows = await db.selectFrom("platform_settings").select(["key", "value", "updated_at"]).execute();
   const byKey = new Map(rows.map((row) => [row.key, row]));
   return (Object.keys(PLATFORM_SETTINGS) as PlatformSettingKey[]).map((key) => {
     const row = byKey.get(key);
-    const fromEnv = row ? null : envSetting(key, env);
-    const value = row?.value ?? fromEnv ?? PLATFORM_SETTINGS[key].default;
+    const value = row?.value ?? PLATFORM_SETTINGS[key].default;
     const meta: SettingMeta = PLATFORM_SETTINGS[key];
     return {
       key,
@@ -76,8 +63,8 @@ export async function listSettings(db: Db, env: Env = process.env) {
       shown: displaySetting(key, value),
       defaultShown: displaySetting(key, PLATFORM_SETTINGS[key].default),
       changed: Boolean(row),
-      /** Where the value in force comes from: an admin's change, the deploy's environment, or the code's default. */
-      source: (row ? "admin" : fromEnv !== null ? "deploy" : "default") as "admin" | "deploy" | "default",
+      /** Where the value in force comes from: an admin's change, or the code's default. */
+      source: (row ? "admin" : "default") as "admin" | "default",
       updatedAt: row?.updated_at ?? null,
     };
   });

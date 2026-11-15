@@ -2349,7 +2349,7 @@ export async function dispatchDueMessages(
   const senders = new Map<string, Promise<EmailSender | null>>();
   const zoneOf = branchZones(guard);
   // The platform's emails a day (Resend's plan), struks first: a promo may use only what the struk reserve leaves.
-  const budget = email.budget ?? emailBudget(env);
+  const budget = email.budget ?? emailBudget();
   for (const message of due) {
     const blocked = await sendBlockedReason(db, message, now, email.testList, Boolean(guard));
     if (blocked) {
