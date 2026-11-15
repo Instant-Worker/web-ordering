@@ -39,6 +39,33 @@ export function shownChannels(active: readonly PaymentChannel[]): PaymentChannel
   return [...methodRows(active)].sort((a, b) => Number(a.kind === "cashac") - Number(b.kind === "cashac")).map((row) => row.channel);
 }
 
+const channelKey = (slug: string) => `servana:pay-channel:${slug}`;
+
+/** The online channel this guest paid with last time at this brand, or undefined (nothing saved, storage blocked). Never CASHAC. */
+export function readRememberedChannel(slug: string): PaymentChannel | undefined {
+  try {
+    const code = window.localStorage.getItem(channelKey(slug));
+    return code && code !== "CASHAC" && code in KIND_OF ? (code as PaymentChannel) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Saves only the channel code; "Nanti di kasir" is not remembered, so it never becomes the default. */
+export function rememberChannel(slug: string, channel: PaymentChannel): void {
+  if (channel === "CASHAC") return;
+  try {
+    window.localStorage.setItem(channelKey(slug), channel);
+  } catch {
+    /* storage blocked: the page still works, it just does not remember */
+  }
+}
+
+/** The channel ticked at first: the remembered one when it is still shown, otherwise the card on top. */
+export function startingChannel(shown: readonly PaymentChannel[], remembered: PaymentChannel | undefined): PaymentChannel | undefined {
+  return remembered && shown.includes(remembered) ? remembered : shown[0];
+}
+
 /**
  * What the order error offers the guest, by the server's code: change the cart, send the same order again (it keeps
  * its idempotency key, so it is not ordered twice), leave for the menu where nothing here can fix it, or nothing when the
