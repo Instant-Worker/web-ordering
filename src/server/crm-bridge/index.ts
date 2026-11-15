@@ -327,7 +327,7 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
   return { applied, failed };
 }
 
-/** The platform's daily email budget: Servana Admin settings, which fall back to the old environment variables (#1541). */
+/** The platform's daily email budget, from Servana Admin (#1541). */
 async function emailBudgetNow(db: Kysely<DB>): Promise<{ limit: number; reserve: number }> {
   const limit = await getEffectiveSetting(db, "email_daily_limit");
   return { limit, reserve: Math.min(await getEffectiveSetting(db, "email_receipt_reserve"), limit) };
