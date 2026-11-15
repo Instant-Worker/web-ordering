@@ -188,3 +188,13 @@ describe("AgentPanel", () => {
     expect(document.querySelector("[aria-label='Tutup asisten']")).not.toBeNull();
   });
 });
+
+describe("the launcher on a phone", () => {
+  it("sits above the Studio bottom bar, so Cabang, Uang and Lainnya stay reachable (QA T1)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/components/admin/agent-panel.css", "utf8");
+    const launch = css.match(/\.agent-launch \{[^}]*\}/)![0];
+    expect(launch).toMatch(/bottom: calc\(var\(--studio-tabbar-h, 0px\) \+ 16px\)/);
+    expect(css).toMatch(/margin: 0 16px calc\(var\(--studio-tabbar-h, 0px\) \+ 88px\) 0/);
+  });
+});
