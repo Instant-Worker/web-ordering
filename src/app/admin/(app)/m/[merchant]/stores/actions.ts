@@ -253,7 +253,7 @@ function readSettings(formData: FormData, perStore: boolean) {
 }
 
 /** The merchant's own switch for the agent (AGT-11); the platform's switch is separate. */
-export async function agentSwitchAction(slug: string, enabled: boolean, _prev: ActionState, _formData: FormData) {
+export async function agentSwitchAction(slug: string, enabled: boolean) {
   return run("agent_switch_saved", slug, "store.write", (actor) => setStudioAgentSwitch(getDb(), actor, enabled));
 }
 
