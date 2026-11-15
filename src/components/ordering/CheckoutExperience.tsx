@@ -1,12 +1,12 @@
 "use client";
 
 import { AlertCircle, ArrowLeft, ChevronRight, Banknote, Building2, CalendarClock, CheckCircle2, Clock, Copy, CreditCard, QrCode, ShoppingBag, Smartphone, Ticket, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, limitItems, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { checkoutButtonText, checkoutMode, paymentAsked } from "@/lib/ordering/checkout-mode";
-import { shownChannels } from "@/lib/ordering/checkout-v2";
+import { readRememberedChannel, rememberChannel, shownChannels, startingChannel } from "@/lib/ordering/checkout-v2";
 import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-lines";
 import type { Locale, OrderingCopy, VoucherRefusalCode } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
@@ -30,6 +30,7 @@ import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 
+const noSubscribe = () => () => undefined;
 const channelIcons: Record<PaymentChannel, typeof QrCode> = {
   QRIS: QrCode,
   GOPAY: Smartphone,
@@ -268,8 +269,10 @@ function ServerCheckout({
   const limitItemsText = online ? limitItems(tenant.paymentChannels, tenant.paymentLimits, total, paymentChannels, (channel) => copy.channelTitle[channel], copy.payLimitItem) : "";
   const limitNote = limitItemsText ? copy.payLimitNote(limitItemsText) : "";
   // The card on top is the one ticked until the guest picks another (shownChannels), so nothing is chosen out of sight.
-  const firstShown = shownChannels(paymentChannels)[0];
-  const [chosenChannel, setChosenChannel] = useState<PaymentChannel | undefined>(firstShown);
+  // A channel the guest paid with here before comes first when it is still shown; it is read after mount, so the server HTML matches.
+  const remembered = useSyncExternalStore(noSubscribe, () => readRememberedChannel(tenant.slug), () => undefined);
+  const firstShown = startingChannel(shownChannels(paymentChannels), remembered);
+  const [chosenChannel, setChosenChannel] = useState<PaymentChannel | undefined>();
   const selectedChannel = chosenChannel && paymentChannels.includes(chosenChannel) ? chosenChannel : firstShown;
   // The cart and checkout are one page, so the guest "starts checkout" at the first thing done toward paying: picking a way to pay,
   // filling in data, or pressing the button. Opening the page is order.cart_viewed (OrderItems).
@@ -283,6 +286,7 @@ function ServerCheckout({
     markStarted();
     track("order.payment_channel_selected", { channel });
     setChosenChannel(channel);
+    rememberChannel(tenant.slug, channel);
   };
   // The bank for a virtual account: the first the store offers until the guest picks another in the sheet.
   const banks = tenant.paymentBanks ?? [];
@@ -388,6 +392,7 @@ function ServerCheckout({
       return;
     }
     if (online && !selectedChannel) return;
+    if (online && selectedChannel) rememberChannel(tenant.slug, selectedChannel);
     setSending(true);
     setFailure(null);
     if (scheduled && !slotAt) return;
