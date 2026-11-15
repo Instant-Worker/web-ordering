@@ -74,8 +74,16 @@ export function hasLooseNumber(text: string): boolean {
   return /\d/.test(text.replace(SLOT, "").replace(/\bPB1\b/gi, ""));
 }
 
-/** The text to show: slots filled, or a refusal when the model typed a number itself. */
+/** A sentence that says how customers or the market usually behave: no table shows that, so the model may not say it. */
+const GENERAL_CLAIM = /\b(pembeli|pelanggan|tamu|konsumen|orang|pasar|industri|usaha sejenis|kafe|restoran)\b[^.!?]{0,40}\b(biasanya|umumnya|cenderung|kebanyakan|paling sering)\b|\b(biasanya|umumnya|pada umumnya|kebanyakan|paling sering terjadi)\b[^.!?]{0,40}\b(pembeli|pelanggan|tamu|konsumen|pasar|industri)\b/i;
+
+export function hasGeneralClaim(text: string): boolean {
+  return GENERAL_CLAIM.test(text);
+}
+
+/** The text to show: slots filled, or a refusal when the model typed a number itself or claimed what no table shows. */
 export function narration(text: string, facts: Record<string, Fact>): string {
   if (hasLooseNumber(text)) throw new SlotError("The text holds a number outside a slot");
+  if (hasGeneralClaim(text)) throw new SlotError("The text says how customers or the market usually behave, which no table shows");
   return fillSlots(text, facts);
 }

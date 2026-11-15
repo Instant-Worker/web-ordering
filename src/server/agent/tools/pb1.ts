@@ -1,14 +1,14 @@
 import "server-only";
 import type { Kysely } from "kysely";
-import { z } from "zod";
 import { getDb } from "@/server/db/client";
 import type { DB } from "@/server/db/types";
 import { chargeBaseLabel } from "@/lib/reports/labels";
-import { parseReportFilter, type ReportFilter } from "@/server/reports/filters";
+import { type ReportFilter } from "@/server/reports/filters";
 import { pb1Report } from "@/server/reports/pb1";
 import { listReportStores, todayFor, type ReportScope } from "@/server/reports/scope";
 import { reportTable, reportTableSchema, type ReportTable } from "../report-table";
 import { defineAgentTool } from "../tool";
+import { agentFilter, rangeInput } from "./range";
 
 /** The PB1 recap of Studio's Laporan PB1: the tax each sold order stored, per store and rule. Nothing is recomputed. */
 export async function buildPb1Table(db: Kysely<DB>, scope: ReportScope, slug: string, filter: ReportFilter, now = new Date()): Promise<ReportTable> {
@@ -42,18 +42,12 @@ export async function buildPb1Table(db: Kysely<DB>, scope: ReportScope, slug: st
 export const pb1Tool = defineAgentTool({
   id: "tax_pb1_recap",
   description: "Rekap PB1 yang tersimpan di pesanan dibayar, per cabang dan aturan, dalam rentang tanggal. Hanya rekap pesanan, bukan angka resmi.",
-  inputSchema: z.object({
-    from: z.string().optional().describe("Tanggal awal, YYYY-MM-DD. Kosong berarti 7 hari terakhir."),
-    to: z.string().optional().describe("Tanggal akhir, YYYY-MM-DD. Kosong berarti hari ini."),
-  }),
+  inputSchema: rangeInput,
   outputSchema: reportTableSchema,
   run: async (input, context) => {
     const db = getDb();
     const scope: ReportScope = { merchantId: context.merchantId, storeIds: context.storeIds };
     const stores = await listReportStores(db, scope);
-    const query = new URLSearchParams();
-    if (input.from) query.set("from", input.from);
-    if (input.to) query.set("to", input.to);
-    return buildPb1Table(db, scope, context.merchantSlug, parseReportFilter(query, todayFor(stores, null)));
+    return buildPb1Table(db, scope, context.merchantSlug, agentFilter(input, todayFor(stores, null)));
   },
 });

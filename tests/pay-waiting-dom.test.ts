@@ -54,7 +54,7 @@ describe("the waiting-for-payment page", () => {
 
   it("opens the wallet app when the gateway gave a link, and says what to do when it did not", async () => {
     await show({ method: "ewallet_dana", token: "t", redirectUrl: "https://dana.id/pay" });
-    expect(host.querySelector('a[href="https://dana.id/pay"]')?.textContent).toContain("Buka DANA dan bayar");
+    expect(host.querySelector('a[href="https://dana.id/pay"]')?.textContent).toContain("Buka aplikasi DANA");
     act(() => root?.unmount());
     root = null;
     host.replaceChildren();
@@ -66,7 +66,7 @@ describe("the waiting-for-payment page", () => {
   it("reads the Order catalog codes the server sends (ovo, dana, shopeepay), not only Pay's own", async () => {
     for (const [method, name] of [["ovo", "OVO"], ["dana", "DANA"], ["shopeepay", "ShopeePay"]]) {
       await show({ method, token: "t", redirectUrl: "https://app.example/pay" });
-      expect(host.querySelector("a.primary-button")?.textContent).toContain(`Buka ${name} dan bayar`);
+      expect(host.querySelector("a.primary-button")?.textContent).toContain(`Buka aplikasi ${name}`);
       expect(host.querySelector(".pay-wait__pills")?.textContent).toContain(name);
       act(() => root?.unmount());
       root = null;

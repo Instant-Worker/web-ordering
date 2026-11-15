@@ -38,10 +38,20 @@ const press = async () => {
 };
 
 describe("ManualCheck", () => {
+  it("as the main action (QRIS, virtual account) is the primary button with both ways out under it", async () => {
+    const onLeave = vi.fn();
+    await act(async () => root.render(createElement(ManualCheck, { words, orderNo: "A-123", onCheck: async (): Promise<"pending"> => "pending", main: true, onLeave })));
+    expect(button().className).toContain("primary-button");
+    const links = [...host.querySelectorAll<HTMLButtonElement>(".pay-wait__check-links button")];
+    expect(links.map((b) => b.textContent)).toEqual(["Ganti cara bayar", "Batalkan pesanan"]);
+    await act(async () => links[0].click());
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
   it("starts with the button and one line saying what it does", () => {
     render(async () => "pending");
     expect(button().textContent).toBe("Saya sudah bayar");
-    expect(host.textContent).toContain("Kami cek ke penyedia pembayaran sekarang.");
+    expect(host.textContent).toContain("Kami akan memeriksa pembayaranmu.");
   });
 
   it("shows checking while it waits, then says the payment has not arrived and counts down", async () => {
@@ -49,7 +59,7 @@ describe("ManualCheck", () => {
     const onCheck = vi.fn(() => new Promise<"pending">((r) => (resolve = r)));
     render(onCheck);
     await press();
-    expect(button().textContent).toBe("Mengecek pembayaran…");
+    expect(button().textContent).toBe("Memeriksa pembayaran…");
     expect(button().getAttribute("aria-busy")).toBe("true");
     // A second press while it checks asks nothing more.
     await press();

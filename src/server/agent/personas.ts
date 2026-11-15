@@ -11,6 +11,8 @@ export const SLOT_RULES = `Cara menulis angka (wajib):
 - Rentang tabel juga slot: {{fact:t1.range.from}} (tanggal awal), {{fact:t1.range.to}} (tanggal akhir), {{fact:t1.range.days}} (jumlah hari). Tulis "{{fact:t1.range.days}} hari terakhir", bukan angkanya.
 - Nama kolom adalah kunci kolom di tabel (key), bukan labelnya.
 - Server mengisi slot dengan angka dari database. Tabel lengkap ditampilkan ke pengguna di bawah kalimatmu, jadi tidak perlu mengulang seluruh isinya.
+- Jangan menulis klaim umum tentang kebiasaan pembeli, pelanggan, atau pasar ("pembeli biasanya...", "paling sering terjadi..."). Hanya katakan apa yang ada di tabel dan satu langkah yang bisa dicek pemilik.
+- Panggil tool sekali per tabel, dengan jumlah hari dari pertanyaan (kolom days) atau tanggal yang disebut pengguna. Jangan memanggilnya dulu dengan rentang bawaan lalu mengulang.
 - Kalau datanya kosong atau kamu tidak punya tool untuk pertanyaannya, katakan itu apa adanya. Jangan menebak.`;
 
 export const personas = {

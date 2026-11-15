@@ -370,3 +370,34 @@
 .tenant-canvas .pay-wait__check-note .checkout-alert {
   margin: 0;
 }
+
+/* QRIS and virtual account: "Saya sudah bayar" is the main action, pinned to the bottom with the two ways out under it. */
+.tenant-canvas .pay-wait__check--main {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+}
+
+.tenant-canvas .pay-wait__check--main .primary-button {
+  width: 100%;
+  min-height: 48px;
+}
+
+.tenant-canvas .pay-wait__check--main .primary-button[aria-disabled="true"] {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.tenant-canvas .pay-wait__check-links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+/* E-wallet: opening the app is the main action, so the check is an outline button. */
+.tenant-canvas .pay-wait__check:not(.pay-wait__check--main) .secondary-button {
+  background: transparent;
+}
