@@ -87,7 +87,7 @@ describe("AgentPanel", () => {
   });
 
   it("asks at once, on the chosen assistant, when the event says send (a tapped Beranda suggestion)", async () => {
-    const fetchMock = vi.fn(async (url: string) => (String(url).includes("/agent/run") ? stream([`${JSON.stringify({ type: "text", text: "Siap." })}\n`, `${JSON.stringify({ type: "done" })}\n`]) : Response.json({ items: [] })));
+    const fetchMock = vi.fn(async (...args: [string, RequestInit?]) => (String(args[0]).includes("/agent/run") ? stream([`${JSON.stringify({ type: "text", text: "Siap." })}\n`, `${JSON.stringify({ type: "done" })}\n`]) : Response.json({ items: [] })));
     vi.stubGlobal("fetch", fetchMock);
     const host = document.createElement("div");
     document.body.append(host);
@@ -97,7 +97,7 @@ describe("AgentPanel", () => {
     await tick();
     const run = fetchMock.mock.calls.find((c) => String(c[0]).includes("/agent/run"));
     expect(run).toBeTruthy();
-    expect(JSON.parse(String((run![1] as RequestInit).body))).toMatchObject({ persona: "auto", question: "Penjualan 7 hari" });
+    expect(JSON.parse(String(run![1]?.body))).toMatchObject({ persona: "auto", question: "Penjualan 7 hari" });
     expect(document.body.textContent).toContain("Siap.");
   });
 
