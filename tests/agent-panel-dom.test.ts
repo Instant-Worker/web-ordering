@@ -85,6 +85,13 @@ describe("AgentPanel", () => {
     expect(document.querySelector(".agent-thinking")).toBeNull();
   });
 
+  it("keeps the launch button's name and links the open panel to the Agen page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [] })));
+    await open();
+    expect(document.querySelector(".agent-launch")?.textContent).toContain("Tanya asisten");
+    expect(document.querySelector("a[aria-label='Buka halaman Agen']")?.getAttribute("href")).toBe("/admin/m/a/agent");
+  });
+
   it("offers only the assistants the staff member may ask", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [] })));
     await open(["keuangan", "pajak"]);

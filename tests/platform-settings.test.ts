@@ -45,10 +45,12 @@ describe("settingsFor", () => {
   });
 
   it("lets the owner edit everything and the admin edit the quotas only", () => {
-    expect(settingsFor(all, { manage: true, seeRate: true, approve: true }).every((r) => r.editable)).toBe(true);
+    expect(settingsFor(all, { manage: true, seeRate: true, approve: true, kill: true }).every((r) => r.editable)).toBe(true);
     const admin = settingsFor(all, { manage: true, seeRate: false, approve: false });
     expect(keys(admin)).toEqual(nonCommission);
-    expect(admin.every((r) => r.editable)).toBe(true);
+    // Kill switches are for the owner alone: the admin reads them.
+    expect(admin.filter((r) => !r.editable).map((r) => r.key)).toEqual(["kill_studio_ai", "kill_crm_jobs", "kill_payment_jobs"]);
+    expect(settingsFor(all, { manage: true, seeRate: false, approve: false, kill: true }).every((r) => r.editable)).toBe(true);
   });
 
   it("shows support nothing", () => {
@@ -129,6 +131,22 @@ describe.skipIf(!testDatabaseUrl)("platform settings against PostgreSQL", () => 
     expect((await effectiveRateRule(db, "signup_ip")).limit).toBe(5);
     await changeSetting(db, adminId, "ai_daily_limit_per_merchant", null);
     await changeSetting(db, adminId, "agent_daily_limit_per_merchant", null);
+  });
+
+  it("needs a reason for a kill switch, keeps it in the history, and says where a value comes from (#1541)", async () => {
+    const { listSettings, listSettingHistory, killSwitchOn } = await import("@/server/platform/settings");
+    await expect(changeSetting(db, adminId, "kill_crm_jobs", 0)).rejects.toThrow(SettingError);
+    await expect(changeSetting(db, adminId, "kill_crm_jobs", 0, "  ")).rejects.toThrow(SettingError);
+    expect(await killSwitchOn(db, "kill_crm_jobs")).toBe(true);
+    await changeSetting(db, adminId, "kill_crm_jobs", 0, "Gangguan di OpenWA");
+    expect(await killSwitchOn(db, "kill_crm_jobs")).toBe(false);
+    expect((await listSettingHistory(db, "kill_crm_jobs"))[0]).toMatchObject({ old_value: null, new_value: 0, reason: "Gangguan di OpenWA" });
+    const rows = await listSettings(db, { EMAIL_DAILY_LIMIT: "50" });
+    expect(rows.find((row) => row.key === "kill_crm_jobs")?.source).toBe("admin");
+    expect(rows.find((row) => row.key === "email_daily_limit")).toMatchObject({ source: "deploy", value: 50 });
+    expect(rows.find((row) => row.key === "email_receipt_reserve")?.source).toBe("default");
+    await changeSetting(db, adminId, "kill_crm_jobs", null, "Pulih");
+    expect(await killSwitchOn(db, "kill_crm_jobs")).toBe(true);
   });
 
   it("keeps the commission default under the cap", async () => {
