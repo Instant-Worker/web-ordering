@@ -45,7 +45,7 @@ const channelKey = (slug: string) => `servana:pay-channel:${slug}`;
 export function readRememberedChannel(slug: string): PaymentChannel | undefined {
   try {
     const code = window.localStorage.getItem(channelKey(slug));
-    return code && code !== "CASHAC" && code in KIND_OF ? (code as PaymentChannel) : undefined;
+    return code && code !== "CASHAC" && Object.hasOwn(KIND_OF, code) ? (code as PaymentChannel) : undefined;
   } catch {
     return undefined;
   }

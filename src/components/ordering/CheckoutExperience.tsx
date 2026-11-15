@@ -396,7 +396,11 @@ function ServerCheckout({
     setSending(true);
     setFailure(null);
     if (scheduled && !slotAt) return;
-    if (remember && canRemember) saveRememberedContact(tenant.id, { name: nameShown ? customerName.trim() : "", phone: phoneShown && !signedIn ? customerPhone.trim() : "" });
+    if (remember && canRemember) {
+      // Nothing typed, nothing to keep: an empty save would tick the box next time over an empty form.
+      const kept = { name: nameShown ? customerName.trim() : "", phone: phoneShown && !signedIn ? customerPhone.trim() : "" };
+      if (kept.name || kept.phone) saveRememberedContact(tenant.id, kept);
+    }
     const formAnswers = Object.fromEntries(formFields.map((field) => [field.id, answers[field.id] ?? ""]));
     const result = await placeOrder({
       customerName,

@@ -250,7 +250,7 @@ export function OrderItems({ linePrices, priceNoticeShown }: { linePrices: { tot
             </button>
       </section>
 
-      <section className="checkout-section checkout-mode" aria-label={copy.serviceModeLabel}>
+      <section className="checkout-section checkout-mode">
         <span>{copy.serviceModeLabel}</span>
         <ServiceModeChip />
       </section>
