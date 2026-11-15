@@ -195,6 +195,71 @@ describe("the v2 payment picker", () => {
   });
 });
 
+describe("remember my name and number (P4)", () => {
+  const stored = () => window.localStorage.getItem(`servana.guest-contact.${base.id}`);
+  const box = () => host.querySelector<HTMLInputElement>('.checkbox-field input[type="checkbox"]')!;
+  const type = async (id: string, value: string) =>
+    act(async () => {
+      const input = host.querySelector<HTMLInputElement>(`#${id}`)!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  beforeEach(() => window.localStorage.clear());
+
+  it("is unticked by default and keeps nothing when the order is sent without it", async () => {
+    await mount();
+    await settle();
+    expect(box().checked).toBe(false);
+    expect(host.querySelector(".checkbox-field")!.textContent).toContain(copy.rememberContactHint);
+    await type("customer-name", "Dewi");
+    await send();
+    expect(placeOrder).toHaveBeenCalled();
+    expect(stored()).toBeNull();
+  });
+
+  it("stores name and phone on send once ticked, fills them next visit, and clears on untick", async () => {
+    await mount();
+    await settle();
+    await type("customer-name", "Dewi");
+    await type("customer-phone", "0812345678");
+    await act(async () => box().click());
+    expect(stored()).toBeNull();
+    await send();
+    expect(JSON.parse(stored()!)).toEqual({ name: "Dewi", phone: "0812345678" });
+
+    await act(async () => root!.unmount());
+    root = createRoot(host);
+    await mount();
+    await settle();
+    expect(box().checked).toBe(true);
+    expect(host.querySelector<HTMLInputElement>("#customer-name")!.value).toBe("Dewi");
+    expect(host.querySelector<HTMLInputElement>("#customer-phone")!.value).toBe("0812345678");
+
+    await act(async () => box().click());
+    expect(stored()).toBeNull();
+  });
+
+  it("never stores or fills a field Studio hides, and survives blocked storage", async () => {
+    window.localStorage.setItem(`servana.guest-contact.${base.id}`, JSON.stringify({ name: "Dewi", phone: "0812345678" }));
+    await mount();
+    (order.value as { tenant: unknown }).tenant = { ...tenant, contact: { nameShown: true, phoneShown: false, nameRequired: false, phoneRequired: false } };
+    await act(async () => root!.render(createElement(CheckoutExperience)));
+    await settle();
+    expect(host.querySelector("#customer-phone")).toBeNull();
+    expect(host.querySelector<HTMLInputElement>("#customer-name")!.value).toBe("Dewi");
+    await send();
+    expect(JSON.parse(stored()!)).toEqual({ name: "Dewi", phone: "" });
+
+    const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    await mount();
+    await settle();
+    expect(host.querySelector(".checkbox-field")).not.toBeNull();
+    blocked.mockRestore();
+  });
+});
+
 describe("a store with one way to pay", () => {
   it("says it in one sentence, with no radio, and sends that channel", async () => {
     await mount(undefined, ["QRIS"]);

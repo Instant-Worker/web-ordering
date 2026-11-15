@@ -2173,6 +2173,26 @@ button.service-chip:active .service-chip__swap {
   color: var(--danger);
 }
 
+.checkbox-field {
+  display: flex;
+  gap: 0.7rem;
+  align-items: flex-start;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.checkbox-field input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.1rem;
+}
+
+.checkbox-field small {
+  display: block;
+  margin-top: 0.15rem;
+}
+
 .text-field__required {
   color: var(--tenant-muted-ink);
   font-style: normal;
