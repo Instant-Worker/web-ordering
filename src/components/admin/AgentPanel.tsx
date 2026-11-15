@@ -144,7 +144,8 @@ const ERRORS: Record<number, string> = {
 };
 
 export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly string[] }) {
-  const shown = allowed ? PERSONAS.filter((p) => p.id === "auto" || allowed.includes(p.id)) : PERSONAS;
+  // "Otomatis" only makes sense when there is at least one real assistant to send the question to.
+  const shown = allowed ? (allowed.length ? PERSONAS.filter((p) => p.id === "auto" || allowed.includes(p.id)) : []) : PERSONAS;
   const [open, setOpen] = useState(false);
   const [personaId, setPersonaId] = useState<Persona["id"]>("keuangan");
   const PERSONA = PERSONAS.find((p) => p.id === personaId) ?? PERSONAS[0];
@@ -154,6 +155,11 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
   const [remembered, setRemembered] = useState<{ persona: string; question: string }[] | null>(null);
   const [forgotten, setForgotten] = useState(false);
   const [pools, setPools] = useState<Record<string, Pool>>({});
+  // In "Otomatis" the quota shown is the one of the assistant that answered last.
+  const lastPicked = [...turns].reverse().find((t) => t.persona !== "auto")?.persona;
+  const poolKey = personaId === "auto" ? lastPicked : personaId;
+  const pool = poolKey ? pools[poolKey] : undefined;
+  const poolPersona = PERSONAS.find((p) => p.id === poolKey) ?? PERSONA;
   const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const counter = useRef(0);
@@ -263,10 +269,10 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
               </DialogTitle>
               <small id="agent-hint">{PERSONA.hint}</small>
             </div>
-            {pools[personaId] ? (
-              <p className="agent-pool" data-state={pools[personaId].state}>
-                Kuota {PERSONA.name}: {pools[personaId].percent}% terpakai
-                <span className="agent-sr">, sisa {pools[personaId].remaining} dari {pools[personaId].quota} pertanyaan bulan ini</span>
+            {pool ? (
+              <p className="agent-pool" data-state={pool.state}>
+                Kuota {poolPersona.name}: {pool.percent}% terpakai
+                <span className="agent-sr">, sisa {pool.remaining} dari {pool.quota} pertanyaan bulan ini</span>
               </p>
             ) : null}
             <button type="button" className="agent-close" aria-label="Tutup asisten" onClick={() => setOpen(false)}>
