@@ -7779,3 +7779,23 @@ fieldset.studio-dish-tags {
   font-weight: 700;
   line-height: 1.5;
 }
+
+/* Settings > Batas dari Servana: read-only facts, one per row. */
+.studio-limits {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.studio-limits > div {
+  display: grid;
+  gap: 2px;
+}
+
+.studio-limits dt {
+  font-weight: 600;
+}
+
+.studio-limits dd {
+  margin: 0;
+}
