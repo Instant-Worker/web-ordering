@@ -41,7 +41,7 @@ describe("ManualCheck", () => {
   it("starts with the button and one line saying what it does", () => {
     render(async () => "pending");
     expect(button().textContent).toBe("Saya sudah bayar");
-    expect(host.textContent).toContain("Kami cek ke penyedia pembayaran sekarang.");
+    expect(host.textContent).toContain("Kami akan memeriksa pembayaranmu.");
   });
 
   it("shows checking while it waits, then says the payment has not arrived and counts down", async () => {
@@ -49,7 +49,7 @@ describe("ManualCheck", () => {
     const onCheck = vi.fn(() => new Promise<"pending">((r) => (resolve = r)));
     render(onCheck);
     await press();
-    expect(button().textContent).toBe("Mengecek pembayaran…");
+    expect(button().textContent).toBe("Memeriksa pembayaran…");
     expect(button().getAttribute("aria-busy")).toBe("true");
     // A second press while it checks asks nothing more.
     await press();

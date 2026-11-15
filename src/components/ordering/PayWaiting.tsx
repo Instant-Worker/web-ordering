@@ -141,7 +141,7 @@ export function payMethodName(method: string | null | undefined, words: Words, c
 }
 
 /** How long "Saya sudah bayar" waits after an answer that was not "paid", so it is not pressed in a loop. */
-export const CHECK_COOLDOWN_SECONDS = 15;
+export const CHECK_COOLDOWN_SECONDS = 30;
 
 /** What one press came to; "paid" and "ended" change the page itself, so the button has nothing to say for them. */
 export type ManualCheckAnswer = "paid" | "ended" | "pending" | "failed" | "limited";
@@ -170,7 +170,7 @@ export function ManualCheck({ words, orderNo, onCheck }: { words: Words["check"]
     setPhase(answer);
     setWait(answer === "limited" ? 0 : CHECK_COOLDOWN_SECONDS);
   }
-  const label = phase === "checking" ? words.checking : wait > 0 ? words.again(wait) : words.button;
+  const label = phase === "checking" ? words.checking : wait > 0 ? words.again(wait) : phase === "failed" ? words.retry : words.button;
   return (
     <section className="pay-wait__card pay-wait__check">
       <button type="button" className="secondary-button" aria-disabled={blocked || undefined} aria-busy={phase === "checking" || undefined} onClick={() => void press()}>
