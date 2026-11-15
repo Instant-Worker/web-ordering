@@ -32,4 +32,5 @@ export const cardFor = (id: string): PersonaCard => PERSONA_CARDS.find((c) => c.
 
 /** The event that opens the floating panel from anywhere (a gallery card, the Beranda box). */
 export const AGENT_OPEN_EVENT = "servana:agent-open";
-export type AgentOpenDetail = { persona?: CardId; question?: string };
+/** `send` asks the question at once (a tapped suggestion); without it the question only fills the box. */
+export type AgentOpenDetail = { persona?: CardId; question?: string; send?: boolean };
