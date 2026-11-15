@@ -202,6 +202,7 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 - **Riwayat pesanan tamu (ORD2-19):** issue #1438, owner 14 Nov 2026. Riwayat per brand di browser HP (tanpa login, tanpa data pribadi, 30 pesanan atau 30 hari), tombol Riwayat di menu, ilustrasi dan gerak di halaman status. Lintas brand ditunda. Di PR.
 - **Keranjang dan checkout jadi satu halaman Pesanan (ORD2-22):** keputusan owner 14 Nov 2026 setelah audit klik. `/cart` mengalihkan ke `/checkout`; cara bayar online jadi pilihan awal. Issue #1506. Di PR.
 - **Catatan baris tersimpan otomatis (ORD2-22, P6):** catatan di halaman Pesanan tersimpan saat fokus keluar dari editor; Escape atau Batal membuang.
+- **Keranjang dan checkout jadi satu halaman Pesanan (ORD2-22):** keputusan owner 14 Nov 2026 setelah audit klik. `/cart` mengalihkan ke `/checkout`; cara bayar online jadi pilihan awal; channel terakhir yang dipakai tamu dipilih lebih dulu (P3). Issue #1506. Di PR.
 - **Redesain halaman checkout tamu (ORD2-21):** desain owner 14 Nov 2026 (satu kolom, empat kartu, dock total di bawah). Issue #1458. Di PR.
 - **Tombol "Saya sudah bayar" (PAY-15):** permintaan owner 14 Nov 2026, cek manual ke gateway lewat server di halaman menunggu bayar. Issue #1505. Di PR.
 - **Nama dan nomor HP tamu dari Studio (ORD2-20):** permintaan owner 14 Nov 2026. Dua sakelar per kolom (tanya, wajib) memberi tiga keadaan: sembunyi, opsional, wajib; per cabang; kolom tersembunyi diabaikan server dan OVO tidak ditawarkan tanpa nomor. Migrasi 0184. Di PR.
