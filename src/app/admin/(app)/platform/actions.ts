@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/admin/action-state";
 import type { InviteLinkState } from "@/components/admin/InviteLink";
-import { hasPlatformPermission } from "@/server/auth/platform-roles";
+import { hasPlatformPermission, type PlatformPermission } from "@/server/auth/platform-roles";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { ACTION_PERMISSION } from "@/server/platform/action-permissions";
@@ -18,7 +18,7 @@ import {
   renameMerchant,
   setMerchantStatus,
   setPlatformStoreActive,
-  setPlatformStorePlan,
+  setPlatformAgentSwitch, setPlatformStorePlan,
   type MerchantStatus,
 } from "@/server/platform/merchants";
 import {
@@ -34,7 +34,7 @@ import {
 } from "@/server/platform/people";
 import { cancelCommission, decideCommission, parseProposal, proposeCommission } from "@/server/platform/commission";
 import { draftInvoice, moveInvoice, parseMonth } from "@/server/platform/statements";
-import { SettingError, changeSetting, isSettingKey, parseSettingValue } from "@/server/platform/settings";
+import { SettingError, changeSetting, isCommissionSetting, isRiskySetting, isSettingKey, listSettings, parseSettingValue, type PlatformSettingKey } from "@/server/platform/settings";
 import { QuotaResetError, parseQuota, resetAiQuota } from "@/server/order/wa/quota-status";
 import { adjustWebQuota, parseReason } from "@/server/robot/web-quota";
 import { trackServer } from "@/server/telemetry/posthog";
@@ -144,6 +144,10 @@ export async function createStoreAction(merchantId: string, _state: ActionState,
   );
 }
 
+export async function agentSwitchAction(merchantId: string, enabled: boolean): Promise<ActionState> {
+  return platformForm("agent_admin_switched", (adminId) => setPlatformAgentSwitch(getDb(), adminId, merchantId, enabled));
+}
+
 export async function storePlanAction(merchantId: string, storeId: string, plan: string): Promise<ActionState> {
   return platformForm("store_plan_changed", (adminId) => setPlatformStorePlan(getDb(), adminId, merchantId, storeId, plan));
 }
@@ -172,16 +176,34 @@ export async function setPlatformRoleAction(userId: string, _state: ActionState,
   return platformForm("platform_role_changed", async (adminId) => setPlatformRole(getDb(), adminId, userId, parsePlatformRole(field(formData, "role"))));
 }
 
-/** Sets one platform setting; an empty value, or the reset button, puts the default back. Commission needs the right to approve rates. */
-export async function platformSettingAction(key: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  if (!isSettingKey(key)) return { error: "Pengaturan tidak dikenal." };
-  const reset = field(formData, "intent") === "reset";
+/**
+ * Saves the Konfigurasi form (#1541): every field that differs from what is in force is changed, or the one the reset button names goes
+ * back to its default. Everything is checked before anything is written. Commission needs the right to approve rates, a kill switch the
+ * owner, and a kill switch also a reason.
+ */
+export async function platformConfigAction(_state: ActionState, formData: FormData): Promise<ActionState> {
   return platformForm("platform_setting_changed", async (adminId) => {
-    if (key.startsWith("commission_")) {
-      const admin = await requirePlatformAdmin();
-      if (!hasPlatformPermission(admin.platformRole, "platform.finance.approve")) throw new SettingError("Komisi hanya bisa diubah oleh owner.");
+    const admin = await requirePlatformAdmin();
+    const can = (permission: PlatformPermission) => hasPlatformPermission(admin.platformRole, permission);
+    const reset = field(formData, "reset");
+    const jobs: { key: PlatformSettingKey; value: number | null; reason: string; rank: number }[] = [];
+    for (const setting of await listSettings(getDb())) {
+      const raw = formData.get(`v.${setting.key}`);
+      const resetting = reset === setting.key;
+      if (!resetting && (raw === null || String(raw).trim() === (setting.switch ? String(setting.value) : setting.shown))) continue;
+      if (isCommissionSetting(setting.key) ? !can("platform.finance.approve") : isRiskySetting(setting.key) ? !can("platform.roles.manage") : false) {
+        throw new SettingError(isCommissionSetting(setting.key) ? "Komisi hanya bisa diubah oleh owner." : "Saklar ini hanya bisa diubah oleh owner.");
+      }
+      if (isRiskySetting(setting.key) && !field(formData, `r.${setting.key}`).trim()) throw new SettingError(`${setting.label}: tulis alasannya dulu.`);
+      const value = resetting ? null : parseSettingValue(setting.key, raw);
+      // The default rate may not pass the cap, so a form that moves both goes in an order that stays valid: a higher cap and a lower default first.
+      const delta = (value ?? setting.default) - setting.value;
+      const rank = (setting.key === "commission_cap_bps" && delta > 0) || (setting.key === "commission_default_bps" && delta < 0) ? 0 : 1;
+      jobs.push({ key: setting.key, value, reason: field(formData, `r.${setting.key}`), rank });
     }
-    await changeSetting(getDb(), adminId, key, reset ? null : parseSettingValue(key, field(formData, "value")));
+    if (reset && !isSettingKey(reset)) throw new SettingError("Pengaturan tidak dikenal.");
+    if (jobs.length === 0) throw new SettingError("Belum ada yang berubah.");
+    for (const job of jobs.sort((a, b) => a.rank - b.rank)) await changeSetting(getDb(), adminId, job.key, job.value, job.reason);
   });
 }
 

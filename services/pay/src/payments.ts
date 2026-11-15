@@ -149,6 +149,8 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
           // The gateway's own reason (a fixed sentence for cards, never card data) so an operator can see why a method fails.
           console.error("gateway refused charge", chosen.provider, input.method, error.message);
           if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
+          // A gateway that said no (retryable = false) is not a gateway that failed to answer: a client must not tell the payer to try again.
+          if (!error.retryable) throw new ApiError(422, "provider_refused", "The payment provider refused the charge");
           throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
         }
         throw error;

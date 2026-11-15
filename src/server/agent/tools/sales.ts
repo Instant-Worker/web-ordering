@@ -1,13 +1,13 @@
 import "server-only";
 import type { Kysely } from "kysely";
-import { z } from "zod";
 import type { DB } from "@/server/db/types";
 import { getDb } from "@/server/db/client";
-import { parseReportFilter, type ReportFilter } from "@/server/reports/filters";
+import { type ReportFilter } from "@/server/reports/filters";
 import { salesReport } from "@/server/reports/sales";
 import { listReportStores, todayFor, type ReportScope } from "@/server/reports/scope";
 import { reportTable, reportTableSchema, type ReportTable } from "../report-table";
 import { defineAgentTool } from "../tool";
+import { agentFilter, rangeInput } from "./range";
 
 /** Sales per day, from the same `salesReport` as Studio's Laporan page, so the two always agree. */
 export async function buildSalesTable(db: Kysely<DB>, scope: ReportScope, slug: string, filter: ReportFilter, now = new Date()): Promise<ReportTable> {
@@ -28,10 +28,7 @@ export async function buildSalesTable(db: Kysely<DB>, scope: ReportScope, slug: 
   });
 }
 
-export const salesInput = z.object({
-  from: z.string().optional().describe("Tanggal awal, YYYY-MM-DD. Kosong berarti 7 hari terakhir."),
-  to: z.string().optional().describe("Tanggal akhir, YYYY-MM-DD. Kosong berarti hari ini."),
-});
+export const salesInput = rangeInput;
 
 export const salesTool = defineAgentTool({
   id: "reports_sales",
@@ -42,9 +39,6 @@ export const salesTool = defineAgentTool({
     const db = getDb();
     const scope: ReportScope = { merchantId: context.merchantId, storeIds: context.storeIds };
     const stores = await listReportStores(db, scope);
-    const query = new URLSearchParams();
-    if (input.from) query.set("from", input.from);
-    if (input.to) query.set("to", input.to);
-    return buildSalesTable(db, scope, context.merchantSlug, parseReportFilter(query, todayFor(stores, null)));
+    return buildSalesTable(db, scope, context.merchantSlug, agentFilter(input, todayFor(stores, null)));
   },
 });

@@ -10,6 +10,7 @@ import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { lockedSettingKeys, readSettingsForm } from "@/server/settings/fields";
+import { setStudioAgentSwitch } from "@/server/agent/studio-switch";
 import { StoreAccessError } from "@/server/stores/access";
 import { StoreColorsError, parseStoreColor, saveStoreColors } from "@/server/stores/colors";
 import { createBranch, parseBranchInput } from "@/server/stores/create-branch";
@@ -249,6 +250,11 @@ function readSettings(formData: FormData, perStore: boolean) {
   const read = readSettingsForm(formData, perStore);
   if (!read.ok) throw new InputError(read.error);
   return read.changes;
+}
+
+/** The merchant's own switch for the agent (AGT-11); the platform's switch is separate. */
+export async function agentSwitchAction(slug: string, enabled: boolean) {
+  return run("agent_switch_saved", slug, "store.write", (actor) => setStudioAgentSwitch(getDb(), actor, enabled));
 }
 
 export async function saveMerchantSettingsAction(slug: string, _prev: ActionState, formData: FormData) {

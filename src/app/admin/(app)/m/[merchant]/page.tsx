@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { hasPermission } from "@/server/auth/policy";
 import { studioLandingHref } from "@/lib/studio/nav";
 import { requireMerchant } from "@/server/auth/session";
+import { AgentHero } from "@/components/admin/agent/AgentHero";
+import { agentEnabled } from "@/server/agent/access";
 import { NegativeStockNotice } from "@/components/admin/NegativeStockNotice";
 import { PaymentFallbackBanner } from "@/components/admin/PaymentFallbackBanner";
 import { negativeStockStores } from "@/server/costing/ingredients";
@@ -52,6 +54,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
   const fallback = canAct && (await onlinePaymentFallback(getDb(), access.merchantId));
   // Ingredients below zero at any branch this person manages (#455).
   const minus = hasPermission(access, "stock.manage") ? await negativeStockStores(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId }) : [];
+  const agentOn = Boolean(access.membershipId) && hasPermission(access, "report.read") && (await agentEnabled(slug));
   const stores = performance.stores;
   const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} cabang` : "";
 
@@ -69,6 +72,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
       {fallback && <PaymentFallbackBanner slug={slug} fallback={fallback} />}
       <NegativeStockNotice slug={slug} stores={minus} />
       <QuotaBanner slug={slug} access={access} />
+      {agentOn && <AgentHero />}
       {checklist && !checklist.finished && (
         <SetupCard
           slug={slug}

@@ -38,6 +38,7 @@ import {
   UtensilsCrossed,
   Wallet,
   X,
+  Sparkles,
 } from "lucide-react";
 import { currentNavHref, type StudioNavGroup, type StudioNavGroupIcon, type StudioNavIcon, type StudioNavItem } from "@/lib/studio/nav";
 
@@ -54,6 +55,7 @@ const ICONS: Record<StudioNavIcon, typeof Store> = {
   banners: GalleryHorizontal,
   promotions: BadgePercent,
   suggestions: Lightbulb,
+  agent: Sparkles,
   stores: Store,
   qr: QrCode,
   forms: ClipboardList,
@@ -116,6 +118,7 @@ function NavList({
             <Link href={item.href} aria-current={item.href === currentHref ? "page" : undefined} onClick={onNavigate}>
               <Icon size={18} aria-hidden="true" />
               {item.label}
+              {item.tag ? <span className="studio-nav-tag">{item.tag}</span> : null}
               <Badge count={item.badge} />
             </Link>
           </li>

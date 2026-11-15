@@ -11,10 +11,11 @@ type Access = Parameters<typeof hasPermission>[0];
  * (countPendingRefunds, #366). One function, so a test of the
  * layout's wiring is a test of this (review of #264).
  */
-export function studioNavFor(base: string, access: Access, options: { summary: boolean; pendingRefunds?: number }) {
+export function studioNavFor(base: string, access: Access, options: { summary: boolean; pendingRefunds?: number; agent?: boolean }) {
   return studioNavGroups(base, (permission) => hasPermission(access, permission), {
     summary: options.summary,
     pendingRefunds: options.pendingRefunds,
+    agent: options.agent,
     stock: Boolean(stockPageAccess(access)),
   });
 }

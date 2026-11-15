@@ -415,7 +415,7 @@ components:
           properties:
             code:
               type: string
-              description: Stable code such as method_not_enabled, store_not_found, amount_out_of_range, phone_invalid, provider_unavailable, refund_not_supported, refund_exceeds_paid, payment_not_cancellable, idempotency_key_reused.
+              description: Stable code such as method_not_enabled, store_not_found, amount_out_of_range, phone_invalid, provider_refused (422, the gateway said no), provider_unavailable (502, it did not answer), refund_not_supported, refund_exceeds_paid, payment_not_cancellable, idempotency_key_reused.
             message: { type: string }
             param: { type: string }
             details:

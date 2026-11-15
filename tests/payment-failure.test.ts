@@ -19,7 +19,9 @@ describe("classifyPaymentFailure", () => {
     expect(classifyPaymentFailure(refusal("phone_invalid"), 5_000).reason).toBe("phone_invalid");
     expect(classifyPaymentFailure(refusal("method_not_enabled"), 5_000).reason).toBe("method_unavailable");
     expect(classifyPaymentFailure(new PaymentProviderError("Servana Pay did not answer", true), 5_000).reason).toBe("timeout");
-    expect(classifyPaymentFailure(refusal("provider_unavailable"), 5_000).reason).toBe("refused");
+    expect(classifyPaymentFailure(refusal("provider_refused"), 100).reason).toBe("refused");
+    // A 502 from Pay is a gateway that did not answer: it is retryable, so the guest is told to try again.
+    expect(classifyPaymentFailure(refusal("provider_unavailable", {}, true), 5_000).reason).toBe("timeout");
   });
 });
 
@@ -52,7 +54,7 @@ describe("limits the guest page shows", () => {
         environment: "sandbox" as const,
         status: "active" as const,
         verified_at: null,
-        supported_methods: [{ method: "va_bca", min_amount: 10_000, max_amount: 10_000_000 }, { method: "ewallet_dana", min_amount: 1_000, max_amount: 20_000_000 }, { method: "qris", min_amount: 1, max_amount: null }],
+        supported_methods: [{ method: "va_bca", min_amount: 10_000, max_amount: 10_000_000 }, { method: "ewallet_dana", min_amount: 1_000, max_amount: 20_000_000 }, { method: "qris", min_amount: 1_000, max_amount: null }],
         methods: [
           { method: "va_bca", store_id: null, enabled: true, min_amount: null, max_amount: null },
           { method: "ewallet_dana", store_id: null, enabled: true, min_amount: 2_000, max_amount: null },
@@ -66,7 +68,7 @@ describe("limits the guest page shows", () => {
     const ranges = payOnlineRanges(setup, "s1");
     expect(ranges.get("va_bca")).toEqual({ min: 10_000, max: 10_000_000 });
     expect(ranges.get("ewallet_dana")).toEqual({ min: 2_000, max: 20_000_000 });
-    expect(ranges.get("qris")).toEqual({ min: 1, max: null });
+    expect(ranges.get("qris")).toEqual({ min: 1_000, max: null });
     expect(ranges.has("va_bni")).toBe(false);
   });
   it("lists channels left out only by the total, with the number", () => {

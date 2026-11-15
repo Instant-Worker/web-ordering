@@ -85,6 +85,13 @@ describe("AgentPanel", () => {
     expect(document.querySelector(".agent-thinking")).toBeNull();
   });
 
+  it("keeps the launch button's name and links the open panel to the Agen page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [] })));
+    await open();
+    expect(document.querySelector(".agent-launch")?.textContent).toContain("Tanya asisten");
+    expect(document.querySelector("a[aria-label='Buka halaman Agen']")?.getAttribute("href")).toBe("/admin/m/a/agent");
+  });
+
   it("offers only the assistants the staff member may ask", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [] })));
     await open(["keuangan", "pajak"]);
@@ -147,8 +154,8 @@ describe("AgentPanel", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/quota") ? Response.json({ items: [pool("keuangan", 62, "ok", 380), pool("pajak", 100, "out", 0)] }) : stream([]))));
     await open();
     await tick();
-    expect(document.querySelector(".agent-pool")?.textContent).toContain("Kuota Keuangan: 62% terpakai");
-    expect(document.querySelector(".agent-pool .agent-sr")?.textContent).toContain("sisa 380 dari 1000");
+    expect(document.querySelector(".agent-pool")?.textContent).toContain("Kuota Keuangan: 620 dari 1000 pertanyaan");
+    expect(document.querySelector(".agent-pool .agent-sr")?.textContent).toContain("sisa 380");
     await act(async () => (Array.from(document.querySelectorAll<HTMLButtonElement>(".agent-who button")).find((b) => b.textContent === "Pajak")!).click());
     expect(document.querySelector(".agent-pool")?.getAttribute("data-state")).toBe("out");
   });

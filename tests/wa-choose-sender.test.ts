@@ -294,7 +294,7 @@ describe("one way out for WhatsApp (guard, QA T4)", () => {
   const files = (readdirSync("src", { recursive: true }) as string[]).map((f) => `src/${String(f).split("\\").join("/")}`).filter((f) => /\.tsx?$/.test(f));
   const text = (f: string) => readFileSync(f, "utf8");
   // Adapters and email-only senders; everything else that calls `.send(` for WhatsApp must ask chooseSender.
-  const EMAIL_ONLY = new Set(["src/server/crm/email-optin.ts", "src/server/crm/sender.ts", "src/app/admin/(app)/m/[merchant]/staff/actions.ts", "src/server/staff/invite-email.ts", "src/server/platform/gateway-alerts.ts"]);
+  const EMAIL_ONLY = new Set(["src/server/crm/email-optin.ts", "src/server/crm/sender.ts", "src/app/admin/(app)/m/[merchant]/staff/actions.ts", "src/server/staff/invite-email.ts", "src/server/auth/reset-email.ts", "src/server/platform/gateway-alerts.ts"]);
 
   it("builds an OpenWA sender only in the provider factory and the picker", () => {
     const builders = files.filter((f) => /new OpenWaWhatsAppSender\(/.test(text(f))).sort();

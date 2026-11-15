@@ -21,7 +21,7 @@ export function LoginForm({ next }: { next?: string }) {
         aria-describedby={state.error ? "login-error" : undefined}
       />
 
-      <label htmlFor="password">Password</label>
+      <label htmlFor="password">Kata sandi</label>
       <input
         id="password"
         name="password"

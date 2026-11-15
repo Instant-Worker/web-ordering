@@ -5,6 +5,7 @@ import { PayGatewayTest } from "@/components/admin/PayGatewayTest";
 import { PayMethodSwitch } from "@/components/admin/PayMethodSwitch";
 import { PayStoreMethodSelect } from "@/components/admin/PayStoreMethodSelect";
 import { PayTabs } from "@/components/admin/PayTabs";
+import { isMethodNotOffered } from "@/lib/payments/pay-channels";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -83,6 +84,16 @@ export default async function PayStorePage({ params }: { params: Promise<{ merch
                 const current = gateway.methods.find((x) => x.method === m.method && x.store_id === null);
                 const own = gateway.methods.find((x) => x.method === m.method && x.store_id === storeId);
                 const text = methodText(m.method);
+                if (isMethodNotOffered(m.method)) {
+                  return (
+                    <li key={m.method} data-unavailable>
+                      <span>
+                        <strong>{text.name} <span className="studio-chip">Belum tersedia</span></strong>
+                        <small className="admin-muted"><br />Belum bisa dipakai tamu. Belum ada yang perlu diatur.</small>
+                      </span>
+                    </li>
+                  );
+                }
                 return (
                   <li key={m.method}>
                     <span>

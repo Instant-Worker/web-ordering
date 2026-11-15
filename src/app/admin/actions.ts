@@ -28,11 +28,11 @@ export async function login(_previous: LoginState, formData: FormData): Promise<
 
   if (!email || !password) {
     trackServer("studio.sign_in_failed", { reason: "missing" }, ANONYMOUS);
-    return { error: "Isi email dan password.", email };
+    return { error: "Isi email dan kata sandi.", email };
   }
   if (email.length > 320 || password.length > PASSWORD_MAX_LENGTH) {
     trackServer("studio.sign_in_failed", { reason: "invalid" }, ANONYMOUS);
-    return { error: "Email atau password salah.", email };
+    return { error: "Email atau kata sandi salah. Coba lagi, atau atur ulang kata sandi.", email };
   }
 
   const db = getDb();
@@ -52,7 +52,7 @@ export async function login(_previous: LoginState, formData: FormData): Promise<
       error:
         result.reason === "locked"
           ? LOCKOUT_MESSAGE
-          : "Email atau password salah.",
+          : "Email atau kata sandi salah. Coba lagi, atau atur ulang kata sandi.",
     };
   }
 

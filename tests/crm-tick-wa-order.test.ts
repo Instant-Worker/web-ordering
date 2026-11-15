@@ -9,6 +9,8 @@ vi.mock("@/server/crm-bridge", () => ({ runCrmTick: m.runCrmTick }));
 vi.mock("@/server/crm-bridge/cron", () => ({ cronAuthorized: () => true }));
 vi.mock("@/server/crm/messaging", () => ({ configuredSender: () => ({}) }));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
+// The kill switches read platform_settings; this test has no database, so every switch is on.
+vi.mock("@/server/platform/settings", () => ({ killSwitchOn: async () => true }));
 vi.mock("@/server/ai/order-agent", () => ({ getOrderInterpreter: () => null }));
 vi.mock("@/server/order/wa/menu-book-store", () => ({ refreshDueMenuBooks: menuBooks }));
 vi.mock("@/server/storage/object-storage", () => ({ getObjectStorage: () => null }));

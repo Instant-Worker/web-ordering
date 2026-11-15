@@ -435,3 +435,129 @@
   font-weight: 650;
   text-decoration: underline;
 }
+
+/* Konfigurasi (#1541): one form, one save bar. */
+.config-form {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 120px;
+}
+
+.config-search {
+  display: grid;
+  gap: 4px;
+  max-width: 420px;
+}
+
+.config-search input {
+  min-height: 44px;
+}
+
+.config-row {
+  align-items: flex-start;
+}
+
+.config-row-dirty {
+  border-left: 3px solid var(--studio-accent);
+  padding-left: 10px;
+}
+
+.config-source {
+  flex: 0 0 100%;
+  margin: 0;
+}
+
+.config-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--studio-accent-soft);
+  font-size: 0.8rem;
+}
+
+.config-field {
+  display: grid;
+  flex: 1 1 280px;
+  gap: 6px;
+  max-width: 460px;
+}
+
+.config-field input,
+.config-field select {
+  min-height: 44px;
+}
+
+.config-reason {
+  display: grid;
+  gap: 4px;
+}
+
+.config-history {
+  flex: 0 0 100%;
+}
+
+.config-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 24px 0;
+}
+
+.config-bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: grid;
+  gap: 8px;
+  max-height: 60vh;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  overflow: auto;
+  border-top: 1px solid var(--studio-border-strong);
+  background: var(--studio-surface);
+  box-shadow: 0 -6px 24px rgb(0 0 0 / 0.08);
+}
+
+.config-bar p,
+.config-bar ul {
+  margin: 0;
+}
+
+.config-bar ul {
+  padding-left: 18px;
+  font-size: 0.9rem;
+}
+
+/* The question before pausing a job is a sheet at the bottom: full width on a phone. */
+.config-form .admin-confirm {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  width: min(100%, 560px);
+  margin: 0 auto;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 16px 16px 0 0;
+  background: var(--studio-surface);
+  box-shadow: 0 -8px 32px rgb(0 0 0 / 0.18);
+}
+
+.studio-section dl {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 16px;
+}
+
+.studio-section dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.studio-section dd {
+  margin: 0;
+  color: var(--studio-muted, #5b6b6b);
+}

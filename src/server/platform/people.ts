@@ -17,6 +17,8 @@ import { disableSupportMemberships } from "./support";
 
 export const PLATFORM_INVITE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 export const PASSWORD_RESET_TTL_MS = 24 * 60 * 60 * 1000;
+/** A link the person asks for themselves ("Lupa password"): short, because it travels by email. */
+export const SELF_RESET_TTL_MS = 60 * 60 * 1000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TOKEN = /^[A-Za-z0-9_-]{20,100}$/;
 
@@ -483,6 +485,44 @@ export async function createPasswordResetLink(
     await platformAudit(trx, adminId, { action: "password_reset_link_created", targetUserId: userId }, now);
     return { token, expiresAt, email: user.email };
   }).catch(rethrowOpenClash("password_reset_links_open", "Link ganti password untuk akun ini baru saja dibuat. Coba lagi."));
+}
+
+/**
+ * "Lupa password": a one-hour link for the account behind an address, made without a signed-in person.
+ * Null when no active account has the address; the caller must answer the same either way. One open link
+ * per account, so a new request stops the one before it. Works for every role, Studio staff and platform
+ * admins alike: the link goes only to the address on the account.
+ */
+export async function requestSelfPasswordReset(
+  db: Kysely<DB>,
+  rawEmail: string,
+  now = new Date(),
+): Promise<{ token: string; expiresAt: Date; email: string; fullName: string; userId: string } | null> {
+  const email = normalizeEmail(rawEmail);
+  return db.transaction().execute(async (trx) => {
+    const user = await trx
+      .selectFrom("users")
+      .select(["id", "email", "full_name", "disabled_at"])
+      .where("email", "=", email)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!user || user.disabled_at) return null;
+    await trx
+      .updateTable("password_reset_links")
+      .set({ revoked_at: now })
+      .where("user_id", "=", user.id)
+      .where("used_at", "is", null)
+      .where("revoked_at", "is", null)
+      .execute();
+    const token = newSessionToken();
+    const expiresAt = new Date(now.getTime() + SELF_RESET_TTL_MS);
+    await trx
+      .insertInto("password_reset_links")
+      .values({ user_id: user.id, token_hash: hashSessionToken(token), created_by: user.id, created_at: now, expires_at: expiresAt })
+      .execute();
+    await platformAudit(trx, user.id, { action: "password_reset_requested", targetUserId: user.id }, now);
+    return { token, expiresAt, email: user.email, fullName: user.full_name, userId: user.id };
+  });
 }
 
 export type PasswordResetView = { state: "open"; email: string; fullName: string } | { state: "expired" | "used" | "unknown" };

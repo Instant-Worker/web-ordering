@@ -20,7 +20,8 @@ export type AgentEvent =
  * The whitespace between sentences is dropped; a consumer joins the `text` events with a space.
  */
 export function sentences(text: string): string[] {
-  return text.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  // Text the model wrote before and after a tool call arrives glued ("dulu.Periode"): a mark after a lowercase letter and before a capital also ends a sentence.
+  return text.split(/(?<=[.!?])\s+|(?<=[a-z][.!?])(?=[A-Z])/).map((s) => s.trim()).filter(Boolean);
 }
 
 export function answerEvents(answer: AgentAnswer): AgentEvent[] {
