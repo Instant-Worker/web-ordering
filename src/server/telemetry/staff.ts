@@ -1,4 +1,6 @@
 import type { MerchantContext } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
+import { killSwitchOn } from "@/server/platform/settings";
 import type { CrmAction, StudioAction } from "@/lib/telemetry/events";
 import { isFlagEnabled, trackServer, type Actor } from "./posthog";
 
@@ -39,8 +41,8 @@ export function trackStaffActionRejected<S extends Service>(action: Action<S>, c
 }
 
 /** The `studio-ai-assist` flag for this staff user and merchant (src/lib/telemetry/flags.ts). */
-export function aiAssistEnabled(context: MerchantContext): Promise<boolean> {
-  return isFlagEnabled("studio-ai-assist", staffActor(context));
+export async function aiAssistEnabled(context: MerchantContext): Promise<boolean> {
+  return (await killSwitchOn(getDb(), "kill_studio_ai")) && (await isFlagEnabled("studio-ai-assist", staffActor(context)));
 }
 
 export type AiFeature = "describe_dish" | "suggest_customizations" | "extract_menu" | "draft_message" | "pick_promo";
