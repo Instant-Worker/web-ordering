@@ -148,7 +148,7 @@ describe("the v2 payment picker", () => {
     // Not among the shown channels any more: the card on top, and nothing breaks when storage throws.
     await mount(undefined, ["QRIS"]);
     await settle();
-    expect(host.querySelector<HTMLInputElement>(".pay-v2__row input:checked")!.closest("label")!.textContent).toContain("QRIS");
+    expect(host.querySelector(".pay-v2__only")!.getAttribute("data-channel")).toBe("QRIS");
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
     await mount();
@@ -192,6 +192,34 @@ describe("the v2 payment picker", () => {
     expect([...host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")].map((r) => r.checked)).toEqual([true, false, false]);
     await send();
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "QRIS" }));
+  });
+});
+
+describe("a store with one way to pay", () => {
+  it("says it in one sentence, with no radio, and sends that channel", async () => {
+    await mount(undefined, ["QRIS"]);
+    await settle();
+    expect(host.querySelector(".pay-v2__row, input[name='payment-channel']")).toBeNull();
+    expect(host.querySelector(".pay-v2__only")!.textContent).toBe("Bayar dengan QRIS");
+    await send();
+    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "QRIS" }));
+  });
+
+  it("keeps the bank button when the only way is a virtual account with several banks", async () => {
+    await mount(undefined, ["VIRTUAL_ACCOUNT"]);
+    (order.value as { tenant: Record<string, unknown> }).tenant = { ...tenant, paymentChannels: ["VIRTUAL_ACCOUNT"], paymentBanks: ["BCA", "MANDIRI"] };
+    await act(async () => root!.render(createElement(CheckoutExperience)));
+    await settle();
+    expect(host.querySelector(".pay-v2__only")).not.toBeNull();
+    expect(host.querySelector(".pay-v2__bank")!.textContent).toContain("BCA");
+  });
+
+  it("names Bayar di kasir as it is, and CASHAC stays on when it is the only one", async () => {
+    await mount(undefined, ["CASHAC"]);
+    await settle();
+    expect(host.querySelector(".pay-v2__only")!.textContent).toBe("Bayar di kasir");
+    await send();
+    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "CASHAC" }));
   });
 });
 
