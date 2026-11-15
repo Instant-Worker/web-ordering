@@ -550,13 +550,13 @@ function ServerCheckout({
         />
       ) : null}
       {asksData && dataFolded ? (
-        <section className="checkout-section checkout-data checkout-data--folded">
-          <button className="text-button" type="button" aria-expanded="false" aria-controls="checkout-data-fields" onClick={() => { setDataOpened(true); markStarted(); }}>
+        <section className="checkout-section checkout-data">
+          <button className="text-button" type="button" aria-expanded="false" onClick={() => { setDataOpened(true); markStarted(); }}>
             {copy.addContact}
           </button>
         </section>
       ) : asksData ? (
-      <section className="checkout-section checkout-data" id="checkout-data-fields" aria-labelledby="data-heading" onFocus={markStarted}>
+      <section className="checkout-section checkout-data" aria-labelledby="data-heading" onFocus={markStarted}>
         <div className="checkout-section__heading"><h2 id="data-heading">{copy.checkoutData}</h2></div>
         {buzzerRules ? (
           <label className="text-field">

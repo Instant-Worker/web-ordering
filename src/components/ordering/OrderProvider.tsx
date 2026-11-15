@@ -51,6 +51,8 @@ interface OrderContextValue {
   cart: CartState;
   setServiceMode: (serviceMode: ServiceMode) => void;
   addCartLine: (line: Omit<CartLine, "id">) => void;
+  /** Adds several lines at once ("Pesan lagi"); returns the names of the dishes the store's maximum per dish refused. */
+  addCartLines: (lines: Omit<CartLine, "id">[]) => string[];
   /** Adds one of a dish that has no customizations. */
   quickAdd: (menu: MenuSnapshot, menuItem: MenuItem) => void;
   /** Removes one of a dish added without customizations or a note. */
@@ -324,6 +326,39 @@ export function OrderProvider({
 
   const addCartLine = useCallback((line: Omit<CartLine, "id">) => addLine(line, "sheet"), [addLine]);
 
+  const addCartLines = useCallback((incoming: Omit<CartLine, "id">[]) => {
+    // Each line is judged against the cart plus the lines before it, as a tap on each would be.
+    let held = cart.lines;
+    const refused: string[] = [];
+    const accepted = incoming.filter((line) => {
+      const next = mergeCartLine(held, line, () => crypto.randomUUID(), maxQty);
+      if (next === held) {
+        refused.push(line.menuItemName);
+        return false;
+      }
+      held = next;
+      return true;
+    });
+    for (const line of accepted) {
+      track("order.cart_item_added", {
+        dish_id: line.menuItemId,
+        dish_name: line.menuItemName,
+        quantity: line.quantity,
+        unit_price_rupiah: getCartLineUnitPrice(line),
+        customization_count: line.selectedModifierOptions.length,
+        has_note: line.note.length > 0,
+        method: "reorder",
+      });
+    }
+    if (accepted.length) {
+      setCart((current) => ({
+        ...current,
+        lines: accepted.reduce((lines, line) => mergeCartLine(lines, line, () => crypto.randomUUID(), maxQty), current.lines),
+      }));
+    }
+    return refused;
+  }, [cart.lines, maxQty]);
+
   const quickAdd = useCallback((menu: MenuSnapshot, menuItem: MenuItem) => {
     addLine({
       tenantId: tenant.id,
@@ -495,13 +530,13 @@ export function OrderProvider({
 
   const value = useMemo(
     () => ({
-      tenant, menu: shownMenu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      tenant, menu: shownMenu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, addCartLines, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, updateLineChoices, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
       loyalty, setLoyalty, voucherCode, setVoucherCode, loyaltyOpen, setLoyaltyOpen,
     }),
-    [tenant, shownMenu, entry, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, updateLineChoices, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
+    [tenant, shownMenu, entry, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, addCartLines, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, updateLineChoices, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
@@ -550,6 +585,7 @@ export function OrderPreviewProvider({
       cart: { tenantId: tenant.id, serviceMode, lines: [] },
       setServiceMode: onServiceModeChange,
       addCartLine: noop,
+      addCartLines: () => [],
       quickAdd: noop,
       quickRemove: noop,
       lastAddedMenuItemId: null,
