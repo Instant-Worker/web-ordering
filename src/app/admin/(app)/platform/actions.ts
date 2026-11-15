@@ -34,7 +34,7 @@ import {
 } from "@/server/platform/people";
 import { cancelCommission, decideCommission, parseProposal, proposeCommission } from "@/server/platform/commission";
 import { draftInvoice, moveInvoice, parseMonth } from "@/server/platform/statements";
-import { SettingError, changeSetting, isSettingKey, parseSettingValue } from "@/server/platform/settings";
+import { SettingError, changeSetting, isRiskySetting, isSettingKey, parseSettingValue } from "@/server/platform/settings";
 import { QuotaResetError, parseQuota, resetAiQuota } from "@/server/order/wa/quota-status";
 import { adjustWebQuota, parseReason } from "@/server/robot/web-quota";
 import { trackServer } from "@/server/telemetry/posthog";
@@ -185,7 +185,9 @@ export async function platformSettingAction(key: string, _state: ActionState, fo
       const admin = await requirePlatformAdmin();
       if (!hasPlatformPermission(admin.platformRole, "platform.finance.approve")) throw new SettingError("Komisi hanya bisa diubah oleh owner.");
     }
-    await changeSetting(getDb(), adminId, key, reset ? null : parseSettingValue(key, field(formData, "value")));
+    // A kill switch stops work for every merchant: owner only, and a reason goes into the history (#1541).
+    if (isRiskySetting(key) && !hasPlatformPermission((await requirePlatformAdmin()).platformRole, "platform.roles.manage")) throw new SettingError("Saklar ini hanya bisa diubah oleh owner.");
+    await changeSetting(getDb(), adminId, key, reset ? null : parseSettingValue(key, field(formData, "value")), field(formData, "reason"));
   });
 }
 

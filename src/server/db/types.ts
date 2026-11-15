@@ -2025,6 +2025,7 @@ export interface PlatformSettingsHistory {
   key: string;
   new_value: number | null;
   old_value: number | null;
+  reason: string | null;
 }
 
 export interface PosFollowups {

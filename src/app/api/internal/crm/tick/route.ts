@@ -5,6 +5,7 @@ import { cronAuthorized } from "@/server/crm-bridge/cron";
 import { withDeadline } from "@/server/crm-bridge/deadline";
 import { configuredSender } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
+import { killSwitchOn } from "@/server/platform/settings";
 import { refreshDueMenuBooks } from "@/server/order/wa/menu-book-store";
 import { pruneWaOrderMessages, runWaOrderQueue } from "@/server/order/wa/queue";
 import { getObjectStorage } from "@/server/storage/object-storage";
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
   const errors: string[] = [];
   // PostHog's `crm-background-jobs` flag pauses the CRM work without a redeploy (docs/TELEMETRY.md). It does not pause the
   // order conversation: that has its own switch per merchant (`wa_order_settings.enabled`), and a guest's answer must not wait on CRM's flag.
-  const crmOn = await isFlagEnabled("crm-background-jobs", CRM_JOB);
+  const crmOn = (await killSwitchOn(db, "kill_crm_jobs")) && (await isFlagEnabled("crm-background-jobs", CRM_JOB));
   let report: Awaited<ReturnType<typeof runCrmTick>> | null = null;
   if (crmOn) {
     try {
