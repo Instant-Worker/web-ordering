@@ -84,3 +84,11 @@ describe("pay channel rules (PAY-10a)", () => {
     });
   });
 });
+
+describe("card is not offered (owner, 14 Nov 2026)", () => {
+  it("flags the card method and no other", async () => {
+    const { isMethodNotOffered } = await import("@/lib/payments/pay-channels");
+    expect(isMethodNotOffered("card")).toBe(true);
+    for (const method of ["qris", "va_bca", "dana", "ewallet_ovo"]) expect(isMethodNotOffered(method)).toBe(false);
+  });
+});
