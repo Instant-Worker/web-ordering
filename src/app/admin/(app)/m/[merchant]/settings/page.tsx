@@ -8,6 +8,7 @@ import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { lockedSettingKeys } from "@/server/settings/fields";
 import { getMerchantSettings } from "@/server/stores/config";
 import { agentState } from "@/server/agent/access";
+import { getEffectiveSetting } from "@/server/platform/settings";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { agentSwitchAction, saveMerchantSettingsAction } from "../stores/actions";
 import { PermissionNotice } from "@/components/admin/PermissionNotice";
@@ -21,11 +22,12 @@ export default async function SettingsPage({ params }: { params: Promise<{ merch
     return <p className="admin-error">Akun Anda tidak punya izin melihat pengaturan {access.merchantName}.</p>;
   }
   const db = getDb();
-  const [settings, restricted, agent, studioOn] = await Promise.all([
+  const [settings, restricted, agent, studioOn, platform] = await Promise.all([
     getMerchantSettings(db, access.merchantId),
     accessibleStoreIds(db, access.merchantId, access.membershipId),
     agentState(slug),
     db.selectFrom("merchants").select("agent_studio_enabled").where("id", "=", access.merchantId).executeTakeFirst(),
+    platformLimits(db),
   ]);
   const agentOn = studioOn?.agent_studio_enabled ?? true;
   // Merchant defaults reach every store, so staff limited to some stores may read but not change them.
@@ -45,6 +47,31 @@ export default async function SettingsPage({ params }: { params: Promise<{ merch
       {!canWrite && canRequestAccess && (
         <PermissionNotice label="Ubah pengaturan toko" />
       )}
+
+      <section className="studio-section" aria-labelledby="platform-limits-title">
+        <h2 id="platform-limits-title">Batas dari Servana</h2>
+        <p>Batas ini berlaku untuk semua merchant dan diatur oleh Servana. Anda hanya bisa melihatnya. Hubungi Servana bila perlu diubah.</p>
+        <dl className="studio-limits">
+          <div>
+            <dt>Struk lewat email</dt>
+            <dd>{platform.receipts ? "Aktif di platform." : "Dimatikan oleh Servana: saklar “Kirim struk lewat email” di bawah belum mengirim apa pun."}</dd>
+          </div>
+          <div>
+            <dt>Email per hari untuk seluruh platform</dt>
+            <dd>{platform.emailLimit.toLocaleString("id-ID")}, dengan {platform.emailReserve.toLocaleString("id-ID")} disisihkan untuk struk</dd>
+          </div>
+          <div>
+            <dt>Panggilan AI Studio per hari</dt>
+            <dd>{platform.aiLimit.toLocaleString("id-ID")}</dd>
+          </div>
+          {agent.enabled || agent.reason !== "not_in_plan" ? (
+            <div>
+              <dt>Pertanyaan ke asisten per hari</dt>
+              <dd>{platform.agentLimit.toLocaleString("id-ID")}</dd>
+            </div>
+          ) : null}
+        </dl>
+      </section>
 
       {agent.enabled || agent.reason !== "not_in_plan" ? (
         <section className="studio-section" aria-labelledby="agent-switch-title">
@@ -72,4 +99,16 @@ export default async function SettingsPage({ params }: { params: Promise<{ merch
       />
     </>
   );
+}
+
+/** What Servana has set for every merchant (Servana Admin > Konfigurasi), as this merchant's Studio shows it read-only. */
+async function platformLimits(db: ReturnType<typeof getDb>) {
+  const [receipts, emailLimit, emailReserve, aiLimit, agentLimit] = await Promise.all([
+    getEffectiveSetting(db, "email_receipts_enabled"),
+    getEffectiveSetting(db, "email_daily_limit"),
+    getEffectiveSetting(db, "email_receipt_reserve"),
+    getEffectiveSetting(db, "ai_daily_limit_per_merchant"),
+    getEffectiveSetting(db, "agent_daily_limit_per_merchant"),
+  ]);
+  return { receipts: receipts === 1, emailLimit, emailReserve: Math.min(emailReserve, emailLimit), aiLimit, agentLimit };
 }
