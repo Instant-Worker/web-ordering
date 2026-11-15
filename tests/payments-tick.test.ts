@@ -32,6 +32,8 @@ vi.mock("@/server/payments/pay/cashier", () => ({
 }));
 vi.mock("@/server/payments/fraud-signals", () => ({ reportFraudSignals: async () => [] }));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
+// The kill switches read platform_settings; this test has no database, so every switch is on.
+vi.mock("@/server/platform/settings", () => ({ killSwitchOn: async () => true }));
 
 const { POST } = await import("@/app/api/internal/payments/tick/route");
 const { recordTelemetry, stopRecordingTelemetry } =
