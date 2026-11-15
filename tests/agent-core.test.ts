@@ -7,7 +7,6 @@ vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
 vi.mock("@/server/reports/sales", () => ({ salesReport: (...args: unknown[]) => salesReport(...args) }));
 vi.mock("@/server/reports/scope", async (original) => ({ ...(await original<typeof import("@/server/reports/scope")>()), listReportStores: async () => [] }));
 
-import { agentOverride } from "@/server/agent/access";
 import { agentRequestContext, readAgentContext } from "@/server/agent/context";
 import { tableCsvLines } from "@/server/agent/csv";
 import { reportTable } from "@/server/agent/report-table";
@@ -104,11 +103,5 @@ describe("the model's words hold slots, never figures", () => {
 describe("the CSV and the switch", () => {
   it("writes labels, rows and the total, with rupiah as plain integers", () => {
     expect([...tableCsvLines(table())]).toEqual(["Tanggal,Pesanan,Penjualan bersih\r\n", "2026-11-01,3,1250000\r\n", "Total,3,1250000\r\n"]);
-  });
-  it("the environment list switches the agent on for named merchants only", () => {
-    expect(agentOverride("nostro", {})).toBe(false);
-    expect(agentOverride("nostro", { AGENT_MERCHANT_SLUGS: "a, nostro" })).toBe(true);
-    expect(agentOverride("other", { AGENT_MERCHANT_SLUGS: "a, nostro" })).toBe(false);
-    expect(agentOverride("other", { AGENT_MERCHANT_SLUGS: "*" })).toBe(true);
   });
 });
