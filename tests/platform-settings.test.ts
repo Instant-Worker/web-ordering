@@ -8,8 +8,10 @@ import { createMerchantAccount } from "@/server/onboarding/service";
 
 vi.mock("server-only", () => ({}));
 
-const { PLATFORM_SETTINGS, SettingError, changeSetting, displaySetting, getSetting, parseSettingValue, settingsFor, settingsVisibleTo } = await import("@/server/platform/settings");
+const { PLATFORM_SETTINGS, SettingError, changeSetting, displaySetting, getEffectiveSetting, getSetting, parseSettingValue, settingsFor, settingsVisibleTo } = await import("@/server/platform/settings");
 const { getWebQuotaStatus, chargeWebReply } = await import("@/server/robot/web-quota");
+
+const nonCommission = (Object.keys(PLATFORM_SETTINGS) as string[]).filter((key) => !key.startsWith("commission_"));
 
 describe("displaySetting", () => {
   it("shows a rate as a percent and a quota as the number, matching what parseSettingValue reads", () => {
@@ -24,7 +26,7 @@ describe("settingsVisibleTo", () => {
   const all = (Object.keys(PLATFORM_SETTINGS) as (keyof typeof PLATFORM_SETTINGS)[]).map((key) => ({ key }));
 
   it("hides the commission rate and its cap from a role that may not read the rate", () => {
-    expect(settingsVisibleTo(all, false).map((s) => s.key)).toEqual(["wa_ai_quota_default", "web_ai_quota_default"]);
+    expect(settingsVisibleTo(all, false).map((s) => s.key)).toEqual(nonCommission);
   });
 
   it("shows every setting to a role that may", () => {
@@ -45,7 +47,7 @@ describe("settingsFor", () => {
   it("lets the owner edit everything and the admin edit the quotas only", () => {
     expect(settingsFor(all, { manage: true, seeRate: true, approve: true }).every((r) => r.editable)).toBe(true);
     const admin = settingsFor(all, { manage: true, seeRate: false, approve: false });
-    expect(keys(admin)).toEqual(["wa_ai_quota_default", "web_ai_quota_default"]);
+    expect(keys(admin)).toEqual(nonCommission);
     expect(admin.every((r) => r.editable)).toBe(true);
   });
 
@@ -98,6 +100,35 @@ describe.skipIf(!testDatabaseUrl)("platform settings against PostgreSQL", () => 
     ]);
     const audit = await db.selectFrom("platform_audit_log").select("id").where("action", "=", "platform_setting_changed").execute();
     expect(audit).toHaveLength(2);
+  });
+
+  it("reads a row first, then the old environment variable, then the default (#1541)", async () => {
+    const key = "email_daily_limit";
+    expect(await getEffectiveSetting(db, key, {})).toBe(100);
+    expect(await getEffectiveSetting(db, key, { EMAIL_DAILY_LIMIT: "250" })).toBe(250);
+    // A value outside the range or not a number never changes the limit.
+    expect(await getEffectiveSetting(db, key, { EMAIL_DAILY_LIMIT: "0" })).toBe(100);
+    expect(await getEffectiveSetting(db, key, { EMAIL_DAILY_LIMIT: "abc" })).toBe(100);
+    await changeSetting(db, adminId, key, 40);
+    expect(await getEffectiveSetting(db, key, { EMAIL_DAILY_LIMIT: "250" })).toBe(40);
+    await changeSetting(db, adminId, key, null);
+    expect(await getEffectiveSetting(db, key, { EMAIL_DAILY_LIMIT: "250" })).toBe(250);
+    expect(await getEffectiveSetting(db, "email_receipts_enabled", { EMAIL_RECEIPTS: " ON " })).toBe(1);
+    expect(await getEffectiveSetting(db, "email_receipts_enabled", { EMAIL_RECEIPTS: "off" })).toBe(0);
+    expect(await getEffectiveSetting(db, "email_receipts_enabled", {})).toBe(0);
+  });
+
+  it("applies the Admin limits to the per-merchant AI and agent rules (#1541)", async () => {
+    const { effectiveRateRule } = await import("@/server/limits");
+    expect((await effectiveRateRule(db, "ai_merchant")).limit).toBe(100);
+    expect((await effectiveRateRule(db, "agent_merchant")).limit).toBe(200);
+    await changeSetting(db, adminId, "ai_daily_limit_per_merchant", 7);
+    await changeSetting(db, adminId, "agent_daily_limit_per_merchant", 9);
+    expect(await effectiveRateRule(db, "ai_merchant")).toEqual({ limit: 7, windowMs: 24 * 60 * 60 * 1000 });
+    expect((await effectiveRateRule(db, "agent_merchant")).limit).toBe(9);
+    expect((await effectiveRateRule(db, "signup_ip")).limit).toBe(5);
+    await changeSetting(db, adminId, "ai_daily_limit_per_merchant", null);
+    await changeSetting(db, adminId, "agent_daily_limit_per_merchant", null);
   });
 
   it("keeps the commission default under the cap", async () => {
