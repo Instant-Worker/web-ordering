@@ -8,13 +8,12 @@ import "./agent-gallery.css";
 export const HERO_SUGGESTIONS = ["Penjualan 7 hari terakhir per hari", "Menu terlaris bulan ini", "Berapa laba bulan ini?"] as const;
 
 /**
- * The ask box on Beranda (AGT-11). It asks nothing itself: it opens the agent panel with the question
- * filled in, so the answer, quota and memory all come from the one panel.
+ * The ask box on Beranda (AGT-11). It asks nothing itself: it opens the agent panel and asks it, so the answer, quota and memory all come from the one panel.
  */
 export function AgentHero() {
   const [text, setText] = useState("");
   const id = useId();
-  const ask = (question: string) => openAgent({ persona: "auto", question });
+  const ask = (question: string) => openAgent({ persona: "auto", question, send: true });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const question = text.trim();

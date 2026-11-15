@@ -71,6 +71,14 @@ describe("agent tools never take the tenant from the model", () => {
   });
 });
 
+describe("rupiah in the narration", () => {
+  it("writes a negative amount like the table does, with the sign first", async () => {
+    const { showFact } = await import("@/server/agent/slots");
+    expect(showFact({ type: "rupiah", value: -28_000 } as never)).toBe("-Rp28.000");
+    expect(showFact({ type: "rupiah", value: 1_250_000 } as never)).toBe("Rp1.250.000");
+  });
+});
+
 describe("report tables keep rupiah whole", () => {
   it("refuses a fraction in a rupiah or count column", () => {
     const bad = { ...table(), rows: [{ date: "2026-11-01", orders: 3, net: 10.5 }] };

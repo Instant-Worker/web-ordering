@@ -56,7 +56,8 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
   const minus = hasPermission(access, "stock.manage") ? await negativeStockStores(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId }) : [];
   const agentOn = Boolean(access.membershipId) && hasPermission(access, "report.read") && (await agentEnabled(slug));
   const stores = performance.stores;
-  const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} cabang` : "";
+  // One store named like the merchant: saying it twice reads as a mistake.
+  const where = stores.length === 1 ? (stores[0].name === access.merchantName ? "" : ` di ${stores[0].name}`) : stores.length > 1 ? ` di ${stores.length} cabang` : "";
 
   return (
     <div className="crm home">

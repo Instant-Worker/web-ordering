@@ -68,6 +68,7 @@ export function csvHref(slug: string, table: Table): string | null {
   const [kind, ...rest] = table.id.split(":");
   if (kind === "sales") return `/admin/m/${slug}/agent/export?table=sales&from=${table.range.from}&to=${table.range.to}`;
   if (kind === "pb1") return `/admin/m/${slug}/agent/export?table=pb1&from=${table.range.from}&to=${table.range.to}`;
+  if (kind === "pnl") return `/admin/m/${slug}/agent/export?table=pnl&from=${table.range.from}&to=${table.range.to}`;
   if (kind === "daily" && rest[0]) return `/admin/m/${slug}/agent/export?table=daily&date=${rest[0]}`;
   return null;
 }
@@ -169,13 +170,22 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
     const onOpen = (event: CustomEvent<AgentOpenDetail>) => {
       const detail = event.detail ?? {};
       if (detail.persona && shownIds.current.includes(detail.persona)) setPersonaId(detail.persona);
-      if (detail.question) setQuestion(detail.question);
+      if (detail.question && detail.send) setSendNow(detail.question);
+      else if (detail.question) setQuestion(detail.question);
       setOpen(true);
       void loadPoolsRef.current();
     };
     window.addEventListener(AGENT_OPEN_EVENT, onOpen as EventListener);
     return () => window.removeEventListener(AGENT_OPEN_EVENT, onOpen as EventListener);
   }, []);
+  // A question sent from outside is asked once the panel has taken the chosen assistant, so it goes to that assistant.
+  const [sendNow, setSendNow] = useState<string | null>(null);
+  const askRef = useRef<(text: string) => Promise<void>>(async () => {});
+  useEffect(() => {
+    if (sendNow === null) return;
+    setSendNow(null);
+    void askRef.current(sendNow);
+  }, [sendNow]);
   const loadPoolsRef = useRef<() => Promise<void>>(async () => {});
   const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -240,6 +250,8 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
       void loadPools();
     }
   }
+
+  askRef.current = (text) => (busy ? Promise.resolve() : ask(text));
 
   async function showMemory() {
     if (remembered) return setRemembered(null);
