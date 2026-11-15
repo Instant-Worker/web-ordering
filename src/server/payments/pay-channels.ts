@@ -2,14 +2,14 @@ import "server-only";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
-import { guestPayChannels, mergePayChannels, payChannelProblem, type PayChannel, type PayChannelSetting } from "@/lib/payments/pay-channels";
+import { CHANNELS_NOT_OFFERED, guestPayChannels, mergePayChannels, payChannelProblem, type PayChannel, type PayChannelSetting } from "@/lib/payments/pay-channels";
 import { accessibleStoreIds, lockStore } from "@/server/stores/access";
 import { gatewayCanTake, isGatewayOn } from "./providers";
 import { PaymentConfigError } from "./methods";
 
 /*
  * Which payment channels a store offers guests and in what order (PAY-10a, issue #1274). Only QRIS
- * and Bayar di kasir exist since PAY-10; a virtual account, the wallets (PAY-13) and a card (PAY-14) follow the gateway.
+ * and Bayar di kasir exist since PAY-10; a virtual account and the wallets (PAY-13) follow the gateway. A card is built (PAY-14) but not offered: the owner does not use it in production (14 Nov 2026), so it stays "Belum tersedia".
  */
 
 type Db = Kysely<DB> | Transaction<DB>;
@@ -19,11 +19,11 @@ export async function availablePayChannels(db: Db, merchantId: string): Promise<
   const available = new Set<PayChannel>(["pay_at_counter"]);
   const gateway = await isGatewayOn(db, merchantId);
   if (gateway && gatewayCanTake(gateway.providerCode, "qris")) available.add("qris");
-  // Servana Pay (Singapay): a virtual account and the wallets are real channels now (PAY-13), and so is a card (PAY-14, #1483). Midtrans has no card code here, so a Midtrans merchant never gets it.
+  // Card is built (PAY-14) but kept off on purpose (owner, 14 Nov 2026): to offer it, empty CHANNELS_NOT_OFFERED.
+  if (!CHANNELS_NOT_OFFERED.has("card") && gateway && gatewayCanTake(gateway.providerCode, "card")) available.add("card");
   // Midtrans Snap takes a virtual account and the wallets too (its own method list), so these follow the gateway, not only Servana Pay.
   if (gateway && gatewayCanTake(gateway.providerCode, "va_bca")) available.add("virtual_account");
   if (gateway && gatewayCanTake(gateway.providerCode, "dana")) available.add("ewallet");
-  if (gateway && gatewayCanTake(gateway.providerCode, "card")) available.add("card");
   return available;
 }
 

@@ -80,6 +80,7 @@ describe.skipIf(!testDatabaseUrl)("checkout's WhatsApp struk line, from the page
         lines: [{ id: "line-1", tenantId: page.tenant.id, menuSnapshotId: "menu", menuItemId: "dish", menuItemName: "Kopi", basePriceRupiah: 20_000, quantity: 1, selectedModifierOptions: [], note: "" }],
       },
       copy: getOrderingCopy("id"),
+      menu: page.menu,
       locale: "id",
       orderingBlock: null,
       loyalty: null,
@@ -91,6 +92,9 @@ describe.skipIf(!testDatabaseUrl)("checkout's WhatsApp struk line, from the page
     };
     await act(async () => root!.render(createElement(CheckoutExperience)));
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
+    // Optional name and phone stay folded until asked for (ORD2-22): open them first.
+    const fold = host.querySelector<HTMLButtonElement>('.checkout-data button[aria-expanded="false"]');
+    if (fold) await act(async () => fold.click());
     return host;
   }
 

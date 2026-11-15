@@ -17,6 +17,7 @@ const order = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => order.value }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => undefined, back: () => undefined }) }));
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
+vi.mock("@/components/ordering/OrderItems", () => ({ OrderItems: () => null }));
 vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => "closed" }));
 
 const { CheckoutExperience } = await import("@/components/ordering/CheckoutExperience");

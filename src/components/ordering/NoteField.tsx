@@ -12,11 +12,13 @@ export function NoteField({
   value,
   onChange,
   autoFocus = false,
+  onKeyDown,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   autoFocus?: boolean;
+  onKeyDown?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
 }) {
   const { copy } = useOrder();
   return (
@@ -30,6 +32,7 @@ export function NoteField({
         placeholder={copy.notePlaceholder}
         aria-describedby={`${id}-count`}
         autoFocus={autoFocus}
+        onKeyDown={onKeyDown}
       />
       <span id={`${id}-count`}>
         {value.length}/{GUEST_ITEM_NOTE_MAX}

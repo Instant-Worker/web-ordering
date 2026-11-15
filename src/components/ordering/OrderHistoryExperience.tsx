@@ -2,7 +2,8 @@
 
 import { ArrowLeft, Check, ChevronRight, ReceiptText, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { fetchOrder } from "@/lib/ordering/guest-order";
+import { fetchOrder, fetchReorder } from "@/lib/ordering/guest-order";
+import { rebuildReorder, type ReorderSkip } from "@/lib/ordering/reorder";
 import { formatIdr } from "@/lib/ordering/cart";
 import { browserStore, clearHistory, historyOf, readHistory, type HistoryEntry } from "@/lib/ordering/order-history";
 import { guestStatusView } from "@/lib/ordering/status-view";
@@ -17,12 +18,19 @@ type Loaded = Record<string, PlacedOrder | null | undefined>;
 
 /** The orders this phone placed at this brand, newest first, each opening its status page. */
 export function OrderHistoryExperience() {
-  const { tenant, copy, locale } = useOrder();
+  const { tenant, copy, locale, menu, entry, addCartLines } = useOrder();
   const router = useMotionRouter();
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [loaded, setLoaded] = useState<Loaded>({});
   const [confirming, setConfirming] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // "Pesan lagi": the order being read, and what the last try left out, shown under that order's row.
+  const [busy, setBusy] = useState<string | null>(null);
+  const [again, setAgain] = useState<{ id: string; message: string; added: number; skipped: { name: string; why: ReorderSkip }[] } | null>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (again) noticeRef.current?.focus();
+  }, [again]);
   // The confirmation takes focus, so a screen reader reads it and the keyboard stays inside it.
   useEffect(() => {
     if (confirming) cancelRef.current?.focus();
@@ -51,6 +59,23 @@ export function OrderHistoryExperience() {
   const earlier = (entries ?? []).filter((entry) => !isRunning(entry));
   const menuHref = `/order/${tenant.slug}/menu`;
 
+  const checkoutHref = `/order/${tenant.slug}/checkout`;
+  // The old order's dishes against today's menu: what fits goes in the cart, what does not is named.
+  const orderAgain = async (item: HistoryEntry) => {
+    setBusy(item.id);
+    setAgain(null);
+    const saved = await fetchReorder(tenant.slug, item.id);
+    setBusy(null);
+    if (!saved) return setAgain({ id: item.id, message: copy.history.againUnreadable, added: 0, skipped: [] });
+    if (saved.storeId !== entry.storeId) return setAgain({ id: item.id, message: copy.history.againOtherStore, added: 0, skipped: [] });
+    const rebuilt = rebuildReorder(menu, tenant.id, saved.lines, entry.itemNotes !== false);
+    const refused = addCartLines(rebuilt.lines);
+    const skipped = [...rebuilt.skipped, ...refused.map((name) => ({ name, why: "limit" as const }))];
+    const added = rebuilt.lines.length - refused.length;
+    if (!skipped.length) return router.push(checkoutHref);
+    setAgain({ id: item.id, message: added ? copy.history.againSome(added) : copy.history.againNone, added, skipped });
+  };
+
   const row = (entry: HistoryEntry) => {
     const order = loaded[entry.id];
     const ended = order && (order.status === "cancelled" || order.status === "expired" || order.status === "refunded");
@@ -71,6 +96,25 @@ export function OrderHistoryExperience() {
           </span>
           <ChevronRight size={18} aria-hidden="true" />
         </a>
+        {order ? (
+          <button className="secondary-button history-again" type="button" disabled={busy !== null} aria-label={copy.history.againFor(entry.orderNo)} onClick={() => void orderAgain(entry)}>
+            {busy === entry.id ? copy.history.againBusy : copy.history.again}
+          </button>
+        ) : null}
+        {again?.id === entry.id ? (
+          <div ref={noticeRef} className="history-again-notice" role="status" tabIndex={-1}>
+            <p>{again.message}</p>
+            {again.skipped.length ? (
+              <ul>
+                {again.skipped.map((skip) => <li key={`${skip.name}-${skip.why}`}><strong>{skip.name}</strong>: {copy.history.againWhy[skip.why]}.</li>)}
+              </ul>
+            ) : null}
+            <div>
+              {again.added ? <button className="primary-button" type="button" onClick={() => router.push(checkoutHref)}>{copy.history.againGo}</button> : null}
+              <button className="secondary-button" type="button" onClick={() => setAgain(null)}>{copy.history.againClose}</button>
+            </div>
+          </div>
+        ) : null}
       </li>
     );
   };

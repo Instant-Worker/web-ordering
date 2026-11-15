@@ -15,7 +15,7 @@ export default async function PlatformLayout({ children }: Readonly<{ children: 
     { href: "/admin/platform/admins", label: "Admin platform", icon: "admins", needs: "platform.roles.manage" },
     { href: "/admin/platform/payments", label: "Pembayaran", icon: "payments", needs: "platform.payments.read" },
     { href: "/admin/platform/finance", label: "Keuangan", icon: "payments", needs: "platform.finance.read" },
-    { href: "/admin/platform/settings", label: "Pengaturan", icon: "settings", needs: "platform.settings.manage", or: "platform.finance.read" },
+    { href: "/admin/platform/settings", label: "Konfigurasi", icon: "settings", needs: "platform.settings.manage", or: "platform.finance.read" },
     { href: "/admin/platform/activity", label: "Aktivitas", icon: "activity", needs: "platform.activity.read" },
   ];
   return (

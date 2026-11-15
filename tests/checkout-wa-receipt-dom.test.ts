@@ -20,6 +20,7 @@ vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () =>
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
 vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => "closed" }));
 
+const { nostroFixtureMenu } = await import("@/lib/catalog/fixture");
 const { CheckoutExperience } = await import("@/components/ordering/CheckoutExperience");
 const base = getTenantBySlug("nostro-cafe")!;
 const ID = "Struk dikirim ke WhatsApp nomor ini setelah pesanan dibayar.";
@@ -76,6 +77,7 @@ async function render({ whatsAppReceipt, ...tenant }: Record<string, unknown>, l
     tenant: { ...base, serviceModes: ["TAKEAWAY"], guestPayment: { TAKEAWAY: "counter" }, onlinePayment: undefined, ...tenant },
     cart: { tenantId: base.id, serviceMode: "TAKEAWAY", lines: [line] },
     copy: getOrderingCopy(locale),
+    menu: nostroFixtureMenu,
     locale,
     entry: { storeId: "4e0d0000-0000-4000-8000-000000000101", storeCode: "TBT", table: null, ...(whatsAppReceipt ? { whatsAppReceipt } : {}) },
     orderingBlock: null,
@@ -88,6 +90,8 @@ async function render({ whatsAppReceipt, ...tenant }: Record<string, unknown>, l
   };
   await act(async () => root!.render(createElement(CheckoutExperience)));
   await settle();
+  const fold = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-expanded") === "false");
+  if (fold) await act(async () => fold.click());
 }
 
 describe("checkout's line about the WhatsApp struk", () => {

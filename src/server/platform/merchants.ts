@@ -247,6 +247,9 @@ export interface PlatformMerchantDetail {
   statusReason: string | null;
   statusChangedAt: Date | null;
   createdAt: Date;
+  /** The platform admin's switch for the agent and the merchant's own (AGT-11). */
+  agentAdminEnabled: boolean;
+  agentStudioEnabled: boolean;
   stores: PlatformStore[];
   members: PlatformMember[];
   openInvites: { id: string; email: string; roleName: string; expiresAt: Date; expired: boolean }[];
@@ -255,7 +258,7 @@ export interface PlatformMerchantDetail {
 export async function getPlatformMerchant(db: Kysely<DB>, slug: string, now = new Date()): Promise<PlatformMerchantDetail | null> {
   const merchant = await db
     .selectFrom("merchants")
-    .select(["id", "name", "slug", "status", "status_reason", "status_changed_at", "created_at"])
+    .select(["id", "name", "slug", "status", "status_reason", "status_changed_at", "created_at", "agent_admin_enabled", "agent_studio_enabled"])
     .where("slug", "=", slug)
     .where("deleted_at", "is", null)
     .executeTakeFirst();
@@ -335,6 +338,8 @@ export async function getPlatformMerchant(db: Kysely<DB>, slug: string, now = ne
     statusReason: merchant.status_reason,
     statusChangedAt: merchant.status_changed_at ? new Date(merchant.status_changed_at) : null,
     createdAt: new Date(merchant.created_at),
+    agentAdminEnabled: merchant.agent_admin_enabled,
+    agentStudioEnabled: merchant.agent_studio_enabled,
     stores: stores.map((s) => ({
       id: s.id,
       code: s.code,
@@ -748,5 +753,19 @@ export async function setPlatformStorePlan(db: Kysely<DB>, adminId: string, merc
     await trx.updateTable("stores").set({ plan, updated_at: now }).where("id", "=", storeId).where("merchant_id", "=", merchantId).execute();
     await audit(trx, { merchantId, membershipId }, "stores", storeId, { plan: store.plan }, { plan });
     await platformAudit(trx, adminId, { action: "store_plan_changed", merchantId, storeId, detail: { from: store.plan, to: plan } }, now);
+  });
+}
+
+/** The platform's own switch for the agent (AGT-11): off here means off whatever the merchant chooses. Audited like any platform change. */
+export async function setPlatformAgentSwitch(db: Kysely<DB>, adminId: string, merchantId: string, enabled: boolean, now = new Date()): Promise<void> {
+  checkMerchantId(merchantId);
+  const membershipId = await ensureSupportMembership(db, adminId, merchantId, now);
+  await db.transaction().execute(async (trx) => {
+    const merchant = await trx.selectFrom("merchants").select(["id", "agent_admin_enabled"]).where("id", "=", merchantId).where("deleted_at", "is", null).forUpdate().executeTakeFirst();
+    if (!merchant) throw new PlatformError("Merchant tidak ditemukan.");
+    if (merchant.agent_admin_enabled === enabled) return;
+    await trx.updateTable("merchants").set({ agent_admin_enabled: enabled, updated_at: now }).where("id", "=", merchantId).execute();
+    await audit(trx, { merchantId, membershipId }, "merchants", merchantId, { agent_admin_enabled: merchant.agent_admin_enabled }, { agent_admin_enabled: enabled });
+    await platformAudit(trx, adminId, { action: "agent_admin_switched", merchantId, detail: { enabled } }, now);
   });
 }

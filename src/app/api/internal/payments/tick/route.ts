@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { sweepCounterQris } from "@/server/counter/qris";
 import { cronAuthorized } from "@/server/crm-bridge/cron";
 import { getDb } from "@/server/db/client";
+import { killSwitchOn } from "@/server/platform/settings";
 import { sweepExpiredTestOrders } from "@/server/order/test-orders";
 import { sweepExpiredPayments } from "@/server/payments/online";
 import { reportFraudSignals } from "@/server/payments/fraud-signals";
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
   )
     return new Response(null, { status: 404 });
   // PostHog's `payments-background-jobs` flag pauses the sweep without a redeploy (docs/TELEMETRY.md).
-  if (!(await isFlagEnabled("payments-background-jobs", PAYMENTS_JOB))) {
+  if (!(await killSwitchOn(getDb(), "kill_payment_jobs")) || !(await isFlagEnabled("payments-background-jobs", PAYMENTS_JOB))) {
     trackServer(
       "order.payment_tick_skipped",
       { reason: "flag_off" },

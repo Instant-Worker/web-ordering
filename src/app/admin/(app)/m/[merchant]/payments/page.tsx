@@ -1,3 +1,4 @@
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Banknote, Building2, CreditCard, KeyRound, QrCode, RotateCcw, Store, Wallet } from "lucide-react";
 import type { EdcTerminal } from "@/server/payments/edc-terminals";
 import { headers } from "next/headers";
@@ -227,10 +228,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
             <input name="clientKey" defaultValue={account?.clientKey ?? ""} autoComplete="off" spellCheck={false} placeholder="SB-Mid-client-…" disabled={!canEditGateway} />
           </label>
           <label>
-            Server key
-            <input
+            <span id="server-key-label">Server key</span>
+            <PasswordInput
+              what="server key"
+              aria-labelledby="server-key-label"
               name="serverKey"
-              type="password"
               autoComplete="new-password"
               spellCheck={false}
               placeholder={account?.serverKeyHint ? `Tersimpan: ••••${account.serverKeyHint}. Kosongkan untuk tetap memakai.` : "SB-Mid-server-…"}

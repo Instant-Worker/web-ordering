@@ -106,6 +106,7 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 | `order.payment_started` | `order_id`, `payment_id`, `provider`, `total_rupiah` | A gateway payment (Midtrans Snap) is opened for an order paid online first (ADR-034). Uses an anonymous actor scoped to this payment, plus merchant/store groups. |
 | `order.payment_verified` | `order_id`, `payment_id`, `source` (`notification`, `status_check`) | The server verified the payment with the gateway and the order went to the kitchen. Uses the same payment actor as `payment_started`. |
 | `order.payment_ended` | `order_id`, `payment_id`, `status` (`expired`, `failed`, `cancelled`), `source` (`notification`, `status_check`) | The gateway ended the payment without settlement. Uses the same payment actor as `payment_started`, so started → verified/ended funnels count each payment independently. |
+| `order.pay_manual_check` | `order_id`, `payment_id`, `method`, `outcome` (`paid`, `pending`, `ended`, `unavailable`), `seconds_open` | The guest pressed "Saya sudah bayar" and the server asked the gateway now. A `paid` outcome here, when the status page's own polling had not found it, measures how late the gateway's notification was. Same payment actor as `payment_started`. |
 | `order.payment_notification_received` | `payment_id`, `provider`, `status` | A new signed Midtrans notification was stored for a payment (a resend is not counted again). Uses the payment actor, so it sits between `payment_started` and `payment_verified`/`payment_ended` in one payment's journey. |
 | `order.payment_notification_rejected` | `provider`, `reason`, `payment_id` (when the payment is known) | A gateway notification was not applied (`invalid`, `unknown_payment`, `bad_signature`, `mismatch`). Sent as `system:payments`. |
 | `order.payment_needs_refund` | `order_id`, `payment_id`, `reason` (`duplicate_payment`, `needs_refund`, `overpaid`), `refund_rupiah` | A gateway payment settled for more than its order could take. `duplicate_payment` / `needs_refund`: the order was already paid, cancelled by the shop, owes more than the payment, or expired and could not be revived (store closed, item unavailable or price changed, #366), so it is left as it is and the whole payment is to be refunded. `overpaid`: the order was partly paid at the counter (or its total went down), so the payment paid what was outstanding and the rest is to be refunded. Either way a pending `refunds` row waits in Studio > Pembayaran > Refund menunggu. Sent as `system:payments`, with a Sentry error. |
@@ -146,6 +147,8 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | `studio.platform_action_rejected` | `action` | The platform console refused a change for bad input or a platform rule. |
 | `studio.platform_admin_joined` | `new_account` | Someone became a platform admin through an invite link. |
 | `studio.password_reset_used` | none | Someone set a new password with a link from a platform admin. |
+| `studio.password_reset_asked` | `limited` | Someone asked for a password link on the "Lupa kata sandi" page. `limited` is true when the address asked too often; the event never says whether the address has an account. |
+| `studio.password_reset_mail_failed` | none | The reset link for a real account could not be emailed (email off, no public https address, or the provider refused). Never carries the address or whether it was asked for. |
 
 Studio form actions, each sent as `studio.<action>`:
 
@@ -162,7 +165,7 @@ Studio form actions, each sent as `studio.<action>`:
 - ingredients and recipes: `ingredient_saved`, `ingredient_archived`, `ingredient_stock_recorded`, `ingredient_store_price_saved`, `recipe_saved`
 - operating costs: `operating_cost_saved`, `operating_cost_deleted`
 - stores, channels, tables: `store_created`, `store_updated`, `store_colors_saved`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
-- stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
+- stores, channels, tables: `store_paused`, `agent_switch_saved`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
 - stores, channels, tables: `tables_added`, `table_qr_rotated`, `table_qr_restored`, `store_setup_copied` (one source to many stores), `store_copy_undone`
 - reservations: `reservation_settings_saved`, `reservation_hours_saved`
 - order forms and order modes: `form_template_saved`, `form_template_deleted`, `order_mode_saved`, `order_mode_deleted`

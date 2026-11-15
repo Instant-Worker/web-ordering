@@ -100,7 +100,7 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
     if (input.method === "card" && !card) throw new ApiError(400, "invalid_request", "method card needs card", "card");
     const min = Math.max(chosen.min_amount ?? 0, cap.minAmount ?? 0);
     const max = Math.min(chosen.max_amount ?? Infinity, cap.maxAmount ?? Infinity);
-    if (input.amount < min || input.amount > max) throw new ApiError(422, "amount_out_of_range", `Amount must be between ${min} and ${max === Infinity ? "no limit" : max}`, "amount");
+    if (input.amount < min || input.amount > max) throw new ApiError(422, "amount_out_of_range", `Amount must be between ${min} and ${max === Infinity ? "no limit" : max}`, "amount", { min, ...(max === Infinity ? {} : { max }) });
     if (cap.maxExpirySeconds && input.expiresIn + merchant.grace_seconds > cap.maxExpirySeconds) throw new ApiError(422, "expires_in_out_of_range", `${input.method} cannot wait longer than ${cap.maxExpirySeconds - merchant.grace_seconds} seconds`, "expires_in");
 
     const expiresAt = new Date(now.getTime() + input.expiresIn * 1000);
@@ -139,10 +139,18 @@ async function createPaymentOnce(deps: Deps, claims: AuthClaims, key: string, in
       } else {
         // A declined card is the card's answer, not a gateway fault: its own code, and no mark against the gateway's health.
         if (error instanceof CardDeclinedError) throw new ApiError(402, "card_declined", "The card was declined");
+        // The gateway refused for what the payer asked (amount, phone), not for a fault of its own: a 422 the client can explain, and no mark against the gateway's health.
+        if (error instanceof ProviderError && error.refusal) {
+          console.error("gateway refused charge", chosen.provider, input.method, error.refusal);
+          if (error.refusal === "phone_invalid") throw new ApiError(422, "phone_invalid", "The payer's phone number was not accepted", "metadata.customer_phone");
+          throw new ApiError(422, "amount_out_of_range", `The gateway refused the amount as too ${error.refusal === "amount_too_low" ? "low" : "high"}`, "amount", { side: error.refusal === "amount_too_low" ? "min" : "max" });
+        }
         if (error instanceof ProviderError) {
           // The gateway's own reason (a fixed sentence for cards, never card data) so an operator can see why a method fails.
           console.error("gateway refused charge", chosen.provider, input.method, error.message);
           if (chosen.provider_config_id) onRefused(chosen.provider_config_id, chosen.provider);
+          // A gateway that said no (retryable = false) is not a gateway that failed to answer: a client must not tell the payer to try again.
+          if (!error.retryable) throw new ApiError(422, "provider_refused", "The payment provider refused the charge");
           throw new ApiError(502, "provider_unavailable", "The payment provider did not accept the charge");
         }
         throw error;

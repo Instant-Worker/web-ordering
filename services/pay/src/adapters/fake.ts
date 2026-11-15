@@ -19,13 +19,14 @@ export function createFakeAdapter(overrides: Partial<ProviderCapabilities> = {})
     lateSettlement: true,
     ...overrides,
   };
-  const state = { failCreate: false, failAfterCreate: false, failRefund: false, refundOutcome: "succeeded" as RefundResult["outcome"] };
+  const state = { failCreate: false, refuseCreate: false, failAfterCreate: false, failRefund: false, refundOutcome: "succeeded" as RefundResult["outcome"] };
 
   const adapter: ProviderAdapter = {
     id: "fake",
     capabilities: () => caps,
     async createCharge(_cfg, input) {
       if (state.failCreate) throw new ProviderError("fake gateway is down", true);
+      if (state.refuseCreate) throw new ProviderError("fake gateway said no", false);
       // The same idempotency key returns the same charge, like a real gateway would.
       const existing = [...charges.values()].find((c) => c.idempotencyKey === input.idempotencyKey);
       const stored = existing ?? { ...input, snapshot: { providerRef: input.providerRef, state: "pending" as const, paidAmount: null, paidAt: null, providerFee: null } };

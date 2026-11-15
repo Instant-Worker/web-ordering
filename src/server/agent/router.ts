@@ -9,7 +9,7 @@ import type { PersonaId } from "./personas";
 const RULES: readonly { persona: PersonaId; words: RegExp }[] = [
   { persona: "pajak", words: /\b(pajak|pb1|ppn|tax)/i },
   { persona: "crm", words: /\b(pelanggan|anggota|member|loyalti|poin|langganan)/i },
-  { persona: "onboarding", words: /\b(menu|foto|kategori|hidangan|siap|lengkapi|impor)/i },
+  { persona: "onboarding", words: /\b(menu\b|foto|kategori|hidangan|lengkapi|impor)/i },
   { persona: "operasional", words: /\b(pesanan|status|batal|dibatalkan|menunggu|diproses|antre|antrean|siap saji)/i },
   { persona: "kasir", words: /\b(tunai|qris|kartu|metode|bayar|pembayaran|dibayar|refund|pengembalian|dikembalikan|kembalikan)/i },
   { persona: "keuangan", words: /\b(penjualan|omzet|pendapatan|laporan|laba|untung|rugi|transaksi)/i },

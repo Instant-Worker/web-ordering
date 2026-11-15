@@ -1,29 +1,33 @@
 "use client";
 
-import { AlertCircle, ArrowLeft, ListChecks, MessageSquareText, PencilLine, Plus, ShoppingBag, X } from "lucide-react";
+import { AlertCircle, ListChecks, MessageSquareText, PencilLine, Plus, ShoppingBag, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { dishQuantity, dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal, noteTwin, selectionsOfLine } from "@/lib/ordering/cart";
+import { dishQuantity, dishRoom, getCartLineTotal, getCartQuantity, noteTwin, selectionsOfLine } from "@/lib/ordering/cart";
 import { firstShortfall } from "@/lib/ordering/customization-v2";
-import { checkoutLineTotals } from "@/lib/ordering/checkout-lines";
-import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
 import { track } from "@/lib/telemetry/browser";
 import { motionV2 } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
-import type { CartLine, MenuItem, OrderQuote } from "@/types/ordering";
+import type { CartLine, MenuItem } from "@/types/ordering";
 import { CartChoicesV2 } from "./CartChoicesV2";
 import { CartOffer } from "./CartOffer";
 import { ItemSheet } from "./ItemSheet";
 import { NoteField } from "./NoteField";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
-import { LanguageToggle, PairingRail, ServiceModeChip, StoreNotice } from "./OrderControls";
+import { PairingRail, ServiceModeChip } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { useMotionRouter } from "./RouteTransition";
 
-export function CartExperience() {
+
+/**
+ * The order's lines on the one page where the guest orders (ORD2-22): change a quantity, a note or the choices of a line,
+ * add another dish, switch dine in or takeaway, and see what goes well with the order. The prices on screen are the
+ * ones the page's quote gives (`linePrices`); this component asks the server for nothing.
+ */
+export function OrderItems({ linePrices, priceNoticeShown }: { linePrices: { totals: readonly number[]; changed: boolean }; priceNoticeShown: boolean }) {
   const router = useMotionRouter();
-  const { tenant, menu, cart, copy, entry, updateLineQuantity, updateLineNote, orderingBlock } = useOrder();
+  const { tenant, menu, cart, copy, entry, updateLineQuantity, updateLineNote } = useOrder();
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   // While an offer shows, the cart carries one block of suggestions, not two.
   const [offerShown, setOfferShown] = useState(false);
@@ -41,11 +45,13 @@ export function CartExperience() {
    * Closes the note editor and puts focus back on the line's note button. When the saved note makes the
    * line the same as another one, the two merge and this line is gone, so focus goes to the twin's (#500 review).
    */
-  function closeNoteEdit(lineId: string, save: boolean) {
+  function closeNoteEdit(lineId: string, save: boolean, refocus = true) {
+    if (!noteEdit) return;
     const targetId = save && noteEdit ? (noteTwin(cart.lines, lineId, noteEdit.text)?.id ?? lineId) : lineId;
-    if (save && noteEdit) updateLineNote(lineId, noteEdit.text);
+    if (save) updateLineNote(lineId, noteEdit.text);
     setNoteEdit(null);
-    window.requestAnimationFrame(() => document.getElementById(`note-edit-${targetId}`)?.focus());
+    // Closing by blur leaves focus where the guest put it (another line's button, say).
+    if (refocus) window.requestAnimationFrame(() => document.getElementById(`note-edit-${targetId}`)?.focus());
   }
 
   // Let a removed line fold away before it leaves the cart.
@@ -60,14 +66,9 @@ export function CartExperience() {
       setRemovingIds((ids) => ids.filter((id) => id !== lineId));
     }, motionV2.quick);
   }
-  const { quote: promoQuote, unitPrices } = useCartQuote();
-  // The server's price for each line once its quote differs from what the cart holds, e.g. back from
-  // checkout after Studio changed a price (#520); the cart's own prices otherwise.
-  const linePrices = cartLineTotals(cart.lines, promoQuote, unitPrices);
-  const total = promoQuote ? promoQuote.subtotal : linePrices.totals.reduce((sum, value) => sum + value, 0);
-  const discountTotal = promoQuote?.discountTotal ?? 0;
+  const total = linePrices.totals.reduce((sum, value) => sum + value, 0);
   const totals = { line_count: cart.lines.length, item_count: getCartQuantity(cart.lines), subtotal_rupiah: total };
-  // The cart as the guest found it when the page opened.
+  // The order as the guest found it when the page opened.
   const [openedWith] = useState(totals);
   useEffect(() => track("order.cart_viewed", openedWith), [openedWith]);
   const openPairing = useCallback((menuItem: MenuItem) => {
@@ -85,24 +86,19 @@ export function CartExperience() {
   const menuHref = `/order/${tenant.slug}/menu`;
 
   return (
-    <div className="cart-screen">
-      <header className="page-header">
-        <button className="icon-button icon-button--plain" type="button" onClick={() => router.push(menuHref)} aria-label={copy.back}>
-          <ArrowLeft size={22} aria-hidden="true" />
-        </button>
-        <h1>{copy.cartTitle}</h1>
-        <LanguageToggle />
-      </header>
-
-      <section className="cart-paper" aria-labelledby="my-order-heading">
+    <>
+      <section className="cart-paper checkout-items-card" aria-labelledby="my-order-heading">
         <div className="cart-paper__heading">
           <ShoppingBag size={23} aria-hidden="true" />
-          <h2 id="my-order-heading">{copy.myOrder}</h2>
+          <h2 id="my-order-heading" tabIndex={-1}>{copy.myOrder}</h2>
           {entry.table ? <span className="service-chip table-chip cart-paper__table">{copy.tableLabel} {entry.table.code}</span> : null}
         </div>
-
-        {cart.lines.length ? (
-          <>
+            {linePrices.changed && !priceNoticeShown ? (
+              <p className="checkout-alert checkout-alert--notice" role="status">
+                <AlertCircle size={17} aria-hidden="true" />
+                {copy.linePricesUpdated}
+              </p>
+            ) : null}
             <div className="cart-lines">
               {cart.lines.map((line, index) => {
                 const menuItem = menu.menuItems.find((item) => item.id === line.menuItemId);
@@ -114,6 +110,8 @@ export function CartExperience() {
                     className={removingIds.includes(line.id) ? "cart-line cart-line--removing" : "cart-line"}
                     key={line.id}
                     data-line-id={line.id}
+                    // A line whose price moved since it went into the cart, marked in the notice's colours (#389).
+                    data-changed={linePrices.totals[index] !== undefined && linePrices.totals[index] !== getCartLineTotal(line) ? "true" : undefined}
                     style={{ "--i": Math.min(index, 6) } as CSSProperties}
                   >
                     <div className="cart-line__top">
@@ -145,15 +143,33 @@ export function CartExperience() {
                       </button>
                     ) : null}
                     {noteEdit?.lineId === line.id ? (
-                      <div className="cart-line__note-editor">
+                      <div
+                        className="cart-line__note-editor"
+                        // Focus leaving the editor saves the note; moving between its field and buttons does not.
+                        onBlur={(event) => {
+                          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeNoteEdit(line.id, true, false);
+                        }}
+                      >
                         <NoteField
                           id={`note-${line.id}`}
                           value={noteEdit.text}
                           onChange={(text) => setNoteEdit({ lineId: line.id, text })}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                              event.stopPropagation();
+                              closeNoteEdit(line.id, false);
+                            }
+                          }}
                           autoFocus
                         />
                         <div className="cart-line__note-actions">
-                          <button className="secondary-button" type="button" onClick={() => closeNoteEdit(line.id, false)}>
+                          <button
+                            className="secondary-button"
+                            type="button"
+                            // Keep focus in the editor on press, so the blur does not save what Batal discards.
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => closeNoteEdit(line.id, false)}
+                          >
                             {copy.cancelNote}
                           </button>
                           <button className="primary-button" type="button" onClick={() => closeNoteEdit(line.id, true)}>
@@ -228,74 +244,20 @@ export function CartExperience() {
                 );
               })}
             </div>
-            {linePrices.changed ? (
-              <p className="checkout-alert checkout-alert--notice" role="status">
-                <AlertCircle size={17} aria-hidden="true" />
-                {copy.linePricesUpdated}
-              </p>
-            ) : null}
             <button className="cart-add-more" type="button" onClick={() => router.push(menuHref)}>
               <Plus size={18} aria-hidden="true" />
               {copy.addMore}
             </button>
-          </>
-        ) : (
-          <div className="empty-state empty-state--cart">
-            <ShoppingBag size={27} aria-hidden="true" />
-            <h2>{copy.emptyCartTitle}</h2>
-            <p>{copy.emptyCartBody}</p>
-            <button className="secondary-button" type="button" onClick={() => router.push(menuHref)}>
-              {copy.browseMenu}
-            </button>
-          </div>
-        )}
       </section>
 
-      {menu && cart.lines.length ? <CartOffer onCustomize={openPairing} onShown={setOfferShown} /> : null}
+      <section className="checkout-section checkout-mode">
+        <span>{copy.serviceModeLabel}</span>
+        <ServiceModeChip />
+      </section>
+
+      {menu ? <CartOffer onCustomize={openPairing} onShown={setOfferShown} /> : null}
 
       {menu && !offerShown ? <PairingRail menu={menu} suggestions={suggestions} onOpen={openPairing} headingId="cart-pairing-heading" /> : null}
-
-      {cart.lines.length ? (
-        <>
-          <section className="cart-summary" aria-label={copy.orderSummary}>
-            <div>
-              <span>{copy.serviceModeLabel}</span>
-              <ServiceModeChip />
-            </div>
-            <div>
-              <span>{copy.subtotal}</span>
-              <strong><AnimatedRupiah value={total} /></strong>
-            </div>
-            {promoQuote?.discounts.map((discount, index) => (
-              <div className="cart-summary__discount" key={`${index}-${discount.name}`}>
-                <span>{discount.name}</span>
-                <strong>−{formatIdr(discount.amount)}</strong>
-              </div>
-            ))}
-            {discountTotal ? <p className="promo-savings">{copy.savings(formatIdr(discountTotal))}</p> : null}
-            <p>{discountTotal ? `${copy.taxNote} ${copy.promoNote}` : copy.taxNote}</p>
-          </section>
-          <StoreNotice compact />
-
-          <div className="checkout-dock">
-            <div className="checkout-dock__total">
-              <span>{copy.total}</span>
-              <strong><AnimatedRupiah value={total - discountTotal} /></strong>
-            </div>
-            <button
-              className="primary-button"
-              type="button"
-              disabled={Boolean(orderingBlock)}
-              onClick={() => {
-                track("order.checkout_started", totals);
-                router.push(`/order/${tenant.slug}/checkout`);
-              }}
-            >
-              {copy.cartContinue}
-            </button>
-          </div>
-        </>
-      ) : null}
 
       {editing && menu ? <ItemSheet key={editing.line.id} menu={menu} item={editing.item} editLine={editing.line}
           onChoicesSaved={(lineId) => (editFocusId.current = lineId)}
@@ -305,68 +267,6 @@ export function CartExperience() {
           }}
         /> : null}
       {activeItem && menu ? <ItemSheet key={activeItem.id} menu={menu} item={activeItem} onClose={() => setActiveItem(null)} /> : null}
-    </div>
+    </>
   );
-}
-
-/**
- * The server's quote for this cart (ADR-044), asked for a moment after the cart stops changing, when it
- * gives a promo or prices the cart differently from what the cart holds (#520). Only where checkout
- * prices on the server; otherwise null, and the cart shows its own prices and no promo, so it never
- * shows one the server would not apply. A quote for an older cart is dropped; one that only agrees with
- * the cart is not kept, so it changes nothing on screen.
- */
-function useCartQuote(): { quote: OrderQuote | null; unitPrices: ReadonlyMap<string, number> } {
-  const { tenant, cart, entry } = useOrder();
-  const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
-  const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
-  const priced = guestPayment === "counter" || guestPayment === "bill" || (guestPayment === "online" && Boolean(tenant.onlinePayment));
-  const signature = cartSignature(serviceMode ?? null, cart.lines);
-  const [quoted, setQuoted] = useState<{ signature: string; quote: OrderQuote; unitPrices: ReadonlyMap<string, number> } | null>(null);
-  useEffect(() => {
-    if (!priced || !serviceMode || !cart.lines.length) return;
-    let current = true;
-    const timer = window.setTimeout(async () => {
-      const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { storeId: entry.storeId, tableId: entry.table?.id ?? null, modeId: entry.modeId ?? null });
-      // A failed quote (a sold-out dish, below the minimum) is explained at checkout; the cart just shows no promo.
-      if (!current || !result.ok) return;
-      const quote = result.value;
-      if (quote.discountTotal > 0 || quote.subtotal !== getCartTotal(cart.lines)) setQuoted({ signature, quote, unitPrices: unitPricesOf(cart.lines, quote) });
-    }, 400);
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [priced, tenant.slug, serviceMode, signature, entry.storeId, entry.table?.id, entry.modeId]);
-  return { quote: quoted && quoted.signature === signature ? quoted.quote : null, unitPrices: quoted?.unitPrices ?? NO_PRICES };
-}
-
-const NO_PRICES: ReadonlyMap<string, number> = new Map();
-
-/** The server's price for one unit of each quoted line, by line id; a total that does not divide evenly is left out. */
-function unitPricesOf(lines: readonly CartLine[], quote: OrderQuote): ReadonlyMap<string, number> {
-  const totals = quote.lineTotals;
-  if (!totals || totals.length !== lines.length) return NO_PRICES;
-  return new Map(
-    lines.flatMap((line, index) => {
-      const unit = totals[index] / line.quantity;
-      return Number.isSafeInteger(unit) ? [[line.id, unit] as const] : [];
-    }),
-  );
-}
-
-/**
- * What each cart line costs on screen. With a quote for these very lines, the server's totals. While the
- * next quote is on its way after "+" or "−", a line the last quote priced keeps that unit price, so the
- * old price never flashes back (#525 QA N1); a line it never saw shows the cart's own until its quote.
- */
-function cartLineTotals(lines: readonly CartLine[], quote: OrderQuote | null, unitPrices: ReadonlyMap<string, number>) {
-  if (quote?.lineTotals) return checkoutLineTotals(lines, { signature: "", totals: quote.lineTotals }, "");
-  const own = lines.map(getCartLineTotal);
-  const totals = lines.map((line, index) => {
-    const unit = unitPrices.get(line.id);
-    return unit === undefined ? own[index] : unit * line.quantity;
-  });
-  return { totals, changed: totals.some((value, index) => value !== own[index]) };
 }

@@ -1,3 +1,4 @@
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { KeyRound } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
@@ -70,10 +71,11 @@ export default async function PinPage({ params }: { params: Promise<{ merchant: 
         <ActionForm action={setPinAction.bind(null, slug)} className="admin-form studio-invite-form" resetOnSave aria-label="PIN persetujuan">
           <div className="studio-form-grid">
             <label>
-              PIN baru
-              <input
+              <span id="pin-baru-label">PIN baru</span>
+              <PasswordInput
+                what="PIN"
+                aria-labelledby="pin-baru-label"
                 name="pin"
-                type="password"
                 inputMode="numeric"
                 pattern={`\\d{${PIN_LENGTH}}`}
                 minLength={PIN_LENGTH}
@@ -84,10 +86,11 @@ export default async function PinPage({ params }: { params: Promise<{ merchant: 
               />
             </label>
             <label>
-              Ulangi PIN
-              <input
+              <span id="pin-ulang-label">Ulangi PIN</span>
+              <PasswordInput
+                what="PIN"
+                aria-labelledby="pin-ulang-label"
                 name="confirm"
-                type="password"
                 inputMode="numeric"
                 pattern={`\\d{${PIN_LENGTH}}`}
                 minLength={PIN_LENGTH}

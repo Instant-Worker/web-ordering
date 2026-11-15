@@ -1534,6 +1534,8 @@ export interface MerchantRounding {
 }
 
 export interface Merchants {
+  agent_admin_enabled: Generated<boolean>;
+  agent_studio_enabled: Generated<boolean>;
   created_at: Generated<Timestamp>;
   deleted_at: Timestamp | null;
   id: Generated<string>;
@@ -2023,6 +2025,7 @@ export interface PlatformSettingsHistory {
   key: string;
   new_value: number | null;
   old_value: number | null;
+  reason: string | null;
 }
 
 export interface PosFollowups {

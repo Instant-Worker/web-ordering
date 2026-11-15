@@ -54,6 +54,7 @@ describe("csvHref", () => {
   it("builds the address from the range of a sales table and the date of a daily one, and none for another", () => {
     expect(csvHref("a", TABLE as never)).toBe("/admin/m/a/agent/export?table=sales&from=2026-11-01&to=2026-11-07");
     expect(csvHref("a", { ...TABLE, id: "daily:2026-11-05" } as never)).toBe("/admin/m/a/agent/export?table=daily&date=2026-11-05");
+    expect(csvHref("a", { ...TABLE, id: "pnl:2026-11-01:2026-11-07" } as never)).toBe("/admin/m/a/agent/export?table=pnl&from=2026-11-01&to=2026-11-07");
     expect(csvHref("a", { ...TABLE, id: "other:x" } as never)).toBeNull();
   });
 });
@@ -83,6 +84,28 @@ describe("AgentPanel", () => {
     expect(text).toContain("Omzet Rp12.500.000.");
     expect(document.querySelector<HTMLAnchorElement>(".agent-table a[download]")?.getAttribute("href")).toContain("table=sales");
     expect(document.querySelector(".agent-thinking")).toBeNull();
+  });
+
+  it("asks at once, on the chosen assistant, when the event says send (a tapped Beranda suggestion)", async () => {
+    const fetchMock = vi.fn(async (...args: [string, RequestInit?]) => (String(args[0]).includes("/agent/run") ? stream([`${JSON.stringify({ type: "text", text: "Siap." })}\n`, `${JSON.stringify({ type: "done" })}\n`]) : Response.json({ items: [] })));
+    vi.stubGlobal("fetch", fetchMock);
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root!.render(createElement(AgentPanel, { slug: "a" })));
+    await act(async () => void window.dispatchEvent(new CustomEvent("servana:agent-open", { detail: { persona: "auto", question: "Penjualan 7 hari", send: true } })));
+    await tick();
+    const run = fetchMock.mock.calls.find((c) => String(c[0]).includes("/agent/run"));
+    expect(run).toBeTruthy();
+    expect(JSON.parse(String(run![1]?.body))).toMatchObject({ persona: "auto", question: "Penjualan 7 hari" });
+    expect(document.body.textContent).toContain("Siap.");
+  });
+
+  it("keeps the launch button's name and links the open panel to the Agen page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [] })));
+    await open();
+    expect(document.querySelector(".agent-launch")?.textContent).toContain("Tanya asisten");
+    expect(document.querySelector("a[aria-label='Buka halaman Agen']")?.getAttribute("href")).toBe("/admin/m/a/agent");
   });
 
   it("offers only the assistants the staff member may ask", async () => {
@@ -147,8 +170,8 @@ describe("AgentPanel", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/quota") ? Response.json({ items: [pool("keuangan", 62, "ok", 380), pool("pajak", 100, "out", 0)] }) : stream([]))));
     await open();
     await tick();
-    expect(document.querySelector(".agent-pool")?.textContent).toContain("Kuota Keuangan: 62% terpakai");
-    expect(document.querySelector(".agent-pool .agent-sr")?.textContent).toContain("sisa 380 dari 1000");
+    expect(document.querySelector(".agent-pool")?.textContent).toContain("Kuota Keuangan: 620 dari 1000 pertanyaan");
+    expect(document.querySelector(".agent-pool .agent-sr")?.textContent).toContain("sisa 380");
     await act(async () => (Array.from(document.querySelectorAll<HTMLButtonElement>(".agent-who button")).find((b) => b.textContent === "Pajak")!).click());
     expect(document.querySelector(".agent-pool")?.getAttribute("data-state")).toBe("out");
   });
@@ -179,5 +202,15 @@ describe("AgentPanel", () => {
     expect(document.querySelector("label[for=agent-q]")?.textContent).toContain("Pertanyaan");
     expect(document.querySelector("[role=log]")?.getAttribute("aria-label")).toBeTruthy();
     expect(document.querySelector("[aria-label='Tutup asisten']")).not.toBeNull();
+  });
+});
+
+describe("the launcher on a phone", () => {
+  it("sits above the Studio bottom bar, so Cabang, Uang and Lainnya stay reachable (QA T1)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/components/admin/agent-panel.css", "utf8");
+    const launch = css.match(/\.agent-launch \{[^}]*\}/)![0];
+    expect(launch).toMatch(/bottom: calc\(var\(--studio-tabbar-h, 0px\) \+ 16px\)/);
+    expect(css).toMatch(/margin: 0 16px calc\(var\(--studio-tabbar-h, 0px\) \+ 88px\) 0/);
   });
 });

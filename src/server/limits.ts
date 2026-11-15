@@ -1,6 +1,7 @@
 import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { getEffectiveSetting } from "@/server/platform/settings";
 
 export type RateKind =
   | "signup_ip"
@@ -10,6 +11,8 @@ export type RateKind =
   | "counter_enroll_account"
   | "password_reset_ip"
   | "staff_reset_link"
+  | "forgot_password_ip"
+  | "forgot_password_email"
   | "ai_merchant"
   | "agent_merchant"
   | "agent_export"
@@ -24,6 +27,7 @@ export type RateKind =
   | "otp_send_ip"
   | "otp_verify_ip"
   | "payment_check_ip"
+  | "payment_manual_check_order"
   | "card_attempt_ip"
   | "card_attempt_order"
   | "guest_feedback_ip"
@@ -92,6 +96,10 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Failed reset-link tries from one address (KSR-12). A token has 256 random bits, so this only stops
   // an address that guesses; only refused tries count.
   if (kind === "password_reset_ip") return { limit: 10, windowMs: 15 * 60 * 1000 };
+  // "Lupa password" asks (every ask counts, known address or not, so the count says nothing about accounts).
+  // Per address: a person asks once or twice; more fills an inbox. Per network: an office can share one.
+  if (kind === "forgot_password_ip") return { limit: 10, windowMs: HOUR };
+  if (kind === "forgot_password_email") return { limit: 3, windowMs: HOUR };
   // Reset links a manager makes (subject: membership): a lockout or two in a shift, not a bulk tool.
   if (kind === "staff_reset_link") return { limit: 10, windowMs: HOUR };
   // Checkout asks for a quote on every cart change, and a whole cafe can share one Wi-Fi address, so
@@ -110,6 +118,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // The status page asks every few seconds while a guest pays; a cafe of guests paying at once stays
   // well under this. The gateway itself is asked at most once per payment per few seconds.
   if (kind === "payment_check_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
+  // "Saya sudah bayar" asks the gateway on demand: a few presses per order are a worried guest, more is a loop on one order id.
+  if (kind === "payment_manual_check_order") return { limit: 6, windowMs: 10 * 60 * 1000 };
   // A guest rates an order once, so this only stops one address flooding the form; a cafe whose
   // guests share its Wi-Fi still rates every order of a busy hour.
   if (kind === "guest_feedback_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
@@ -222,22 +232,34 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 
+/**
+ * `rateRule` with the two per-merchant daily AI limits read from Servana Admin (#1541): a row an admin set wins, else the old
+ * environment variable, else the default, so nothing changes until a row is set.
+ */
+export async function effectiveRateRule(db: Kysely<DB>, kind: RateKind): Promise<RateRule> {
+  const rule = rateRule(kind);
+  if (kind === "agent_merchant") return { ...rule, limit: await getEffectiveSetting(db, "agent_daily_limit_per_merchant") };
+  if (kind === "ai_merchant") return { ...rule, limit: await getEffectiveSetting(db, "ai_daily_limit_per_merchant") };
+  return rule;
+}
+
 /** Whether the subject is still under its limit, without recording anything. */
 export async function rateAvailable(
   db: Kysely<DB>,
   kind: RateKind,
   subject: string,
-  rule: RateRule = rateRule(kind),
+  rule?: RateRule,
   now: Date = new Date(),
 ): Promise<boolean> {
+  const { limit, windowMs } = rule ?? (await effectiveRateRule(db, kind));
   const row = await db
     .selectFrom("rate_events")
     .select((eb) => eb.fn.countAll<string>().as("count"))
     .where("kind", "=", kind)
     .where("subject", "=", subject)
-    .where("occurred_at", ">", new Date(now.getTime() - rule.windowMs))
+    .where("occurred_at", ">", new Date(now.getTime() - windowMs))
     .executeTakeFirstOrThrow();
-  return Number(row.count) < rule.limit;
+  return Number(row.count) < limit;
 }
 
 /**
@@ -248,12 +270,13 @@ export async function consumeRate(
   db: Kysely<DB>,
   kind: RateKind,
   subject: string,
-  rule: RateRule = rateRule(kind),
+  rule?: RateRule,
   now: Date = new Date(),
 ): Promise<boolean> {
+  const { limit, windowMs } = rule ?? (await effectiveRateRule(db, kind));
   return db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${kind}:${subject}`}, 0))`.execute(trx);
-    const since = new Date(now.getTime() - rule.windowMs);
+    const since = new Date(now.getTime() - windowMs);
     const row = await trx
       .selectFrom("rate_events")
       .select((eb) => eb.fn.countAll<string>().as("count"))
@@ -261,7 +284,7 @@ export async function consumeRate(
       .where("subject", "=", subject)
       .where("occurred_at", ">", since)
       .executeTakeFirstOrThrow();
-    if (Number(row.count) >= rule.limit) return false;
+    if (Number(row.count) >= limit) return false;
     await trx.insertInto("rate_events").values({ kind, subject, occurred_at: now }).execute();
     // Old rows only slow the count down; keep the table small.
     await trx
@@ -295,15 +318,16 @@ export async function consumeRateOnce(
   kind: RateKind,
   subject: string,
   once: string,
-  rule: RateRule = rateRule(kind),
+  rule?: RateRule,
   now: Date = new Date(),
 ): Promise<RateSpend> {
+  const { limit, windowMs } = rule ?? (await effectiveRateRule(db, kind));
   const keyKind = `${kind}#once`;
   const keySubject = `${subject}#${once}`;
   const nothing = async () => undefined;
   return db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${kind}:${subject}`}, 0))`.execute(trx);
-    const since = new Date(now.getTime() - rule.windowMs);
+    const since = new Date(now.getTime() - windowMs);
     const seen = await trx
       .selectFrom("rate_events")
       .select("id")
@@ -319,7 +343,7 @@ export async function consumeRateOnce(
       .where("subject", "=", subject)
       .where("occurred_at", ">", since)
       .executeTakeFirstOrThrow();
-    if (Number(row.count) >= rule.limit) return { allowed: false, release: nothing };
+    if (Number(row.count) >= limit) return { allowed: false, release: nothing };
     const written = await trx
       .insertInto("rate_events")
       .values([

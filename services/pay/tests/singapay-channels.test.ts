@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSingapayAdapter } from "../src/adapters/singapay/adapter.ts";
+import { createSingapayAdapter, refusalOf } from "../src/adapters/singapay/adapter.ts";
 import { parseSingapayNotification, SingapayNotificationError } from "../src/adapters/singapay/notification.ts";
 import { webhookStringToSign } from "../src/adapters/singapay/signature.ts";
 import type { SingapayHttpRequest, SingapayHttpResponse } from "../src/adapters/singapay/transport.ts";
@@ -169,8 +169,11 @@ describe.skipIf(!BASE_URL)("Singapay virtual account", () => {
     const p = await create({ method: "va_bni", amount: 9_000 });
     expect(p.res.status).toBe(422);
     expect(p.res.body.error?.code).toBe("amount_out_of_range");
+    // The client gets the numbers, so the guest page can say "minimal Rp10.000".
+    expect(p.res.body.error?.details).toMatchObject({ min: 10_000 });
     expect(sg.state.calls.length).toBe(before);
   });
+
 
   it("confirms from the bank payment Singapay reports, not from the webhook body, and only once", async () => {
     const p = await create({ method: "va_bca", amount: 54_500 });
@@ -266,7 +269,8 @@ describe.skipIf(!BASE_URL)("Singapay e-wallet", () => {
 
   it("OVO needs the payer's phone and sends it to Singapay", async () => {
     const without = await create({ method: "ewallet_ovo", amount: 25_000 });
-    expect(without.res.status).toBe(502);
+    expect(without.res.status).toBe(422);
+    expect(without.res.body.error?.code).toBe("phone_invalid");
     const withPhone = await create({ method: "ewallet_ovo", amount: 25_000, metadata: { customer_phone: "081234567890" } });
     expect(withPhone.res.status).toBe(201);
     const sent = sg.state.calls.filter((c) => c.url.endsWith("/ewallet-native/create-order")).map((c) => JSON.parse(c.body!)).at(-1);
@@ -278,5 +282,17 @@ describe.skipIf(!BASE_URL)("Singapay e-wallet", () => {
   it("refuses a method Singapay does not do (GoPay)", async () => {
     const adapter = createSingapayAdapter({ credentials: CREDENTIALS, transport: sg.transport });
     await expect(adapter.createCharge({ environment: "sandbox", config: { accountId: "A" } }, { providerRef: "r", method: "ewallet_gopay", amount: 10_000, expireAt: new Date(), description: null, metadata: {}, idempotencyKey: "i" })).rejects.toThrow(/cannot do/);
+  });
+});
+
+describe("Singapay refusal reasons", () => {
+  it("reads Singapay's own amount and phone refusals as 422 reasons, not as a gateway fault", () => {
+    expect(refusalOf(422, "The amount must be at least 1500")).toBe("amount_too_low");
+    expect(refusalOf(422, "Nominal melebihi batas")).toBe("amount_too_high");
+    expect(refusalOf(400, "customer_phone is invalid")).toBe("phone_invalid");
+    expect(refusalOf(500, "The amount must be at least 1500")).toBeUndefined();
+    expect(refusalOf(422, "Nominal lebih dari batas")).toBe("amount_too_high");
+    expect(refusalOf(422, "Amount must be between 1000 and 20000000")).toBeUndefined();
+    expect(refusalOf(422, "Something else")).toBeUndefined();
   });
 });

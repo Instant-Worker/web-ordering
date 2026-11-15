@@ -1,7 +1,7 @@
 import { stockSoldOut } from "@/server/counter/catalog";
 import "server-only";
-import { applyPayChannelSettings, orderGuestChannels } from "@/lib/payments/pay-channels";
-import { savedPayChannelSettings } from "@/server/payments/pay-channels";
+import { applyPayChannelSettings, orderGuestChannels, payChannelOfMethod } from "@/lib/payments/pay-channels";
+import { availablePayChannels, savedPayChannelSettings } from "@/server/payments/pay-channels";
 import { topSellerDishIds } from "@/server/robot/top-sellers";
 import { webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
@@ -19,7 +19,7 @@ import { loadModifierRows, NO_MODIFIERS } from "./modifier-rows";
 import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payMethodOf } from "@/lib/payments/pay-methods";
-import { payOnlineMethodsFor } from "@/server/payments/pay/offers";
+import { payOnlineMethodsFor, payOnlineRangesFor } from "@/server/payments/pay/offers";
 import { SERVANA_PAY, isGatewayOn } from "@/server/payments/providers";
 import { payFirstRule } from "@/server/payments/methods";
 import { dishBadges } from "@/server/promotions/engine";
@@ -452,11 +452,25 @@ export async function loadMethodOffers(db: Kysely<DB>, merchantId: string, store
   // Online methods follow them; cash and card at the till do not come from the gateway and stay.
   if ((await isGatewayOn(db, merchantId))?.providerCode !== SERVANA_PAY) return offered;
   const online = await payOnlineMethodsFor(merchantId, storeId);
-  return offered.filter((offer) => {
-    if (!paymentChannelOf[offer.code]) return true;
-    const payMethod = payMethodOf(offer.code);
-    return payMethod !== null && online.has(payMethod);
-  });
+  const payRanges = await payOnlineRangesFor(merchantId, storeId);
+  // A channel the platform does not offer (card, owner 14 Nov 2026) is not shown even if a store saved it on or Pay has it switched on.
+  const available = await availablePayChannels(db, merchantId);
+  return offered
+    .filter((offer) => {
+      if (!paymentChannelOf[offer.code]) return true;
+      const channel = payChannelOfMethod(offer.code);
+      if (channel && !available.has(channel)) return false;
+      const payMethod = payMethodOf(offer.code);
+      return payMethod !== null && online.has(payMethod);
+    })
+    // The gateway's own limits and the one set for the store in Pay count too, next to the range from the order catalog: the stricter wins.
+    .map((offer) => {
+      const payRange = payRanges.get(payMethodOf(offer.code) ?? "");
+      if (!payRange) return offer;
+      const min = payRange.min === null ? offer.range.min : offer.range.min === null ? payRange.min : Math.max(offer.range.min, payRange.min);
+      const max = payRange.max === null ? offer.range.max : offer.range.max === null ? payRange.max : Math.min(offer.range.max, payRange.max);
+      return { ...offer, range: { min, max } };
+    });
 }
 
 /**

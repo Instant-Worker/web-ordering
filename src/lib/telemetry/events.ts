@@ -75,7 +75,7 @@ export type EventCatalog = {
   "order.kak_servi_sheet": { dish_id: string; action: "opened" | "closed" | "added"; levels: number };
   /** Easy mode in Kak Servi's chat (#1110): turned on or off, a dish added from its list, or staff called. Counts only; the share who call staff is a metric of the board. */
   "order.kak_servi_easy": { action: "on" | "off" | "added" | "staff_called" };
-  "order.cart_item_added": CartLineProps & { method: "quick" | "sheet" };
+  "order.cart_item_added": CartLineProps & { method: "quick" | "sheet" | "reorder" };
   "order.cart_item_removed": { dish_id: string; quantity: number; method: "quick" | "cart" };
   "order.cart_quantity_changed": { dish_id: string; from: number; to: number };
   "order.cart_viewed": CartTotals;
@@ -110,6 +110,8 @@ export type EventCatalog = {
   "order.payment_verified": { order_id: string; payment_id: string; source: "notification" | "status_check" };
   /** A payment ended without settlement; tied to the same anonymous payment actor as payment_started. */
   "order.payment_ended": { order_id: string; payment_id: string; status: "expired" | "failed" | "cancelled"; source: "notification" | "status_check" };
+  /** The guest pressed "Saya sudah bayar" and the server asked the gateway now. `outcome` is what the gateway answered; `seconds_open` is how long the payment had been open. */
+  "order.pay_manual_check": { order_id: string; payment_id: string; method: string | null; outcome: "paid" | "pending" | "ended" | "unavailable"; seconds_open: number };
   /** A gateway notification was not applied: bad signature, unknown payment, or a status that did not match. */
   "order.payment_notification_rejected": { provider: string; reason: string; payment_id?: string };
   /** A signed gateway notification for a payment was stored (not a resend); status is the gateway's own word. Same payment actor as payment_started. */
@@ -156,6 +158,8 @@ export type EventCatalog = {
   "studio.platform_action_rejected": { action: string };
   "studio.platform_admin_joined": { new_account: boolean };
   "studio.password_reset_used": Record<string, never>;
+  "studio.password_reset_asked": { limited: boolean };
+  "studio.password_reset_mail_failed": Record<string, never>;
 } & StudioActionEvents & CrmActionEvents & CounterEvents & SystemEvents & PlatformEvents;
 
 /** Studio form actions: one event each, `studio.<action>`, all with {@link StaffActionProps}. */
@@ -179,7 +183,7 @@ export const STUDIO_ACTIONS = [
   "operating_cost_saved", "operating_cost_deleted",
   // stores, channels, tables
   "store_created", "store_updated", "store_colors_saved", "channel_saved", "hours_saved", "closure_added", "closure_removed",
-  "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
+  "store_paused", "agent_switch_saved", "merchant_settings_saved", "store_settings_saved", "table_updated",
   "tables_added", "table_qr_rotated", "table_qr_restored", "store_setup_copied", "store_copy_undone",
   // reservations
   "reservation_settings_saved", "reservation_hours_saved",

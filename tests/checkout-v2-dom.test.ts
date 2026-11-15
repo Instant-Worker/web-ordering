@@ -17,7 +17,13 @@ const order = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const push = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => order.value }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push, back: () => undefined }) }));
-vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
+const track = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/telemetry/browser", () => ({ track }));
+// The order's lines are tested on their own (cart-v2-dom, guest-item-note-dom); here only what the checkout adds.
+vi.mock("@/components/ordering/OrderItems", async () => {
+  const { createElement } = await import("react");
+  return { OrderItems: () => createElement("h2", { id: "my-order-heading", tabIndex: -1 }, "Pesanan saya") };
+});
 vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => "closed" }));
 
 const { CheckoutExperience } = await import("@/components/ordering/CheckoutExperience");
@@ -64,11 +70,11 @@ let host: HTMLElement;
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
 const placeOrder = vi.fn();
 
-function mount(failureCode?: string) {
+function mount(failureCode?: string, channels?: PaymentChannel[]) {
   placeOrder.mockReset();
   placeOrder.mockResolvedValue({ ok: false, error: { code: failureCode ?? "network", message: "" } });
   order.value = {
-    tenant,
+    tenant: channels ? { ...tenant, paymentChannels: channels } : tenant,
     cart: { tenantId: base.id, serviceMode: "TAKEAWAY", lines: [line] },
     copy,
     locale: "id",
@@ -91,6 +97,7 @@ const send = async () => {
 
 beforeEach(() => {
   push.mockReset();
+  track.mockReset();
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ quote }), { status: 200 })));
   host = document.createElement("div");
   document.body.append(host);
@@ -102,6 +109,7 @@ afterEach(async () => {
   root = null;
   host.remove();
   vi.unstubAllGlobals();
+  window.localStorage.clear();
 });
 
 describe("the v2 payment picker", () => {
@@ -127,6 +135,35 @@ describe("the v2 payment picker", () => {
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "VIRTUAL_ACCOUNT" }));
   });
 
+  it("remembers the channel sent, per brand, and preselects it next time only while it is shown", async () => {
+    await mount();
+    await settle();
+    await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
+    expect(window.localStorage.getItem(`servana:pay-channel:${tenant.slug}`)).toBe("VIRTUAL_ACCOUNT");
+    await act(async () => root!.unmount());
+    root = createRoot(host);
+    await mount();
+    await settle();
+    expect(host.querySelector<HTMLInputElement>(".pay-v2__row input:checked")!.closest("label")!.textContent).toContain("Virtual account");
+    // Not among the shown channels any more: the card on top, and nothing breaks when storage throws.
+    await mount(undefined, ["QRIS"]);
+    await settle();
+    expect(host.querySelector(".pay-v2__only")!.getAttribute("data-channel")).toBe("QRIS");
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    await mount();
+    await settle();
+    await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
+    vi.restoreAllMocks();
+  });
+
+  it("never remembers Nanti di kasir", async () => {
+    await mount(undefined, ["QRIS", "CASHAC"]);
+    await settle();
+    await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
+    expect(window.localStorage.getItem(`servana:pay-channel:${tenant.slug}`)).toBeNull();
+  });
+
   it("draws Bayar sekarang before Nanti di kasir and sends CASHAC when it is chosen", async () => {
     await mount();
     (order.value as { tenant: typeof tenant }).tenant = { ...tenant, paymentChannels: ["CASHAC", "QRIS"] };
@@ -134,6 +171,136 @@ describe("the v2 payment picker", () => {
     await settle();
     expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["QRIS", "Bayar di kasir"]);
     await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
+    await send();
+    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "CASHAC" }));
+  });
+
+  it("counts checkout as started at the first thing done toward paying, once (ORD2-22)", async () => {
+    await mount();
+    await settle();
+    expect(track).not.toHaveBeenCalledWith("order.checkout_started", expect.anything());
+    await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
+    await send();
+    const started = track.mock.calls.filter(([name]) => name === "order.checkout_started");
+    expect(started).toEqual([["order.checkout_started", { line_count: 1, item_count: 1, subtotal_rupiah: expect.any(Number) }]]);
+  });
+
+  it("ticks the card on top, not the first one Studio set, so Bayar di kasir is never chosen out of sight (ORD2-22)", async () => {
+    await mount(undefined, ["CASHAC", "QRIS", "VIRTUAL_ACCOUNT"]);
+    await settle();
+    expect([...host.querySelectorAll(".pay-v2__row strong")].map((el) => el.textContent)).toEqual(["QRIS", "Virtual account", "Bayar di kasir"]);
+    expect([...host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")].map((r) => r.checked)).toEqual([true, false, false]);
+    await send();
+    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "QRIS" }));
+  });
+});
+
+describe("remember my name and number (P4)", () => {
+  const stored = () => window.localStorage.getItem(`servana.guest-contact.${base.id}`);
+  const box = () => host.querySelector<HTMLInputElement>('.checkbox-field input[type="checkbox"]')!;
+  const type = async (id: string, value: string) =>
+    act(async () => {
+      const input = host.querySelector<HTMLInputElement>(`#${id}`)!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const unfold = async () => {
+    const fold = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === copy.addContact);
+    if (fold) await act(async () => fold.click());
+  };
+  beforeEach(() => window.localStorage.clear());
+
+  it("folds the optional name and phone until asked, and opens by itself once one holds a value", async () => {
+    await mount();
+    await settle();
+    expect(host.querySelector("#customer-name")).toBeNull();
+    const fold = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === copy.addContact)!;
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    await unfold();
+    expect(host.querySelector("#customer-name")).not.toBeNull();
+    await type("customer-name", "Dewi");
+    expect(host.querySelector("#customer-name")).not.toBeNull();
+  });
+
+  it("is unticked by default and keeps nothing when the order is sent without it", async () => {
+    await mount();
+    await settle();
+    await unfold();
+    expect(box().checked).toBe(false);
+    expect(host.querySelector(".checkbox-field")!.textContent).toContain(copy.rememberContactHint);
+    await type("customer-name", "Dewi");
+    await send();
+    expect(placeOrder).toHaveBeenCalled();
+    expect(stored()).toBeNull();
+  });
+
+  it("stores name and phone on send once ticked, fills them next visit, and clears on untick", async () => {
+    await mount();
+    await settle();
+    await unfold();
+    await type("customer-name", "Dewi");
+    await type("customer-phone", "0812345678");
+    await act(async () => box().click());
+    expect(stored()).toBeNull();
+    await send();
+    expect(JSON.parse(stored()!)).toEqual({ name: "Dewi", phone: "0812345678" });
+
+    await act(async () => root!.unmount());
+    root = createRoot(host);
+    await mount();
+    await settle();
+    expect(box().checked).toBe(true);
+    expect(host.querySelector<HTMLInputElement>("#customer-name")!.value).toBe("Dewi");
+    expect(host.querySelector<HTMLInputElement>("#customer-phone")!.value).toBe("0812345678");
+
+    await act(async () => box().click());
+    expect(stored()).toBeNull();
+  });
+
+  it("never stores or fills a field Studio hides, and survives blocked storage", async () => {
+    window.localStorage.setItem(`servana.guest-contact.${base.id}`, JSON.stringify({ name: "Dewi", phone: "0812345678" }));
+    await mount();
+    (order.value as { tenant: unknown }).tenant = { ...tenant, contact: { nameShown: true, phoneShown: false, nameRequired: false, phoneRequired: false } };
+    await act(async () => root!.render(createElement(CheckoutExperience)));
+    await settle();
+    expect(host.querySelector("#customer-phone")).toBeNull();
+    expect(host.querySelector<HTMLInputElement>("#customer-name")!.value).toBe("Dewi");
+    await send();
+    expect(JSON.parse(stored()!)).toEqual({ name: "Dewi", phone: "" });
+
+    const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    await mount();
+    await settle();
+    expect(host.querySelector(".checkbox-field")).not.toBeNull();
+    blocked.mockRestore();
+  });
+});
+
+describe("a store with one way to pay", () => {
+  it("says it in one sentence, with no radio, and sends that channel", async () => {
+    await mount(undefined, ["QRIS"]);
+    await settle();
+    expect(host.querySelector(".pay-v2__row, input[name='payment-channel']")).toBeNull();
+    expect(host.querySelector(".pay-v2__only")!.textContent).toBe("Bayar dengan QRIS");
+    await send();
+    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "QRIS" }));
+  });
+
+  it("keeps the bank button when the only way is a virtual account with several banks", async () => {
+    await mount(undefined, ["VIRTUAL_ACCOUNT"]);
+    (order.value as { tenant: Record<string, unknown> }).tenant = { ...tenant, paymentChannels: ["VIRTUAL_ACCOUNT"], paymentBanks: ["BCA", "MANDIRI"] };
+    await act(async () => root!.render(createElement(CheckoutExperience)));
+    await settle();
+    expect(host.querySelector(".pay-v2__only")).not.toBeNull();
+    expect(host.querySelector(".pay-v2__bank")!.textContent).toContain("BCA");
+  });
+
+  it("names Bayar di kasir as it is, and CASHAC stays on when it is the only one", async () => {
+    await mount(undefined, ["CASHAC"]);
+    await settle();
+    expect(host.querySelector(".pay-v2__only")!.textContent).toBe("Bayar di kasir");
     await send();
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "CASHAC" }));
   });
@@ -154,12 +321,13 @@ describe("the v2 order error", () => {
     expect(placeOrder).toHaveBeenCalledTimes(2);
   });
 
-  it("sends the guest to the cart when a dish sold out, without sending again", async () => {
+  it("takes the guest to the order's lines when a dish sold out, without sending again", async () => {
     await mount("unavailable");
     await settle();
     await send();
     await act(async () => [...host.querySelectorAll<HTMLButtonElement>(".order-error-v2 button")].find((b) => b.textContent === "Cek keranjang")!.click());
-    expect(push).toHaveBeenCalledWith(`/order/${tenant.slug}/cart`);
+    expect(document.activeElement?.id).toBe("my-order-heading");
+    expect(push).not.toHaveBeenCalled();
     expect(placeOrder).toHaveBeenCalledTimes(1);
   });
 });

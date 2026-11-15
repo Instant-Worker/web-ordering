@@ -7,7 +7,6 @@ vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
 vi.mock("@/server/reports/sales", () => ({ salesReport: (...args: unknown[]) => salesReport(...args) }));
 vi.mock("@/server/reports/scope", async (original) => ({ ...(await original<typeof import("@/server/reports/scope")>()), listReportStores: async () => [] }));
 
-import { agentOverride } from "@/server/agent/access";
 import { agentRequestContext, readAgentContext } from "@/server/agent/context";
 import { tableCsvLines } from "@/server/agent/csv";
 import { reportTable } from "@/server/agent/report-table";
@@ -72,6 +71,14 @@ describe("agent tools never take the tenant from the model", () => {
   });
 });
 
+describe("rupiah in the narration", () => {
+  it("writes a negative amount like the table does, with the sign first", async () => {
+    const { showFact } = await import("@/server/agent/slots");
+    expect(showFact({ type: "rupiah", value: -28_000 } as never)).toBe("-Rp28.000");
+    expect(showFact({ type: "rupiah", value: 1_250_000 } as never)).toBe("Rp1.250.000");
+  });
+});
+
 describe("report tables keep rupiah whole", () => {
   it("refuses a fraction in a rupiah or count column", () => {
     const bad = { ...table(), rows: [{ date: "2026-11-01", orders: 3, net: 10.5 }] };
@@ -104,11 +111,5 @@ describe("the model's words hold slots, never figures", () => {
 describe("the CSV and the switch", () => {
   it("writes labels, rows and the total, with rupiah as plain integers", () => {
     expect([...tableCsvLines(table())]).toEqual(["Tanggal,Pesanan,Penjualan bersih\r\n", "2026-11-01,3,1250000\r\n", "Total,3,1250000\r\n"]);
-  });
-  it("the environment list switches the agent on for named merchants only", () => {
-    expect(agentOverride("nostro", {})).toBe(false);
-    expect(agentOverride("nostro", { AGENT_MERCHANT_SLUGS: "a, nostro" })).toBe(true);
-    expect(agentOverride("other", { AGENT_MERCHANT_SLUGS: "a, nostro" })).toBe(false);
-    expect(agentOverride("other", { AGENT_MERCHANT_SLUGS: "*" })).toBe(true);
   });
 });

@@ -16,8 +16,8 @@ import { handleSingapayWebhook, type SingapayWebhookConfig } from "./webhooks.ts
 export type Env = { Variables: { requestId: string; claims: AuthClaims } };
 
 /** The stable error body of every non-2xx answer (openapi.yaml, Error). */
-export function errorBody(code: string, message: string, requestId: string, param?: string) {
-  return { error: { code, message, ...(param ? { param } : {}), request_id: requestId } };
+export function errorBody(code: string, message: string, requestId: string, param?: string, details?: Record<string, number | string>) {
+  return { error: { code, message, ...(param ? { param } : {}), ...(details ? { details } : {}), request_id: requestId } };
 }
 
 const uuid = z.string().uuid();
@@ -315,7 +315,7 @@ export function createApp(deps: Deps, keys: TokenKeys, webhooks: { singapay?: Si
 
   app.notFound((c) => c.json(errorBody("not_found", "No such route", c.get("requestId")), 404));
   app.onError((error, c) => {
-    if (error instanceof ApiError) return c.json(errorBody(error.code, error.message, c.get("requestId"), error.param), error.status as 400);
+    if (error instanceof ApiError) return c.json(errorBody(error.code, error.message, c.get("requestId"), error.param, error.details), error.status as 400);
     console.error("unhandled", error instanceof Error ? error.message : "unknown");
     return c.json(errorBody("internal_error", "Something went wrong", c.get("requestId")), 500);
   });

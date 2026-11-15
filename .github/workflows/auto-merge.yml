@@ -231,6 +231,16 @@ jobs:
               continue
             fi
 
+            # The labels above were read when this PR's turn began; the checks and commit lists since can
+            # take minutes, and a hold added in between must still win (#1540, #1542, #1543 and #1544
+            # merged three minutes after `do-not-merge`). Read the PR again right before the merge.
+            fresh="$(get "${api}/pulls/${pr}")"
+            if [ "$(jq -r '.draft' <<<"${fresh}")" = "true" ] || [ "$(jq -r '.head.sha' <<<"${fresh}")" != "${head}" ] \
+               || jq -e '[.labels[].name] | index("do-not-merge")' <<<"${fresh}" >/dev/null; then
+              echo "#${pr}: waiting (held, made a draft, or the head moved since it was evaluated)"
+              continue
+            fi
+
             echo "#${pr}: merging ${head:0:8}"
             body="$(jq -n --arg sha "${head}" '{sha: $sha, merge_method: "merge"}')"
             if curl -fsS --max-time 30 -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \

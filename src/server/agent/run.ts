@@ -54,7 +54,7 @@ export async function runAgent(input: { persona: PersonaId; question: string; co
       return { persona: persona.id, text: narration(reply.text, factsFromTables(tables)), tables, usage, remember: scrubSlots(reply.text) };
     } catch (error) {
       if (!(error instanceof SlotError)) throw error;
-      messages.push({ role: "assistant", content: reply.text }, { role: "user", content: `Tulis ulang tanpa angka di luar slot, dan pakai hanya slot yang ada di tabelmu. ${error.message}.` });
+      messages.push({ role: "assistant", content: reply.text }, { role: "user", content: `Tulis ulang tanpa angka di luar slot, pakai hanya slot yang ada di tabelmu, dan tanpa klaim tentang kebiasaan pelanggan atau pasar yang tidak ada di tabel. ${error.message}.` });
     }
   }
   return { persona: persona.id, text: FALLBACK_TEXT, tables, usage, remember: "" };

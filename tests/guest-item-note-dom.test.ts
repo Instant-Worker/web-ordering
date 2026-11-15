@@ -20,7 +20,7 @@ vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () =>
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
 
 const { ItemSheet } = await import("@/components/ordering/ItemSheet");
-const { CartExperience } = await import("@/components/ordering/CartExperience");
+const { OrderItemsPage: CartExperience } = await import("./order-items-page");
 
 const tenant = getTenantBySlug("nostro-cafe")!;
 const menu = nostroFixtureMenu;
@@ -122,6 +122,43 @@ describe("the item note on the guest page", () => {
     expect(host.querySelector(".cart-line textarea")).toBeNull();
   });
 
+  it("saves the note when focus leaves the editor, and leaves focus where the guest put it", () => {
+    const other: CartLine = { ...line, id: "line-2", note: "" };
+    const ctx = context({}, [line, other]);
+    order.value = ctx;
+    show(createElement(CartExperience));
+    act(() => host.querySelector<HTMLButtonElement>("#note-edit-line-1")!.click());
+    type(host.querySelector<HTMLTextAreaElement>(".cart-line textarea")!, "Es sedikit");
+    const next = host.querySelector<HTMLButtonElement>("#note-edit-line-2")!;
+    act(() => next.focus());
+    expect(ctx.updateLineNote).toHaveBeenCalledTimes(1);
+    expect(ctx.updateLineNote).toHaveBeenCalledWith("line-1", "Es sedikit");
+    expect(host.querySelector(".cart-line textarea")).toBeNull();
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("does not save when focus moves to Batal, and Escape discards and returns focus", async () => {
+    const ctx = context({}, [line]);
+    order.value = ctx;
+    show(createElement(CartExperience));
+    act(() => host.querySelector<HTMLButtonElement>("#note-edit-line-1")!.click());
+    const field = host.querySelector<HTMLTextAreaElement>(".cart-line textarea")!;
+    type(field, "Es sedikit");
+    act(() => button(host, "Batal")!.focus());
+    expect(ctx.updateLineNote).not.toHaveBeenCalled();
+    expect(host.querySelector(".cart-line textarea")).not.toBeNull();
+    act(() => field.focus());
+    act(() => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+    });
+    expect(ctx.updateLineNote).not.toHaveBeenCalled();
+    expect(host.querySelector(".cart-line textarea")).toBeNull();
+    expect(document.activeElement?.id).toBe("note-edit-line-1");
+  });
+
   it("keeps focus on the cart when saving a note merges the line into its twin (#500 review)", async () => {
     const twin: CartLine = { ...line, id: "line-2", note: "Es sedikit", quantity: 2 };
     const ctx = context({}, [line, twin]);
@@ -198,11 +235,5 @@ describe("the item note on the guest page", () => {
     order.value = context({}, [line]);
     show(createElement(CartExperience));
     expect(button(host, `Hapus catatan untuk ${dish.name}`)).toBeUndefined();
-  });
-
-  it("reads \"Lanjut\" on the cart's button, however the guest pays", () => {
-    order.value = context({}, [line]);
-    show(createElement(CartExperience));
-    expect(host.querySelector(".checkout-dock button")!.textContent).toBe("Lanjut");
   });
 });

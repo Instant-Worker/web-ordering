@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 
 export interface AcceptState {
   error?: string;
@@ -34,11 +35,10 @@ export function NewAccountForm({
         autoComplete="name"
         defaultValue={state.fullName ?? fullName ?? ""}
       />
-      <label htmlFor="invite-password">Password</label>
-      <input
+      <label htmlFor="invite-password">Kata sandi</label>
+      <PasswordInput
         id="invite-password"
         name="password"
-        type="password"
         required
         minLength={10}
         autoComplete="new-password"
@@ -47,8 +47,8 @@ export function NewAccountForm({
       <small id="invite-password-hint" className="admin-muted">
         Minimal 10 karakter.
       </small>
-      <label htmlFor="invite-confirm">Ulangi password</label>
-      <input id="invite-confirm" name="confirm" type="password" required minLength={10} autoComplete="new-password" />
+      <label htmlFor="invite-confirm">Ulangi kata sandi</label>
+      <PasswordInput id="invite-confirm" name="confirm" required minLength={10} autoComplete="new-password" />
       {state.error ? (
         <p className="admin-error" role="alert">
           {state.error}

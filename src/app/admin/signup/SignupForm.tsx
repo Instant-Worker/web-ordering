@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { signup, type SignupState } from "../actions";
 
 export function SignupForm() {
@@ -46,11 +47,10 @@ export function SignupForm() {
         aria-describedby={describedBy}
       />
 
-      <label htmlFor="password">Password</label>
-      <input
+      <label htmlFor="password">Kata sandi</label>
+      <PasswordInput
         id="password"
         name="password"
-        type="password"
         autoComplete="new-password"
         required
         minLength={10}
