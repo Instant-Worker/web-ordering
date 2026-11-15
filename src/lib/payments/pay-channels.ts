@@ -9,6 +9,15 @@ import type { PaymentChannel } from "@/types/ordering";
 export const PAY_CHANNELS = ["qris", "pay_at_counter", "virtual_account", "ewallet", "card"] as const;
 export type PayChannel = (typeof PAY_CHANNELS)[number];
 
+/** Channels that are built but not offered (owner, 14 Nov 2026: Kartu is not used in production). Studio shows them "Belum tersedia" and refuses to switch them on. To offer one again, empty this set. */
+export const CHANNELS_NOT_OFFERED: ReadonlySet<PayChannel> = new Set<PayChannel>(["card"]);
+
+/** True when a Pay method (`qris`, `va_bca`, `card`, ...) belongs to a channel that is not offered. */
+export const isMethodNotOffered = (method: string): boolean => {
+  const channel = payChannelOfMethod(method);
+  return channel !== null && CHANNELS_NOT_OFFERED.has(channel);
+};
+
 export const PAY_CHANNEL_INFO: Record<PayChannel, { name: string; hint: string }> = {
   qris: { name: "QRIS", hint: "Bayar dari aplikasi bank atau e-wallet" },
   pay_at_counter: { name: "Bayar di kasir", hint: "Bayar tunai atau kartu di kasir" },

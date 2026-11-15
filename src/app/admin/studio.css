@@ -7768,3 +7768,14 @@ fieldset.studio-dish-tags {
 .studio-color-sample { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--studio-border); border-radius: var(--studio-radius-sm); background: #ffffff; }
 .studio-color-sample > span { padding: 10px 16px; border-radius: 12px; font-weight: 700; font-size: .9rem; }
 .studio-color-sample__tag { border-radius: 999px !important; padding: 4px 12px !important; font-size: .78rem !important; }
+
+.studio-nav-tag {
+  margin-inline-start: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--studio-primary-soft, #e0f2f1);
+  color: var(--studio-primary-strong, #0b6477);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.5;
+}

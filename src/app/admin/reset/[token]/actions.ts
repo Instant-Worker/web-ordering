@@ -20,8 +20,8 @@ export async function resetPasswordAction(token: string, _state: ResetState, for
   if (await smallFormTooLarge()) return { error: FORM_TOO_LARGE };
   const password = String(formData.get("password") ?? "");
   const confirm = String(formData.get("confirm") ?? "");
-  if (password.length > PASSWORD_MAX_LENGTH) return { error: "Password terlalu panjang." };
-  if (password !== confirm) return { error: "Kedua password belum sama." };
+  if (password.length > PASSWORD_MAX_LENGTH) return { error: "Kata sandi terlalu panjang." };
+  if (password !== confirm) return { error: "Kedua kata sandi belum sama." };
   const db = getDb();
   const ipKey = (await requestMeta()).ip ?? "unknown";
   // Only refused tries are counted, so working links never use up the budget.

@@ -86,6 +86,15 @@ describe.skipIf(!BASE_URL)("Servana Pay core", () => {
       expect((await w.db.selectFrom("payments").select("payment_id").where("reference", "=", race.reference).execute()).length).toBe(1);
     });
 
+    it("a gateway that says no is a 422 provider_refused, not a 502 'did not answer'", async () => {
+      const body = paymentBody();
+      w.fake.state.refuseCreate = true;
+      const refused = await w.call("POST", "/v1/payments", { body, key: "idem-refused" });
+      w.fake.state.refuseCreate = false;
+      expect(refused.status).toBe(422);
+      expect(refused.body.error.code).toBe("provider_refused");
+    });
+
     it("a gateway failure writes nothing and leaves the key free to retry", async () => {
       const body = paymentBody();
       w.fake.state.failCreate = true;

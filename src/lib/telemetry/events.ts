@@ -158,6 +158,8 @@ export type EventCatalog = {
   "studio.platform_action_rejected": { action: string };
   "studio.platform_admin_joined": { new_account: boolean };
   "studio.password_reset_used": Record<string, never>;
+  "studio.password_reset_asked": { limited: boolean };
+  "studio.password_reset_mail_failed": Record<string, never>;
 } & StudioActionEvents & CrmActionEvents & CounterEvents & SystemEvents & PlatformEvents;
 
 /** Studio form actions: one event each, `studio.<action>`, all with {@link StaffActionProps}. */
@@ -181,7 +183,7 @@ export const STUDIO_ACTIONS = [
   "operating_cost_saved", "operating_cost_deleted",
   // stores, channels, tables
   "store_created", "store_updated", "store_colors_saved", "channel_saved", "hours_saved", "closure_added", "closure_removed",
-  "store_paused", "merchant_settings_saved", "store_settings_saved", "table_updated",
+  "store_paused", "agent_switch_saved", "merchant_settings_saved", "store_settings_saved", "table_updated",
   "tables_added", "table_qr_rotated", "table_qr_restored", "store_setup_copied", "store_copy_undone",
   // reservations
   "reservation_settings_saved", "reservation_hours_saved",

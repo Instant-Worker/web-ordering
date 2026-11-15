@@ -7,7 +7,9 @@ import { accessibleStoreIds } from "@/server/stores/access";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { lockedSettingKeys } from "@/server/settings/fields";
 import { getMerchantSettings } from "@/server/stores/config";
-import { saveMerchantSettingsAction } from "../stores/actions";
+import { agentState } from "@/server/agent/access";
+import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { agentSwitchAction, saveMerchantSettingsAction } from "../stores/actions";
 import { PermissionNotice } from "@/components/admin/PermissionNotice";
 
 export const metadata = { title: "Pengaturan · Servana Studio" };
@@ -19,10 +21,13 @@ export default async function SettingsPage({ params }: { params: Promise<{ merch
     return <p className="admin-error">Akun Anda tidak punya izin melihat pengaturan {access.merchantName}.</p>;
   }
   const db = getDb();
-  const [settings, restricted] = await Promise.all([
+  const [settings, restricted, agent, studioOn] = await Promise.all([
     getMerchantSettings(db, access.merchantId),
     accessibleStoreIds(db, access.merchantId, access.membershipId),
+    agentState(slug),
+    db.selectFrom("merchants").select("agent_studio_enabled").where("id", "=", access.merchantId).executeTakeFirst(),
   ]);
+  const agentOn = studioOn?.agent_studio_enabled ?? true;
   // Merchant defaults reach every store, so staff limited to some stores may read but not change them.
   const canWrite = hasPermission(access, "store.write") && !restricted;
   const canRequestAccess = hasPermission(access, "store.read") && !canWrite;
@@ -40,6 +45,24 @@ export default async function SettingsPage({ params }: { params: Promise<{ merch
       {!canWrite && canRequestAccess && (
         <PermissionNotice label="Ubah pengaturan toko" />
       )}
+
+      {agent.enabled || agent.reason !== "not_in_plan" ? (
+        <section className="studio-section" aria-labelledby="agent-switch-title">
+          <h2 id="agent-switch-title">Asisten (agent)</h2>
+          <p>
+            {agent.enabled
+              ? "Asisten aktif. Staf yang punya izin laporan bisa bertanya dari tombol di pojok layar."
+              : agent.reason === "admin_off"
+                ? "Asisten dimatikan oleh Servana untuk merchant ini. Hubungi Servana untuk menyalakannya."
+                : "Asisten Anda matikan. Tombolnya tidak tampil untuk semua staf."}
+          </p>
+          {canWrite && (agent.enabled || agent.reason !== "admin_off") ? (
+            <ActionForm action={agentSwitchAction.bind(null, slug, !agentOn)} announceSaved={false} className="platform-inline-form">
+              <SubmitButton variant={agentOn ? "danger" : "primary"}>{agentOn ? "Matikan asisten" : "Nyalakan asisten"}</SubmitButton>
+            </ActionForm>
+          ) : null}
+        </section>
+      ) : null}
 
       <SettingsForm
         action={saveMerchantSettingsAction.bind(null, slug)}

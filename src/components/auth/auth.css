@@ -1,0 +1,205 @@
+/* Sign-in pages (login, lupa, reset). Palette: Laut Hijau; Servana Admin uses the darker navy. */
+.auth-shell {
+  --auth-sea-1: #0b6477;
+  --auth-sea-2: #164a66;
+  --auth-sea-3: #213a57;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #f1f8f8;
+}
+.auth-shell[data-variant="admin"] {
+  --auth-sea-1: #213a57;
+  --auth-sea-2: #1c3350;
+  --auth-sea-3: #1a2f48;
+}
+.auth-sea {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  height: 230px;
+  color: #fff;
+  background: linear-gradient(160deg, var(--auth-sea-1) 0%, var(--auth-sea-2) 60%, var(--auth-sea-3) 100%);
+}
+.auth-brand {
+  position: absolute;
+  z-index: 2;
+  left: 24px;
+  top: 28px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 800;
+  font-size: 18px;
+}
+.auth-logo {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #fff;
+}
+.auth-badge {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: #45dfb1;
+  color: #14262b;
+  border-radius: 99px;
+  padding: 2px 8px;
+}
+.auth-tag {
+  position: absolute;
+  z-index: 2;
+  left: 24px;
+  top: 84px;
+  margin: 0;
+  max-width: 240px;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 800;
+}
+.auth-glow {
+  position: absolute;
+  right: -60px;
+  top: -60px;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(69 223 177 / 0.33), transparent 70%);
+  animation: auth-breathe calc(var(--motion-ambient) * 5) var(--ease-standard) infinite alternate;
+}
+.auth-waves {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 46%;
+}
+.auth-wave {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 200%;
+  height: 100%;
+  will-change: transform;
+}
+.auth-wave svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.auth-w1 { animation: auth-drift calc(var(--motion-ambient) * 15) linear infinite; opacity: 0.35; }
+.auth-w1 path { fill: #fff; }
+.auth-w2 { animation: auth-drift calc(var(--motion-ambient) * 10) linear infinite reverse; opacity: 0.25; }
+.auth-w2 path { fill: #45dfb1; }
+.auth-w3 { animation: auth-drift calc(var(--motion-ambient) * 7) linear infinite; opacity: 0.18; }
+.auth-w3 path { fill: #fff; }
+@keyframes auth-drift {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes auth-breathe {
+  from { transform: scale(1); opacity: 0.7; }
+  to { transform: scale(1.15); opacity: 1; }
+}
+.auth-panel {
+  position: relative;
+  z-index: 3;
+  flex: 1;
+  margin-top: -20px;
+  padding: 24px 24px 24px;
+  background: #fff;
+  border-radius: 20px 20px 0 0;
+  animation: auth-rise var(--motion-emphasis) var(--ease-enter) both;
+}
+.auth-panel h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  color: #213a57;
+}
+.auth-panel .admin-error {
+  animation: auth-shake var(--motion-v2-shake) 2;
+}
+.auth-panel .admin-form input {
+  min-height: 48px;
+}
+.auth-panel .admin-button {
+  min-height: 48px;
+}
+.auth-panel :focus-visible {
+  outline: 3px solid rgb(11 100 119 / 0.4);
+  outline-offset: 2px;
+}
+.auth-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: #d6f5ea;
+  color: #0a5a45;
+  font-size: 28px;
+  animation: auth-pop var(--motion-emphasis) var(--ease-enter) both;
+}
+.auth-icon[data-tone="warning"] {
+  background: #fdeccb;
+  color: #7a4a00;
+}
+@keyframes auth-rise {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes auth-pop {
+  from { transform: scale(0.8); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes auth-shake {
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+@media (min-width: 840px) {
+  .auth-shell {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .auth-sea {
+    height: auto;
+    min-height: 100vh;
+    padding: 40px;
+  }
+  .auth-brand {
+    position: relative;
+    left: auto;
+    top: auto;
+  }
+  .auth-tag {
+    position: relative;
+    left: auto;
+    top: auto;
+    margin-top: 28px;
+    max-width: 300px;
+    font-size: 26px;
+  }
+  .auth-waves { height: 38%; }
+  .auth-panel {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    margin-top: 0;
+    padding: 0 max(56px, 8vw);
+    border-radius: 0;
+    animation: none;
+  }
+  .auth-panel > * {
+    max-width: 400px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-wave, .auth-glow, .auth-panel, .auth-icon, .auth-panel .admin-error {
+    animation: none;
+  }
+}

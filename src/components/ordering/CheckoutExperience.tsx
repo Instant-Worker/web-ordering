@@ -524,6 +524,10 @@ function ServerCheckout({
   const bill = quote ? orderBill(quoteBillInput(quote), copy) : null;
   const asksData = Boolean(buzzerRules) || nameShown || phoneShown || Boolean(signedIn && loyalty?.session);
   const [voucherOpen, setVoucherOpen] = useState(false);
+  // Nothing here is required: the fields stay folded until the guest asks for them, or already holds a value or an error.
+  const dataOptional = !buzzerRules && !nameRequired && !phoneRequired && !(signedIn && loyalty?.session) && (nameShown || phoneShown);
+  const [dataOpened, setDataOpened] = useState(false);
+  const dataFolded = dataOptional && !dataOpened && !customerName && !customerPhone && !remember && !nameMissing && !phoneMissing && !phoneError;
 
   return (
     <>
@@ -545,8 +549,14 @@ function ServerCheckout({
           refused={slotRefused}
         />
       ) : null}
-      {asksData ? (
-      <section className="checkout-section checkout-data" aria-labelledby="data-heading" onFocus={markStarted}>
+      {asksData && dataFolded ? (
+        <section className="checkout-section checkout-data checkout-data--folded">
+          <button className="text-button" type="button" aria-expanded="false" aria-controls="checkout-data-fields" onClick={() => { setDataOpened(true); markStarted(); }}>
+            {copy.addContact}
+          </button>
+        </section>
+      ) : asksData ? (
+      <section className="checkout-section checkout-data" id="checkout-data-fields" aria-labelledby="data-heading" onFocus={markStarted}>
         <div className="checkout-section__heading"><h2 id="data-heading">{copy.checkoutData}</h2></div>
         {buzzerRules ? (
           <label className="text-field">
