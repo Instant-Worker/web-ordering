@@ -15,7 +15,9 @@ vi.mock("server-only", () => ({}));
  * The platform-wide daily email budget (PM CRM, 4 Nov): struks first, a promo only what the struk reserve leaves.
  */
 
-const env = { EMAIL_DAILY_LIMIT: "4", EMAIL_RECEIPT_RESERVE: "2",  CRM_UNSUBSCRIBE_SECRET: "d".repeat(40), SITE_URL: "https://servana.example.id" };
+const env = { CRM_UNSUBSCRIBE_SECRET: "d".repeat(40), SITE_URL: "https://servana.example.id" };
+/** The platform budget is a Servana Admin setting (#1541); the tick resolves it and passes it in. */
+const budget = { limit: 4, reserve: 2 };
 const T0 = new Date("2026-11-05T03:00:00Z");
 const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
 
@@ -100,7 +102,7 @@ describe.skipIf(!testDatabaseUrl)("The daily email budget", () => {
     const promo = await queue(customerId, email, "marketing");
     const receipt = await struk(customerId, email);
     const sender = new Capture();
-    await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env });
+    await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env, budget });
     expect(sender.sent.map((m) => m.id)).toEqual([receipt, promo.id]);
   });
 
@@ -111,13 +113,13 @@ describe.skipIf(!testDatabaseUrl)("The daily email budget", () => {
     const promo = await queue(customerId, email, "marketing");
     const receipt = await struk(customerId, email);
     const sender = new Capture();
-    const result = await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env });
+    const result = await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env, budget });
     expect(sender.sent.map((m) => m.id)).toEqual([receipt]);
     expect(result.waiting).toBe(1);
     expect(await full(promo.id)).toMatchObject({ status: "queued", error: "Ditunda: batas email harian platform sudah tercapai. Dikirim otomatis besok.", send_after: new Date("2026-11-06T00:00:00Z"), claimed_at: null });
     // Tomorrow it goes.
     const next = new Capture();
-    await dispatchDueMessages(crm, next, new Date("2026-11-06T03:00:00Z"), 100, { sender: lookup(), env });
+    await dispatchDueMessages(crm, next, new Date("2026-11-06T03:00:00Z"), 100, { sender: lookup(), env, budget });
     expect(next.sent.map((m) => m.id)).toContain(promo.id);
   });
 
@@ -127,7 +129,7 @@ describe.skipIf(!testDatabaseUrl)("The daily email budget", () => {
     const { customerId, email } = await customer();
     const receipt = await struk(customerId, email);
     const sender = new Capture();
-    await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env });
+    await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env, budget });
     expect(sender.sent).toEqual([]);
     expect(await full(receipt)).toMatchObject({ status: "queued", send_after: new Date("2026-11-06T00:00:00Z") });
     // Yesterday's emails do not count today.
@@ -135,7 +137,7 @@ describe.skipIf(!testDatabaseUrl)("The daily email budget", () => {
     await sentToday(4, new Date("2026-11-04T20:00:00Z"));
     const again = await struk(customerId, email);
     const next = new Capture();
-    await dispatchDueMessages(crm, next, at(2), 100, { sender: lookup(), env });
+    await dispatchDueMessages(crm, next, at(2), 100, { sender: lookup(), env, budget });
     expect(next.sent.map((m) => m.id)).toEqual([again]);
   });
 
@@ -145,7 +147,7 @@ describe.skipIf(!testDatabaseUrl)("The daily email budget", () => {
     for (let i = 0; i < 5; i++) await db.insertInto("crm_messages").values({ merchant_id: menu.merchantId, customer_id: customerId, template_id: waPromoTemplate, channel: "whatsapp", purpose: "transactional", dedupe_key: randomUUID(), to_address: "+6281300000009", body: "x", status: "sent", sent_at: T0 }).execute();
     const receipt = await struk(customerId, email);
     const sender = new Capture();
-    await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env });
+    await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env, budget });
     expect(sender.sent.map((m) => m.id)).toEqual([receipt]);
   });
 
@@ -162,7 +164,7 @@ describe.skipIf(!testDatabaseUrl)("The daily email budget", () => {
       if (sender.sent.length === 1) await sentToday(3);
       return result;
     };
-    const result = await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env });
+    const result = await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env, budget });
     expect(sender.sent).toHaveLength(1);
     expect(result.waiting).toBe(1);
     expect(await full(second)).toMatchObject({ status: "queued", error: "Ditunda: batas email harian platform sudah tercapai. Dikirim otomatis besok." });

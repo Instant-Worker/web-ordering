@@ -16,7 +16,7 @@ const GROUPS: { id: SettingGroup; title: string; note: string }[] = [
   { id: "komisi", title: "Komisi", note: "Syarat uang: hanya dilihat oleh peran yang boleh membaca tarif." },
 ];
 
-const SOURCE: Record<"admin" | "deploy" | "default", string> = { admin: "Diubah admin", deploy: "Dari deploy", default: "Bawaan" };
+const SOURCE: Record<"admin" | "default", string> = { admin: "Diubah admin", default: "Bawaan" };
 
 /** Settings that stay in the deploy's environment: shown so people can see them, never edited here. Secrets are not listed. */
 function deploySettings() {
@@ -72,7 +72,7 @@ export default async function PlatformSettingsPage() {
       <header className="studio-page-head">
         <p className="studio-eyebrow">Konsol platform</p>
         <h1>Konfigurasi</h1>
-        <p>Pengaturan seluruh platform. Urutan nilai: yang diubah di sini, lalu yang diatur lewat deploy, lalu bawaan. Setiap perubahan tercatat di Aktivitas.</p>
+        <p>Pengaturan seluruh platform. Urutan nilai: yang diubah di sini, lalu bawaan. Setiap perubahan tercatat di Aktivitas.</p>
         <nav aria-label="Kelompok konfigurasi">
           {groups.map((group) => (
             <a key={group.id} href={`#${group.id}`} className="admin-button admin-button-quiet">

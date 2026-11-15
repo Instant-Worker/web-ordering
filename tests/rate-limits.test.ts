@@ -16,9 +16,9 @@ describe("rate rules", () => {
     // addresses, so the per-address rule is only a much higher backstop.
     expect(rateRule("payment_notification_order")).toEqual({ limit: 30, windowMs: 60 * 1000 });
     expect(rateRule("payment_notification_ip")).toEqual({ limit: 6000, windowMs: 60 * 1000 });
-    expect(rateRule("ai_merchant", {})).toEqual({ limit: 100, windowMs: 24 * 60 * 60 * 1000 });
-    expect(rateRule("ai_merchant", { AI_DAILY_LIMIT_PER_MERCHANT: "250" }).limit).toBe(250);
-    expect(rateRule("ai_merchant", { AI_DAILY_LIMIT_PER_MERCHANT: "-1" }).limit).toBe(100);
+    // The per-merchant AI and agent limits are Servana Admin settings (#1541); the rule carries the default.
+    expect(rateRule("ai_merchant")).toEqual({ limit: 100, windowMs: 24 * 60 * 60 * 1000 });
+    expect(rateRule("agent_merchant")).toEqual({ limit: 200, windowMs: 24 * 60 * 60 * 1000 });
   });
 
   it("counts buzzer changes per order as well as per address, and bounds a queue screen's polling (ORD2-13b)", () => {
