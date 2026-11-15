@@ -84,6 +84,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-19 | Riwayat pesanan tamu di HP dan tampilan baru status pesanan | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
 | ORD2-20 | Nama dan nomor HP tamu di checkout bisa disembunyikan dari Studio | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
 | ORD2-22 | Keranjang dan checkout jadi satu halaman Pesanan | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
+| ORD2-23 | Tombol «Pesan lagi» di Riwayat pesanan tamu | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
 | ORD2-21 | Redesain halaman checkout tamu (satu kolom, empat kartu) | Berjalan | Ada | Ada | Belum | Belum | Selesai | Belum |
 
 ### Urutan kerja yang disarankan
@@ -867,6 +868,10 @@ Issue #1506, rencana `docs/plans/2026-11-14-1506-halaman-pesanan.md`. Keranjang 
 
 P6 (catatan baris): catatan di halaman Pesanan tersimpan otomatis saat fokus keluar dari editor; Escape atau Batal membuang.
 
+### ORD2-23. Tombol «Pesan lagi» di Riwayat
+
+Issue #1516, usulan P5 dari audit klik, disetujui owner 15 Nov 2026. Tiap baris Riwayat yang sudah terbaca punya tombol «Pesan lagi». Server (`GET /order/{slug}/orders/{id}/reorder`) hanya menyebut isi pesanan lama menurut id menu dan id pilihan, tanpa harga. Halaman mencocokkannya dengan menu yang sedang tampil: harga dan ketersediaan dari menu sekarang, pilihan yang masih cocok dengan aturan grup, catatan dibawa bila toko menerima catatan. Semua masuk: keranjang terisi dan tamu langsung ke `/checkout` (order ulang 3 menu: 9 ketukan jadi 3). Sebagian masuk: yang tidak ikut disebut per nama dengan sebabnya (tidak ada di menu, habis, pilihan berubah, melewati batas per pesanan) dan tamu memilih «Lanjut ke Pesanan». Tidak ada yang masuk: keranjang tidak berubah. Pesanan dari cabang lain tidak dimasukkan ke keranjang cabang ini. Checkout tetap menghitung ulang harga dan ketersediaan di server.
+
 ### ORD2-21. Redesain halaman checkout tamu
 
 Issue #1458. Mengikuti papan `desain-bayar/board-checkout`: satu kolom berisi kartu Pesanan Anda (dengan Ubah ke keranjang), Data Anda (nama dan nomor HP dengan label Wajib atau Opsional, sembunyi mengikuti ORD2-20), Cara bayar, Voucher atau kode promo (satu baris yang dibuka), dan Rincian. Dock bawah memuat total dan satu tombol. Chip meja di kepala. Warna lewat token merek; tidak ada gambar menu karena keranjang belum menyimpan foto.
@@ -929,6 +934,7 @@ Issue #1458. Mengikuti papan `desain-bayar/board-checkout`: satu kolom berisi ka
 | 6 Nov 2026 | Kartu ORD2-13: layar antrean berganti halaman bila nomor lebih dari yang muat, issue #919. |
 | 13 Nov 2026 | Kartu ORD2-12: animasi «tambah ke keranjang» lebih lambat dan melengkung (token `cartFly`), issue #1283. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (f) status, frame 12f, issue #947. |
+| 15 Nov 2026 | Kartu ORD2-23 (tombol «Pesan lagi» di Riwayat), issue #1516. |
 | 14 Nov 2026 | Kartu ORD2-22 (keranjang dan checkout jadi satu halaman), issue #1506. |
 | 14 Nov 2026 | P4: kotak "Ingat nama dan nomor saya" di Data Anda, mati secara bawaan; tersimpan hanya di perangkat tamu, kolom yang disembunyikan Studio tidak pernah disimpan (ORD2-20). |
 | 14 Nov 2026 | Kartu ORD2-21 (redesain halaman checkout tamu), issue #1458. |

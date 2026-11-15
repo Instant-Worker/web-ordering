@@ -1,6 +1,7 @@
 import type { CartLine, OrderQuote, PaymentChannel, PlacedOrder, ServiceMode } from "@/types/ordering";
 import { acceptedOffers, armAssignmentId, clearKakServiChat, usedKakServi } from "./offer-memory";
 import { optionTree } from "./customization";
+import type { ReorderLine } from "./reorder";
 
 /*
  * The guest page's side of placing an order: the cart as the server takes it, and the two requests.
@@ -205,6 +206,17 @@ export async function fetchOrder(merchantSlug: string, orderId: string): Promise
     const response = await fetch(`/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}`, { cache: "no-store" });
     if (!response.ok) return null;
     return ((await response.json()) as { order: PlacedOrder }).order;
+  } catch {
+    return null;
+  }
+}
+
+/** What an old order held, for "Pesan lagi": by id, with the store it was placed at; null when it cannot be read now. */
+export async function fetchReorder(merchantSlug: string, orderId: string): Promise<{ storeId: string; lines: ReorderLine[] } | null> {
+  try {
+    const response = await fetch(`/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}/reorder`, { cache: "no-store" });
+    if (!response.ok) return null;
+    return (await response.json()) as { storeId: string; lines: ReorderLine[] };
   } catch {
     return null;
   }
