@@ -24,6 +24,7 @@ export const ACTION_PERMISSION: Record<PlatformAction, PlatformPermission> = {
   user_sessions_revoked: "platform.people.reset",
   password_reset_link_created: "platform.people.reset",
   password_reset_used: "platform.people.reset",
+  password_reset_requested: "platform.people.reset",
   whatsapp_template_set: "platform.settings.manage",
   wa_ai_quota_reset: "platform.settings.manage",
   commission_proposed: "platform.finance.manage",

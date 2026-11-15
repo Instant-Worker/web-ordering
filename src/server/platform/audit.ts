@@ -22,6 +22,7 @@ const PLATFORM_ACTIONS = {
   user_enabled: "Mengaktifkan akun",
   user_sessions_revoked: "Mengeluarkan akun dari semua perangkat",
   password_reset_link_created: "Membuat link ganti password",
+  password_reset_requested: "Meminta link ganti password",
   password_reset_used: "Mengganti password lewat link",
   whatsapp_template_set: "Mengatur template WhatsApp",
   wa_ai_quota_reset: "Mereset kuota balasan AI order WhatsApp",
