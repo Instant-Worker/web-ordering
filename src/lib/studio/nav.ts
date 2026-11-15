@@ -35,7 +35,8 @@ export type StudioNavIcon =
   | "merchants"
   | "admins"
   | "people"
-  | "activity";
+  | "activity"
+  | "agent";
 
 export type StudioNavGroupIcon = "today" | "menu" | "stores" | "money" | "more";
 
@@ -45,6 +46,8 @@ export interface StudioNavItem {
   icon: StudioNavIcon;
   /** How many things wait there, shown as a count (only when above zero). */
   badge?: number;
+  /** A short word beside the label, for something new ("Baru"). Read as part of the link's name. */
+  tag?: string;
 }
 
 export interface StudioNavGroup {
@@ -69,7 +72,7 @@ type Entry = StudioNavItem & { when: boolean };
 export function studioNavGroups(
   base: string,
   can: (permission: string) => boolean,
-  allow: { summary?: boolean; stock?: boolean; pendingRefunds?: number } = {},
+  allow: { summary?: boolean; stock?: boolean; pendingRefunds?: number; agent?: boolean } = {},
 ): StudioNavGroup[] {
   const reports = can("report.read");
   const stores = can("store.read");
@@ -82,6 +85,8 @@ export function studioNavGroups(
       entries: [
         // The home page shows sales; without `report.read` it only sends the visitor on.
         { href: base, label: "Ringkasan", icon: "home", when: reports },
+        // The agent gallery (AGT-11); `allow.agent` is the layout's own check: agent switched on and the staff member may ask it.
+        { href: `${base}/agent`, label: "Agen", icon: "agent", tag: "Baru", when: Boolean(allow.agent) },
         { href: `${base}/ringkasan-harian`, label: "Ringkasan WA", icon: "summary", when: reports && Boolean(allow.summary) },
         { href: `${base}/orders`, label: "Pesanan", icon: "orders", when: reports },
         { href: `${base}/kds`, label: "Dapur", icon: "kitchen", when: can("order.kitchen") || can("payment.take") },
@@ -149,7 +154,7 @@ export function studioNavGroups(
   ];
   return groups
     .map(({ entries, ...group }) => {
-      const items: StudioNavItem[] = entries.filter((e) => e.when).map((e) => ({ href: e.href, label: e.label, icon: e.icon, ...(e.badge ? { badge: e.badge } : {}) }));
+      const items: StudioNavItem[] = entries.filter((e) => e.when).map((e) => ({ href: e.href, label: e.label, icon: e.icon, ...(e.tag ? { tag: e.tag } : {}), ...(e.badge ? { badge: e.badge } : {}) }));
       const badge = items.reduce((sum, item) => sum + (item.badge ?? 0), 0);
       return { ...group, items, ...(badge > 0 ? { badge } : {}) };
     })
