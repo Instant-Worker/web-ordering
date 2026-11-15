@@ -204,11 +204,16 @@ describe("remember my name and number (P4)", () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
+  const unfold = async () => {
+    const fold = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === copy.addContact);
+    if (fold) await act(async () => fold.click());
+  };
   beforeEach(() => window.localStorage.clear());
 
   it("is unticked by default and keeps nothing when the order is sent without it", async () => {
     await mount();
     await settle();
+    await unfold();
     expect(box().checked).toBe(false);
     expect(host.querySelector(".checkbox-field")!.textContent).toContain(copy.rememberContactHint);
     await type("customer-name", "Dewi");
@@ -220,6 +225,7 @@ describe("remember my name and number (P4)", () => {
   it("stores name and phone on send once ticked, fills them next visit, and clears on untick", async () => {
     await mount();
     await settle();
+    await unfold();
     await type("customer-name", "Dewi");
     await type("customer-phone", "0812345678");
     await act(async () => box().click());

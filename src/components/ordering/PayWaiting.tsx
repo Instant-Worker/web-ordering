@@ -150,7 +150,7 @@ export type ManualCheckAnswer = "paid" | "ended" | "pending" | "failed" | "limit
  * "Saya sudah bayar": asks the server to check with the gateway now, for a guest who paid and sees the page still waiting.
  * It only asks. The page changes when the server says the payment arrived, never because this was pressed.
  */
-export function ManualCheck({ words, orderNo, onCheck }: { words: Words["check"]; orderNo: string; onCheck: () => Promise<ManualCheckAnswer> }) {
+export function ManualCheck({ words, orderNo, onCheck, main, onLeave }: { words: Words["check"]; orderNo: string; onCheck: () => Promise<ManualCheckAnswer>; main?: boolean; onLeave?: () => void }) {
   const [phase, setPhase] = useState<"idle" | "checking" | "pending" | "failed" | "limited">("idle");
   const [wait, setWait] = useState(0);
   const busy = useRef(false);
@@ -172,8 +172,8 @@ export function ManualCheck({ words, orderNo, onCheck }: { words: Words["check"]
   }
   const label = phase === "checking" ? words.checking : wait > 0 ? words.again(wait) : words.button;
   return (
-    <section className="pay-wait__card pay-wait__check">
-      <button type="button" className="secondary-button" aria-disabled={blocked || undefined} aria-busy={phase === "checking" || undefined} onClick={() => void press()}>
+    <section className={main ? "pay-wait__card pay-wait__check pay-wait__check--main" : "pay-wait__card pay-wait__check"}>
+      <button type="button" className={main ? "primary-button" : "secondary-button"} aria-disabled={blocked || undefined} aria-busy={phase === "checking" || undefined} onClick={() => void press()}>
         {label}
       </button>
       {phase === "idle" ? <p className="pay-wait__hint">{words.hint}</p> : null}
@@ -183,6 +183,12 @@ export function ManualCheck({ words, orderNo, onCheck }: { words: Words["check"]
         {phase === "failed" ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{words.failed}</p> : null}
         {phase === "limited" ? <p className="checkout-alert checkout-alert--notice"><AlertCircle size={17} aria-hidden="true" />{words.limited}</p> : null}
       </div>
+      {main && onLeave ? (
+        <div className="pay-wait__check-links">
+          <button type="button" className="text-button" onClick={onLeave}>{words.change}</button>
+          <button type="button" className="text-button" onClick={onLeave}>{words.cancel}</button>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -286,7 +292,7 @@ export function PayWaiting({ words, storeName, orderNo, orderLabel, total, provi
 
       {pay && isCard ? <section className="pay-wait__card">{children}</section> : null}
 
-      {pay && !isCard && onCheck && left !== null ? <ManualCheck words={words.check} orderNo={orderNo} onCheck={onCheck} /> : null}
+      {pay && !isCard && onCheck && left !== null ? <ManualCheck words={words.check} orderNo={orderNo} onCheck={onCheck} main={isQr || isVa} onLeave={() => window.history.back()} /> : null}
 
       {provider === "midtrans" && token && resume ? (
         <section className="pay-wait__card">

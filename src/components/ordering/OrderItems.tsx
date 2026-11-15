@@ -93,6 +93,12 @@ export function OrderItems({ linePrices, priceNoticeShown }: { linePrices: { tot
           <h2 id="my-order-heading" tabIndex={-1}>{copy.myOrder}</h2>
           {entry.table ? <span className="service-chip table-chip cart-paper__table">{copy.tableLabel} {entry.table.code}</span> : null}
         </div>
+            {linePrices.changed && !priceNoticeShown ? (
+              <p className="checkout-alert checkout-alert--notice" role="status">
+                <AlertCircle size={17} aria-hidden="true" />
+                {copy.linePricesUpdated}
+              </p>
+            ) : null}
             <div className="cart-lines">
               {cart.lines.map((line, index) => {
                 const menuItem = menu.menuItems.find((item) => item.id === line.menuItemId);
@@ -238,12 +244,6 @@ export function OrderItems({ linePrices, priceNoticeShown }: { linePrices: { tot
                 );
               })}
             </div>
-            {linePrices.changed && !priceNoticeShown ? (
-              <p className="checkout-alert checkout-alert--notice" role="status">
-                <AlertCircle size={17} aria-hidden="true" />
-                {copy.linePricesUpdated}
-              </p>
-            ) : null}
             <button className="cart-add-more" type="button" onClick={() => router.push(menuHref)}>
               <Plus size={18} aria-hidden="true" />
               {copy.addMore}

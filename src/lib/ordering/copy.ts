@@ -435,6 +435,8 @@ const id = {
       again: (seconds: number) => `Cek lagi dalam ${seconds} dtk`,
       failed: "Belum bisa mengecek. Periksa koneksi, lalu coba lagi. Pesananmu tidak berubah.",
       limited: "Terlalu sering mengecek. Coba lagi beberapa menit lagi; halaman tetap berganti sendiri.",
+      change: "Ganti cara bayar",
+      cancel: "Batalkan pesanan",
     },
     /** Asked when the guest goes back from a payment still open: the payment is cancelled, so it can no longer be paid. */
     leave: {
@@ -555,6 +557,7 @@ const id = {
   phonePlaceholder: "Opsional, misalnya 0812…",
   phoneHint: "Poin dari pesanan ini masuk ke nomor ini.",
   phoneReceiptHint: "Struk dikirim ke WhatsApp nomor ini setelah pesanan dibayar.",
+  addContact: "Tambah nama dan nomor HP untuk poin dan struk",
   rememberContact: "Ingat nama dan nomor saya",
   rememberContactHint: "Disimpan hanya di perangkat ini, tidak dikirim ke mana pun. Hilang kalau centang dilepas. Jangan centang di HP bersama.",
   phoneReceiptHintBill: "Struk bill meja dikirim ke WhatsApp setelah bill lunas, ke nomor pertama yang diisi di meja ini.",
@@ -1348,6 +1351,8 @@ const en: OrderingCopy = {
       again: (seconds: number) => `Check again in ${seconds}s`,
       failed: "Couldn't check right now. Check your connection and try again. Your order has not changed.",
       limited: "Too many checks. Try again in a few minutes; this page still updates by itself.",
+      change: "Change payment method",
+      cancel: "Cancel order",
     },
     leave: {
       title: (place: string) => `Leave the ${place}?`,
@@ -1463,6 +1468,7 @@ const en: OrderingCopy = {
   phonePlaceholder: "Optional, e.g. 0812…",
   phoneHint: "Points from this order go to this number.",
   phoneReceiptHint: "We'll send the receipt to this WhatsApp number once the order is paid.",
+  addContact: "Add your name and phone number for points and receipt",
   rememberContact: "Remember my name and number",
   rememberContactHint: "Kept only on this device and never sent anywhere. Untick to remove it. Do not tick on a shared phone.",
   phoneReceiptHintBill: "The table bill receipt goes to WhatsApp once the bill is paid, to the first number given at this table.",
