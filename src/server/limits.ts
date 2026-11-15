@@ -10,6 +10,8 @@ export type RateKind =
   | "counter_enroll_account"
   | "password_reset_ip"
   | "staff_reset_link"
+  | "forgot_password_ip"
+  | "forgot_password_email"
   | "ai_merchant"
   | "agent_merchant"
   | "agent_export"
@@ -93,6 +95,10 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Failed reset-link tries from one address (KSR-12). A token has 256 random bits, so this only stops
   // an address that guesses; only refused tries count.
   if (kind === "password_reset_ip") return { limit: 10, windowMs: 15 * 60 * 1000 };
+  // "Lupa password" asks (every ask counts, known address or not, so the count says nothing about accounts).
+  // Per address: a person asks once or twice; more fills an inbox. Per network: an office can share one.
+  if (kind === "forgot_password_ip") return { limit: 10, windowMs: HOUR };
+  if (kind === "forgot_password_email") return { limit: 3, windowMs: HOUR };
   // Reset links a manager makes (subject: membership): a lockout or two in a shift, not a bulk tool.
   if (kind === "staff_reset_link") return { limit: 10, windowMs: HOUR };
   // Checkout asks for a quote on every cart change, and a whole cafe can share one Wi-Fi address, so

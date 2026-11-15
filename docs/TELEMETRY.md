@@ -147,6 +147,7 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | `studio.platform_action_rejected` | `action` | The platform console refused a change for bad input or a platform rule. |
 | `studio.platform_admin_joined` | `new_account` | Someone became a platform admin through an invite link. |
 | `studio.password_reset_used` | none | Someone set a new password with a link from a platform admin. |
+| `studio.password_reset_asked` | `limited` | Someone asked for a password link on the "Lupa kata sandi" page. `limited` is true when the address asked too often; the event never says whether the address has an account. |
 
 Studio form actions, each sent as `studio.<action>`:
 
