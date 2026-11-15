@@ -3,6 +3,7 @@
 import { Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
+import { AGENT_OPEN_EVENT, type AgentOpenDetail } from "@/lib/agent/persona-cards";
 import { formatRupiah } from "@/lib/printing/layout";
 import "./agent-panel.css";
 
@@ -160,6 +161,19 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
   const poolKey = personaId === "auto" ? lastPicked : personaId;
   const pool = poolKey ? pools[poolKey] : undefined;
   const poolPersona = PERSONAS.find((p) => p.id === poolKey) ?? PERSONA;
+  const shownIds = useRef<string[]>([]);
+  shownIds.current = shown.map((p) => p.id);
+  // The Agen page and the Beranda box open the panel on an agent from outside (AGT-11).
+  useEffect(() => {
+    const onOpen = (event: CustomEvent<AgentOpenDetail>) => {
+      const detail = event.detail ?? {};
+      if (detail.persona && shownIds.current.includes(detail.persona)) setPersonaId(detail.persona);
+      if (detail.question) setQuestion(detail.question);
+      setOpen(true);
+    };
+    window.addEventListener(AGENT_OPEN_EVENT, onOpen as EventListener);
+    return () => window.removeEventListener(AGENT_OPEN_EVENT, onOpen as EventListener);
+  }, []);
   const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const counter = useRef(0);

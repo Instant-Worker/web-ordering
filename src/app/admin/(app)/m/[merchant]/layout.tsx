@@ -36,7 +36,9 @@ export default async function MerchantLayout({
   ]);
   // The WhatsApp summary covers every store, so staff limited to some stores get a 404 there (ADR-054).
   const summary = hasPermission(access, "report.read") && summaryAllowed(access, reach);
-  const groups = studioNavFor(base, access, { summary, pendingRefunds });
+  // The agent is shown when it is on for this merchant and this login may ask it (AGT-11).
+  const agentOn = Boolean(access.membershipId) && hasPermission(access, "report.read") && (await agentEnabled(slug));
+  const groups = studioNavFor(base, access, { summary, pendingRefunds, agent: agentOn });
   // Staff limited to some stores see which ones under their role, so a store login names its store. The
   // store list already holds those stores when the login may read them; only without it ask for the names.
   const reachNames =
@@ -99,7 +101,7 @@ export default async function MerchantLayout({
         )}
         {children}
       </div>
-      {(await agentEnabled(slug)) && access.membershipId && hasPermission(access, "report.read") ? <AgentPanel slug={slug} allowed={(Object.keys(personas) as PersonaId[]).filter((id) => hasPermission(access, personaPermission(id)))} /> : null}
+      {agentOn ? <AgentPanel slug={slug} allowed={(Object.keys(personas) as PersonaId[]).filter((id) => hasPermission(access, personaPermission(id)))} /> : null}
     </div>
   );
 }

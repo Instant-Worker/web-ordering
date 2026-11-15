@@ -24,6 +24,13 @@ describe("Studio navigation groups (#188)", () => {
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 
+  it("lists Agen under Hari ini, with a Baru tag, only when the layout says the agent is on and the login may ask it", () => {
+    const labels = (agent: boolean) => studioNavGroups(BASE, every, { agent }).find((g) => g.id === "today")!.items.map((i) => i.label);
+    expect(labels(false)).not.toContain("Agen");
+    expect(labels(true).slice(0, 2)).toEqual(["Ringkasan", "Agen"]);
+    expect(studioNavGroups(BASE, every, { agent: true }).flatMap((g) => g.items).find((i) => i.label === "Agen")).toMatchObject({ href: `${BASE}/agent`, tag: "Baru" });
+  });
+
   it("opens Kak Servi for wa_order.manage only (ADR-090, part d1)", () => {
     const labels = (...codes: string[]) => studioNavGroups(BASE, only(...codes)).flatMap((g) => g.items.map((i) => i.label));
     expect(labels("store.read", "staff.manage")).not.toContain("Kak Servi");
@@ -120,7 +127,7 @@ describe("merchant layout nav wiring (review of #280)", () => {
     const layout = readFileSync("src/app/admin/(app)/m/[merchant]/layout.tsx", "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:"'])\/\/.*$/gm, "$1");
-    expect(layout).toMatch(/const groups = studioNavFor\(base, access, \{ summary, pendingRefunds \}\);/);
+    expect(layout).toMatch(/const groups = studioNavFor\(base, access, \{ summary, pendingRefunds, agent: agentOn \}\);/);
     expect(layout).not.toMatch(/studioNavGroups/);
     expect(layout).not.toMatch(/"stock\.manage"/);
   });
