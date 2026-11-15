@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { login, type LoginState } from "../actions";
 
 export function LoginForm({ next }: { next?: string }) {
@@ -22,10 +23,9 @@ export function LoginForm({ next }: { next?: string }) {
       />
 
       <label htmlFor="password">Kata sandi</label>
-      <input
+      <PasswordInput
         id="password"
         name="password"
-        type="password"
         autoComplete="current-password"
         required
         aria-invalid={state.error ? true : undefined}

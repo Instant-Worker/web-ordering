@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CounterApiError } from "@/lib/counter/api";
@@ -207,10 +208,11 @@ function ApprovalSheet({ ask, why, onDone }: { ask: ApprovalAsk; why: string; on
       {approvers && approvers.length > 0 ? (
         <>
           <label className="c-field">
-            <span>PIN manajer ({PIN_LENGTH} angka)</span>
-            <input
+            <span id="approval-pin-label">PIN manajer ({PIN_LENGTH} angka)</span>
+            <PasswordInput
+              what="PIN"
+              aria-labelledby="approval-pin-label"
               className="c-input c-input-big c-pin-input"
-              type="password"
               inputMode="numeric"
               autoComplete="off"
               maxLength={PIN_LENGTH}

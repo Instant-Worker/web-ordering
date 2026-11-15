@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import type { ResetState } from "./actions";
 
 export function ResetForm({ action: reset, email, minLength }: { action: (state: ResetState, formData: FormData) => Promise<ResetState>; email: string; minLength: number }) {
@@ -10,10 +11,9 @@ export function ResetForm({ action: reset, email, minLength }: { action: (state:
       <label htmlFor="reset-email">Email</label>
       <input id="reset-email" type="email" value={email} readOnly autoComplete="username" />
       <label htmlFor="reset-password">Kata sandi baru</label>
-      <input
+      <PasswordInput
         id="reset-password"
         name="password"
-        type="password"
         required
         minLength={minLength}
         autoComplete="new-password"
@@ -23,7 +23,7 @@ export function ResetForm({ action: reset, email, minLength }: { action: (state:
         Minimal {minLength} karakter.
       </small>
       <label htmlFor="reset-confirm">Ulangi kata sandi baru</label>
-      <input id="reset-confirm" name="confirm" type="password" required minLength={minLength} autoComplete="new-password" />
+      <PasswordInput id="reset-confirm" name="confirm" required minLength={minLength} autoComplete="new-password" />
       {state.error ? (
         <p className="admin-error" role="alert">
           {state.error}
