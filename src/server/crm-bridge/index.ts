@@ -17,6 +17,7 @@ import { liveWhatsAppGuard, type StoreTimeZones } from "@/server/crm/wa-sender-s
 import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summary/job";
 import { pruneInboundEvents } from "@/server/owner-summary/reply";
 import { getBusinessProfile } from "@/server/onboarding/profile";
+import { getEffectiveSetting } from "@/server/platform/settings";
 import { captureServerError } from "@/server/telemetry/posthog";
 import { billEmailReceipt, orderEmailReceipt } from "@/server/receipts/email-detail";
 import { billCarrierOf, canCarryBillStruk, dueReceipts, webReceiptsFollowSetting } from "@/server/receipts/due";
@@ -207,9 +208,9 @@ export async function buildOrderSnapshot(
     { now: options.now ?? new Date(), webReceipts: options.webReceipts },
   );
   // The struk email's detail, with the same link the WhatsApp struk carries (a bill's, once for the whole bill).
-  // A merchant that turned the struk email off in Studio gets none (merchant_settings.email_receipts_enabled, issue #923).
+  // The platform's switch (Servana Admin, default off) and then the merchant's own: a merchant that turned the struk email off in Studio gets none (merchant_settings.email_receipts_enabled, issue #923).
   const first = receipts[0];
-  const emailOn = first
+  const emailOn = first && (await getEffectiveSetting(db, "email_receipts_enabled")) === 1
     ? (await db.selectFrom("merchant_settings").select("email_receipts_enabled").where("merchant_id", "=", order.merchant_id).executeTakeFirst())?.email_receipts_enabled !== false
     : false;
   const emailReceipt = !first || !emailOn
@@ -326,6 +327,12 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
   return { applied, failed };
 }
 
+/** The platform's daily email budget: Servana Admin settings, which fall back to the old environment variables (#1541). */
+async function emailBudgetNow(db: Kysely<DB>): Promise<{ limit: number; reserve: number }> {
+  const limit = await getEffectiveSetting(db, "email_daily_limit");
+  return { limit, reserve: Math.min(await getEffectiveSetting(db, "email_receipt_reserve"), limit) };
+}
+
 /**
  * Relay plus every scheduled CRM job, and the owner's daily summary (ADR-054), which reads ordering
  * tables and so runs here rather than inside CRM. Called by the internal tick route.
@@ -339,7 +346,7 @@ export async function runCrmTick(
   const relay = await relayOrderEvents(db, now);
   const sender = configuredSender();
   const guard = liveWhatsAppGuard(process.env, storeTimeZonesOnce(db));
-  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db), emailSenderOnce(db), guard, testListOnce(db));
+  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db), emailSenderOnce(db), guard, testListOnce(db), await emailBudgetNow(db));
   let ownerSummary: OwnerSummaryReport = { built: 0, sent: 0, failed: 0, waiting: 0 };
   try {
     // The guard goes in, so a failing number pauses promos whichever path is failing (ADR-071).
