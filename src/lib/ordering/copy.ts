@@ -288,8 +288,6 @@ const id = {
   checkoutTitle: "Checkout",
   /** The one page where the guest changes the order, picks how to pay and pays (ORD2-22). */
   orderPageTitle: "Pesanan",
-  yourOrder: "Pesanan Anda",
-  editOrder: "Ubah",
   checkoutData: "Data Anda",
   requiredBadge: "Wajib",
   optionalBadge: "Opsional",
@@ -1232,8 +1230,6 @@ const en: OrderingCopy = {
   taxNote: "Tax and service charge, if any, are not included yet.",
   checkoutTitle: "Checkout",
   orderPageTitle: "Order",
-  yourOrder: "Your order",
-  editOrder: "Edit",
   checkoutData: "Your details",
   requiredBadge: "Required",
   optionalBadge: "Optional",
