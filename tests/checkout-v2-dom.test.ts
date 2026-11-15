@@ -109,6 +109,7 @@ afterEach(async () => {
   root = null;
   host.remove();
   vi.unstubAllGlobals();
+  window.localStorage.clear();
 });
 
 describe("the v2 payment picker", () => {
@@ -132,6 +133,35 @@ describe("the v2 payment picker", () => {
     expect(placeOrder).not.toHaveBeenCalled();
     await send();
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "VIRTUAL_ACCOUNT" }));
+  });
+
+  it("remembers the channel sent, per brand, and preselects it next time only while it is shown", async () => {
+    await mount();
+    await settle();
+    await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
+    expect(window.localStorage.getItem(`servana:pay-channel:${tenant.slug}`)).toBe("VIRTUAL_ACCOUNT");
+    await act(async () => root!.unmount());
+    root = createRoot(host);
+    await mount();
+    await settle();
+    expect(host.querySelector<HTMLInputElement>(".pay-v2__row input:checked")!.closest("label")!.textContent).toContain("Virtual account");
+    // Not among the shown channels any more: the card on top, and nothing breaks when storage throws.
+    await mount(undefined, ["QRIS"]);
+    await settle();
+    expect(host.querySelector<HTMLInputElement>(".pay-v2__row input:checked")!.closest("label")!.textContent).toContain("QRIS");
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    await mount();
+    await settle();
+    await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
+    vi.restoreAllMocks();
+  });
+
+  it("never remembers Nanti di kasir", async () => {
+    await mount(undefined, ["QRIS", "CASHAC"]);
+    await settle();
+    await act(async () => host.querySelectorAll<HTMLInputElement>(".pay-v2__row input")[1].click());
+    expect(window.localStorage.getItem(`servana:pay-channel:${tenant.slug}`)).toBeNull();
   });
 
   it("draws Bayar sekarang before Nanti di kasir and sends CASHAC when it is chosen", async () => {
