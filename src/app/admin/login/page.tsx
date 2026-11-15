@@ -8,11 +8,13 @@ import { LoginForm } from "./LoginForm";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminLoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const next = safeNext((await searchParams).next ?? "");
+export default async function AdminLoginPage({ searchParams }: { searchParams: Promise<{ next?: string; untuk?: string }> }) {
+  const query = await searchParams;
+  const next = safeNext(query.next ?? "");
   if (await getCurrentUser()) redirect(next);
-  // One sign-in for Studio and Servana Admin: a page headed for the platform console wears the Admin colours.
-  const admin = next === "/admin/platform" || next.startsWith("/admin/platform/");
+  // One sign-in for Studio and Servana Admin. `safeNext` never carries the platform console, so Admin staff
+  // open /admin/login?untuk=admin to see the Admin colours; the param changes looks only, never access.
+  const admin = query.untuk === "admin";
 
   return (
     <AuthShell variant={admin ? "admin" : "studio"} labelledBy="login-title">

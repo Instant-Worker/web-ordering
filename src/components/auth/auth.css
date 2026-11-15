@@ -120,6 +120,10 @@
   font-size: 22px;
   color: #213a57;
 }
+.auth-panel .admin-form + p,
+.auth-panel p + p {
+  margin-top: 12px;
+}
 .auth-panel .admin-error {
   animation: auth-shake var(--motion-v2-shake) 2;
 }
