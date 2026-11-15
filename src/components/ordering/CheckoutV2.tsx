@@ -50,6 +50,26 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, ban
   const rows = methodRows(shownChannels(channels));
   // "Bayar sekarang" and "Nanti di toko" only mean something when the store offers both kinds.
   const grouped = rows.some((r) => r.kind === "cashac") && rows.some((r) => r.kind !== "cashac");
+  const title = (channel: PaymentChannel) => (channel === "VIRTUAL_ACCOUNT" && banks.length === 1 ? `${copy.channelTitle[channel]} ${bankName(banks[0])}` : copy.channelTitle[channel]);
+  const bankButton = (
+    <button type="button" className="pay-v2__bank" onClick={() => setSheet(true)}>
+      <span>{copy.checkoutV2.bankSheet.row}: <strong>{bank ? bankName(bank) : ""}</strong></span>
+      <span aria-hidden="true">{copy.checkoutV2.bankSheet.change} ›</span>
+    </button>
+  );
+  const sheetNode = sheet && bank && onBank ? <BankSheet banks={banks} bank={bank} onPick={onBank} onClose={() => setSheet(false)} /> : null;
+  // One way to pay is not a choice: say it in a sentence, already selected (the checkout sends the first shown channel).
+  // A virtual account with several banks keeps its bank button, so the guest still sees and changes where to transfer.
+  if (rows.length === 1) {
+    const { channel, kind } = rows[0];
+    return (
+      <>
+        <p className="pay-v2__only" data-channel={channel}>{kind === "cashac" ? title(channel) : copy.checkoutV2.payOnly(title(channel))}</p>
+        {channel === "VIRTUAL_ACCOUNT" && bank && banks.length > 1 ? bankButton : null}
+        {sheetNode}
+      </>
+    );
+  }
   return (
     <div className="pay-v2" role="group" aria-labelledby={labelledBy}>
       {rows.map(({ channel, kind }, index) => {
@@ -61,19 +81,14 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy, ban
             {heading ? <h3 className="pay-v2__group">{copy.checkoutV2.payGroups[group]}</h3> : null}
             <label className="pay-v2__row">
               <span className="pay-v2__icon" aria-hidden="true"><Icon size={20} /></span>
-              <span className="pay-v2__text"><strong>{channel === "VIRTUAL_ACCOUNT" && banks.length === 1 ? `${copy.channelTitle[channel]} ${bankName(banks[0])}` : copy.channelTitle[channel]}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
+              <span className="pay-v2__text"><strong>{title(channel)}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
               <input type="radio" name="payment-channel" checked={selected === channel} onChange={() => onSelect(channel)} />
             </label>
-            {channel === "VIRTUAL_ACCOUNT" && selected === channel && bank && banks.length > 1 ? (
-              <button type="button" className="pay-v2__bank" onClick={() => setSheet(true)}>
-                <span>{copy.checkoutV2.bankSheet.row}: <strong>{bankName(bank)}</strong></span>
-                <span aria-hidden="true">{copy.checkoutV2.bankSheet.change} ›</span>
-              </button>
-            ) : null}
+            {channel === "VIRTUAL_ACCOUNT" && selected === channel && bank && banks.length > 1 ? bankButton : null}
           </div>
         );
       })}
-      {sheet && bank && onBank ? <BankSheet banks={banks} bank={bank} onPick={onBank} onClose={() => setSheet(false)} /> : null}
+      {sheetNode}
     </div>
   );
 }
