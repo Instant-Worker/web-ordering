@@ -10,13 +10,6 @@ import { ensureStyleTemplate, findStyle, receiptStyleKey } from "./styles";
 /** The WhatsApp struk goes first and stays the main channel: the email waits this long behind it. */
 const EMAIL_AFTER_WHATSAPP_MS = 2 * 60_000;
 
-type Env = Record<string, string | undefined>;
-
-/** The platform's master switch: off unless EMAIL_RECEIPTS=on. Each merchant has its own switch under it. */
-function emailReceiptsOpen(env: Env): boolean {
-  return env.EMAIL_RECEIPTS?.trim().toLowerCase() === "on";
-}
-
 const emailReceiptDedupeKey = (snapshot: { orderId: string; billId?: string | null }, hasBill: boolean) =>
   hasBill && snapshot.billId ? `receipt-email:bill:${snapshot.billId}` : `receipt-email:${snapshot.orderId}`;
 
@@ -27,15 +20,13 @@ const emailReceiptDedupeKey = (snapshot: { orderId: string; billId?: string | nu
  * - only to an email address the guest confirmed, and it is a transactional message: no promo consent, no promo line;
  * - one per order, or one per table bill with every round of it;
  * - never for a test customer; the platform's daily email budget (`email-budget.ts`) is spent at send time, struks first, so a struk over budget waits for tomorrow;
- * - off by default (the platform switch EMAIL_RECEIPTS=on), and off for a merchant that turned "Kirim struk lewat email" off in Studio (issue #923): then the ordering side builds no `emailReceipt` for it.
+ * - off by default (the platform setting "email_receipts_enabled" in Servana Admin, checked where the snapshot is built in `crm-bridge`), and off for a merchant that turned "Kirim struk lewat email" off in Studio (issue #923): then the ordering side builds no `emailReceipt` for it.
  */
 export async function queueEmailReceipt(
   trx: CrmTx,
-  input: { snapshot: OrderSnapshot; customerId: string; now: Date; env?: Env },
-): Promise<EnqueueOutcome | "off" | "not_due" | "no_address" | "invalid"> {
-  const env = input.env ?? process.env;
+  input: { snapshot: OrderSnapshot; customerId: string; now: Date},
+): Promise<EnqueueOutcome | "not_due" | "no_address" | "invalid"> {
   const { snapshot, now } = input;
-  if (!emailReceiptsOpen(env)) return "off";
   const detail = snapshot.emailReceipt;
   const due = snapshot.receipts?.[0];
   if (!detail || !due) return "not_due";

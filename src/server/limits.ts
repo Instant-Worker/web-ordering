@@ -1,6 +1,7 @@
 import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { getEffectiveSetting } from "@/server/platform/settings";
 
 export type RateKind =
   | "signup_ip"
@@ -231,22 +232,34 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
 }
 
+/**
+ * `rateRule` with the two per-merchant daily AI limits read from Servana Admin (#1541): a row an admin set wins, else the old
+ * environment variable, else the default, so nothing changes until a row is set.
+ */
+export async function effectiveRateRule(db: Kysely<DB>, kind: RateKind): Promise<RateRule> {
+  const rule = rateRule(kind);
+  if (kind === "agent_merchant") return { ...rule, limit: await getEffectiveSetting(db, "agent_daily_limit_per_merchant") };
+  if (kind === "ai_merchant") return { ...rule, limit: await getEffectiveSetting(db, "ai_daily_limit_per_merchant") };
+  return rule;
+}
+
 /** Whether the subject is still under its limit, without recording anything. */
 export async function rateAvailable(
   db: Kysely<DB>,
   kind: RateKind,
   subject: string,
-  rule: RateRule = rateRule(kind),
+  rule?: RateRule,
   now: Date = new Date(),
 ): Promise<boolean> {
+  const { limit, windowMs } = rule ?? (await effectiveRateRule(db, kind));
   const row = await db
     .selectFrom("rate_events")
     .select((eb) => eb.fn.countAll<string>().as("count"))
     .where("kind", "=", kind)
     .where("subject", "=", subject)
-    .where("occurred_at", ">", new Date(now.getTime() - rule.windowMs))
+    .where("occurred_at", ">", new Date(now.getTime() - windowMs))
     .executeTakeFirstOrThrow();
-  return Number(row.count) < rule.limit;
+  return Number(row.count) < limit;
 }
 
 /**
@@ -257,12 +270,13 @@ export async function consumeRate(
   db: Kysely<DB>,
   kind: RateKind,
   subject: string,
-  rule: RateRule = rateRule(kind),
+  rule?: RateRule,
   now: Date = new Date(),
 ): Promise<boolean> {
+  const { limit, windowMs } = rule ?? (await effectiveRateRule(db, kind));
   return db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${kind}:${subject}`}, 0))`.execute(trx);
-    const since = new Date(now.getTime() - rule.windowMs);
+    const since = new Date(now.getTime() - windowMs);
     const row = await trx
       .selectFrom("rate_events")
       .select((eb) => eb.fn.countAll<string>().as("count"))
@@ -270,7 +284,7 @@ export async function consumeRate(
       .where("subject", "=", subject)
       .where("occurred_at", ">", since)
       .executeTakeFirstOrThrow();
-    if (Number(row.count) >= rule.limit) return false;
+    if (Number(row.count) >= limit) return false;
     await trx.insertInto("rate_events").values({ kind, subject, occurred_at: now }).execute();
     // Old rows only slow the count down; keep the table small.
     await trx
@@ -304,15 +318,16 @@ export async function consumeRateOnce(
   kind: RateKind,
   subject: string,
   once: string,
-  rule: RateRule = rateRule(kind),
+  rule?: RateRule,
   now: Date = new Date(),
 ): Promise<RateSpend> {
+  const { limit, windowMs } = rule ?? (await effectiveRateRule(db, kind));
   const keyKind = `${kind}#once`;
   const keySubject = `${subject}#${once}`;
   const nothing = async () => undefined;
   return db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${kind}:${subject}`}, 0))`.execute(trx);
-    const since = new Date(now.getTime() - rule.windowMs);
+    const since = new Date(now.getTime() - windowMs);
     const seen = await trx
       .selectFrom("rate_events")
       .select("id")
@@ -328,7 +343,7 @@ export async function consumeRateOnce(
       .where("subject", "=", subject)
       .where("occurred_at", ">", since)
       .executeTakeFirstOrThrow();
-    if (Number(row.count) >= rule.limit) return { allowed: false, release: nothing };
+    if (Number(row.count) >= limit) return { allowed: false, release: nothing };
     const written = await trx
       .insertInto("rate_events")
       .values([

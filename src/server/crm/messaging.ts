@@ -1918,6 +1918,8 @@ const logJson = (log: ProviderLog | undefined) => (log ? JSON.stringify(log) : n
 export interface EmailDispatch {
   sender?: EmailSenderLookup;
   env?: Record<string, string | undefined>;
+  /** The platform email budget from Servana Admin (the tick resolves it; CRM may not read platform tables, ADR-018). Absent: the old environment variables. */
+  budget?: { limit: number; reserve: number };
   /**
    * The OpenWA guards for WhatsApp promos (ADR-071). The tick passes them whenever WhatsApp is live;
    * without them (the development fake) promos are not paced.
@@ -2347,7 +2349,7 @@ export async function dispatchDueMessages(
   const senders = new Map<string, Promise<EmailSender | null>>();
   const zoneOf = branchZones(guard);
   // The platform's emails a day (Resend's plan), struks first: a promo may use only what the struk reserve leaves.
-  const budget = emailBudget(env);
+  const budget = email.budget ?? emailBudget(env);
   for (const message of due) {
     const blocked = await sendBlockedReason(db, message, now, email.testList, Boolean(guard));
     if (blocked) {

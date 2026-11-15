@@ -13,7 +13,13 @@ export const PLATFORM_SETTINGS = {
   commission_cap_bps: { label: "Batas atas komisi (%)", default: 1000, min: 0, max: 10000, percent: true },
   wa_ai_quota_default: { label: "Kuota awal AI order WhatsApp per merchant per bulan", default: 5000, min: 0, max: 1_000_000, percent: false },
   web_ai_quota_default: { label: "Kuota awal AI chat web per merchant per bulan", default: 5000, min: 0, max: 1_000_000, percent: false },
-} as const satisfies Record<string, { label: string; default: number; min: number; max: number; percent: boolean }>;
+  // Moved from the environment (#1541). `env` is the variable that still answers while no row is set, and goes away in the last step.
+  email_receipts_enabled: { label: "Struk lewat email untuk semua merchant (0 = mati, 1 = hidup)", default: 0, min: 0, max: 1, percent: false, env: "EMAIL_RECEIPTS" },
+  email_daily_limit: { label: "Batas email per hari untuk seluruh platform", default: 100, min: 1, max: 1_000_000, percent: false, env: "EMAIL_DAILY_LIMIT" },
+  email_receipt_reserve: { label: "Jatah email per hari yang disisihkan untuk struk", default: 30, min: 0, max: 1_000_000, percent: false, env: "EMAIL_RECEIPT_RESERVE" },
+  ai_daily_limit_per_merchant: { label: "Batas panggilan AI Studio per merchant per hari", default: 100, min: 1, max: 1_000_000, percent: false, env: "AI_DAILY_LIMIT_PER_MERCHANT" },
+  agent_daily_limit_per_merchant: { label: "Batas pertanyaan agent per merchant per hari", default: 200, min: 1, max: 1_000_000, percent: false, env: "AGENT_DAILY_LIMIT_PER_MERCHANT" },
+} as const satisfies Record<string, { label: string; default: number; min: number; max: number; percent: boolean; env?: string }>;
 
 export type PlatformSettingKey = keyof typeof PLATFORM_SETTINGS;
 
@@ -28,6 +34,24 @@ export const settingValueSql = (key: PlatformSettingKey) =>
 export async function getSetting(db: Db, key: PlatformSettingKey): Promise<number> {
   const row = await db.selectFrom("platform_settings").select("value").where("key", "=", key).executeTakeFirst();
   return row?.value ?? PLATFORM_SETTINGS[key].default;
+}
+
+type Env = Record<string, string | undefined>;
+
+/** What the old environment variable says, or null when it is unset or not a value this setting accepts (a typo never changes a limit). */
+function envSetting(key: PlatformSettingKey, env: Env): number | null {
+  const setting: { env?: string; min: number; max: number } = PLATFORM_SETTINGS[key];
+  const raw = setting.env ? env[setting.env]?.trim() : undefined;
+  if (!raw) return null;
+  if (key === "email_receipts_enabled") return raw.toLowerCase() === "on" ? 1 : 0;
+  const value = /^\d{1,9}$/.test(raw) ? Number(raw) : NaN;
+  return value >= setting.min && value <= setting.max ? value : null;
+}
+
+/** A row an admin set, else the old environment variable, else the default. While no row is set nothing changes from before. */
+export async function getEffectiveSetting(db: Db, key: PlatformSettingKey, env: Env = process.env): Promise<number> {
+  const row = await db.selectFrom("platform_settings").select("value").where("key", "=", key).executeTakeFirst();
+  return row?.value ?? envSetting(key, env) ?? PLATFORM_SETTINGS[key].default;
 }
 
 export async function listSettings(db: Db) {
