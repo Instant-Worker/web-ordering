@@ -79,7 +79,7 @@ describe.skipIf(!testDatabaseUrl)("the agent switch against PostgreSQL", () => {
   });
 
   it("leaves the other merchant alone and writes the platform change to the audit log", async () => {
-    const admin = (await db.selectFrom("users").select("id").where("email", "=", "switch-admin@example.com").executeTakeFirstOrThrow()).id;
+    const admin = (await db.insertInto("users").values({ email: "switch-admin-2@example.com", full_name: "Admin", password_hash: "x" } as never).returning("id").executeTakeFirstOrThrow()).id;
     await setPlatformAgentSwitch(db, admin, a.merchantId, false);
     expect(await agentEnabled("pln-b", { AGENT_MERCHANT_SLUGS: "pln-b" })).toBe(true);
     const log = await db.selectFrom("platform_audit_log").select(["action", "merchant_id"]).where("action", "=", "agent_admin_switched").where("merchant_id", "=", a.merchantId).execute();

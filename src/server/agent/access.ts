@@ -14,12 +14,12 @@ export function agentOverride(slug: string, env: Record<string, string | undefin
   return list.includes("*") || list.includes(slug);
 }
 
-/** Why the agent is off, so Studio can say so; `null` for a merchant that does not exist. */
+/** Why the agent is off, so Studio can say so; a merchant that does not exist is `not_in_plan`. */
 export type AgentState = { enabled: true } | { enabled: false; reason: "admin_off" | "store_off" | "not_in_plan" };
 
 /**
  * The switches in the order a person would fix them: the platform's first (only an admin can undo it), then the merchant's own,
- * then the plan. One query; the environment list is read first and costs none.
+ * then the plan. One query for the switches; a second only when the plan decides.
  */
 export async function agentState(slug: string, env: Record<string, string | undefined> = process.env): Promise<AgentState> {
   const db = getDb();
