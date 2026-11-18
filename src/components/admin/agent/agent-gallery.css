@@ -1,4 +1,5 @@
-.agent-gallery { display: grid; gap: 16px; padding: 4px 0 32px; }
+/* The launch button floats over the page: the bottom padding keeps the last row clear of it. */
+.agent-gallery { display: grid; gap: 16px; padding: 4px 0 96px; }
 .agent-gallery-head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
 .agent-gallery-head h1 { margin: 0; }
 .agent-gallery-head p { margin: 4px 0 0; color: var(--admin-muted, #4a5b5f); }
@@ -21,7 +22,8 @@
 .agent-card[data-state="no"] .agent-avatar { filter: grayscale(1); }
 .agent-card-button { min-height: 44px; margin-top: 6px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--studio-primary, #0b6477); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
 .agent-card-button:disabled { background: #dfe6e8; color: #4a5b5f; cursor: not-allowed; }
-.agent-avatar { display: inline-grid; place-items: center; flex: none; border-radius: 999px; font-weight: 800; object-fit: cover; }
+.agent-avatar { display: inline-grid; place-items: center; flex: none; border-radius: 999px; overflow: hidden; }
+.agent-avatar > svg { display: block; }
 .agent-empty { margin: 0; padding: 24px 0; color: var(--admin-muted, #4a5b5f); }
 .agent-history, .agent-connections { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
 .agent-history li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border, #c9dcdf); border-radius: 12px; background: #fff; }
@@ -39,3 +41,45 @@
 .agent-hero-form input:focus-visible, .agent-hero-chips .agent-chip:focus-visible { outline: 3px solid color-mix(in srgb, var(--studio-primary, #0b6477) 40%, transparent); outline-offset: 2px; }
 .agent-hero-form .agent-card-button { margin-top: 0; }
 .agent-hero-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Groups (AGT-12). A group is a shortcut, not a persona: a row, not a card, so the two never read as the same thing. */
+.agent-groups { display: grid; gap: 10px; margin: 0 0 24px; }
+.agent-groups-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.agent-groups-head h2, .agent-cards-title { margin: 0; font-size: 1.05rem; }
+.agent-cards-title { margin-bottom: 10px; }
+.agent-group-new { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--studio-primary, #0b6477); border-radius: 12px; background: #fff; color: var(--studio-primary-strong, #0b6477); font: inherit; font-weight: 700; cursor: pointer; }
+.agent-group-new:disabled { border-color: #c9dcdf; color: #4a5b5f; cursor: not-allowed; }
+.agent-group-new:focus-visible, .agent-group-del:focus-visible, .agent-newgroup-pick:focus-within { outline: 3px solid color-mix(in srgb, var(--studio-primary, #0b6477) 40%, transparent); outline-offset: 2px; }
+.agent-group-list { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.agent-group { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 12px; border: 1px solid var(--border, #c9dcdf); border-radius: 12px; background: #fff; }
+.agent-group-faces { display: flex; flex: none; }
+.agent-group-faces > svg { border-radius: 50%; box-shadow: 0 0 0 2px #fff; }
+.agent-group-faces > svg + svg { margin-left: -8px; }
+.agent-group-body { flex: 1; min-width: 140px; }
+.agent-group-body h3 { margin: 0; font-size: 1rem; }
+.agent-group-body p { margin: 2px 0 0; font-size: 0.875rem; color: var(--admin-muted, #4a5b5f); }
+.agent-group .agent-card-button { margin-top: 0; }
+.agent-group-del { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #4a5b5f; cursor: pointer; }
+.agent-group-del:hover { background: #f4f7f7; color: #7a1c15; }
+
+/* The group dialog: a name, then the members as faces, because a list of names is what the cards already are. */
+/* The member list scrolls, the name and the buttons stay put: seven agents do not fit a laptop screen. */
+.agent-newgroup { display: flex; flex-direction: column; box-sizing: border-box; width: min(100%, 460px); max-height: calc(100dvh - 32px); overflow: hidden; padding: 20px; border-radius: 16px; background: #fff; }
+.agent-newgroup-form { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.agent-newgroup-form h2 { margin: 0; font-size: 1.15rem; }
+.agent-newgroup-hint { margin: 0; font-size: 0.875rem; line-height: 1.5; color: var(--admin-muted, #4a5b5f); }
+.agent-newgroup-name { display: grid; gap: 6px; font-weight: 600; }
+.agent-newgroup-name input { min-height: 44px; padding: 0 12px; border: 1px solid #b7c9cd; border-radius: 12px; font: inherit; }
+.agent-newgroup-list { display: grid; gap: 6px; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0; margin: 0; border: 0; }
+.agent-newgroup-list legend { padding: 0 0 6px; font-weight: 600; }
+.agent-newgroup-pick { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border, #c9dcdf); border-radius: 12px; cursor: pointer; }
+.agent-newgroup-pick[data-picked="true"] { border-color: var(--studio-primary, #0b6477); background: var(--studio-primary-soft, #e0f0f2); }
+.agent-newgroup-pick input { width: 20px; height: 20px; accent-color: var(--studio-primary, #0b6477); }
+.agent-newgroup-pick span { display: grid; }
+.agent-newgroup-pick small { color: var(--admin-muted, #4a5b5f); }
+.agent-newgroup-actions { display: flex; flex: none; gap: 8px; align-items: center; justify-content: flex-end; }
+.agent-newgroup-actions .agent-card-button { margin-top: 0; }
+
+.agent-conn-note { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: #f1f8f8; border: 1px solid #d5e3e6; font-size: 0.875rem; line-height: 1.5; }
+/* The group dialog is a centred modal, not the right-side sheet the agent panel uses. */
+.agent-dialog-scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgb(20 38 43 / 0.4); overflow-y: auto; }

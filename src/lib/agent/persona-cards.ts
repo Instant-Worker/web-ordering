@@ -14,22 +14,21 @@ export interface PersonaCard {
   color: string;
   /** The soft background of the avatar. */
   tint: string;
-  letter: string;
 }
 
 export const PERSONA_CARDS: readonly PersonaCard[] = [
-  { id: "keuangan", name: "Kira", field: "Keuangan", about: "Penjualan, laba rugi, food cost, dan biaya. Setiap angka datang dari laporan Studio.", color: "#0b6477", tint: "#cfeaf0", letter: "K" },
-  { id: "pajak", name: "Pita", field: "Pajak", about: "Rekap PB1 dan estimasi bulan ini, lengkap dengan rumus dan asumsinya.", color: "#213a57", tint: "#d5def0", letter: "P" },
-  { id: "operasional", name: "Dika", field: "Operasional", about: "Pesanan menurut status: yang menunggu, diproses, selesai, dan dibatalkan.", color: "#1d6b4f", tint: "#d6efe3", letter: "D" },
-  { id: "kasir", name: "Kasa", field: "Kasir dan POS", about: "Pembayaran menurut metode dan uang yang dikembalikan.", color: "#7a4a12", tint: "#f3e2c8", letter: "Ks" },
-  { id: "crm", name: "Rumi", field: "Pelanggan", about: "Jumlah anggota baru, pembeli, dan pelanggan yang kembali. Hanya jumlah, tanpa nama.", color: "#8a2f55", tint: "#f1d6e1", letter: "R" },
-  { id: "owner", name: "Orin", field: "Owner", about: "Ringkasan hari dan tanya jawab lanjutan tentang toko Anda.", color: "#4b3a7a", tint: "#e0daf0", letter: "O" },
-  { id: "onboarding", name: "Mula", field: "Onboarding", about: "Memeriksa kesiapan menu: foto, harga, dan kategori yang belum lengkap.", color: "#2f5f8a", tint: "#d3e3f3", letter: "M" },
-  { id: "auto", name: "Otomatis", field: "Pilih untuk saya", about: "Tidak yakin harus tanya siapa? Pertanyaan diarahkan ke agen yang tepat.", color: "#0b6477", tint: "#d9f3ea", letter: "Au" },
+  { id: "keuangan", name: "Kira", field: "Keuangan", about: "Penjualan, laba rugi, food cost, dan biaya. Setiap angka datang dari laporan Studio.", color: "#0b6477", tint: "#cfeaf0" },
+  { id: "pajak", name: "Pita", field: "Pajak", about: "Rekap PB1 dan estimasi bulan ini, lengkap dengan rumus dan asumsinya.", color: "#213a57", tint: "#d5def0" },
+  { id: "operasional", name: "Dika", field: "Operasional", about: "Pesanan menurut status: yang menunggu, diproses, selesai, dan dibatalkan.", color: "#1d6b4f", tint: "#d6efe3" },
+  { id: "kasir", name: "Kasa", field: "Kasir dan POS", about: "Pembayaran menurut metode dan uang yang dikembalikan.", color: "#7a4a12", tint: "#f3e2c8" },
+  { id: "crm", name: "Rumi", field: "Pelanggan", about: "Jumlah anggota baru, pembeli, dan pelanggan yang kembali. Hanya jumlah, tanpa nama.", color: "#8a2f55", tint: "#f1d6e1" },
+  { id: "owner", name: "Orin", field: "Owner", about: "Ringkasan hari dan tanya jawab lanjutan tentang toko Anda.", color: "#4b3a7a", tint: "#e0daf0" },
+  { id: "onboarding", name: "Mula", field: "Onboarding", about: "Memeriksa kesiapan menu: foto, harga, dan kategori yang belum lengkap.", color: "#2f5f8a", tint: "#d3e3f3" },
+  { id: "auto", name: "Otomatis", field: "Pilih untuk saya", about: "Tidak yakin harus tanya siapa? Pertanyaan diarahkan ke agen yang tepat.", color: "#0b6477", tint: "#d9f3ea" },
 ];
 
 export const cardFor = (id: string): PersonaCard => PERSONA_CARDS.find((c) => c.id === id) ?? PERSONA_CARDS[0];
 
 /** The event that opens the floating panel from anywhere (a gallery card, the Beranda box). */
 export const AGENT_OPEN_EVENT = "servana:agent-open";
-export type AgentOpenDetail = { persona?: CardId; question?: string };
+export type AgentOpenDetail = { persona?: CardId; question?: string; group?: string };

@@ -1,21 +1,14 @@
 import type { PersonaCard } from "@/lib/agent/persona-cards";
+import { PersonaFace } from "./PersonaFace";
 
 /**
- * Where the final illustrations go: card id to an image under /public. Empty today, so every card draws its
- * placeholder (a tinted circle with the first letter). Filling an entry here swaps the art everywhere.
+ * The face of an agent, at any size. The drawing lives in PersonaFace; this keeps the one CSS class the
+ * cards and the history list share, so the round shape and the greyed-out state stay in one place.
  */
-export const PERSONA_ART: Partial<Record<PersonaCard["id"], string>> = {};
-
 export function PersonaAvatar({ card, size = 44 }: { card: PersonaCard; size?: number }) {
-  const art = PERSONA_ART[card.id];
-  const style = { width: size, height: size, fontSize: Math.round(size * 0.36), background: card.tint, color: card.color };
-  // Decorative: the name and field are always written next to it.
-  return art ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img className="agent-avatar" src={art} alt="" width={size} height={size} style={style} />
-  ) : (
-    <span className="agent-avatar" aria-hidden="true" style={style}>
-      {card.letter}
+  return (
+    <span className="agent-avatar" style={{ width: size, height: size, background: card.tint }}>
+      <PersonaFace id={card.id} size={size} tint={card.tint} color={card.color} />
     </span>
   );
 }
