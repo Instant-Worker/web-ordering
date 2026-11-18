@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CounterApiError } from "@/lib/counter/api";
@@ -45,7 +46,6 @@ export function PairScreen() {
   const { startEnroll, finishEnroll, cancelEnroll } = useCounter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [started, setStarted] = useState<EnrollStart | null>(null);
   const [storeId, setStoreId] = useState("");
   const [name, setName] = useState("");
@@ -157,12 +157,9 @@ export function PairScreen() {
           />
         </label>
         <label className="c-field">
-          <span>Kata sandi</span>
-          <input className="c-input" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <span id="pair-password-label">Kata sandi</span>
+          <PasswordInput className="c-input" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" aria-labelledby="pair-password-label" />
         </label>
-        <button type="button" className="c-btn c-btn-quiet" aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}>
-          {showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
-        </button>
         {error ? (
           <p id="pair-error" className="c-error" role="alert">
             {error}
@@ -236,8 +233,8 @@ export function SignInScreen() {
           <input className="c-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" inputMode="email" autoFocus />
         </label>
         <label className="c-field">
-          <span>Kata sandi</span>
-          <input className="c-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <span id="cashier-password-label">Kata sandi</span>
+          <PasswordInput className="c-input" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" aria-labelledby="cashier-password-label" />
         </label>
         {error ? (
           <p className="c-error" role="alert">

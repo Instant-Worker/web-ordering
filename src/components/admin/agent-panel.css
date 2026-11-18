@@ -2,7 +2,8 @@
 .agent-launch {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  /* Above the phone's bottom bar, which holds Cabang, Uang and Lainnya below 960 px. */
+  bottom: calc(var(--studio-tabbar-h, 0px) + 16px);
   z-index: 40;
   display: inline-flex;
   align-items: center;
@@ -456,8 +457,8 @@
   }
   .agent-panel {
     width: 380px;
-    height: min(520px, calc(100dvh - 104px));
-    margin: 0 16px 88px 0;
+    height: min(520px, calc(100dvh - var(--studio-tabbar-h, 0px) - 104px));
+    margin: 0 16px calc(var(--studio-tabbar-h, 0px) + 88px) 0;
     border: 1px solid var(--studio-border-strong, #c9dcdf);
     border-radius: 16px;
     overflow: hidden;

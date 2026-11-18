@@ -75,13 +75,8 @@ export interface RateRule {
 
 const HOUR = 60 * 60 * 1000;
 
-function positiveInt(value: string | undefined, fallback: number): number {
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-/** Limits by kind. AI calls per merchant can be raised with AI_DAILY_LIMIT_PER_MERCHANT. */
-export function rateRule(kind: RateKind, env: Record<string, string | undefined> = process.env): RateRule {
+/** Limits by kind. The two per-merchant daily AI limits are raised in Servana Admin (#1541), not here. */
+export function rateRule(kind: RateKind): RateRule {
   if (kind === "signup_ip") return { limit: 5, windowMs: HOUR };
   // Per-account lockout stops guessing one password; this stops one address trying many accounts.
   // Only failed sign-ins are counted (see login), so an office signing its staff in is never refused.
@@ -225,16 +220,15 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Each code also stops after 5 wrong tries; this stops one address from trying many numbers' codes.
   if (kind === "otp_verify_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };
   // Questions to the Studio agent per merchant (subject: merchant id). The per-persona monthly pool (agent_quota) is the
-  // budget; this daily cap stops a burst. Raise it with AGENT_DAILY_LIMIT_PER_MERCHANT.
-  if (kind === "agent_merchant") return { limit: positiveInt(env.AGENT_DAILY_LIMIT_PER_MERCHANT, 200), windowMs: 24 * HOUR };
+  // budget; this daily cap stops a burst. Raised in Servana Admin (agent_daily_limit_per_merchant).
+  if (kind === "agent_merchant") return { limit: 200, windowMs: 24 * HOUR };
   // CSV downloads of agent tables per merchant (subject: merchant id): a file is cheap but a loop on it reads the report tables each time.
   if (kind === "agent_export") return { limit: 60, windowMs: HOUR };
-  return { limit: positiveInt(env.AI_DAILY_LIMIT_PER_MERCHANT, 100), windowMs: 24 * HOUR };
+  return { limit: 100, windowMs: 24 * HOUR };
 }
 
 /**
- * `rateRule` with the two per-merchant daily AI limits read from Servana Admin (#1541): a row an admin set wins, else the old
- * environment variable, else the default, so nothing changes until a row is set.
+ * `rateRule` with the two per-merchant daily AI limits read from Servana Admin (#1541): a row an admin set wins, else the default.
  */
 export async function effectiveRateRule(db: Kysely<DB>, kind: RateKind): Promise<RateRule> {
   const rule = rateRule(kind);

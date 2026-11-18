@@ -13,6 +13,18 @@ describe("agentFilter", () => {
   it("lets exact dates win over days", () => {
     expect(agentFilter({ days: 90, from: "2026-11-01", to: "2026-11-07" }, today)).toMatchObject({ from: "2026-11-01", to: "2026-11-07" });
   });
+  it("reads 'bulan ini' as the 1st to today and 'bulan lalu' as the whole previous month, whatever days says", () => {
+    expect(agentFilter({ period: "this_month" }, today)).toMatchObject({ from: "2026-11-01", to: "2026-11-15" });
+    expect(agentFilter({ period: "this_month", days: 30 }, today)).toMatchObject({ from: "2026-11-01", to: "2026-11-15" });
+    expect(agentFilter({ period: "last_month" }, today)).toMatchObject({ from: "2026-10-01", to: "2026-10-31" });
+    // Across a year and a leap February.
+    expect(agentFilter({ period: "last_month" }, "2027-01-10")).toMatchObject({ from: "2026-12-01", to: "2026-12-31" });
+    expect(agentFilter({ period: "last_month" }, "2028-03-05")).toMatchObject({ from: "2028-02-01", to: "2028-02-29" });
+    expect(agentFilter({ period: "this_month" }, "2026-11-01")).toMatchObject({ from: "2026-11-01", to: "2026-11-01" });
+  });
+  it("lets exact dates win over a named month", () => {
+    expect(agentFilter({ period: "this_month", from: "2026-11-03" }, today)).toMatchObject({ from: "2026-11-03", to: "2026-11-15" });
+  });
   it("ignores a malformed date instead of failing the question", () => {
     expect(agentFilter({ from: "kemarin" }, today)).toMatchObject({ from: "2026-10-17", to: "2026-11-15" });
   });

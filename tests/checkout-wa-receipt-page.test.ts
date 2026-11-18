@@ -93,7 +93,7 @@ describe.skipIf(!testDatabaseUrl)("checkout's WhatsApp struk line, from the page
     await act(async () => root!.render(createElement(CheckoutExperience)));
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
     // Optional name and phone stay folded until asked for (ORD2-22): open them first.
-    const fold = host.querySelector<HTMLButtonElement>(".checkout-data--folded button");
+    const fold = host.querySelector<HTMLButtonElement>('.checkout-data button[aria-expanded="false"]');
     if (fold) await act(async () => fold.click());
     return host;
   }

@@ -210,6 +210,18 @@ describe("remember my name and number (P4)", () => {
   };
   beforeEach(() => window.localStorage.clear());
 
+  it("folds the optional name and phone until asked, and opens by itself once one holds a value", async () => {
+    await mount();
+    await settle();
+    expect(host.querySelector("#customer-name")).toBeNull();
+    const fold = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === copy.addContact)!;
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    await unfold();
+    expect(host.querySelector("#customer-name")).not.toBeNull();
+    await type("customer-name", "Dewi");
+    expect(host.querySelector("#customer-name")).not.toBeNull();
+  });
+
   it("is unticked by default and keeps nothing when the order is sent without it", async () => {
     await mount();
     await settle();

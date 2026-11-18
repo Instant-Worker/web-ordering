@@ -140,6 +140,13 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
     return id;
   };
   const reapply = (id: string) => db.transaction().execute((trx) => applyOrderToCrm(trx, id, clock));
+  /** The platform's struk-email switch is a Servana Admin setting (#1541), not an environment variable. */
+  const platformSwitch = (on: boolean) =>
+    db
+      .insertInto("platform_settings")
+      .values({ key: "email_receipts_enabled", value: on ? 1 : 0 })
+      .onConflict((oc) => oc.column("key").doUpdateSet({ value: on ? 1 : 0 }))
+      .execute();
   let phoneSeq = 0;
   function nextPhone() {
     return `+62812345${String(60000 + ++phoneSeq)}`;
@@ -154,6 +161,7 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
   describe("the rules", () => {
     it("sends nothing while the switch is off, which is the default", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
+      await platformSwitch(false);
       const { id, phone } = await guestOrder();
       await addEmail(phone, "satu@contoh.test", true);
       await reapply(id);
@@ -162,7 +170,7 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
 
     it("sends nothing for a merchant that turned the struk email off, even with the platform switch on", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
-      vi.stubEnv("EMAIL_RECEIPTS", "on");
+      await platformSwitch(true);
       const { id, phone } = await guestOrder();
       await addEmail(phone, "dua@contoh.test", true);
       await db.updateTable("merchant_settings").set({ email_receipts_enabled: false }).where("merchant_id", "=", MERCHANT).execute();
@@ -181,7 +189,7 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
 
     it("queues one transactional email behind the WhatsApp struk, to the confirmed address, with the order's detail and the same link", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
-      vi.stubEnv("EMAIL_RECEIPTS", "on");
+      await platformSwitch(true);
       const { id, phone } = await guestOrder();
       await addEmail(phone, "tiga@contoh.test", true);
       await reapply(id);
@@ -201,7 +209,7 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
 
     it("sends nothing to an address the guest has not confirmed, or to a test customer", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
-      vi.stubEnv("EMAIL_RECEIPTS", "on");
+      await platformSwitch(true);
       const a = await guestOrder();
       await addEmail(a.phone, "belum@contoh.test", false);
       await reapply(a.id);
@@ -219,7 +227,7 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
 
     it("sends nothing when no WhatsApp struk is due (an order not yet paid)", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
-      vi.stubEnv("EMAIL_RECEIPTS", "on");
+      await platformSwitch(true);
       const unpaid = await counterOrderUnpaid();
       await reapply(unpaid);
       expect(await emails((q) => q.where("dedupe_key", "=", `receipt-email:${unpaid}`))).toEqual([]);
@@ -257,7 +265,7 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
   describe("a table bill", () => {
     it("is one email with every order of the bill, and the bill's total", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
-      vi.stubEnv("EMAIL_RECEIPTS", "on");
+      await platformSwitch(true);
       const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).executeTakeFirstOrThrow();
       const open = await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, status: "open", opened_via: "qr" }).returning("id").executeTakeFirstOrThrow();
       const ids: string[] = [];
@@ -288,7 +296,7 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
 
     it("carries the bill's service charge as one summed line, so the lines add up to the total, and keeps an expired order, which the bill's total still counts", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
-      vi.stubEnv("EMAIL_RECEIPTS", "on");
+      await platformSwitch(true);
       const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).executeTakeFirstOrThrow();
       const open = await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, status: "open", opened_via: "qr" }).returning("id").executeTakeFirstOrThrow();
       const ids: string[] = [];
@@ -333,7 +341,7 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
 
   it("does not draw a struk whose stored detail has lost its number, total or link, and marks it failed", async () => {
     vi.stubEnv("ORDER_BASE_URL", BASE);
-    vi.stubEnv("EMAIL_RECEIPTS", "on");
+    await platformSwitch(true);
     const { id, phone } = await guestOrder();
     await addEmail(phone, "rusak@contoh.test", true);
     await reapply(id);

@@ -48,7 +48,7 @@ function formatCount(value: number): string {
 }
 
 export function showFact(fact: Fact): string {
-  if (fact.type === "rupiah") return `Rp${formatRupiah(Number(fact.value))}`;
+  if (fact.type === "rupiah") return Number(fact.value) < 0 ? `-Rp${formatRupiah(-Number(fact.value))}` : `Rp${formatRupiah(Number(fact.value))}`;
   if (fact.type === "integer") return formatCount(Number(fact.value));
   if (fact.type === "percent") return `${fact.value}%`;
   return String(fact.value);

@@ -10,9 +10,10 @@ export const SLOT_RULES = `Cara menulis angka (wajib):
 - Untuk menyebut angka dari tabel, tulis slot: {{fact:t1.totals.net}} untuk baris total kolom "net" di tabel pertama, atau {{fact:t1.rows.0.net}} untuk baris pertama (mulai dari 0). t1, t2, dan seterusnya adalah nomor tabel menurut urutan kamu memanggil tool; nomornya ada di kolom "ref" hasil tool.
 - Rentang tabel juga slot: {{fact:t1.range.from}} (tanggal awal), {{fact:t1.range.to}} (tanggal akhir), {{fact:t1.range.days}} (jumlah hari). Tulis "{{fact:t1.range.days}} hari terakhir", bukan angkanya.
 - Nama kolom adalah kunci kolom di tabel (key), bukan labelnya.
-- Server mengisi slot dengan angka dari database. Tabel lengkap ditampilkan ke pengguna di bawah kalimatmu, jadi tidak perlu mengulang seluruh isinya.
+- Server mengisi slot dengan angka dari database. Tabel lengkap ditampilkan ke pengguna, jadi tidak perlu mengulang seluruh isinya dan jangan menyebut letaknya.
 - Jangan menulis klaim umum tentang kebiasaan pembeli, pelanggan, atau pasar ("pembeli biasanya...", "paling sering terjadi..."). Hanya katakan apa yang ada di tabel dan satu langkah yang bisa dicek pemilik.
-- Panggil tool sekali per tabel, dengan jumlah hari dari pertanyaan (kolom days) atau tanggal yang disebut pengguna. Jangan memanggilnya dulu dengan rentang bawaan lalu mengulang.
+- Panggil tool sekali per tabel, dengan jumlah hari dari pertanyaan (kolom days) atau tanggal yang disebut pengguna. Untuk "bulan ini" isi period "this_month" dan untuk "bulan lalu" isi period "last_month"; jangan menghitung tanggalnya sendiri. Jangan memanggilnya dulu dengan rentang bawaan lalu mengulang.
+- Hari tanpa pesanan terbayar bernilai nol dan itu sah; jangan menyuruh pemilik memeriksa hari yang nol.
 - Kalau datanya kosong atau kamu tidak punya tool untuk pertanyaannya, katakan itu apa adanya. Jangan menebak.`;
 
 export const personas = {

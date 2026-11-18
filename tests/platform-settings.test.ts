@@ -104,20 +104,14 @@ describe.skipIf(!testDatabaseUrl)("platform settings against PostgreSQL", () => 
     expect(audit).toHaveLength(2);
   });
 
-  it("reads a row first, then the old environment variable, then the default (#1541)", async () => {
+  it("reads a row first, then the default; the old environment variables are gone (#1541)", async () => {
     const key = "email_daily_limit";
-    expect(await getEffectiveSetting(db, key, {})).toBe(100);
-    expect(await getEffectiveSetting(db, key, { EMAIL_DAILY_LIMIT: "250" })).toBe(250);
-    // A value outside the range or not a number never changes the limit.
-    expect(await getEffectiveSetting(db, key, { EMAIL_DAILY_LIMIT: "0" })).toBe(100);
-    expect(await getEffectiveSetting(db, key, { EMAIL_DAILY_LIMIT: "abc" })).toBe(100);
+    expect(await getEffectiveSetting(db, key)).toBe(100);
     await changeSetting(db, adminId, key, 40);
-    expect(await getEffectiveSetting(db, key, { EMAIL_DAILY_LIMIT: "250" })).toBe(40);
+    expect(await getEffectiveSetting(db, key)).toBe(40);
     await changeSetting(db, adminId, key, null);
-    expect(await getEffectiveSetting(db, key, { EMAIL_DAILY_LIMIT: "250" })).toBe(250);
-    expect(await getEffectiveSetting(db, "email_receipts_enabled", { EMAIL_RECEIPTS: " ON " })).toBe(1);
-    expect(await getEffectiveSetting(db, "email_receipts_enabled", { EMAIL_RECEIPTS: "off" })).toBe(0);
-    expect(await getEffectiveSetting(db, "email_receipts_enabled", {})).toBe(0);
+    expect(await getEffectiveSetting(db, key)).toBe(100);
+    expect(await getEffectiveSetting(db, "email_receipts_enabled")).toBe(0);
   });
 
   it("applies the Admin limits to the per-merchant AI and agent rules (#1541)", async () => {
@@ -141,9 +135,9 @@ describe.skipIf(!testDatabaseUrl)("platform settings against PostgreSQL", () => 
     await changeSetting(db, adminId, "kill_crm_jobs", 0, "Gangguan di OpenWA");
     expect(await killSwitchOn(db, "kill_crm_jobs")).toBe(false);
     expect((await listSettingHistory(db, "kill_crm_jobs"))[0]).toMatchObject({ old_value: null, new_value: 0, reason: "Gangguan di OpenWA" });
-    const rows = await listSettings(db, { EMAIL_DAILY_LIMIT: "50" });
+    const rows = await listSettings(db);
     expect(rows.find((row) => row.key === "kill_crm_jobs")?.source).toBe("admin");
-    expect(rows.find((row) => row.key === "email_daily_limit")).toMatchObject({ source: "deploy", value: 50 });
+    expect(rows.find((row) => row.key === "email_daily_limit")).toMatchObject({ source: "default", value: 100 });
     expect(rows.find((row) => row.key === "email_receipt_reserve")?.source).toBe("default");
     await changeSetting(db, adminId, "kill_crm_jobs", null, "Pulih");
     expect(await killSwitchOn(db, "kill_crm_jobs")).toBe(true);

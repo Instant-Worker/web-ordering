@@ -90,7 +90,7 @@ async function render({ whatsAppReceipt, ...tenant }: Record<string, unknown>, l
   };
   await act(async () => root!.render(createElement(CheckoutExperience)));
   await settle();
-  const fold = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-controls") === "checkout-data-fields");
+  const fold = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-expanded") === "false");
   if (fold) await act(async () => fold.click());
 }
 

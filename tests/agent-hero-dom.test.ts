@@ -22,17 +22,17 @@ describe("the Beranda ask box (AGT-11)", () => {
     host.remove();
   });
 
-  it("opens the panel on Otomatis with a suggestion as the question", () => {
+  it("asks a tapped suggestion at once on Otomatis", () => {
     mount();
     const seen = vi.fn();
     window.addEventListener(AGENT_OPEN_EVENT, (e) => seen((e as CustomEvent).detail), { once: true });
     const chips = [...host.querySelectorAll<HTMLButtonElement>(".agent-hero-chips button")];
     expect(chips.map((c) => c.textContent)).toEqual([...HERO_SUGGESTIONS]);
     act(() => chips[0].click());
-    expect(seen).toHaveBeenCalledWith({ persona: "auto", question: HERO_SUGGESTIONS[0] });
+    expect(seen).toHaveBeenCalledWith({ persona: "auto", question: HERO_SUGGESTIONS[0], send: true });
   });
 
-  it("sends a typed question, trimmed, and keeps the button off while the box is empty", () => {
+  it("asks a typed question, trimmed, and keeps the button off while the box is empty", () => {
     mount();
     const input = host.querySelector("input")!;
     const submit = host.querySelector<HTMLButtonElement>("form button")!;
@@ -44,7 +44,7 @@ describe("the Beranda ask box (AGT-11)", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     act(() => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-    expect(seen).toHaveBeenCalledWith({ persona: "auto", question: "laba kemarin" });
+    expect(seen).toHaveBeenCalledWith({ persona: "auto", question: "laba kemarin", send: true });
   });
 
   it("names the box for a screen reader", () => {
