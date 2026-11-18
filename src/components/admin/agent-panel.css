@@ -99,18 +99,33 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  background: var(--studio-primary, #0b6477);
-  color: #fff;
-  font-weight: 800;
-  font-size: 18px;
+  overflow: hidden;
 }
 .agent-av-s {
-  width: 32px;
-  height: 32px;
-  font-size: 14px;
+  width: 30px;
+  height: 30px;
+}
+/* A group's faces overlap by a few pixels: the stack reads as "several", the names below say which. */
+.agent-av-group {
+  display: flex;
+  width: auto;
+  border-radius: 0;
+  overflow: visible;
+}
+.agent-av-group > svg {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--studio-surface, #fff);
+}
+.agent-av-group > svg + svg {
+  margin-left: -8px;
+}
+.agent-bub-who {
+  font-weight: 700;
+  font-size: 0.8125rem;
+  color: var(--studio-muted, #4f6670);
 }
 .agent-msgs {
   flex: 1;
@@ -336,6 +351,8 @@
 
 .agent-who {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   padding: 8px 16px;
   background: var(--studio-surface, #fff);
@@ -348,6 +365,14 @@
   border-color: var(--studio-primary, #0b6477);
   background: var(--studio-primary-soft, #e0f0f2);
   font-weight: 700;
+}
+/* A group member is a label, not a choice: the group is fixed until you leave it. */
+.agent-chip-static {
+  display: inline-flex;
+  align-items: center;
+  border-style: dashed;
+  color: var(--studio-muted, #4f6670);
+  cursor: default;
 }
 
 .agent-est {

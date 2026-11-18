@@ -4,8 +4,10 @@ import { Maximize2, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
-import { AGENT_OPEN_EVENT, type AgentOpenDetail } from "@/lib/agent/persona-cards";
+import { AGENT_OPEN_EVENT, cardFor, type AgentOpenDetail, type CardId } from "@/lib/agent/persona-cards";
+import { GROUP_MIN, cleanPersonas, readGroups, type AgentGroup } from "@/lib/agent/groups";
 import { formatRupiah } from "@/lib/printing/layout";
+import { PersonaFace } from "./agent/PersonaFace";
 import "./agent-panel.css";
 
 /*
@@ -13,30 +15,36 @@ import "./agent-panel.css";
  * the tables, then the sentences one by one. The words were checked on the server before any of them left, so
  * every figure in a sentence came from a table. The panel only draws what the stream carries and never
  * computes a number. Motion plays only without `prefers-reduced-motion`.
+ *
+ * A group (AGT-12) is the same panel with several agents in it: one question, one answer per member, each
+ * carrying the member it came from. Nothing here merges them, because merging would invent a voice no agent has.
  */
 
 type Column = { key: string; label: string; type: "rupiah" | "integer" | "percent" | "date" | "text" };
 type Table = { id: string; estimate?: { method: string }; title: string; range: { from: string; to: string }; columns: Column[]; rows: Record<string, string | number | null>[]; totals?: Record<string, string | number | null>; sourceHref: string };
 type Event =
   | { type: "status"; persona?: string }
-  | { type: "table"; table: Table }
-  | { type: "text"; text: string }
-  | { type: "done" }
+  | { type: "table"; table: Table; persona?: string }
+  | { type: "text"; text: string; persona?: string }
+  | { type: "done"; persona?: string }
   | { type: "error"; error: string };
 type Pool = { quota: number; used: number; remaining: number; percent: number; state: "ok" | "near" | "out"; resetsOn: string };
-type Turn = { id: number; persona: Persona["id"]; question: string; sentences: string[]; tables: Table[]; state: "thinking" | "done" | "error"; error?: string };
+type Reply = { persona: string; sentences: string[]; tables: Table[]; state: "thinking" | "done" | "error"; error?: string };
+type Turn = { id: number; question: string; replies: Reply[] };
 
 const PERSONAS = [
-  { id: "auto", name: "Otomatis", letter: "Au", hint: "Dipilihkan asisten yang cocok", empty: "Tanya apa saja soal usaha. Pertanyaan diarahkan ke asisten yang cocok, dan namanya tampil di jawabannya. Kuota dihitung di asisten itu.", starters: ["Bagaimana usaha saya hari ini?", "Berapa pembayaran tunai hari ini?"] },
-  { id: "keuangan", name: "Keuangan", letter: "K", hint: "Penjualan dan angka harian", empty: "Tanya soal penjualan usaha ini. Angka diambil dari laporan Studio, bukan ditebak.", starters: ["Penjualan 7 hari terakhir", "Ringkasan hari ini"] },
-  { id: "pajak", name: "Pajak", letter: "P", hint: "Rekap PB1, bukan nasihat pajak", empty: "Tanya soal PB1 yang tercatat di pesanan. Ini rekap, bukan angka resmi: konfirmasikan ke konsultan pajak.", starters: ["Rekap PB1 bulan ini", "Proyeksi PB1 bulan ini"] },
-  { id: "operasional", name: "Operasional", letter: "O", hint: "Pesanan menurut status", empty: "Tanya soal pesanan hari ini atau beberapa hari terakhir: berapa yang menunggu, diproses, selesai, atau dibatalkan.", starters: ["Pesanan hari ini menurut status", "Berapa pesanan dibatalkan minggu ini?"] },
-  { id: "kasir", name: "Kasir", letter: "Ks", hint: "Pembayaran menurut metode", empty: "Tanya soal pembayaran: berapa tunai, QRIS, atau kartu, dan berapa yang dikembalikan.", starters: ["Pembayaran hari ini menurut metode", "Pembayaran 7 hari terakhir"] },
-  { id: "crm", name: "CRM", letter: "C", hint: "Pelanggan bulan ini", empty: "Tanya soal pelanggan bulan ini dibanding bulan lalu: anggota baru, yang membeli, dan yang kembali. Hanya jumlah, tanpa nama atau kontak.", starters: ["Pelanggan bulan ini dibanding bulan lalu", "Berapa anggota baru bulan ini?"] },
-  { id: "owner", name: "Owner", letter: "Ow", hint: "Gambaran usaha untuk pemilik", empty: "Tanya gambaran usaha: hari ini, beberapa hari terakhir, dan keadaan pesanan. Angka diambil dari laporan Studio.", starters: ["Bagaimana usaha saya hari ini?", "Gambaran 7 hari terakhir"] },
-  { id: "onboarding", name: "Onboarding", letter: "On", hint: "Kesiapan menu", empty: "Tanya sejauh mana menu sudah siap: kategori, hidangan yang dijual, dan yang belum punya foto atau harga. Untuk memasukkan menu dari foto atau PDF, pakai Impor menu di Studio.", starters: ["Seberapa siap menu saya?", "Apa yang perlu dilengkapi?"] },
+  { id: "auto", name: "Otomatis", hint: "Dipilihkan asisten yang cocok", empty: "Tanya apa saja soal usaha. Pertanyaan diarahkan ke asisten yang cocok, dan namanya tampil di jawabannya. Kuota dihitung di asisten itu.", starters: ["Bagaimana usaha saya hari ini?", "Berapa pembayaran tunai hari ini?"] },
+  { id: "keuangan", name: "Keuangan", hint: "Penjualan dan angka harian", empty: "Tanya soal penjualan usaha ini. Angka diambil dari laporan Studio, bukan ditebak.", starters: ["Penjualan 7 hari terakhir", "Ringkasan hari ini"] },
+  { id: "pajak", name: "Pajak", hint: "Rekap PB1, bukan nasihat pajak", empty: "Tanya soal PB1 yang tercatat di pesanan. Ini rekap, bukan angka resmi: konfirmasikan ke konsultan pajak.", starters: ["Rekap PB1 bulan ini", "Proyeksi PB1 bulan ini"] },
+  { id: "operasional", name: "Operasional", hint: "Pesanan menurut status", empty: "Tanya soal pesanan hari ini atau beberapa hari terakhir: berapa yang menunggu, diproses, selesai, atau dibatalkan.", starters: ["Pesanan hari ini menurut status", "Berapa pesanan dibatalkan minggu ini?"] },
+  { id: "kasir", name: "Kasir", hint: "Pembayaran menurut metode", empty: "Tanya soal pembayaran: berapa tunai, QRIS, atau kartu, dan berapa yang dikembalikan.", starters: ["Pembayaran hari ini menurut metode", "Pembayaran 7 hari terakhir"] },
+  { id: "crm", name: "CRM", hint: "Pelanggan bulan ini", empty: "Tanya soal pelanggan bulan ini dibanding bulan lalu: anggota baru, yang membeli, dan yang kembali. Hanya jumlah, tanpa nama atau kontak.", starters: ["Pelanggan bulan ini dibanding bulan lalu", "Berapa anggota baru bulan ini?"] },
+  { id: "owner", name: "Owner", hint: "Gambaran usaha untuk pemilik", empty: "Tanya gambaran usaha: hari ini, beberapa hari terakhir, dan keadaan pesanan. Angka diambil dari laporan Studio.", starters: ["Bagaimana usaha saya hari ini?", "Gambaran 7 hari terakhir"] },
+  { id: "onboarding", name: "Onboarding", hint: "Kesiapan menu", empty: "Tanya sejauh mana menu sudah siap: kategori, hidangan yang dijual, dan yang belum punya foto atau harga. Untuk memasukkan menu dari foto atau PDF, pakai Impor menu di Studio.", starters: ["Seberapa siap menu saya?", "Apa yang perlu dilengkapi?"] },
 ] as const;
 type Persona = (typeof PERSONAS)[number];
+
+const GROUP_STARTERS = ["Bagaimana usaha saya hari ini?", "Apa yang perlu saya perhatikan minggu ini?"] as const;
 
 /** Parses a stream of JSON lines; a half line waits for the rest. */
 export function parseLines(buffer: string): { events: Event[]; rest: string } {
@@ -131,10 +139,12 @@ function DataTable({ table, slug }: { table: Table; slug: string }) {
   );
 }
 
-function Avatar({ small, persona }: { small?: boolean; persona: Persona }) {
+/** The face of one agent, at panel size. The name is always written beside it, so the drawing is decorative. */
+function Avatar({ small, id }: { small?: boolean; id: string }) {
+  const card = cardFor(id);
   return (
     <span className={small ? "agent-av agent-av-s" : "agent-av"} aria-hidden="true">
-      {persona.letter}
+      <PersonaFace id={card.id} size={small ? 30 : 40} tint={card.tint} color={card.color} />
     </span>
   );
 }
@@ -151,6 +161,7 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
   const shown = allowed ? (allowed.length ? PERSONAS.filter((p) => p.id === "auto" || allowed.includes(p.id)) : []) : PERSONAS;
   const [open, setOpen] = useState(false);
   const [personaId, setPersonaId] = useState<Persona["id"]>("keuangan");
+  const [group, setGroup] = useState<AgentGroup | null>(null);
   const PERSONA = PERSONAS.find((p) => p.id === personaId) ?? PERSONAS[0];
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
@@ -159,17 +170,26 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
   const [forgotten, setForgotten] = useState(false);
   const [pools, setPools] = useState<Record<string, Pool>>({});
   // In "Otomatis" the quota shown is the one of the assistant that answered last.
-  const lastPicked = [...turns].reverse().find((t) => t.persona !== "auto")?.persona;
+  const lastPicked = [...turns].reverse().flatMap((t) => t.replies).reverse().find((r) => r.persona !== "auto")?.persona;
   const poolKey = personaId === "auto" ? lastPicked : personaId;
   const pool = poolKey ? pools[poolKey] : undefined;
   const poolPersona = PERSONAS.find((p) => p.id === poolKey) ?? PERSONA;
+  // A group is only as usable as its emptiest member: that is the number that stops the next question.
+  const groupLeft = group ? Math.min(...group.personas.map((p) => pools[p]?.remaining ?? Infinity)) : Infinity;
   const shownIds = useRef<string[]>([]);
   shownIds.current = shown.map((p) => p.id);
-  // The Agen page and the Beranda box open the panel on an agent from outside (AGT-11).
+  // The Agen page and the Beranda box open the panel on an agent or a group from outside (AGT-11, AGT-12).
   useEffect(() => {
     const onOpen = (event: CustomEvent<AgentOpenDetail>) => {
       const detail = event.detail ?? {};
-      if (detail.persona && shownIds.current.includes(detail.persona)) setPersonaId(detail.persona);
+      if (detail.group) {
+        const found = readGroups().find((g) => g.id === detail.group);
+        const members = found ? cleanPersonas(found.personas, shownIds.current as CardId[]) : [];
+        if (found && members.length >= GROUP_MIN) setGroup({ ...found, personas: members });
+      } else {
+        setGroup(null);
+        if (detail.persona && shownIds.current.includes(detail.persona)) setPersonaId(detail.persona);
+      }
       if (detail.question && detail.send) setSendNow(detail.question);
       else if (detail.question) setQuestion(detail.question);
       setOpen(true);
@@ -204,29 +224,42 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
   }, [turns]);
 
   const patch = (id: number, change: (turn: Turn) => Turn) => setTurns((all) => all.map((t) => (t.id === id ? change(t) : t)));
+  /** Writes one event into the reply of the agent it belongs to; a reply that is not there yet is made. */
+  const patchReply = (id: number, persona: string, change: (reply: Reply) => Reply) =>
+    patch(id, (turn) => {
+      const found = turn.replies.some((r) => r.persona === persona);
+      const replies = found
+        ? turn.replies.map((r) => (r.persona === persona ? change(r) : r))
+        : [...turn.replies, change({ persona, sentences: [], tables: [], state: "thinking" })];
+      return { ...turn, replies };
+    });
 
   async function ask(text: string) {
     const id = ++counter.current;
+    const members = group ? group.personas : [PERSONA.id];
     setForgotten(false);
-    setTurns((all) => [...all, { id, persona: personaId, question: text, sentences: [], tables: [], state: "thinking" }]);
+    setTurns((all) => [...all, { id, question: text, replies: members.map((p) => ({ persona: p, sentences: [], tables: [], state: "thinking" as const })) }]);
     setBusy(true);
     const controller = new AbortController();
     abort.current = controller;
     try {
-      const res = await fetch(`/admin/m/${slug}/agent/run`, {
+      const res = await fetch(`/admin/m/${slug}/agent/${group ? "group" : "run"}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ persona: PERSONA.id, question: text, stream: true }),
+        body: JSON.stringify(group ? { personas: group.personas, question: text, stream: true } : { persona: PERSONA.id, question: text, stream: true }),
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        patch(id, (t) => ({ ...t, state: "error", error: body?.error && res.status !== 429 ? body.error : (ERRORS[res.status] ?? "Asisten belum bisa menjawab. Coba lagi.") }));
+        const message = body?.error && res.status !== 429 ? body.error : (ERRORS[res.status] ?? "Asisten belum bisa menjawab. Coba lagi.");
+        patch(id, (t) => ({ ...t, replies: t.replies.map((r) => ({ ...r, state: "error", error: message })) }));
         return;
       }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      // A single-agent answer may leave the persona off its events: it is the one that was asked.
+      const fallback = members[0];
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -234,17 +267,18 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
         const parsed = parseLines(buffer);
         buffer = parsed.rest;
         for (const event of parsed.events) {
-          if (event.type === "status" && event.persona) patch(id, (t) => ({ ...t, persona: event.persona as Persona["id"] }));
-          else if (event.type === "table") patch(id, (t) => ({ ...t, tables: [...t.tables, event.table] }));
-          else if (event.type === "text") patch(id, (t) => ({ ...t, sentences: [...t.sentences, event.text] }));
-          else if (event.type === "error") patch(id, (t) => ({ ...t, state: "error", error: event.error }));
-          else if (event.type === "done") patch(id, (t) => ({ ...t, state: t.state === "error" ? "error" : "done" }));
+          const who = event.type === "error" ? undefined : (event.persona ?? fallback);
+          if (event.type === "status" && who) patchReply(id, who, (r) => r);
+          else if (event.type === "table" && who) patchReply(id, who, (r) => ({ ...r, tables: [...r.tables, event.table] }));
+          else if (event.type === "text" && who) patchReply(id, who, (r) => ({ ...r, sentences: [...r.sentences, event.text] }));
+          else if (event.type === "done" && who) patchReply(id, who, (r) => ({ ...r, state: r.state === "error" ? "error" : "done" }));
+          else if (event.type === "error") patch(id, (t) => ({ ...t, replies: t.replies.map((r) => ({ ...r, state: "error", error: event.error })) }));
         }
       }
-      patch(id, (t) => (t.state === "thinking" ? { ...t, state: "done" } : t));
+      patch(id, (t) => ({ ...t, replies: t.replies.map((r) => (r.state === "thinking" ? { ...r, state: "done" } : r)) }));
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
-      patch(id, (t) => ({ ...t, state: "error", error: "Koneksi terputus. Coba lagi." }));
+      patch(id, (t) => ({ ...t, replies: t.replies.map((r) => ({ ...r, state: "error", error: "Koneksi terputus. Coba lagi." })) }));
     } finally {
       setBusy(false);
       void loadPools();
@@ -276,6 +310,9 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
     void ask(text);
   }
 
+  const title = group ? group.name : PERSONA.name;
+  const hint = group ? `${group.personas.length} agen menjawab sekaligus` : PERSONA.hint;
+
   return (
     <>
       <button
@@ -292,14 +329,30 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
       {open ? (
         <Dialog onClose={() => setOpen(false)} scrimClassName="agent-scrim" className="agent-panel" describedBy="agent-hint">
           <header className="agent-head">
-            <Avatar persona={PERSONA} />
+            {group ? (
+              <span className="agent-av agent-av-group" aria-hidden="true">
+                {group.personas.slice(0, 3).map((p) => {
+                  const card = cardFor(p);
+                  return <PersonaFace key={p} id={card.id} size={26} tint={card.tint} color={card.color} />;
+                })}
+              </span>
+            ) : (
+              <Avatar id={PERSONA.id} />
+            )}
             <div>
               <DialogTitle asChild>
-                <h2>{PERSONA.name}</h2>
+                <h2>{title}</h2>
               </DialogTitle>
-              <small id="agent-hint">{PERSONA.hint}</small>
+              <small id="agent-hint">{hint}</small>
             </div>
-            {pool ? (
+            {group ? (
+              groupLeft !== Infinity ? (
+                <p className="agent-pool" data-state={groupLeft === 0 ? "out" : groupLeft <= 50 ? "near" : "ok"}>
+                  Kuota grup: sisa {groupLeft} pertanyaan
+                  <span className="agent-sr"> pada agen yang paling sedikit sisanya</span>
+                </p>
+              ) : null
+            ) : pool ? (
               <p className="agent-pool" data-state={pool.state}>
                 Kuota {poolPersona.name}: {pool.used} dari {pool.quota} pertanyaan
                 <span className="agent-sr"> bulan ini, sisa {pool.remaining}</span>
@@ -312,13 +365,26 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
               <X size={20} aria-hidden="true" />
             </button>
           </header>
-          <div className="agent-who" role="group" aria-label="Pilih asisten">
-            {shown.map((p) => (
-              <button key={p.id} type="button" className="agent-chip" aria-pressed={p.id === personaId} onClick={() => setPersonaId(p.id)} disabled={busy}>
-                {p.name}
+          {group ? (
+            <div className="agent-who" role="group" aria-label="Anggota grup">
+              {group.personas.map((p) => (
+                <span key={p} className="agent-chip agent-chip-static">
+                  {cardFor(p).name}
+                </span>
+              ))}
+              <button type="button" className="agent-link" onClick={() => setGroup(null)} disabled={busy}>
+                Keluar grup
               </button>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className="agent-who" role="group" aria-label="Pilih asisten">
+              {shown.map((p) => (
+                <button key={p.id} type="button" className="agent-chip" aria-pressed={p.id === personaId} onClick={() => setPersonaId(p.id)} disabled={busy}>
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="agent-mem">
             <button type="button" className="agent-link" aria-expanded={remembered !== null} onClick={() => void showMemory()}>
               Yang diingat asisten
@@ -345,9 +411,9 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
           <div className="agent-msgs" role="log" aria-live="polite" aria-label="Percakapan dengan asisten">
             {turns.length === 0 ? (
               <div className="agent-empty">
-                <p>{PERSONA.empty}</p>
+                <p>{group ? "Satu pertanyaan dikirim ke semua anggota grup. Tiap anggota menjawab dengan tugasnya sendiri, dan kuota terpakai satu untuk tiap anggota." : PERSONA.empty}</p>
                 <div className="agent-chips">
-                  {PERSONA.starters.map((s) => (
+                  {(group ? GROUP_STARTERS : PERSONA.starters).map((s) => (
                     <button key={s} type="button" className="agent-chip" onClick={() => void ask(s)} disabled={busy}>
                       {s}
                     </button>
@@ -358,47 +424,53 @@ export function AgentPanel({ slug, allowed }: { slug: string; allowed?: readonly
             {turns.map((turn) => (
               <div key={turn.id} className="agent-turn">
                 <p className="agent-me">{turn.question}</p>
-                <div className="agent-ag">
-                  <Avatar small persona={PERSONAS.find((p) => p.id === turn.persona) ?? PERSONAS[0]} />
-                  <div className="agent-bub">
-                    {turn.state === "thinking" && turn.sentences.length === 0 && turn.tables.length === 0 ? (
-                      <p className="agent-thinking">
-                        <span className="agent-dots" aria-hidden="true">
-                          <span />
-                          <span />
-                          <span />
-                        </span>
-                        {(PERSONAS.find((p) => p.id === turn.persona) ?? PERSONAS[0]).name} sedang mengambil data…
-                      </p>
-                    ) : null}
-                    {turn.tables.map((table) => (
-                      <DataTable key={table.id} table={table} slug={slug} />
-                    ))}
-                    {turn.sentences.length > 0 ? (
-                      <p className="agent-words">
-                        {turn.sentences.map((s, i) => (
-                          <span key={i} className="agent-sentence">
-                            {s}{" "}
-                          </span>
+                {turn.replies.map((reply) => {
+                  const card = cardFor(reply.persona);
+                  return (
+                    <div key={reply.persona} className="agent-ag">
+                      <Avatar small id={reply.persona} />
+                      <div className="agent-bub">
+                        {group ? <p className="agent-bub-who">{card.name}</p> : null}
+                        {reply.state === "thinking" && reply.sentences.length === 0 && reply.tables.length === 0 ? (
+                          <p className="agent-thinking">
+                            <span className="agent-dots" aria-hidden="true">
+                              <span />
+                              <span />
+                              <span />
+                            </span>
+                            {card.name} sedang mengambil data…
+                          </p>
+                        ) : null}
+                        {reply.tables.map((table) => (
+                          <DataTable key={table.id} table={table} slug={slug} />
                         ))}
-                      </p>
-                    ) : null}
-                    {turn.state === "error" ? (
-                      <p className="agent-warn" role="alert">
-                        {turn.error}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
+                        {reply.sentences.length > 0 ? (
+                          <p className="agent-words">
+                            {reply.sentences.map((s, i) => (
+                              <span key={i} className="agent-sentence">
+                                {s}{" "}
+                              </span>
+                            ))}
+                          </p>
+                        ) : null}
+                        {reply.state === "error" ? (
+                          <p className="agent-warn" role="alert">
+                            {reply.error}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             ))}
             <div ref={end} />
           </div>
           <form className="agent-comp" onSubmit={submit}>
             <label className="agent-sr" htmlFor="agent-q">
-              Pertanyaan untuk {PERSONA.name}
+              Pertanyaan untuk {title}
             </label>
-            <input id="agent-q" data-autofocus value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000} placeholder={`Tanya ${PERSONA.name}…`} autoComplete="off" />
+            <input id="agent-q" data-autofocus value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000} placeholder={`Tanya ${title}…`} autoComplete="off" />
             <button type="submit" className="agent-btn" disabled={busy || !question.trim()}>
               Kirim
             </button>

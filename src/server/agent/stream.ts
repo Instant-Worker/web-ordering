@@ -10,8 +10,8 @@ import type { ReportTable } from "./report-table";
 
 export type AgentEvent =
   | { type: "status"; state: "thinking"; persona?: string }
-  | { type: "table"; table: ReportTable }
-  | { type: "text"; text: string }
+  | { type: "table"; table: ReportTable; persona?: string }
+  | { type: "text"; text: string; persona?: string }
   | { type: "done"; persona: string; usage: AgentAnswer["usage"] }
   | { type: "error"; error: string };
 
@@ -26,14 +26,23 @@ export function sentences(text: string): string[] {
 
 export function answerEvents(answer: AgentAnswer): AgentEvent[] {
   return [
-    ...answer.tables.map((table): AgentEvent => ({ type: "table", table })),
-    ...sentences(answer.text).map((text): AgentEvent => ({ type: "text", text })),
+    ...answer.tables.map((table): AgentEvent => ({ type: "table", table, persona: answer.persona })),
+    ...sentences(answer.text).map((text): AgentEvent => ({ type: "text", text, persona: answer.persona })),
     { type: "done", persona: answer.persona, usage: answer.usage },
   ];
 }
 
-/** One JSON object per line; `pause` spaces the sentences so the viewer can follow them. */
-export function ndjson(work: () => Promise<AgentAnswer>, onFail: () => Promise<AgentEvent>, pause = 40, persona?: string): Response {
+/**
+ * One JSON object per line; `pause` spaces the sentences so the viewer can follow them. `work` may answer for
+ * several personas at once (a group): every event then carries the persona it belongs to, and `persona` names
+ * each of them up front so the panel can show who is thinking before the first answer lands.
+ */
+export function ndjson(
+  work: () => Promise<AgentAnswer | AgentAnswer[]>,
+  onFail: () => Promise<AgentEvent>,
+  pause = 40,
+  persona?: string | readonly string[],
+): Response {
   const encoder = new TextEncoder();
   const line = (event: AgentEvent) => encoder.encode(`${JSON.stringify(event)}\n`);
   let gone = false;
@@ -48,20 +57,24 @@ export function ndjson(work: () => Promise<AgentAnswer>, onFail: () => Promise<A
         }
       };
       // The persona is told first, so a question sent to "Otomatis" shows who is answering before the answer comes.
-      send({ type: "status", state: "thinking", ...(persona ? { persona } : {}) });
-      let answer: AgentAnswer;
+      for (const who of typeof persona === "string" ? [persona] : (persona ?? [])) send({ type: "status", state: "thinking", persona: who });
+      let answers: AgentAnswer[];
       try {
-        answer = await work();
+        const result = await work();
+        answers = Array.isArray(result) ? result : [result];
       } catch {
         // Only a model that did not answer is a failure to give the unit back for (`onFail`); a viewer who left is not.
         send(await onFail());
         if (!gone) controller.close();
         return;
       }
-      for (const event of answerEvents(answer)) {
-        send(event);
+      for (const answer of answers) {
+        for (const event of answerEvents(answer)) {
+          send(event);
+          if (gone) break;
+          if (event.type === "text" && pause > 0) await new Promise((r) => setTimeout(r, pause));
+        }
         if (gone) break;
-        if (event.type === "text" && pause > 0) await new Promise((r) => setTimeout(r, pause));
       }
       if (!gone) controller.close();
     },
